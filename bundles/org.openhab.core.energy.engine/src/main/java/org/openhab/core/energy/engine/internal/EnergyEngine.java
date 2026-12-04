@@ -168,6 +168,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final AtomicReference<@Nullable String> actuationNoteReported = new AtomicReference<>();
     private final AtomicBoolean deferredTriggerPending = new AtomicBoolean();
 
+    private volatile SteeringSettings steering = SteeringSettings.defaults();
     private volatile @Nullable Boolean shadowOverride;
     private volatile @Nullable Boolean stoppedOverride;
     private volatile boolean configuredShadow;
@@ -215,6 +216,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         this.clock = clock;
         this.itemReader = reader;
         contextFactory = new EnergyContextFactory(reader, clock);
+        steering = SteeringSettings.fromProperties(properties);
         applyConfiguration(read(properties));
     }
 
@@ -238,6 +240,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      */
     @Modified
     public void modified(Map<String, Object> properties) {
+        steering = SteeringSettings.fromProperties(properties);
         applyConfiguration(read(properties));
         schedule();
     }
@@ -1032,7 +1035,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      * @param effective the effective configuration, runtime overrides already applied
      */
     private void rebuildDerivedComponents(EnergyEngineConfiguration effective) {
-        limitFloor = new ElectricalLimitFloor(new PowerEstimator(effective.nominalVoltage()));
+        SteeringSettings steps = steering;
+        limitFloor = new ElectricalLimitFloor(new PowerEstimator(effective.nominalVoltage()), steps.currentStep(),
+                steps.powerStep());
         gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                 effective.shadowedParticipants());
         AcknowledgementTracker previous = acknowledgements;

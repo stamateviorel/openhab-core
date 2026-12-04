@@ -46,7 +46,8 @@ import org.slf4j.LoggerFactory;
  * exactly four dispositions:
  * <ul>
  * <li><strong>trim</strong> - a continuous control surface ({@code SetPower}, {@code SetCurrent}) is reduced to the
- * largest value that fits, provided that value is still at or above the participant's declared minimum;</li>
+ * largest value that fits, a consumer's rounded down to the setpoint step, provided that value is still at or above
+ * the participant's declared minimum;</li>
  * <li><strong>defer</strong> - a switch has no intermediate value and can only be deferred, and so is a trim that
  * would fall below the declared minimum. Deferring a Simple load that is <em>already running</em> means switching it
  * off, subject to device protections, and deferring a running setpoint consumer declared to stop below its minimum
@@ -118,17 +119,34 @@ public class ElectricalLimitFloor {
      */
     public static final String ID = "electrical-limits";
 
+    private static final double ROUNDING_TOLERANCE = 1e-6;
+
     private final Logger logger = LoggerFactory.getLogger(ElectricalLimitFloor.class);
 
     private final PowerEstimator estimator;
+    private final double currentStep;
+    private final double powerStep;
+
+    /**
+     * Creates the floor with the default setpoint steps.
+     *
+     * @param estimator the estimator translating actions into site load
+     */
+    public ElectricalLimitFloor(PowerEstimator estimator) {
+        this(estimator, SteeringSettings.DEFAULT_CURRENT_STEP, SteeringSettings.DEFAULT_POWER_STEP);
+    }
 
     /**
      * Creates the floor.
      *
      * @param estimator the estimator translating actions into site load
+     * @param currentStep the step a trimmed current setpoint is rounded down to, in amperes
+     * @param powerStep the step a trimmed power setpoint of a consumer is rounded down to, in watts
      */
-    public ElectricalLimitFloor(PowerEstimator estimator) {
+    public ElectricalLimitFloor(PowerEstimator estimator, double currentStep, double powerStep) {
         this.estimator = estimator;
+        this.currentStep = currentStep;
+        this.powerStep = powerStep;
     }
 
     /**
@@ -295,20 +313,26 @@ public class ElectricalLimitFloor {
             }
             return Optional.of(ControlAction.watts(setpoint));
         }
+        double watts = roundDown(allowedWatts, powerStep);
         OptionalDouble minimum = estimator.minimumLoadWatts(state);
-        if (minimum.isPresent() && allowedWatts < minimum.getAsDouble()) {
+        if (minimum.isPresent() && watts < minimum.getAsDouble()) {
             return Optional.empty();
         }
-        return Optional.of(ControlAction.watts(allowedWatts));
+        return Optional.of(ControlAction.watts(watts));
     }
 
     private Optional<ControlAction> trimCurrent(ParticipantState state, double allowedWatts) {
+        double wattsPerAmpere = estimator.nominalVoltage() * estimator.phaseCount(state);
+        double amperes = roundDown(allowedWatts / wattsPerAmpere, currentStep);
         OptionalDouble minimum = estimator.minimumLoadWatts(state);
-        if (minimum.isPresent() && allowedWatts < minimum.getAsDouble()) {
+        if (minimum.isPresent() && amperes * wattsPerAmpere < minimum.getAsDouble() - ROUNDING_TOLERANCE) {
             return Optional.empty();
         }
-        double amperes = allowedWatts / (estimator.nominalVoltage() * estimator.phaseCount(state));
         return Optional.of(ControlAction.amperes(amperes));
+    }
+
+    private static double roundDown(double value, double step) {
+        return Math.floor(value / step + ROUNDING_TOLERANCE) * step;
     }
 
     private static String format(double watts) {

@@ -26,6 +26,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.BatchProfile;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
@@ -107,8 +108,50 @@ public class ElectricalLimitFloorTest {
         ControlAction trimmed = admission.decision().action();
         assertThat(trimmed, instanceOf(ControlAction.SetCurrent.class));
         double amperes = ((ControlAction.SetCurrent) trimmed).current().doubleValue();
-        assertThat(amperes, closeTo(7.304, 0.01));
+        // 1680 W of phase headroom is 7.3 A, rounded down to the 1 A step
+        assertThat(amperes, is(7.0));
         assertThat(amperes * 230 + 2000, lessThanOrEqualTo(3680.0));
+    }
+
+    @Test
+    public void aTrimmedSetpointIsRoundedDownToTheConfiguredStep() {
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        ParticipantState state = ParticipantState.of(wallbox).withPhases(Set.of(1, 2, 3));
+        ElectricalLimits limits = ElectricalLimits.ofWatts(20000).withPhaseWatts(1, 3680).withPhaseWatts(2, 3680)
+                .withPhaseWatts(3, 3680);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(limits).uncontrolledWatts(2000)
+                .uncontrolledPhaseWatts(1, 2000).participant(state).build();
+        EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Power", ControllableProfile.watts(500, 3000), 1);
+        EnergyContext heating = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(2000))
+                .uncontrolledWatts(500).participant(ParticipantState.of(heater)).build();
+
+        ControlAction current = new ElectricalLimitFloor(new PowerEstimator(230), 0.5, 100)
+                .apply(context, List.of(Decision.of("wallbox", ControlAction.amperes(16), TEST_ALGORITHM, 1)))
+                .admitted().get(0).decision().action();
+        ControlAction power = floor()
+                .apply(heating, List.of(Decision.of("heater", ControlAction.watts(3000), TEST_ALGORITHM, 1))).admitted()
+                .get(0).decision().action();
+
+        assertThat(((ControlAction.SetCurrent) current).current().doubleValue(), is(7.0));
+        // 1500 W of headroom, rounded down to the default 230 W step
+        assertThat(((ControlAction.SetPower) power).power().doubleValue(), is(1380.0));
+    }
+
+    @Test
+    public void aTrimThatRoundsBelowTheMinimumIsDeferred() {
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        ParticipantState state = ParticipantState.of(wallbox).withPhases(Set.of(1, 2, 3));
+        ElectricalLimits limits = ElectricalLimits.ofWatts(20000).withPhaseWatts(1, 3680).withPhaseWatts(2, 3680)
+                .withPhaseWatts(3, 3680);
+        // 6.5 A of phase headroom with a 4 A step rounds to 4 A, below the 6 A minimum
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(limits).uncontrolledWatts(2185)
+                .uncontrolledPhaseWatts(1, 2185).participant(state).build();
+
+        ElectricalLimitFloor.Result result = new ElectricalLimitFloor(new PowerEstimator(230), 4, 230).apply(context,
+                List.of(Decision.of("wallbox", ControlAction.amperes(16), TEST_ALGORITHM, 1)));
+
+        assertThat(result.admitted(), is(empty()));
+        assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
     }
 
     @Test

@@ -217,7 +217,8 @@ public class EnergyEngineCycleTest {
         Decision shadowed = outcome.shadowed().get(0);
         assertThat(shadowed.algorithmId(), is("night-script"));
         assertThat(shadowed.action(), instanceOf(ControlAction.SetCurrent.class));
-        assertThat(((ControlAction.SetCurrent) shadowed.action()).current().doubleValue(), closeTo(8.696, 0.01));
+        // 6000 W over three phases is 8.7 A, rounded down to the 1 A step
+        assertThat(((ControlAction.SetCurrent) shadowed.action()).current().doubleValue(), is(8.0));
         assertThat(outcome.outcomes().get(0).trimmed(), is(true));
     }
 
