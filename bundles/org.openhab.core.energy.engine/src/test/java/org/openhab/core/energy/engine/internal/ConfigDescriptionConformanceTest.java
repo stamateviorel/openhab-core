@@ -69,8 +69,9 @@ public class ConfigDescriptionConformanceTest {
 
     @Test
     public void theEngineParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
-        assertThat(declaredParameters(EnergyEngine.CONFIG_URI).keySet(),
-                is(new TreeSet<>(EnergyEngineConfiguration.CONFIG_KEYS)));
+        Set<String> read = new TreeSet<>(EnergyEngineConfiguration.CONFIG_KEYS);
+        read.addAll(SteeringSettings.CONFIG_KEYS);
+        assertThat(declaredParameters(EnergyEngine.CONFIG_URI).keySet(), is(read));
     }
 
     @Test
@@ -87,6 +88,14 @@ public class ConfigDescriptionConformanceTest {
                 is(unconfigured));
         assertThat(EnergyEngineConfiguration.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)),
                 is(unconfigured));
+    }
+
+    @Test
+    public void theDeclaredSteeringDefaultsAreTheDefaultsTheAlgorithmsFallBackTo() throws Exception {
+        SteeringSettings unconfigured = SteeringSettings.defaults();
+
+        assertThat(SteeringSettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, false)), is(unconfigured));
+        assertThat(SteeringSettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)), is(unconfigured));
     }
 
     @Test

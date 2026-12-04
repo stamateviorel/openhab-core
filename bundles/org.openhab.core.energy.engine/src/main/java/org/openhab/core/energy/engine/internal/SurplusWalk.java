@@ -1,0 +1,286 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.internal;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.OptionalDouble;
+
+import javax.measure.Unit;
+import javax.measure.quantity.Power;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.LevelGate;
+import org.openhab.core.energy.PowerProfile;
+import org.openhab.core.energy.SimpleProfile;
+import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.DecisionKind;
+import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
+
+/**
+ * Hands the live surplus to the on/off and the setpoint consumers of one cycle in a single walk, best priority first,
+ * so that a watt given to one is not offered to the next.
+ * <p>
+ * The walk starts from what the site would export if every steerable consumer now running were off: the signed
+ * surplus a consumer may claim ({@link EnergyContext#signedSurplusWattsFor(int)}) plus the draw of those consumers.
+ * Each consumer in turn is offered what is left of that after the better-priority ones were served. A consumer that
+ * is not offered enough is switched off, or held at its minimum, so a shortfall falls on the worst priority first and
+ * a better-priority consumer may take over what a worse-priority one draws. What cannot be given up is never offered:
+ * the minimum of a running setpoint consumer, and the draw of an on/off consumer inside its minimum runtime. An on/off
+ * consumer is started when it is offered its threshold and is then booked at its rated power where it declares one.
+ * <p>
+ * {@link DefaultSurplusAlgorithm} and {@link ControllableSurplusAlgorithm} each run the whole walk through their
+ * shared {@link SurplusAllocation} and keep the decisions for their own profile class: the walk is a pure function of
+ * the snapshot and the settings, so both see the same allocation.
+ * <p>
+ * A setpoint consumer is set to what it is offered, rounded down to its step and clamped to its bounds. It is not
+ * started below its minimum, and once running it is held at its minimum rather than stopped: the model has no stop
+ * action for a setpoint device, and the electrical-limit floor and the safe state floor it there too. A change
+ * smaller than one step, or sooner than the setpoint interval after the control Item last changed, is not sent.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+final class SurplusWalk {
+
+    private static final double EPSILON = 1e-6;
+
+    private final SteeringSettings settings;
+    private final PowerEstimator estimator;
+
+    /**
+     * Creates the walk.
+     *
+     * @param settings the steering settings
+     */
+    SurplusWalk(SteeringSettings settings) {
+        this.settings = settings;
+        this.estimator = new PowerEstimator(settings.nominalVoltage());
+    }
+
+    /**
+     * Allocates the surplus of one cycle.
+     * <p>
+     * A profile class nobody steers is left out of the walk: its consumers keep what they draw, which the grid reading
+     * already carries, and nothing is reserved for them.
+     *
+     * @param context the snapshot of the cycle
+     * @param steerSimple whether on/off consumers are steered
+     * @param steerSetpoints whether setpoint consumers are steered
+     * @return the decisions for the steered consumers, tagged with the id of the algorithm that owns each
+     */
+    List<Decision> allocate(EnergyContext context, boolean steerSimple, boolean steerSetpoints) {
+        List<Decision> decisions = new ArrayList<>();
+        walk(context, steerSimple, steerSetpoints, Integer.MAX_VALUE, decisions);
+        return decisions;
+    }
+
+    /**
+     * Returns what the walk leaves for a consumer outside it: the signed surplus that priority may claim, less what
+     * the steered consumers of the same or a better priority are given.
+     *
+     * @param context the snapshot of the cycle
+     * @param priority the priority of the consumer asking
+     * @param steerSimple whether on/off consumers are steered
+     * @param steerSetpoints whether setpoint consumers are steered
+     * @return the watts left, negative while those consumers leave the site importing, or empty without a grid
+     *         reading
+     */
+    OptionalDouble leftFor(EnergyContext context, int priority, boolean steerSimple, boolean steerSetpoints) {
+        return walk(context, steerSimple, steerSetpoints, priority, new ArrayList<>());
+    }
+
+    private OptionalDouble walk(EnergyContext context, boolean steerSimple, boolean steerSetpoints, int upToPriority,
+            List<Decision> decisions) {
+        if (context.surplusWatts().isEmpty()) {
+            return OptionalDouble.empty();
+        }
+        List<Claim> claims = new ArrayList<>();
+        double reclaimable = 0;
+        for (ParticipantState state : context.consumers()) {
+            Optional<Claim> claim = claimOf(context, state)
+                    .filter(candidate -> candidate.profile() instanceof SimpleProfile ? steerSimple : steerSetpoints);
+            if (claim.isPresent()) {
+                claims.add(claim.get());
+                reclaimable += claim.get().reclaimable();
+            }
+        }
+        double granted = 0;
+        for (Claim claim : claims) {
+            if (claim.consumer().priority() > upToPriority) {
+                break;
+            }
+            double pool = context.signedSurplusWattsFor(claim.consumer().priority()).orElse(0) + reclaimable;
+            double draw = claim.profile() instanceof SimpleProfile simple
+                    ? simple(context, claim, simple, pool - granted + claim.fixed(), decisions)
+                    : controllable(context, claim, (ControllableProfile) claim.profile(),
+                            pool - granted + claim.fixed(), decisions);
+            granted += draw - claim.fixed();
+        }
+        return OptionalDouble.of(context.signedSurplusWattsFor(upToPriority).orElse(0) + reclaimable - granted);
+    }
+
+    private Optional<Claim> claimOf(EnergyContext context, ParticipantState state) {
+        Optional<EnergyConsumer> maybeConsumer = state.consumer();
+        if (maybeConsumer.isEmpty() || EngineProhibitions.isHandsOff(state)) {
+            return Optional.empty();
+        }
+        EnergyConsumer consumer = maybeConsumer.get();
+        if (consumer.profile() instanceof SimpleProfile profile) {
+            if (!state.isReportedOn()) {
+                return Optional.of(new Claim(state, consumer, profile, false, 0, 0, 1, 1));
+            }
+            QuantityType<Power> threshold = profile.onThreshold();
+            double draw = state.hasMeasurement() ? state.measuredWatts()
+                    : threshold == null ? 0 : EngineUnits.watts(threshold).orElse(0);
+            boolean held = EngineProhibitions.protectionHolding(state, context).isPresent();
+            return Optional.of(new Claim(state, consumer, profile, true, draw, held ? draw : 0, 1, 1));
+        }
+        if (consumer.profile() instanceof ControllableProfile profile) {
+            if (state.commandPending() || !state.ready()) {
+                return Optional.empty();
+            }
+            boolean currentBased = profile.isCurrentBased();
+            double wattsPerUnit = currentBased ? settings.nominalVoltage() * estimator.phaseCount(state) : 1;
+            OptionalDouble setpoint = setpoint(state, profile);
+            boolean running = setpoint.isPresent() ? setpoint.getAsDouble() > EPSILON : state.measuredWatts() > EPSILON;
+            double draw = !running ? 0
+                    : state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : setpoint.orElse(0) * wattsPerUnit;
+            double minimum = EngineUnits.convert(profile.min(), currentBased ? Units.AMPERE : Units.WATT).orElse(0)
+                    * wattsPerUnit;
+            return Optional.of(new Claim(state, consumer, profile, running, draw, Math.min(draw, minimum), wattsPerUnit,
+                    currentBased ? settings.currentStep() : settings.powerStep()));
+        }
+        return Optional.empty();
+    }
+
+    private double simple(EnergyContext context, Claim claim, SimpleProfile profile, double available,
+            List<Decision> decisions) {
+        EnergyConsumer consumer = claim.consumer();
+        LevelGate gate = profile.levelGate();
+        if (!gate.permits(context.level())) {
+            if (claim.running()) {
+                decisions.add(new Decision(consumer.id(), ControlAction.off(), DefaultSurplusAlgorithm.ID,
+                        consumer.priority(), DecisionKind.LEVEL_GATE,
+                        "site level " + context.level() + " is below the declared gate"));
+            }
+            return claim.fixed();
+        }
+        QuantityType<Power> onThreshold = profile.onThreshold();
+        OptionalDouble threshold = onThreshold == null ? OptionalDouble.empty() : EngineUnits.watts(onThreshold);
+        if (onThreshold == null || threshold.isEmpty()) {
+            return claim.draw();
+        }
+        if (available >= threshold.getAsDouble()) {
+            if (claim.running()) {
+                return claim.draw();
+            }
+            if (!claim.state().ready()) {
+                return 0;
+            }
+            decisions.add(new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
+                    consumer.priority(), DecisionKind.OPTIMIZATION, "surplus covers its threshold of " + onThreshold));
+            // booked at what it will draw, so the consumers after it are not offered the same watts
+            QuantityType<Power> rated = profile.ratedPower();
+            return rated == null ? threshold.getAsDouble() : EngineUnits.watts(rated).orElse(threshold.getAsDouble());
+        }
+        if (claim.running()) {
+            decisions.add(
+                    new Decision(consumer.id(), ControlAction.off(), DefaultSurplusAlgorithm.ID, consumer.priority(),
+                            DecisionKind.OPTIMIZATION, "surplus no longer covers its threshold of " + onThreshold));
+        }
+        return claim.fixed();
+    }
+
+    private double controllable(EnergyContext context, Claim claim, ControllableProfile profile, double available,
+            List<Decision> decisions) {
+        boolean currentBased = profile.isCurrentBased();
+        Unit<?> unit = currentBased ? Units.AMPERE : Units.WATT;
+        OptionalDouble min = EngineUnits.convert(profile.min(), unit);
+        OptionalDouble max = EngineUnits.convert(profile.max(), unit);
+        if (min.isEmpty() || max.isEmpty()) {
+            return claim.draw();
+        }
+        double step = claim.step();
+        OptionalDouble reported = setpoint(claim.state(), profile);
+        double setpoint = reported.orElse(0);
+
+        double target = Math.min(Math.floor(available / claim.wattsPerUnit() / step + EPSILON) * step,
+                max.getAsDouble());
+        if (target < min.getAsDouble()) {
+            if (!claim.running()) {
+                return 0;
+            }
+            target = min.getAsDouble();
+        }
+        boolean outOfBounds = reported.isPresent() && (setpoint > max.getAsDouble() + EPSILON
+                || (claim.running() && setpoint < min.getAsDouble() - EPSILON));
+        if (reported.isPresent() && !outOfBounds
+                && (Math.abs(target - setpoint) < step - EPSILON || tooSoon(context, claim.state()))) {
+            target = setpoint;
+        }
+        if (!claim.running() && target <= EPSILON) {
+            return 0;
+        }
+        if (reported.isEmpty() || Math.abs(target - setpoint) > EPSILON) {
+            EnergyConsumer consumer = claim.consumer();
+            ControlAction action = currentBased ? ControlAction.amperes(target) : ControlAction.watts(target);
+            decisions.add(new Decision(consumer.id(), action, ControllableSurplusAlgorithm.ID, consumer.priority(),
+                    DecisionKind.OPTIMIZATION,
+                    String.format(Locale.ROOT, "%.0f W of surplus is available to it", Math.max(0, available))));
+        }
+        return target * claim.wattsPerUnit();
+    }
+
+    private static OptionalDouble setpoint(ParticipantState state, ControllableProfile profile) {
+        String reported = state.reportedState();
+        return reported == null ? OptionalDouble.empty()
+                : EngineUnits.parse(reported, profile.isCurrentBased() ? Units.AMPERE : Units.WATT);
+    }
+
+    private boolean tooSoon(EnergyContext context, ParticipantState state) {
+        Optional<Duration> inState = state.timeInState(context.timestamp());
+        return inState.isPresent() && inState.get().compareTo(settings.setpointInterval()) < 0;
+    }
+
+    /**
+     * One consumer taking part in the walk.
+     *
+     * @param state the participant state
+     * @param consumer the consumer
+     * @param profile its profile, Simple or Controllable
+     * @param running whether it draws now
+     * @param draw what it draws now, in watts
+     * @param fixed the part of that draw it cannot give up this cycle, in watts
+     * @param wattsPerUnit the watts one unit of its setpoint draws
+     * @param step the setpoint step, in the unit of its setpoint
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    private record Claim(ParticipantState state, EnergyConsumer consumer, PowerProfile profile, boolean running,
+            double draw, double fixed, double wattsPerUnit, double step) {
+
+        double reclaimable() {
+            return draw - fixed;
+        }
+    }
+}

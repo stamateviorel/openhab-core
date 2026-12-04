@@ -26,6 +26,10 @@
 			<label>Device Commands</label>
 			<description>How commands to devices are sent and checked.</description>
 		</parameter-group>
+		<parameter-group name="steering">
+			<label>Device Steering</label>
+			<description>How the built-in algorithms steer setpoint, mode and program devices.</description>
+		</parameter-group>
 
 		<parameter name="shadow" type="boolean" groupName="operation">
 			<label>Shadow Mode</label>
@@ -124,6 +128,28 @@
 			<label>Hold Back Changed Commands</label>
 			<description>Also hold back a new command that differs from the one still waiting for confirmation.</description>
 			<default>false</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointCurrentStep" type="decimal" unit="A" min="0.1" groupName="steering">
+			<label>Current Step</label>
+			<description>Smallest change of a charging current that is sent to a device, in amperes. Currents are rounded down
+				to
+				this step.</description>
+			<default>1</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointPowerStep" type="decimal" unit="W" min="1" groupName="steering">
+			<label>Power Step</label>
+			<description>Smallest change of a power setpoint that is sent to a device, in watts. Powers are rounded down to this
+				step.</description>
+			<default>230</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointInterval" type="integer" unit="s" min="0" groupName="steering">
+			<label>Minimum Time Between Setpoint Changes</label>
+			<description>Shortest time in seconds between two changes of the setpoint of one device, so that a charger does not
+				follow every passing cloud.</description>
+			<default>60</default>
 			<advanced>true</advanced>
 		</parameter>
 	</config-description>
