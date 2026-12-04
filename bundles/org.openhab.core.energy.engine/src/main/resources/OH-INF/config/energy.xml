@@ -96,7 +96,9 @@
 		<parameter name="actuationSink" type="text" groupName="commands">
 			<label>Command Target</label>
 			<description>ID of the component that carries out the commands. Leave empty to only log them. A component that really
-				switches devices is used only when it is named here.</description>
+				switches devices is used only when it is named here, for example item, which sends commands to the control Items
+				of
+				your devices.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="ackHandling" type="text" groupName="commands">
