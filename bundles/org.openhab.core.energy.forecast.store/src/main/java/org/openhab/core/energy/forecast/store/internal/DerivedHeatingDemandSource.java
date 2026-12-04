@@ -38,6 +38,8 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -96,7 +98,7 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
 
     private final Logger logger = LoggerFactory.getLogger(DerivedHeatingDemandSource.class);
 
-    private final ForecastRegistry registry;
+    private volatile @Nullable ForecastRegistry registry;
     private final EventPublisher eventPublisher;
 
     private volatile HeatingDemandParameters parameters = HeatingDemandParameters.unconfigured();
@@ -106,16 +108,34 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
     /**
      * Creates the component.
      *
-     * @param registry the plane the temperature and solar series are read from
      * @param eventPublisher the bus the derived series is published on, where a site asked for that
      * @param properties the component properties
      */
     @Activate
-    public DerivedHeatingDemandSource(final @Reference ForecastRegistry registry,
-            final @Reference EventPublisher eventPublisher, Map<String, Object> properties) {
-        this.registry = registry;
+    public DerivedHeatingDemandSource(final @Reference EventPublisher eventPublisher, Map<String, Object> properties) {
         this.eventPublisher = eventPublisher;
         modified(properties);
+    }
+
+    /**
+     * Binds the plane the temperature and solar series are read from. Optional and dynamic because the plane itself
+     * binds every source, this one included: a mandatory reference back to it is a circular reference.
+     *
+     * @param registry the forecast plane
+     */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    public void setForecastRegistry(ForecastRegistry registry) {
+        this.registry = registry;
+        refresh();
+    }
+
+    /**
+     * Unbinds the plane.
+     *
+     * @param registry the forecast plane
+     */
+    public void unsetForecastRegistry(ForecastRegistry registry) {
+        this.registry = null;
     }
 
     /**
@@ -176,13 +196,15 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
     }
 
     private DerivedDemand derive() {
-        Optional<ForecastSeries> temperature = registry.getSeries(ForecastRole.TEMPERATURE);
-        if (temperature.isEmpty()) {
+        ForecastRegistry plane = registry;
+        Optional<ForecastSeries> temperature = plane == null ? Optional.empty()
+                : plane.getSeries(ForecastRole.TEMPERATURE);
+        if (plane == null || temperature.isEmpty()) {
             conditions = Set.of(ForecastPlaneCondition.SOURCE_UNAVAILABLE);
             return DerivedDemand.none(conditions);
         }
         @Nullable
-        ForecastSeries solar = registry.getSeries(ForecastRole.SOLAR_PRODUCTION).orElse(null);
+        ForecastSeries solar = plane.getSeries(ForecastRole.SOLAR_PRODUCTION).orElse(null);
         DerivedDemand derived = HeatingDemandDerivation.derive(temperature.get(), solar, parameters, SOURCE_ID);
         conditions = derived.conditions();
         return derived;

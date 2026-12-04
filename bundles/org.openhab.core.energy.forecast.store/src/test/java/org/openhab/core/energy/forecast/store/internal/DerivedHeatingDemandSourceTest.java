@@ -56,7 +56,21 @@ public class DerivedHeatingDemandSourceTest {
             Clock.fixed(DAY.plus(Duration.ofHours(6)), ZoneOffset.UTC), Map.of());
 
     private DerivedHeatingDemandSource source(Map<String, Object> configuration) {
-        return new DerivedHeatingDemandSource(registry, published, configuration);
+        DerivedHeatingDemandSource source = new DerivedHeatingDemandSource(published, configuration);
+        source.setForecastRegistry(registry);
+        return source;
+    }
+
+    /**
+     * The plane binds every source and this one binds the plane, so the reference back must not be mandatory: until
+     * the plane is bound the source answers nothing instead of failing.
+     */
+    @Test
+    public void aSourceWithoutAPlaneAnswersNothing() {
+        DerivedHeatingDemandSource unbound = new DerivedHeatingDemandSource(published, Map.of());
+
+        assertThat(unbound.getSeries().isPresent(), is(false));
+        assertThat(unbound.getConditions(), hasItem(ForecastPlaneCondition.SOURCE_UNAVAILABLE));
     }
 
     private void declareWeather() {
