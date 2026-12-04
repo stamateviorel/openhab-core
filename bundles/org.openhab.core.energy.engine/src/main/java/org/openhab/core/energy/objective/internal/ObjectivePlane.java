@@ -75,7 +75,7 @@ import org.slf4j.LoggerFactory;
 @Component(service = { ObjectiveRegistry.class,
         ObjectivePlane.class }, configurationPid = ObjectivePlaneConfiguration.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
                 + "=org.openhab.core.energy.objective")
-@ConfigurableService(category = "system", label = "Energy Management Objective", description_uri = ObjectivePlaneConfiguration.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Optimization Goal", description_uri = ObjectivePlaneConfiguration.CONFIG_URI)
 public class ObjectivePlane implements ObjectiveRegistry {
 
     private final Logger logger = LoggerFactory.getLogger(ObjectivePlane.class);

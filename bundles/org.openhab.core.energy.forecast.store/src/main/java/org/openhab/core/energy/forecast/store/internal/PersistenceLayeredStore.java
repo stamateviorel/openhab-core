@@ -108,7 +108,7 @@ import org.slf4j.LoggerFactory;
 @Component(immediate = true, service = { LayeredPredictionStore.class,
         PersistenceLayeredStore.class }, configurationPid = PersistenceLayeredStore.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
                 + "=" + PersistenceLayeredStore.CONFIGURATION_PID)
-@ConfigurableService(category = "system", label = "Energy Management Forecast Storage", description_uri = PersistenceLayeredStore.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Forecast Storage", description_uri = PersistenceLayeredStore.CONFIG_URI)
 public class PersistenceLayeredStore implements LayeredPredictionStore {
 
     /**

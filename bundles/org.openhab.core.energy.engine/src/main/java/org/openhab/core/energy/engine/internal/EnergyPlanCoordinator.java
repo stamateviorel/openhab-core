@@ -108,7 +108,7 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 @Component(immediate = true, service = EnergyPlanCoordinator.class, configurationPid = EnergyPlanCoordinator.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
         + "=" + EnergyPlanCoordinator.CONFIGURATION_PID)
-@ConfigurableService(category = "system", label = "Energy Management Plan", description_uri = EnergyPlanCoordinator.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Planning", description_uri = EnergyPlanCoordinator.CONFIG_URI)
 public class EnergyPlanCoordinator {
 
     /**

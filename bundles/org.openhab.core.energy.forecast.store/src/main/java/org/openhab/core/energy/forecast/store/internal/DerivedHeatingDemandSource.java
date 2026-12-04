@@ -69,7 +69,7 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 @Component(immediate = true, service = ForecastSeriesSource.class, configurationPid = DerivedHeatingDemandSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
         + "=" + DerivedHeatingDemandSource.CONFIGURATION_PID)
-@ConfigurableService(category = "system", label = "Energy Management Derived Demand", description_uri = DerivedHeatingDemandSource.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Heating Demand", description_uri = DerivedHeatingDemandSource.CONFIG_URI)
 public class DerivedHeatingDemandSource implements ForecastSeriesSource {
 
     /**

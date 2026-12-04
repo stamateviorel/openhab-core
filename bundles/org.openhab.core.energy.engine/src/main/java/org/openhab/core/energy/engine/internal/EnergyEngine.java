@@ -102,7 +102,7 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 @Component(immediate = true, service = EnergyAlgorithmRegistry.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
         + "=org.openhab.core.energy")
-@ConfigurableService(category = "system", label = "Energy Management", description_uri = EnergyEngine.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Management", description_uri = EnergyEngine.CONFIG_URI)
 public class EnergyEngine implements EnergyAlgorithmRegistry {
 
     /**

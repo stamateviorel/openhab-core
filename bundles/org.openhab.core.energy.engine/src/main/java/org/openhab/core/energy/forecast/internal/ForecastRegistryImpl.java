@@ -72,7 +72,7 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 @Component(immediate = true, service = ForecastRegistry.class, configurationPid = ForecastRegistryImpl.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
         + "=" + ForecastRegistryImpl.CONFIGURATION_PID)
-@ConfigurableService(category = "system", label = "Energy Management Forecasts", description_uri = ForecastRegistryImpl.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Forecasts", description_uri = ForecastRegistryImpl.CONFIG_URI)
 public class ForecastRegistryImpl implements ForecastRegistry {
 
     /**

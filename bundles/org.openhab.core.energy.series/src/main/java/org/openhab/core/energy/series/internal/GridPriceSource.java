@@ -103,7 +103,7 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 @Component(immediate = true, service = EnergyPriceSource.class, configurationPid = GridPriceSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = {
         Constants.SERVICE_PID + "=org.openhab.core.energy.gridprice", Constants.SERVICE_RANKING + ":Integer=-2" })
-@ConfigurableService(category = "system", label = "Energy Management Grid Price", description_uri = GridPriceSource.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Price Source", description_uri = GridPriceSource.CONFIG_URI)
 public class GridPriceSource implements EnergyPriceSource {
 
     /**

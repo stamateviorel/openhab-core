@@ -81,7 +81,7 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 @Component(immediate = true, service = EnergyPriceRegistry.class, configurationPid = EnergyPriceRegistryImpl.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
         + "=org.openhab.core.energy.price")
-@ConfigurableService(category = "system", label = "Energy Management Prices", description_uri = EnergyPriceRegistryImpl.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Prices", description_uri = EnergyPriceRegistryImpl.CONFIG_URI)
 public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
 
     /**

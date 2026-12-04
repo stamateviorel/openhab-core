@@ -49,7 +49,7 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 @Component(immediate = true, service = EnergyParticipantRegistry.class, configurationPid = EnergyParticipantRegistryImpl.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
         + "=org.openhab.core.energy.declaration")
-@ConfigurableService(category = "system", label = "Energy Management Declarations", description_uri = EnergyParticipantRegistryImpl.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Declarations", description_uri = EnergyParticipantRegistryImpl.CONFIG_URI)
 public class EnergyParticipantRegistryImpl extends
         AbstractRegistry<ParticipantDeclaration, String, EnergyParticipantSource> implements EnergyParticipantRegistry {
 

@@ -81,7 +81,7 @@ import org.slf4j.LoggerFactory;
 @Component(service = { CurrentLevelFunction.class,
         PlannedLevelPublisher.class }, configurationPid = EnergyLevelPlane.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
                 + "=org.openhab.core.energy.level")
-@ConfigurableService(category = "system", label = "Energy Management Levels", description_uri = EnergyLevelPlane.CONFIG_URI)
+@ConfigurableService(category = "energy", label = "Energy Levels", description_uri = EnergyLevelPlane.CONFIG_URI)
 public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPublisher {
 
     /**

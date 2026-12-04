@@ -8,23 +8,16 @@
 	<config-description uri="system:energy-plan">
 		<parameter name="refreshInterval" type="integer" unit="s" min="1">
 			<label>Plan Refresh Interval</label>
-			<description>How often to re-derive the level plan from the current prices, forecasts and objective. There is
-				no
-				default. Left empty, the plan is re-derived only when the configuration changes, which means new
-				day-ahead prices
-				published by an already-installed source are not picked up until something else changes;
-				the system reports that this
-				is the case rather than leaving it to be discovered.</description>
+			<description>How often in seconds to work out the energy level plan again from the current prices, forecasts and
+				goal. There is no default. Left empty, the plan is re-derived only when the configuration changes, so new day-ahead
+				prices from an already installed source are not picked up until something else changes. The system reports this when
+				it applies.</description>
 		</parameter>
 		<parameter name="surplusForecast" type="boolean">
-			<label>Assemble A Surplus Forecast</label>
-			<description>Whether to build a forecast of future surplus for the objectives that rank on one, by netting the
-				solar
-				production forecast against the heating demand forecast. Off by default because no requirement
-				defines this quantity:
-				with no demand forecast installed the result describes production rather than
-				surplus, and the system says so rather
-				than presenting an upper bound as a surplus.</description>
+			<label>Forecast Solar Surplus</label>
+			<description>Build a forecast of future solar surplus for the goals that rank on one, by subtracting the heating
+				demand forecast from the solar production forecast. Off by default. Without a heating demand forecast installed, the
+				result describes solar production rather than surplus, and the system says so.</description>
 			<default>false</default>
 			<advanced>true</advanced>
 		</parameter>

@@ -98,7 +98,7 @@ public class PlanConfigDescriptionTest {
                 .requireNonNull(declaredParameters().get(EnergyPlanCoordinator.CONFIG_SURPLUS_FORECAST));
 
         assertThat(text(surplus, "default"), is("false"));
-        assertThat(text(surplus, "description"), containsString("no requirement defines this quantity"));
+        assertThat(text(surplus, "description"), containsString("describes solar production rather than surplus"));
     }
 
     /**
