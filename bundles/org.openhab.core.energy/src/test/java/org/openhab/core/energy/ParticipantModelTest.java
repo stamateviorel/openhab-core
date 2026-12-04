@@ -23,6 +23,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -229,8 +230,8 @@ public class ParticipantModelTest {
         EnergyConsumer withRating = EnergyConsumer.of("boiler", "Boiler_Switch", declared, 10);
         assertThat(withRating.powerFigure().orElseThrow().doubleValue(), closeTo(2200, 0.001));
         assertThat(withRating.ratingIsInferred(), is(false));
-        assertThat("the switching figure is untouched by the booking figure", declared.onThreshold().doubleValue(),
-                closeTo(1500, 0.001));
+        assertThat("the switching figure is untouched by the booking figure",
+                Objects.requireNonNull(declared.onThreshold()).doubleValue(), closeTo(1500, 0.001));
     }
 
     /**
@@ -274,8 +275,8 @@ public class ParticipantModelTest {
                 "Battery_Setpoint", -3000, 3000, "Battery_SoC");
         assertThat(battery.isControllable(), is(true));
         assertThat(battery.hasStateOfCharge(), is(true));
-        assertThat("a positive setpoint is the charging end of the clamp", battery.maxPower().doubleValue(),
-                closeTo(3000, 0.001));
+        assertThat("a positive setpoint is the charging end of the clamp",
+                Objects.requireNonNull(battery.maxPower()).doubleValue(), closeTo(3000, 0.001));
         assertThat(EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID).isControllable(), is(false));
         assertThrows(IllegalArgumentException.class,
                 () -> EnergyProvider.controllable("b", "I", ProviderRole.BATTERY, "C", 3000, -3000, null));

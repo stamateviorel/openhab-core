@@ -97,8 +97,11 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
     @Override
     public boolean declare(String contributorId, EnergyParticipant participant) {
         String contributor = requireContributorId(contributorId);
-        statementsByParticipantId.computeIfAbsent(participant.id(), id -> new ConcurrentSkipListMap<>())
-                .put(contributor, participant);
+        NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.computeIfAbsent(participant.id(),
+                id -> new ConcurrentSkipListMap<>());
+        if (statements != null) {
+            statements.put(contributor, participant);
+        }
         logger.debug("Contributor '{}' declares energy participant '{}'", contributor, participant.id());
         return publishEffective(participant.id()).filter(contributor::equals).isPresent();
     }
