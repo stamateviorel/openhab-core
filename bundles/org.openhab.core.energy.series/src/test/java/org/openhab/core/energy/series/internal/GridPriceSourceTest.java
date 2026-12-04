@@ -71,7 +71,6 @@ public class GridPriceSourceTest {
     /**
      * A persisted entry.
      */
-    @NonNullByDefault
     private record Entry(String name, Instant instant, State state) implements HistoricItem {
 
         @Override
@@ -93,7 +92,6 @@ public class GridPriceSourceTest {
     /**
      * A queryable persistence service holding exactly what a test put in it.
      */
-    @NonNullByDefault
     private static final class FakeStore implements QueryablePersistenceService {
 
         private final List<HistoricItem> entries = new ArrayList<>();
@@ -129,7 +127,8 @@ public class GridPriceSourceTest {
         public Iterable<HistoricItem> query(FilterCriteria filter) {
             List<HistoricItem> found = new ArrayList<>();
             for (HistoricItem entry : entries) {
-                boolean matchesItem = filter.getItemName() == null || filter.getItemName().equals(entry.getName());
+                String filtered = filter.getItemName();
+                boolean matchesItem = filtered == null || filtered.equals(entry.getName());
                 ZonedDateTime begin = filter.getBeginDate();
                 ZonedDateTime end = filter.getEndDate();
                 boolean afterBegin = begin == null || !entry.getInstant().isBefore(begin.toInstant());
@@ -146,7 +145,6 @@ public class GridPriceSourceTest {
     /**
      * A registry holding one service.
      */
-    @NonNullByDefault
     private record SingleService(@Nullable PersistenceService service) implements PersistenceServiceRegistry {
 
         @Override
@@ -177,7 +175,6 @@ public class GridPriceSourceTest {
      * A persistence service that cannot be queried at all, which several of the ones a site may have installed
      * cannot.
      */
-    @NonNullByDefault
     private record WriteOnlyStore() implements PersistenceService {
 
         @Override

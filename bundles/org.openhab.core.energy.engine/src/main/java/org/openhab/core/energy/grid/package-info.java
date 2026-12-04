@@ -38,5 +38,4 @@
  *
  * @author Stamate Viorel - Initial contribution
  */
-@org.eclipse.jdt.annotation.NonNullByDefault
 package org.openhab.core.energy.grid;
