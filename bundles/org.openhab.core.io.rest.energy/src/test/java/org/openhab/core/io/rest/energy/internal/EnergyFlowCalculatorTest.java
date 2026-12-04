@@ -54,11 +54,13 @@ public class EnergyFlowCalculatorTest {
 
     private static EnergyProvider provider(String id, ProviderRole role, boolean invert) {
         return new EnergyProvider(id, id, role, null, null, null, null, EnergyProvider.DEFAULT_PRIORITY, invert,
-                Map.of(), null, null, null, null);
+                Map.of(), null, null, null, null, null, null);
     }
 
     private static EnergyFlowsDTO compute(Map<String, State> states, EnergyParticipant... participants) {
-        return new EnergyFlowCalculator(states::get, name -> name.toUpperCase()).compute(List.of(participants), NOW);
+        return new EnergyFlowCalculator(states::get,
+                participant -> new ParticipantLabel(participant.itemName().toUpperCase(), null))
+                .compute(List.of(participants), NOW);
     }
 
     @Test
@@ -164,7 +166,8 @@ public class EnergyFlowCalculatorTest {
                 .withMeasurement("heater_power");
         Map<String, @Nullable State> states = Map.of("car_power", kw(7.4), "heater_power", UnDefType.UNDEF);
 
-        EnergyFlowsDTO flows = new EnergyFlowCalculator(states::get, name -> name.toUpperCase())
+        EnergyFlowsDTO flows = new EnergyFlowCalculator(states::get,
+                participant -> new ParticipantLabel(participant.itemName().toUpperCase(), null))
                 .compute(List.of(metered), NOW);
         assertThat(flows.participants.get(0).watts, is(7400.0));
         assertThat(flows.participants.get(0).itemName, is("car_power"));
@@ -174,7 +177,9 @@ public class EnergyFlowCalculatorTest {
         assertThat(flows.participants.get(0).stale, is(false));
         assertThat(flows.participants.get(0).itemName, is(nullValue()));
 
-        flows = new EnergyFlowCalculator(states::get, name -> name.toUpperCase()).compute(List.of(dead), NOW);
+        flows = new EnergyFlowCalculator(states::get,
+                participant -> new ParticipantLabel(participant.itemName().toUpperCase(), null))
+                .compute(List.of(dead), NOW);
         assertThat(flows.participants.get(0).stale, is(true));
     }
 

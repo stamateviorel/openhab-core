@@ -91,4 +91,17 @@ public class PersistencePowerHistoryTest {
 
         assertThat(new PersistencePowerHistory(service, ZONE).read("Grid", FROM, TO), hasSize(1));
     }
+
+    @Test
+    public void energyCountersAreInKilowattHoursAndAPlainNumberIsTaken_asIs() {
+        HistoricItem before = historic("2026-12-04T09:30:00Z", new QuantityType<>(12_500, Units.WATT_HOUR));
+        HistoricItem plain = historic("2026-12-04T10:00:00Z", new DecimalType(14));
+        HistoricItem power = historic("2026-12-04T10:10:00Z", new QuantityType<>(2, Units.WATT));
+        answer(List.of(before), List.of(plain, power));
+
+        List<EnergySample> samples = new PersistencePowerHistory(service, ZONE).readEnergy("Total", FROM, TO);
+
+        assertThat(samples, contains(new EnergySample(Instant.parse("2026-12-04T09:30:00Z"), 12.5),
+                new EnergySample(FROM, 14.0), new EnergySample(Instant.parse("2026-12-04T10:10:00Z"), null)));
+    }
 }

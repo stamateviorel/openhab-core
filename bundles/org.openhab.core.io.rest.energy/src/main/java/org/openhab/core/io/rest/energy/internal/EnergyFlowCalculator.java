@@ -17,7 +17,6 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.function.UnaryOperator;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -40,13 +39,14 @@ import org.openhab.core.types.State;
 class EnergyFlowCalculator {
 
     private final Function<String, @Nullable State> stateOf;
-    private final UnaryOperator<String> labelOf;
+    private final Function<EnergyParticipant, ParticipantLabel> labelOf;
 
     /**
      * @param stateOf returns the state of the named Item, or {@code null} if there is no such Item
-     * @param labelOf returns the label of the named Item, or the name itself if there is none
+     * @param labelOf returns the label of a participant
      */
-    EnergyFlowCalculator(Function<String, @Nullable State> stateOf, UnaryOperator<String> labelOf) {
+    EnergyFlowCalculator(Function<String, @Nullable State> stateOf,
+            Function<EnergyParticipant, ParticipantLabel> labelOf) {
         this.stateOf = stateOf;
         this.labelOf = labelOf;
     }
@@ -98,7 +98,9 @@ class EnergyFlowCalculator {
         flow.type = EnergyParticipantMapper.PROVIDER;
         flow.role = provider.role().names().get(0);
         flow.itemName = provider.itemName();
-        flow.label = labelOf.apply(provider.itemName());
+        ParticipantLabel label = labelOf.apply(provider);
+        flow.label = label.label();
+        flow.equipmentName = label.equipmentName();
         String socItemName = provider.socItemName();
         if (socItemName != null) {
             flow.soc = toPercent(stateOf.apply(socItemName));
@@ -116,7 +118,9 @@ class EnergyFlowCalculator {
         ParticipantFlowDTO flow = new ParticipantFlowDTO();
         flow.id = consumer.id();
         flow.type = EnergyParticipantMapper.CONSUMER;
-        flow.label = labelOf.apply(consumer.itemName());
+        ParticipantLabel label = labelOf.apply(consumer);
+        flow.label = label.label();
+        flow.equipmentName = label.equipmentName();
         String measureItemName = consumer.measureItemName();
         if (measureItemName != null) {
             flow.itemName = measureItemName;
@@ -136,6 +140,21 @@ class EnergyFlowCalculator {
             percent = decimal.doubleValue();
         }
         return percent == null || !(percent >= 0 && percent <= 100) ? null : percent;
+    }
+
+    /**
+     * Returns the state as kilowatt-hours, or {@code null} if it is {@code UNDEF}, {@code NULL}, missing or not an
+     * energy. A plain number counts as kilowatt-hours.
+     */
+    static @Nullable Double toKilowattHours(@Nullable State state) {
+        Double kilowattHours = null;
+        if (state instanceof QuantityType<?> quantity) {
+            QuantityType<?> converted = quantity.toUnit(Units.KILOWATT_HOUR);
+            kilowattHours = converted == null ? null : converted.doubleValue();
+        } else if (state instanceof DecimalType decimal) {
+            kilowattHours = decimal.doubleValue();
+        }
+        return kilowattHours == null || !Double.isFinite(kilowattHours) ? null : kilowattHours;
     }
 
     /** Returns the state as watts, or {@code null} if it is {@code UNDEF}, {@code NULL}, missing or not a power. */

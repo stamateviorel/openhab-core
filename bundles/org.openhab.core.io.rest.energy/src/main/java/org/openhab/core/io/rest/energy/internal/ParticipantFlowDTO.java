@@ -22,8 +22,11 @@ public class ParticipantFlowDTO {
     /** The participant id. */
     public String id = "";
 
-    /** The label of the participant's Item, or the Item name when it has none. */
+    /** The label of the participant's Equipment, else of its Item, else the Item name. */
     public String label = "";
+
+    /** The name of the semantic Equipment the participant's Item belongs to, where it belongs to one. */
+    public String equipmentName;
 
     /** {@code provider} or {@code consumer}. */
     public String type = "";

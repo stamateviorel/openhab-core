@@ -21,7 +21,7 @@ import org.openhab.core.energy.events.EnergyDecisionDTO;
  */
 public class DecisionDTO extends EnergyDecisionDTO {
 
-    /** The label of the participant's Item, or the participant id when it is gone. */
+    /** The label of the participant's Equipment, else of its Item, else the participant id when it is gone. */
     public String participantLabel = "";
 
     DecisionDTO(EnergyDecisionDTO source, String participantLabel) {

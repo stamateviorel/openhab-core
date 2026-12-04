@@ -32,12 +32,13 @@ final class EnergyParticipantMapper {
     private EnergyParticipantMapper() {
     }
 
-    static EnergyParticipantDTO map(ParticipantDeclaration declaration, String label) {
+    static EnergyParticipantDTO map(ParticipantDeclaration declaration, ParticipantLabel label) {
         EnergyParticipant participant = declaration.participant();
         EnergyParticipantDTO dto = new EnergyParticipantDTO();
         dto.id = participant.id();
         dto.itemName = participant.itemName();
-        dto.label = label;
+        dto.label = label.label();
+        dto.equipmentName = label.equipmentName();
         dto.priority = participant.priority();
         dto.origin = declaration.origin().name();
         dto.sourceId = declaration.sourceId();
@@ -47,6 +48,8 @@ final class EnergyParticipantMapper {
             dto.invert = provider.invert();
             dto.controlItemName = provider.controlItemName();
             dto.socItemName = provider.socItemName();
+            dto.meterItemName = provider.meterItemName();
+            dto.returnMeterItemName = provider.returnMeterItemName();
             dto.phases.addAll(provider.phaseItemNames().keySet());
         } else if (participant instanceof EnergyConsumer consumer) {
             dto.type = CONSUMER;
@@ -54,6 +57,7 @@ final class EnergyParticipantMapper {
             dto.handsOff = consumer.handsOff();
             dto.controlItemName = consumer.itemName();
             dto.measureItemName = consumer.measureItemName();
+            dto.meterItemName = consumer.meterItemName();
             dto.phases.addAll(consumer.phases().stream().sorted().toList());
         }
         return dto;

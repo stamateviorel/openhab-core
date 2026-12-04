@@ -22,9 +22,12 @@ public class EnergyHistoryConsumerDTO {
     /** The participant id, the key of the consumer figures. */
     public String id = "";
 
-    /** The label of the measurement Item, or its name when it has none. */
+    /** The label of the consumer's Equipment, else of its Item, else the Item name. */
     public String label = "";
 
-    /** The measurement Item the figures are computed from. */
+    /** The name of the semantic Equipment the participant's Item belongs to, where it belongs to one. */
+    public String equipmentName;
+
+    /** The meter or measurement Item the figures are computed from. */
     public String itemName = "";
 }

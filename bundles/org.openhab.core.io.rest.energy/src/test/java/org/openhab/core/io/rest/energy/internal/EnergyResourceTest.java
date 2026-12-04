@@ -44,6 +44,7 @@ import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.i18n.TimeZoneProvider;
+import org.openhab.core.items.GroupItem;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.types.DecimalType;
@@ -95,6 +96,30 @@ public class EnergyResourceTest {
         when(item.getState()).thenReturn(state);
         when(item.getLabel()).thenReturn(label);
         when(itemRegistry.get(name)).thenReturn(item);
+    }
+
+    @Test
+    public void participantsAndFlowsAreNamedByTheirEquipment() {
+        GroupItem charger = new GroupItem("EV_Charger");
+        charger.setLabel("EV charger");
+        charger.addTag("Equipment");
+        when(itemRegistry.get("EV_Charger")).thenReturn(charger);
+        Item current = mock(Item.class);
+        when(current.getLabel()).thenReturn("EV charge current");
+        when(current.getGroupNames()).thenReturn(List.of("EV_Charger"));
+        when(itemRegistry.get("Ev_Current")).thenReturn(current);
+        EnergyConsumer car = EnergyConsumer.of("ev", "Ev_Current", SimpleProfile.plain(), 5);
+        when(registry.getParticipants()).thenReturn(List.of(car));
+        declare(car, DeclarationOrigin.EXPLICIT, EnergyDeclarations.METADATA_SOURCE_ID);
+
+        EnergyParticipantDTO participant = ((EnergyParticipantsDTO) resource.getParticipants().getEntity()).participants
+                .get(0);
+        ParticipantFlowDTO flow = ((EnergyFlowsDTO) resource.getFlows().getEntity()).participants.get(0);
+
+        assertThat(participant.label, is("EV charger"));
+        assertThat(participant.equipmentName, is("EV_Charger"));
+        assertThat(flow.label, is("EV charger"));
+        assertThat(flow.equipmentName, is("EV_Charger"));
     }
 
     @Test
@@ -234,7 +259,7 @@ public class EnergyResourceTest {
     @Test
     public void flowsReadTheItemStates() {
         EnergyProvider grid = new EnergyProvider("grid", "Grid_Power", ProviderRole.GRID, null, null, null, null,
-                EnergyProvider.DEFAULT_PRIORITY, true, Map.of(), null, null, null, null);
+                EnergyProvider.DEFAULT_PRIORITY, true, Map.of(), null, null, null, null, null, null);
         EnergyProvider pv = EnergyProvider.of("pv", "Pv_Power", ProviderRole.PV);
         when(registry.getParticipants()).thenReturn(List.of(grid, pv));
         item("Grid_Power", QuantityType.valueOf("2 kW"));

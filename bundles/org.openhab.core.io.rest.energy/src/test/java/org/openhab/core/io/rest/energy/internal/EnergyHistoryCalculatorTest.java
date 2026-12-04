@@ -55,10 +55,10 @@ public class EnergyHistoryCalculatorTest {
 
     private static final ZoneId BRUSSELS = ZoneId.of("Europe/Brussels");
     private static final Instant NOW = Instant.parse("2030-01-01T00:00:00Z");
-    private static final Duration LONG_HOLD = Duration.ofHours(48);
     private static final Instant NOON = Instant.parse("2026-12-04T11:00:00Z");
 
     private final Map<String, List<PowerSample>> samples = new HashMap<>();
+    private final Map<String, List<EnergySample>> meters = new HashMap<>();
     private @Nullable EnergyPriceRegistry prices;
     private @Nullable ForecastRegistry forecasts;
 
@@ -68,14 +68,31 @@ public class EnergyHistoryCalculatorTest {
         samples.put(item, list);
     }
 
-    private EnergyHistoryCalculator calculator(Duration hold) {
-        return new EnergyHistoryCalculator(BRUSSELS, (item, from, to) -> samples.getOrDefault(item, List.of()),
-                item -> "L " + item, prices, forecasts, hold);
+    private void feedMeter(String item, String time, @Nullable Double kilowattHours) {
+        List<EnergySample> list = meters.getOrDefault(item, new ArrayList<>());
+        list.add(new EnergySample(Instant.parse(time), kilowattHours));
+        meters.put(item, list);
     }
 
-    private EnergyHistoryDTO compute(Duration hold, HistoryInterval interval, String from, String to,
+    private EnergyHistoryCalculator calculator() {
+        PowerHistory history = new PowerHistory() {
+            @Override
+            public List<PowerSample> read(String itemName, Instant from, Instant to) {
+                return samples.getOrDefault(itemName, List.of());
+            }
+
+            @Override
+            public List<EnergySample> readEnergy(String itemName, Instant from, Instant to) {
+                return meters.getOrDefault(itemName, List.of());
+            }
+        };
+        return new EnergyHistoryCalculator(BRUSSELS, history,
+                participant -> new ParticipantLabel("L " + participant.itemName(), null), prices, forecasts);
+    }
+
+    private EnergyHistoryDTO compute(HistoryInterval interval, String from, String to,
             EnergyParticipant... participants) {
-        return calculator(hold).compute(List.of(participants), Instant.parse(from), Instant.parse(to), interval, NOW);
+        return calculator().compute(List.of(participants), Instant.parse(from), Instant.parse(to), interval, NOW);
     }
 
     private static EnergyProvider grid() {
@@ -95,8 +112,7 @@ public class EnergyHistoryCalculatorTest {
         feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
         feed("Grid", "2026-12-04T10:30:00Z", -3000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
 
         assertThat(dto.buckets, hasSize(1));
         assertThat(dto.buckets.get(0).gridImport, is(2.0));
@@ -110,30 +126,40 @@ public class EnergyHistoryCalculatorTest {
         feed("Pv", "2026-12-04T09:50:00Z", 6000.0);
         feed("Pv", "2026-12-04T10:30:00Z", 0.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                pv());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv());
 
         assertThat(dto.totals.solar, is(3.0));
     }
 
     @Test
-    public void aValueIsNotHeldBeyondTheCap() {
-        feed("Grid", "2026-12-04T10:00:00Z", 1000.0);
-        feed("Grid", "2026-12-04T10:40:00Z", 1000.0);
+    public void aValueHoldsForAsLongAsItDoesNotChange() {
+        feed("Pv", "2026-12-03T20:00:00Z", 0.0);
+        feed("Pv", "2026-12-04T07:00:00Z", 6000.0);
 
-        EnergyHistoryDTO dto = compute(Duration.ofMinutes(15), HistoryInterval.HOUR, "2026-12-04T10:00:00Z",
-                "2026-12-04T11:00:00Z", grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T00:00:00Z", "2026-12-04T08:00:00Z", pv());
 
-        assertThat(dto.totals.gridExport, is(0.25 + 0.25));
-        assertThat(dto.warnings, hasSize(1));
-        assertThat(dto.warnings.get(0),
-                allOf(org.hamcrest.Matchers.startsWith("Grid:"), containsString("2026-12-04T10:15:00Z")));
+        assertThat(dto.buckets, hasSize(8));
+        assertThat(dto.buckets.get(0).solar, is(0.0));
+        assertThat(dto.buckets.get(6).solar, is(0.0));
+        assertThat(dto.buckets.get(7).solar, is(6.0));
+        assertThat(dto.warnings, is(empty()));
+    }
+
+    @Test
+    public void onlyTheTimeBeforeTheFirstValueIsUnknown() {
+        feed("Pv", "2026-12-04T10:30:00Z", 2000.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv());
+
+        assertThat(dto.totals.solar, is(1.0));
+        assertThat(dto.warnings, org.hamcrest.Matchers
+                .contains("Pv: 1 span(s) without a known value, the first from 2026-12-04T10:00:00Z"));
     }
 
     @Test
     public void anItemWithoutValuesHasNoFigureAndAWarning() {
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid(), pv());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                pv());
 
         assertThat(dto.buckets.get(0).gridImport, is(nullValue()));
         assertThat(dto.buckets.get(0).home, is(nullValue()));
@@ -148,8 +174,7 @@ public class EnergyHistoryCalculatorTest {
         feed("Pv", "2026-12-04T10:20:00Z", null);
         feed("Pv", "2026-12-04T10:40:00Z", 1000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                pv());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv());
 
         assertThat(dto.totals.solar, is(closeTo(1.0 / 3 + 1.0 / 3, 0.0001)));
         assertThat(dto.warnings, hasSize(1));
@@ -159,8 +184,7 @@ public class EnergyHistoryCalculatorTest {
     public void undeclaredSourcesHaveNoFigure() {
         feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
 
         EnergyHistoryBucketDTO bucket = dto.buckets.get(0);
         assertThat(bucket.solar, is(nullValue()));
@@ -177,8 +201,8 @@ public class EnergyHistoryCalculatorTest {
         feed("Bat", "2026-12-04T10:00:00Z", -500.0);
         feed("Bat", "2026-12-04T10:30:00Z", 1500.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid(), battery());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                battery());
 
         EnergyHistoryBucketDTO bucket = dto.buckets.get(0);
         assertThat(bucket.gridExport, is(0.5));
@@ -191,7 +215,7 @@ public class EnergyHistoryCalculatorTest {
     public void anInvertedProviderCountsTheOtherWayRound() {
         feed("Grid", "2026-12-04T10:00:00Z", 1000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
                 grid().inverted());
 
         assertThat(dto.totals.gridImport, is(1.0));
@@ -207,8 +231,8 @@ public class EnergyHistoryCalculatorTest {
         feed("Grid", "2026-12-04T10:30:00Z", -1000.0);
         feed("Bat", "2026-12-04T10:30:00Z", -1000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid(), pv(), battery());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                pv(), battery());
 
         EnergyHistoryBucketDTO b = dto.buckets.get(0);
         assertThat(b.home, is(1.25 + 1.0));
@@ -217,17 +241,17 @@ public class EnergyHistoryCalculatorTest {
     }
 
     @Test
-    public void homeCountsOnlyTheTimeEverySourceHasData() {
-        feed("Pv", "2026-12-04T10:00:00Z", 1000.0);
+    public void homeIsUnknownWhereASourceHasNoValueYet() {
+        feed("Pv", "2026-12-04T11:30:00Z", 1000.0);
         feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
-        feed("Grid", "2026-12-04T10:30:00Z", -1000.0);
 
-        EnergyHistoryDTO dto = compute(Duration.ofMinutes(15), HistoryInterval.HOUR, "2026-12-04T10:00:00Z",
-                "2026-12-04T11:00:00Z", grid(), pv());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", grid(),
+                pv());
 
-        assertThat(dto.buckets.get(0).solar, is(0.25));
-        assertThat(dto.buckets.get(0).gridImport, is(0.5));
-        assertThat(dto.buckets.get(0).home, is(0.5));
+        assertThat(dto.buckets.get(0).gridImport, is(1.0));
+        assertThat(dto.buckets.get(0).solar, is(nullValue()));
+        assertThat(dto.buckets.get(0).home, is(nullValue()));
+        assertThat(dto.buckets.get(1).home, is(1.5));
     }
 
     @Test
@@ -237,8 +261,8 @@ public class EnergyHistoryCalculatorTest {
         feed("Grid", "2026-12-04T10:00:00Z", 500.0);
         feed("Grid2", "2026-12-04T10:00:00Z", -2000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                pv(), EnergyProvider.of("pv2", "Pv2", ProviderRole.PV), grid(),
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv(),
+                EnergyProvider.of("pv2", "Pv2", ProviderRole.PV), grid(),
                 EnergyProvider.of("grid2", "Grid2", ProviderRole.GRID));
 
         assertThat(dto.totals.solar, is(3.0));
@@ -250,10 +274,8 @@ public class EnergyHistoryCalculatorTest {
     public void theDayOfTheClockChangeToSummerTimeHas23Hours() {
         feed("Grid", "2026-03-28T23:00:00Z", -1000.0);
 
-        EnergyHistoryDTO days = compute(LONG_HOLD, HistoryInterval.DAY, "2026-03-28T23:00:00Z", "2026-03-29T22:00:00Z",
-                grid());
-        EnergyHistoryDTO hours = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-03-28T23:00:00Z",
-                "2026-03-29T22:00:00Z", grid());
+        EnergyHistoryDTO days = compute(HistoryInterval.DAY, "2026-03-28T23:00:00Z", "2026-03-29T22:00:00Z", grid());
+        EnergyHistoryDTO hours = compute(HistoryInterval.HOUR, "2026-03-28T23:00:00Z", "2026-03-29T22:00:00Z", grid());
 
         assertThat(days.buckets, hasSize(1));
         assertThat(days.buckets.get(0).start, is("2026-03-29T00:00:00+01:00"));
@@ -266,10 +288,8 @@ public class EnergyHistoryCalculatorTest {
     public void theDayOfTheClockChangeToWinterTimeHas25Hours() {
         feed("Grid", "2026-10-24T22:00:00Z", -1000.0);
 
-        EnergyHistoryDTO days = compute(LONG_HOLD, HistoryInterval.DAY, "2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z",
-                grid());
-        EnergyHistoryDTO hours = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-10-24T22:00:00Z",
-                "2026-10-25T23:00:00Z", grid());
+        EnergyHistoryDTO days = compute(HistoryInterval.DAY, "2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z", grid());
+        EnergyHistoryDTO hours = compute(HistoryInterval.HOUR, "2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z", grid());
 
         assertThat(days.buckets, hasSize(1));
         assertThat(days.buckets.get(0).gridImport, is(25.0));
@@ -282,8 +302,7 @@ public class EnergyHistoryCalculatorTest {
     public void monthsAreLocalCalendarMonthsAndTheFirstOneIsPartial() {
         feed("Grid", "2026-01-14T23:00:00Z", -1000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD.multipliedBy(60), HistoryInterval.MONTH, "2026-01-14T23:00:00Z",
-                "2026-03-10T00:00:00Z", grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.MONTH, "2026-01-14T23:00:00Z", "2026-03-10T00:00:00Z", grid());
 
         assertThat(dto.interval, is("month"));
         assertThat(dto.buckets, hasSize(3));
@@ -299,7 +318,7 @@ public class EnergyHistoryCalculatorTest {
     public void nothingAfterNowIsIntegrated() {
         feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
 
-        EnergyHistoryDTO dto = calculator(LONG_HOLD).compute(List.of(grid()), Instant.parse("2026-12-04T10:00:00Z"),
+        EnergyHistoryDTO dto = calculator().compute(List.of(grid()), Instant.parse("2026-12-04T10:00:00Z"),
                 Instant.parse("2026-12-04T12:00:00Z"), HistoryInterval.HOUR, Instant.parse("2026-12-04T10:30:00Z"));
 
         assertThat(dto.buckets, hasSize(2));
@@ -321,8 +340,7 @@ public class EnergyHistoryCalculatorTest {
                 EnergyPriceUnits.currency("EUR"), Units.KILOWATT_HOUR, BRUSSELS, PriceDirection.FEED_IN, 0.05, 0.10)));
         prices = registry;
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z",
-                grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", grid());
 
         assertThat(dto.buckets.get(0).cost, is(0.4));
         assertThat(dto.buckets.get(1).cost, is(0.4));
@@ -342,8 +360,7 @@ public class EnergyHistoryCalculatorTest {
         when(registry.feedInPrice()).thenReturn(Optional.empty());
         prices = registry;
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
 
         assertThat(dto.totals.cost, is(0.15));
         assertThat(dto.totals.compensation, is(nullValue()));
@@ -354,8 +371,7 @@ public class EnergyHistoryCalculatorTest {
     public void withoutPricesThereIsNoCost() {
         feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
 
         assertThat(dto.totals.cost, is(nullValue()));
         assertThat(dto.totals.compensation, is(nullValue()));
@@ -369,8 +385,8 @@ public class EnergyHistoryCalculatorTest {
         feed("Pv", "2026-12-04T10:30:00Z", 0.0);
         feed("Grid", "2026-12-04T10:30:00Z", -1000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid(), pv());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                pv());
 
         assertThat(dto.totals.home, is(1.5 + 0.5));
         assertThat(dto.totals.selfSufficiency, is(0.75));
@@ -381,8 +397,7 @@ public class EnergyHistoryCalculatorTest {
     public void withoutSolarThereIsNoSelfConsumptionAndNothingIsSelfSupplied() {
         feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
 
         assertThat(dto.totals.selfSufficiency, is(0.0));
         assertThat(dto.totals.selfConsumption, is(nullValue()));
@@ -393,8 +408,8 @@ public class EnergyHistoryCalculatorTest {
         feed("Pv", "2026-12-04T10:00:00Z", 3000.0);
         feed("Grid", "2026-12-04T10:00:00Z", 2000.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid(), pv());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                pv());
 
         assertThat(dto.totals.selfSufficiency, is(1.0));
         assertThat(dto.totals.selfConsumption, is(closeTo(1.0 / 3, 0.0001)));
@@ -405,8 +420,8 @@ public class EnergyHistoryCalculatorTest {
         feed("Pv", "2026-12-04T10:00:00Z", 0.0);
         feed("Grid", "2026-12-04T10:00:00Z", 0.0);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid(), pv());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                pv());
 
         assertThat(dto.totals.selfSufficiency, is(nullValue()));
         assertThat(dto.totals.selfConsumption, is(nullValue()));
@@ -419,15 +434,142 @@ public class EnergyHistoryCalculatorTest {
                 .withMeasurement("Car_Power");
         EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Switch", SimpleProfile.plain(), 5);
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                car, heater);
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", car,
+                heater);
 
         assertThat(dto.buckets.get(0).consumers, is(Map.of("car", 7.0)));
         assertThat(dto.totals.consumers, is(Map.of("car", 7.0)));
         assertThat(dto.consumers, hasSize(1));
         assertThat(dto.consumers.get(0).id, is("car"));
         assertThat(dto.consumers.get(0).itemName, is("Car_Power"));
-        assertThat(dto.consumers.get(0).label, is("L Car_Power"));
+        assertThat(dto.consumers.get(0).label, is("L Car_Switch"));
+        assertThat(dto.consumers.get(0).equipmentName, is(nullValue()));
+    }
+
+    @Test
+    public void aMeterGivesWhatTheCounterGainedInsteadOfTheIntegratedPower() {
+        feedMeter("GridIn", "2026-12-04T09:00:00Z", 100.0);
+        feedMeter("GridIn", "2026-12-04T10:30:00Z", 101.5);
+        feedMeter("GridIn", "2026-12-04T10:50:00Z", 102.0);
+        feedMeter("GridOut", "2026-12-04T08:00:00Z", 50.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+                EnergyProvider.of("grid", "Grid", ProviderRole.GRID).withMeters("GridIn", "GridOut"));
+
+        assertThat(dto.buckets.get(0).gridImport, is(2.0));
+        assertThat(dto.buckets.get(0).gridExport, is(0.0));
+        assertThat(dto.buckets.get(0).home, is(2.0));
+        assertThat(dto.warnings, is(empty()));
+    }
+
+    @Test
+    public void everyBucketGetsTheGainBetweenItsOwnEdges() {
+        feedMeter("PvTotal", "2026-12-04T09:00:00Z", 100.0);
+        feedMeter("PvTotal", "2026-12-04T10:30:00Z", 101.0);
+        feedMeter("PvTotal", "2026-12-04T11:30:00Z", 103.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z",
+                pv().withMeters("PvTotal", null));
+
+        assertThat(dto.buckets.get(0).solar, is(1.0));
+        assertThat(dto.buckets.get(1).solar, is(2.0));
+        assertThat(dto.totals.solar, is(3.0));
+    }
+
+    @Test
+    public void aCounterThatWasResetCountsOnlyWhatItGainedSince() {
+        feedMeter("PvTotal", "2026-12-04T09:00:00Z", 100.0);
+        feedMeter("PvTotal", "2026-12-04T10:20:00Z", 100.5);
+        feedMeter("PvTotal", "2026-12-04T10:40:00Z", 2.0);
+        feedMeter("PvTotal", "2026-12-04T10:50:00Z", 3.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+                pv().withMeters("PvTotal", null));
+
+        assertThat(dto.totals.solar, is(3.5));
+    }
+
+    @Test
+    public void aCounterWithoutAValueBeforeTheRangeCountsFromItsFirstReading() {
+        feedMeter("PvTotal", "2026-12-04T10:20:00Z", 5.0);
+        feedMeter("PvTotal", "2026-12-04T10:40:00Z", 6.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z",
+                pv().withMeters("PvTotal", null));
+
+        assertThat(dto.buckets.get(0).solar, is(1.0));
+        assertThat(dto.buckets.get(1).solar, is(0.0));
+        assertThat(dto.warnings, hasSize(1));
+        assertThat(dto.warnings.get(0),
+                org.hamcrest.Matchers.startsWith("PvTotal: no persisted value before the first reading"));
+    }
+
+    @Test
+    public void aCounterWithoutValuesHasNoFigureAndAWarning() {
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+                pv().withMeters("PvTotal", null));
+
+        assertThat(dto.buckets.get(0).solar, is(nullValue()));
+        assertThat(dto.warnings, org.hamcrest.Matchers.contains("PvTotal: no persisted values in the range"));
+    }
+
+    @Test
+    public void aMeteredQuantityAndAPowerQuantityMix() {
+        feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
+        feedMeter("PvTotal", "2026-12-04T09:00:00Z", 10.0);
+        feedMeter("PvTotal", "2026-12-04T10:30:00Z", 12.5);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                pv().withMeters("PvTotal", null));
+
+        assertThat(dto.buckets.get(0).gridImport, is(1.0));
+        assertThat(dto.buckets.get(0).solar, is(2.5));
+        assertThat(dto.buckets.get(0).home, is(3.5));
+        assertThat(dto.warnings, is(empty()));
+    }
+
+    @Test
+    public void aMeterAndAPowerItemOfTheSameRoleAddUp() {
+        feed("Pv", "2026-12-04T10:00:00Z", 1000.0);
+        feedMeter("Pv2Total", "2026-12-04T09:00:00Z", 10.0);
+        feedMeter("Pv2Total", "2026-12-04T10:30:00Z", 11.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv(),
+                EnergyProvider.of("pv2", "Pv2", ProviderRole.PV).withMeters("Pv2Total", null));
+
+        assertThat(dto.totals.solar, is(2.0));
+    }
+
+    @Test
+    public void aConsumerMeterGivesTheConsumerItsFigures() {
+        feedMeter("Dish_Total", "2026-12-04T09:00:00Z", 40.0);
+        feedMeter("Dish_Total", "2026-12-04T10:40:00Z", 41.2);
+        EnergyConsumer dishwasher = EnergyConsumer.of("dish", "Dish_Switch", SimpleProfile.plain(), 5)
+                .withMeter("Dish_Total");
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+                dishwasher);
+
+        assertThat(dto.totals.consumers, is(Map.of("dish", 1.2)));
+        assertThat(dto.consumers.get(0).itemName, is("Dish_Total"));
+    }
+
+    @Test
+    public void meteredImportIsPricedAtTheMeanPriceOfItsBucket() throws PriceCompositionException {
+        feedMeter("GridIn", "2026-12-04T09:00:00Z", 100.0);
+        feedMeter("GridIn", "2026-12-04T10:30:00Z", 102.0);
+        EnergyPriceRegistry registry = mock(EnergyPriceRegistry.class);
+        when(registry.effectiveConsumptionPrice()).thenReturn(EnergyPriceSeries.of(
+                Instant.parse("2026-12-04T10:00:00Z"), Duration.ofMinutes(30), EnergyPriceUnits.currency("EUR"),
+                Units.KILOWATT_HOUR, BRUSSELS, PriceDirection.CONSUMPTION, 0.20, 0.40));
+        when(registry.feedInPrice()).thenReturn(Optional.empty());
+        prices = registry;
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+                EnergyProvider.of("grid", "Grid", ProviderRole.GRID).withMeters("GridIn", null));
+
+        assertThat(dto.totals.cost, is(0.6));
+        assertThat(dto.warnings, not(hasItem(containsString("has no price"))));
     }
 
     @Test
@@ -438,8 +580,7 @@ public class EnergyHistoryCalculatorTest {
                         SlotSeries.hourly(Instant.parse("2026-12-04T09:00:00Z"), 1000, 2000, 3000))));
         forecasts = registry;
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
 
         assertThat(dto.solarForecast, hasSize(1));
         assertThat(dto.solarForecast.get(0).start, is("2026-12-04T10:00:00Z"));
@@ -454,15 +595,14 @@ public class EnergyHistoryCalculatorTest {
                         SlotSeries.hourly(Instant.parse("2026-12-05T09:00:00Z"), 1000))));
         forecasts = registry;
 
-        EnergyHistoryDTO dto = compute(LONG_HOLD, HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
-                grid());
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
 
         assertThat(dto.solarForecast, is(nullValue()));
     }
 
     @Test
     public void aRangeOfMoreThan400DaysIsRefused() {
-        EnergyHistoryCalculator calculator = calculator(LONG_HOLD);
+        EnergyHistoryCalculator calculator = calculator();
         Instant from = Instant.parse("2025-01-01T00:00:00Z");
 
         calculator.compute(List.of(grid()), from, from.plus(Duration.ofDays(400)), HistoryInterval.DAY, NOW);

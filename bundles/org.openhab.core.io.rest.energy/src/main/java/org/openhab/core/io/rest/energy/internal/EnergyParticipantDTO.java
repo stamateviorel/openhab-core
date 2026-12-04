@@ -25,8 +25,11 @@ public class EnergyParticipantDTO {
     /** The participant id. */
     public String id = "";
 
-    /** The label of the participant's Item, or the Item name when it has none. */
+    /** The label of the participant's Equipment, else of its Item, else the Item name. */
     public String label = "";
+
+    /** The name of the semantic Equipment the participant's Item belongs to, where it belongs to one. */
+    public String equipmentName;
 
     /** {@code provider} or {@code consumer}. */
     public String type = "";
@@ -60,6 +63,12 @@ public class EnergyParticipantDTO {
 
     /** The Item holding a provider's state of charge, where one is declared. */
     public String socItemName;
+
+    /** The Item holding the cumulative energy of a provider (imported, produced, charged) or of a consumer. */
+    public String meterItemName;
+
+    /** The Item holding the cumulative energy a provider returned (exported, discharged), where one is declared. */
+    public String returnMeterItemName;
 
     /** How the effective declaration came to exist: {@code EXPLICIT}, {@code CONTRIBUTED} or {@code DISCOVERED}. */
     public String origin;

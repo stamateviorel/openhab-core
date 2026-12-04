@@ -20,14 +20,15 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.function.DoubleUnaryOperator;
+import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
-import java.util.function.UnaryOperator;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -47,17 +48,18 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Integrates the persisted power of the participants into kWh per bucket.
+ * Turns the persisted data of the participants into kWh per bucket: the difference of a declared cumulative energy
+ * counter over the bucket, else the integral of the persisted power.
  * <p>
- * A persisted value holds until the next one, for at most {@link #MAX_HOLD}; what lies beyond is unknown, counts for
- * nothing and is reported as a warning.
+ * A persisted value holds until the next one, however long that takes: with {@code everyChange} persistence an Item
+ * that has not changed is not written again. Only what lies before an Item's first value is unknown, counts for nothing
+ * and is reported as a warning.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 class EnergyHistoryCalculator {
 
-    static final Duration MAX_HOLD = Duration.ofMinutes(15);
     static final Duration MAX_SPAN = Duration.ofDays(400);
     static final int MAX_BUCKETS = 10_000;
 
@@ -65,24 +67,17 @@ class EnergyHistoryCalculator {
 
     private final ZoneId zone;
     private final PowerHistory history;
-    private final UnaryOperator<String> labelOf;
+    private final Function<EnergyParticipant, ParticipantLabel> labelOf;
     private final @Nullable EnergyPriceRegistry prices;
     private final @Nullable ForecastRegistry forecasts;
-    private final Duration maxHold;
 
-    EnergyHistoryCalculator(ZoneId zone, PowerHistory history, UnaryOperator<String> labelOf,
+    EnergyHistoryCalculator(ZoneId zone, PowerHistory history, Function<EnergyParticipant, ParticipantLabel> labelOf,
             @Nullable EnergyPriceRegistry prices, @Nullable ForecastRegistry forecasts) {
-        this(zone, history, labelOf, prices, forecasts, MAX_HOLD);
-    }
-
-    EnergyHistoryCalculator(ZoneId zone, PowerHistory history, UnaryOperator<String> labelOf,
-            @Nullable EnergyPriceRegistry prices, @Nullable ForecastRegistry forecasts, Duration maxHold) {
         this.zone = zone;
         this.history = history;
         this.labelOf = labelOf;
         this.prices = prices;
         this.forecasts = forecasts;
-        this.maxHold = maxHold;
     }
 
     /**
@@ -102,70 +97,68 @@ class EnergyHistoryCalculator {
         List<Bucket> buckets = buckets(from, to, interval);
         Instant end = to.isAfter(now) ? now : to;
         Warnings warnings = new Warnings();
+        Run run = new Run(buckets, from, end, warnings);
 
-        Map<ProviderRole, List<List<Segment>>> perRole = new EnumMap<>(ProviderRole.class);
+        Map<ProviderRole, List<EnergyProvider>> providers = new EnumMap<>(ProviderRole.class);
         for (EnergyParticipant participant : participants) {
             if (participant instanceof EnergyProvider provider) {
-                List<List<Segment>> lists = perRole.get(provider.role());
-                if (lists == null) {
-                    lists = new ArrayList<>();
-                    perRole.put(provider.role(), lists);
-                }
-                lists.add(segments(provider.itemName(), provider.invert(), from, end, warnings));
+                List<EnergyProvider> list = providers.getOrDefault(provider.role(), new ArrayList<>());
+                list.add(provider);
+                providers.put(provider.role(), list);
             }
         }
-        Map<ProviderRole, List<Segment>> roles = new EnumMap<>(ProviderRole.class);
-        perRole.forEach(
-                (role, lists) -> roles.put(role, lists.size() == 1 ? lists.get(0) : combine(lists, v -> sum(v))));
 
         EnergyHistoryDTO dto = new EnergyHistoryDTO();
         dto.interval = interval.id();
-        Series gridImport = new Series(buckets.size());
-        Series gridExport = new Series(buckets.size());
-        Series solar = new Series(buckets.size());
-        Series charge = new Series(buckets.size());
-        Series discharge = new Series(buckets.size());
+        List<EnergyProvider> gridProviders = providers.get(ProviderRole.GRID);
+        List<EnergyProvider> pvProviders = providers.get(ProviderRole.PV);
+        List<EnergyProvider> batteryProviders = providers.get(ProviderRole.BATTERY);
+        Quantity gridImport = run.quantity(gridProviders, EnergyProvider::meterItemName, watts -> Math.max(-watts, 0));
+        Quantity gridExport = run.quantity(gridProviders, EnergyProvider::returnMeterItemName,
+                watts -> Math.max(watts, 0));
+        Quantity solarEnergy = run.quantity(pvProviders, EnergyProvider::meterItemName, watts -> watts);
+        Quantity charge = run.quantity(batteryProviders, EnergyProvider::meterItemName, watts -> Math.max(watts, 0));
+        Quantity discharge = run.quantity(batteryProviders, EnergyProvider::returnMeterItemName,
+                watts -> Math.max(-watts, 0));
+        Series gridImportSeries = gridImport.series();
+        Series gridExportSeries = gridExport.series();
+        Series solar = solarEnergy.series();
         Series home = new Series(buckets.size());
         Series cost = new Series(buckets.size());
         Series compensation = new Series(buckets.size());
 
-        List<Segment> grid = roles.get(ProviderRole.GRID);
-        List<Segment> pv = roles.get(ProviderRole.PV);
-        List<Segment> battery = roles.get(ProviderRole.BATTERY);
-        if (grid != null) {
-            integrate(grid, buckets, gridImport, watts -> Math.max(-watts, 0));
-            integrate(grid, buckets, gridExport, watts -> Math.max(watts, 0));
-        }
-        if (pv != null) {
-            integrate(pv, buckets, solar, watts -> watts);
-        }
-        if (battery != null) {
-            integrate(battery, buckets, charge, watts -> Math.max(watts, 0));
-            integrate(battery, buckets, discharge, watts -> Math.max(-watts, 0));
-        }
-        if (grid != null) {
-            List<List<Segment>> parts = new ArrayList<>();
-            parts.add(grid);
-            int pvAt = pv == null ? -1 : addTo(parts, pv);
-            int batteryAt = battery == null ? -1 : addTo(parts, battery);
-            List<Segment> load = combine(parts,
-                    v -> SignConvention.siteLoadWatts(pvAt < 0 ? 0 : v[pvAt], batteryAt < 0 ? 0 : v[batteryAt], v[0]));
-            integrate(load, buckets, home, watts -> watts);
-            priceFigures(grid, buckets, cost, compensation, dto, warnings);
+        if (gridProviders != null) {
+            for (int i = 0; i < buckets.size(); i++) {
+                boolean known = gridImportSeries.has(i) && gridExportSeries.has(i)
+                        && (pvProviders == null || solar.has(i))
+                        && (batteryProviders == null || charge.series().has(i) && discharge.series().has(i));
+                if (known) {
+                    home.add(i, gridImportSeries.raw(i) - gridExportSeries.raw(i) + solar.raw(i)
+                            - charge.series().raw(i) + discharge.series().raw(i));
+                }
+            }
+            priceFigures(gridImport, gridExport, run, cost, compensation, dto);
         }
 
         Map<String, Series> consumerSeries = new LinkedHashMap<>();
         for (EnergyParticipant participant : participants) {
-            if (participant instanceof EnergyConsumer consumer && consumer.measureItemName() != null) {
-                String itemName = consumer.measureItemName();
-                if (itemName != null) {
+            if (participant instanceof EnergyConsumer consumer) {
+                String meter = consumer.meterItemName();
+                String measure = consumer.measureItemName();
+                if (meter != null || measure != null) {
                     Series series = new Series(buckets.size());
-                    integrate(segments(itemName, false, from, end, warnings), buckets, series, watts -> watts);
+                    if (meter != null) {
+                        run.meterDeltas(meter, series);
+                    } else if (measure != null) {
+                        integrate(run.segments(measure, false), buckets, series, watts -> watts);
+                    }
                     consumerSeries.put(consumer.id(), series);
                     EnergyHistoryConsumerDTO info = new EnergyHistoryConsumerDTO();
                     info.id = consumer.id();
-                    info.itemName = itemName;
-                    info.label = labelOf.apply(itemName);
+                    info.itemName = measure != null && meter == null ? measure : String.valueOf(meter);
+                    ParticipantLabel label = labelOf.apply(consumer);
+                    info.label = label.label();
+                    info.equipmentName = label.equipmentName();
                     dto.consumers.add(info);
                 }
             }
@@ -176,11 +169,11 @@ class EnergyHistoryCalculator {
             EnergyHistoryBucketDTO out = new EnergyHistoryBucketDTO();
             out.start = iso(bucket.start);
             out.end = iso(bucket.end);
-            out.gridImport = gridImport.at(i);
-            out.gridExport = gridExport.at(i);
+            out.gridImport = gridImportSeries.at(i);
+            out.gridExport = gridExportSeries.at(i);
             out.solar = solar.at(i);
-            out.batteryCharge = charge.at(i);
-            out.batteryDischarge = discharge.at(i);
+            out.batteryCharge = charge.series().at(i);
+            out.batteryDischarge = discharge.series().at(i);
             out.home = home.at(i);
             out.cost = cost.at(i);
             out.compensation = compensation.at(i);
@@ -195,11 +188,11 @@ class EnergyHistoryCalculator {
         }
 
         EnergyHistoryTotalsDTO totals = dto.totals;
-        totals.gridImport = gridImport.total();
-        totals.gridExport = gridExport.total();
+        totals.gridImport = gridImportSeries.total();
+        totals.gridExport = gridExportSeries.total();
         totals.solar = solar.total();
-        totals.batteryCharge = charge.total();
-        totals.batteryDischarge = discharge.total();
+        totals.batteryCharge = charge.series().total();
+        totals.batteryDischarge = discharge.series().total();
         totals.home = home.total();
         totals.cost = cost.total();
         totals.compensation = compensation.total();
@@ -215,11 +208,6 @@ class EnergyHistoryCalculator {
         dto.solarForecast = solarForecast(from, to);
         dto.warnings = warnings.messages;
         return dto;
-    }
-
-    private static int addTo(List<List<Segment>> parts, List<Segment> part) {
-        parts.add(part);
-        return parts.size() - 1;
     }
 
     /** Returns the share of the total that did not come from or go to the grid, or {@code null} if undefined. */
@@ -250,46 +238,6 @@ class EnergyHistoryCalculator {
             start = next;
         }
         return buckets;
-    }
-
-    /**
-     * Returns the spans in which the Item had a usable value, the value of a sample held until the next one or for
-     * {@link #maxHold}. Whatever lies between is reported once for the Item.
-     */
-    private List<Segment> segments(String itemName, boolean invert, Instant from, Instant end, Warnings warnings) {
-        List<Segment> segments = new ArrayList<>();
-        if (!end.isAfter(from)) {
-            return segments;
-        }
-        List<PowerSample> samples = history.read(itemName, from, end);
-        int unknownSpans = 0;
-        Instant firstUnknown = from;
-        if (samples.isEmpty() || samples.get(0).time().isAfter(from)) {
-            unknownSpans++;
-        }
-        for (int i = 0; i < samples.size() && samples.get(i).time().isBefore(end); i++) {
-            PowerSample sample = samples.get(i);
-            Instant next = i + 1 < samples.size() ? min(samples.get(i + 1).time(), end) : end;
-            Instant start = max(sample.time(), from);
-            Double watts = sample.watts();
-            Instant knownUntil = watts == null ? start : min(sample.time().plus(maxHold), next);
-            if (knownUntil.isAfter(start)) {
-                segments.add(
-                        new Segment(start, knownUntil, SignConvention.normalise(watts == null ? 0 : watts, invert)));
-            }
-            Instant gapStart = max(knownUntil, start);
-            if (next.isAfter(gapStart)) {
-                firstUnknown = unknownSpans == 0 ? gapStart : firstUnknown;
-                unknownSpans++;
-            }
-        }
-        if (unknownSpans > 0) {
-            warnings.add(itemName + ": "
-                    + (samples.isEmpty() ? "no persisted values in the range"
-                            : unknownSpans + " span(s) without a value held for at most " + maxHold.toMinutes()
-                                    + " minutes, the first from " + firstUnknown));
-        }
-        return segments;
     }
 
     /** Combines the spans in which every list has a value; a list that is empty leaves nothing known. */
@@ -336,12 +284,13 @@ class EnergyHistoryCalculator {
                 transform.applyAsDouble(watts) * hours(start, end) / 1000));
     }
 
-    private void priceFigures(List<Segment> grid, List<Bucket> buckets, Series cost, Series compensation,
-            EnergyHistoryDTO dto, Warnings warnings) {
+    private void priceFigures(Quantity gridImport, Quantity gridExport, Run run, Series cost, Series compensation,
+            EnergyHistoryDTO dto) {
         EnergyPriceRegistry registry = prices;
         if (registry == null) {
             return;
         }
+        Warnings warnings = run.warnings;
         Optional<EnergyPriceSeries> consumption = Optional.empty();
         try {
             consumption = Optional.of(registry.effectiveConsumptionPrice());
@@ -352,7 +301,7 @@ class EnergyHistoryCalculator {
         if (consumption.isPresent()) {
             EnergyPriceSeries series = consumption.get().toEnergyUnit(Units.KILOWATT_HOUR);
             dto.totals.currency = series.currency().getName();
-            price(grid, buckets, cost, series, watts -> Math.max(-watts, 0), "import", warnings);
+            price(gridImport, run, cost, series, watts -> Math.max(-watts, 0), "import");
         }
         if (feedIn.isPresent()) {
             EnergyPriceSeries series = feedIn.get().toEnergyUnit(Units.KILOWATT_HOUR);
@@ -363,13 +312,71 @@ class EnergyHistoryCalculator {
                 warnings.add("The feed-in price is in another currency than the import price and was left out");
                 return;
             }
-            price(grid, buckets, compensation, series, watts -> Math.max(watts, 0), "export", warnings);
+            price(gridExport, run, compensation, series, watts -> Math.max(watts, 0), "export");
         }
     }
 
-    /** Adds the energy of each span times the price in force to the buckets; time without a price is reported. */
-    private static void price(List<Segment> segments, List<Bucket> buckets, Series series, EnergyPriceSeries prices,
-            DoubleUnaryOperator transform, String what, Warnings warnings) {
+    private static void price(Quantity quantity, Run run, Series series, EnergyPriceSeries prices,
+            DoubleUnaryOperator transform, String what) {
+        List<Segment> power = quantity.power();
+        boolean unpriced = power != null && price(power, run.buckets, series, prices, transform);
+        unpriced |= priceMetered(quantity.metered(), run, series, prices);
+        if (unpriced) {
+            run.warnings.add("Part of the " + what + " energy has no price and is not in the " + what + " figures");
+        }
+    }
+
+    /**
+     * Prices what a counter measured in each bucket at the mean price over the bucket: the counter does not say when in
+     * the bucket the energy flowed.
+     *
+     * @return whether some energy fell where there is no price
+     */
+    private static boolean priceMetered(Series metered, Run run, Series series, EnergyPriceSeries prices) {
+        List<Slot> slots = prices.values().slots();
+        boolean unpriced = false;
+        for (int i = 0; i < run.buckets.size(); i++) {
+            Instant lo = max(run.buckets.get(i).start.toInstant(), run.from);
+            Instant hi = min(run.buckets.get(i).end.toInstant(), run.end);
+            if (!metered.has(i) || !hi.isAfter(lo)) {
+                continue;
+            }
+            double weighted = 0;
+            Instant at = lo;
+            while (at.isBefore(hi)) {
+                Instant stop = hi;
+                Slot covering = null;
+                for (Slot slot : slots) {
+                    if (slot.covers(at)) {
+                        covering = slot;
+                        break;
+                    }
+                }
+                if (covering != null) {
+                    stop = covering.end().isBefore(hi) ? covering.end() : hi;
+                    weighted += covering.value() * hours(at, stop);
+                } else {
+                    unpriced |= metered.raw(i) > 0;
+                    for (Slot slot : slots) {
+                        if (slot.start().isAfter(at) && slot.start().isBefore(stop)) {
+                            stop = slot.start();
+                        }
+                    }
+                }
+                at = stop;
+            }
+            series.add(i, metered.raw(i) * weighted / hours(lo, hi));
+        }
+        return unpriced;
+    }
+
+    /**
+     * Adds the energy of each span times the price in force to the buckets.
+     *
+     * @return whether some energy fell where there is no price
+     */
+    private static boolean price(List<Segment> segments, List<Bucket> buckets, Series series, EnergyPriceSeries prices,
+            DoubleUnaryOperator transform) {
         List<Slot> slots = prices.values().slots();
         boolean[] unpriced = new boolean[1];
         forEachPiece(segments, buckets, (index, start, end, watts) -> {
@@ -398,9 +405,7 @@ class EnergyHistoryCalculator {
                 at = stop;
             }
         });
-        if (unpriced[0]) {
-            warnings.add("Part of the " + what + " energy has no price and is not in the " + what + " figures");
-        }
+        return unpriced[0];
     }
 
     private static void forEachPiece(List<Segment> segments, List<Bucket> buckets, PieceConsumer consumer) {
@@ -470,6 +475,159 @@ class EnergyHistoryCalculator {
     private record Bucket(ZonedDateTime start, ZonedDateTime end) {
     }
 
+    private record Reading(Instant time, double value) {
+    }
+
+    /**
+     * One kind of energy over the buckets: its figures, the power spans the providers without a counter were
+     * integrated from, and the part the counters gave.
+     */
+    private record Quantity(Series series, @Nullable List<Segment> power, Series metered) {
+    }
+
+    /** The state of one computation. */
+    private final class Run {
+
+        final List<Bucket> buckets;
+        final Instant from;
+        final Instant end;
+        final Warnings warnings;
+        private final Map<String, List<Segment>> power = new HashMap<>();
+
+        Run(List<Bucket> buckets, Instant from, Instant end, Warnings warnings) {
+            this.buckets = buckets;
+            this.from = from;
+            this.end = end;
+            this.warnings = warnings;
+        }
+
+        /**
+         * Returns the energy the providers had over the buckets: from the counter a provider declares for it, else
+         * from its integrated power.
+         */
+        Quantity quantity(@Nullable List<EnergyProvider> providers, Function<EnergyProvider, @Nullable String> meterOf,
+                DoubleUnaryOperator transform) {
+            Series series = new Series(buckets.size());
+            Series metered = new Series(buckets.size());
+            List<List<Segment>> plain = new ArrayList<>();
+            if (providers != null) {
+                for (EnergyProvider provider : providers) {
+                    String meter = meterOf.apply(provider);
+                    if (meter != null) {
+                        meterDeltas(meter, metered);
+                    } else {
+                        List<Segment> spans = power.get(provider.id());
+                        if (spans == null) {
+                            spans = segments(provider.itemName(), provider.invert());
+                            power.put(provider.id(), spans);
+                        }
+                        plain.add(spans);
+                    }
+                }
+            }
+            List<Segment> combined = plain.isEmpty() ? null
+                    : plain.size() == 1 ? plain.get(0) : combine(plain, v -> sum(v));
+            if (combined != null) {
+                integrate(combined, buckets, series, transform);
+            }
+            series.merge(metered);
+            return new Quantity(series, combined, metered);
+        }
+
+        /**
+         * Returns the spans in which the Item had a usable value: each value holds until the next one, the last until
+         * the end. What precedes the first value or follows an unreadable one is reported once for the Item.
+         */
+        List<Segment> segments(String itemName, boolean invert) {
+            List<Segment> segments = new ArrayList<>();
+            if (!end.isAfter(from)) {
+                return segments;
+            }
+            List<PowerSample> samples = history.read(itemName, from, end);
+            if (samples.isEmpty()) {
+                warnings.add(itemName + ": no persisted values in the range");
+                return segments;
+            }
+            int unknownSpans = 0;
+            Instant firstUnknown = from;
+            if (samples.get(0).time().isAfter(from)) {
+                unknownSpans++;
+            }
+            for (int i = 0; i < samples.size() && samples.get(i).time().isBefore(end); i++) {
+                PowerSample sample = samples.get(i);
+                Instant next = i + 1 < samples.size() ? min(samples.get(i + 1).time(), end) : end;
+                Instant start = max(sample.time(), from);
+                Double watts = sample.watts();
+                if (watts != null) {
+                    if (next.isAfter(start)) {
+                        segments.add(new Segment(start, next, SignConvention.normalise(watts, invert)));
+                    }
+                } else if (next.isAfter(start)) {
+                    firstUnknown = unknownSpans == 0 ? start : firstUnknown;
+                    unknownSpans++;
+                }
+            }
+            if (unknownSpans > 0) {
+                warnings.add(itemName + ": " + unknownSpans + " span(s) without a known value, the first from "
+                        + firstUnknown);
+            }
+            return segments;
+        }
+
+        /**
+         * Adds to the series what a cumulative counter gained in each bucket: its last value at or before the end of
+         * the bucket less its last value at or before the start, summed over the readings in between so that a
+         * counter that was reset counts only what it gained since, from zero. A bucket for which the counter had no
+         * value yet is taken from its first reading on.
+         */
+        void meterDeltas(String itemName, Series series) {
+            List<Reading> readings = new ArrayList<>();
+            for (EnergySample sample : end.isAfter(from) ? history.readEnergy(itemName, from, end)
+                    : List.<EnergySample> of()) {
+                Double value = sample.kilowattHours();
+                if (value != null) {
+                    readings.add(new Reading(sample.time(), value));
+                }
+            }
+            if (readings.isEmpty()) {
+                warnings.add(itemName + ": no persisted values in the range");
+                return;
+            }
+            boolean startMissing = false;
+            int first = 0;
+            for (int i = 0; i < buckets.size(); i++) {
+                Instant lo = max(buckets.get(i).start.toInstant(), from);
+                Instant hi = min(buckets.get(i).end.toInstant(), end);
+                if (!hi.isAfter(lo)) {
+                    continue;
+                }
+                while (first < readings.size() && !readings.get(first).time().isAfter(lo)) {
+                    first++;
+                }
+                Double previous = first > 0 ? readings.get(first - 1).value() : null;
+                boolean known = previous != null;
+                double gained = 0;
+                for (int j = first; j < readings.size() && !readings.get(j).time().isAfter(hi); j++) {
+                    double value = readings.get(j).value();
+                    if (previous == null) {
+                        startMissing = true;
+                        known = true;
+                    } else {
+                        gained += value >= previous ? value - previous : value;
+                    }
+                    previous = value;
+                }
+                if (known) {
+                    series.add(i, gained);
+                }
+            }
+            if (startMissing) {
+                warnings.add(
+                        itemName + ": no persisted value before the first reading, what came before it is not counted");
+            }
+        }
+    }
+
     /** The figure of every bucket; a bucket that no span reached has none. */
     private static class Series {
 
@@ -484,6 +642,22 @@ class EnergyHistoryCalculator {
         void add(int index, double value) {
             values[index] += value;
             known[index] = true;
+        }
+
+        boolean has(int index) {
+            return known[index];
+        }
+
+        double raw(int index) {
+            return values[index];
+        }
+
+        void merge(Series other) {
+            for (int i = 0; i < values.length; i++) {
+                if (other.known[i]) {
+                    add(i, other.values[i]);
+                }
+            }
         }
 
         @Nullable

@@ -105,6 +105,7 @@ public class EnergyResource implements RESTResource {
     private final ConfigStatusService configStatusService;
     private final PersistenceServiceRegistry persistenceServiceRegistry;
     private final TimeZoneProvider timeZoneProvider;
+    private final ParticipantLabels labels;
     private final List<EnergyParticipantSource> sources = new CopyOnWriteArrayList<>();
 
     private volatile @Nullable EnergyEngineStatus engineStatus;
@@ -123,6 +124,7 @@ public class EnergyResource implements RESTResource {
         this.configStatusService = configStatusService;
         this.persistenceServiceRegistry = persistenceServiceRegistry;
         this.timeZoneProvider = timeZoneProvider;
+        this.labels = new ParticipantLabels(itemRegistry::get);
     }
 
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
@@ -171,7 +173,7 @@ public class EnergyResource implements RESTResource {
         for (EnergyParticipant participant : registry.getParticipants()) {
             ParticipantDeclaration declaration = registry.getEffectiveDeclaration(participant.id());
             if (declaration != null) {
-                dto.participants.add(EnergyParticipantMapper.map(declaration, labelOf(participant.itemName())));
+                dto.participants.add(EnergyParticipantMapper.map(declaration, labels.of(participant)));
             }
         }
         dto.blocked = blockedParticipants();
@@ -195,7 +197,7 @@ public class EnergyResource implements RESTResource {
         dto.lastCycle = status.getLastCycle();
         for (EnergyDecisionDTO decision : status.getLastDecisions()) {
             EnergyParticipant participant = registry.getParticipant(decision.participantId);
-            String label = participant == null ? decision.participantId : labelOf(participant.itemName());
+            String label = participant == null ? decision.participantId : labels.of(participant).label();
             dto.lastDecisions.add(new DecisionDTO(decision, label));
         }
         status.getAlgorithms().forEach(algorithm -> {
@@ -213,7 +215,7 @@ public class EnergyResource implements RESTResource {
     @Operation(operationId = "getEnergyFlows", summary = "Get the present power of every participant and the site totals, in watts.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnergyFlowsDTO.class))) })
     public Response getFlows() {
-        EnergyFlowCalculator calculator = new EnergyFlowCalculator(this::stateOf, this::labelOf);
+        EnergyFlowCalculator calculator = new EnergyFlowCalculator(this::stateOf, labels::of);
         return Response.ok(calculator.compute(registry.getParticipants(), Instant.now())).build();
     }
 
@@ -255,7 +257,7 @@ public class EnergyResource implements RESTResource {
         }
         ZoneId zone = timeZoneProvider.getTimeZone();
         EnergyHistoryCalculator calculator = new EnergyHistoryCalculator(zone,
-                new PersistencePowerHistory(queryable, zone), this::labelOf, priceRegistry, forecastRegistry);
+                new PersistencePowerHistory(queryable, zone), labels::of, priceRegistry, forecastRegistry);
         EnergyHistoryDTO dto;
         try {
             dto = calculator.compute(registry.getParticipants(), start, end, bucketWidth, Instant.now());
@@ -305,13 +307,6 @@ public class EnergyResource implements RESTResource {
     private @Nullable State stateOf(String itemName) {
         Item item = itemRegistry.get(itemName);
         return item == null ? null : item.getState();
-    }
-
-    /** Returns the label of the named Item, or the name when there is no such Item or it has no label. */
-    private String labelOf(String itemName) {
-        Item item = itemRegistry.get(itemName);
-        String label = item == null ? null : item.getLabel();
-        return label == null || label.isBlank() ? itemName : label;
     }
 
     private List<BlockedParticipantDTO> blockedParticipants() {

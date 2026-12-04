@@ -18,12 +18,11 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * Reads the persisted power of an Item.
+ * Reads the persisted power and the persisted energy counters of the Items.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@FunctionalInterface
 interface PowerHistory {
 
     /**
@@ -31,4 +30,7 @@ interface PowerHistory {
      * then those from {@code from} to {@code to}.
      */
     List<PowerSample> read(String itemName, Instant from, Instant to);
+
+    /** Returns the samples of an energy counter, ordered and bounded like those of {@link #read}. */
+    List<EnergySample> readEnergy(String itemName, Instant from, Instant to);
 }
