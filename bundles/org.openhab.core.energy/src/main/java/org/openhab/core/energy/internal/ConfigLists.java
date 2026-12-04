@@ -14,9 +14,7 @@ package org.openhab.core.energy.internal;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -56,17 +54,6 @@ public final class ConfigLists {
             }
         }
         return List.copyOf(entries);
-    }
-
-    /**
-     * Reads a multi-valued parameter as a set, in the configured order.
-     *
-     * @param value the raw configuration value
-     * @return the entries, trimmed, without blanks or duplicates, empty when nothing is configured
-     */
-    public static Set<String> toSet(@Nullable Object value) {
-        List<String> entries = toList(value);
-        return entries.isEmpty() ? Set.of() : Set.copyOf(new LinkedHashSet<>(entries));
     }
 
     private static void add(List<String> entries, String value) {

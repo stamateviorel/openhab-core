@@ -34,7 +34,7 @@ import org.openhab.core.common.registry.Provider;
 import org.openhab.core.common.registry.ProviderChangeListener;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.energy.EnergyConsumer;
-import org.openhab.core.energy.internal.EnergyConfigStatus;
+import org.openhab.core.energy.internal.ParticipantDeclarationStatus;
 import org.openhab.core.energy.spi.DeclarationOrigin;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.items.Metadata;
@@ -54,7 +54,7 @@ public class MetadataParticipantSourceTest {
 
     private @Mock @NonNullByDefault({}) MetadataRegistry metadataRegistryMock;
 
-    private final EnergyConfigStatus configStatus = new EnergyConfigStatus();
+    private final ParticipantDeclarationStatus configStatus = new ParticipantDeclarationStatus();
     private final List<ParticipantDeclaration> added = new ArrayList<>();
     private final List<ParticipantDeclaration> removed = new ArrayList<>();
     private final List<ParticipantDeclaration> updated = new ArrayList<>();

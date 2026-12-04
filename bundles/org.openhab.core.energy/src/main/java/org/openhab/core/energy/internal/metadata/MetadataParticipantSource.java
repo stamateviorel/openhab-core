@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.common.registry.RegistryChangeListener;
-import org.openhab.core.energy.internal.EnergyConfigStatus;
+import org.openhab.core.energy.internal.ParticipantDeclarationStatus;
 import org.openhab.core.energy.internal.metadata.EnergyMetadataParser.ParsedDeclaration;
 import org.openhab.core.energy.spi.AbstractEnergyParticipantSource;
 import org.openhab.core.energy.spi.DeclarationOrigin;
@@ -48,7 +48,8 @@ import org.slf4j.LoggerFactory;
  * <p>
  * A declaration that cannot be parsed is skipped whole and leaves the other declarations alone: one typo must not
  * cost a site its whole energy configuration, and half a declaration must never be accepted. It is reported twice
- * over - as a log warning, and to {@link EnergyConfigStatus}, which is what makes "the report is machine-readable"
+ * over - as a log warning, and to {@link ParticipantDeclarationStatus}, which is what makes "the report is
+ * machine-readable"
  * true of something other than a log line a reader has to be watching at the right moment.
  * <p>
  * <strong>Skipping it also blocks the participant.</strong> Source: owner decision <strong>D26</strong>
@@ -76,7 +77,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     private final Logger logger = LoggerFactory.getLogger(MetadataParticipantSource.class);
 
     private final MetadataRegistry metadataRegistry;
-    private final EnergyConfigStatus configStatus;
+    private final ParticipantDeclarationStatus configStatus;
 
     /**
      * Maps an item name to the participant id its declaration produced, so that a declaration whose {@code id} key
@@ -98,7 +99,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
      */
     @Activate
     public MetadataParticipantSource(final @Reference MetadataRegistry metadataRegistry,
-            final @Reference EnergyConfigStatus configStatus) {
+            final @Reference ParticipantDeclarationStatus configStatus) {
         super(SOURCE_ID, DeclarationOrigin.EXPLICIT);
         this.metadataRegistry = metadataRegistry;
         this.configStatus = configStatus;

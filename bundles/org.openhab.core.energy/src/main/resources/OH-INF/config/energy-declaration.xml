@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config-description:config-descriptions
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:config-description="https://openhab.org/schemas/config-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/config-description/v1.0.0
+		https://openhab.org/schemas/config-description-1.0.0.xsd">
+
+	<config-description uri="system:energy-declaration">
+		<parameter name="sources" type="text" multiple="true">
+			<label>Declaration Sources</label>
+			<description>Which mechanisms may declare devices to the engine. Empty uses all of them; naming one runs the
+				site on
+				that mechanism alone. Which mechanism wins when two of them describe the same device is fixed, not
+				configured:
+				your
+				own metadata beats a contributed declaration, which beats a discovered proposal.</description>
+		</parameter>
+	</config-description>
+
+</config-description:config-descriptions>
