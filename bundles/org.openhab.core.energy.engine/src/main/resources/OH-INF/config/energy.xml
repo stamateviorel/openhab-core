@@ -152,6 +152,13 @@
 			<default>60</default>
 			<advanced>true</advanced>
 		</parameter>
+		<parameter name="modeDwell" type="integer" unit="min" min="0" groupName="steering">
+			<label>Minimum Time in a Mode</label>
+			<description>Shortest time in minutes a device such as a heat pump stays in a mode before the energy manager changes
+				it again, to protect its compressor.</description>
+			<default>15</default>
+			<advanced>true</advanced>
+		</parameter>
 	</config-description>
 
 	<config-description uri="system:energy-level">

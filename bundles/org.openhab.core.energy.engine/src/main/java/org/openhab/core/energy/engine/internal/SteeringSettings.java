@@ -30,26 +30,30 @@ import org.openhab.core.config.core.ConfigParser;
  * @param currentStep the smallest change of a current setpoint worth sending, in amperes
  * @param powerStep the smallest change of a power setpoint worth sending, in watts
  * @param setpointInterval the shortest time between two changes of one setpoint
+ * @param modeDwell the shortest time a mode is held before it is changed again
  * @param shadowedAlgorithms the algorithms kept in shadow while the engine is live
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 record SteeringSettings(double nominalVoltage, double currentStep, double powerStep, Duration setpointInterval,
-        Set<String> shadowedAlgorithms) {
+        Duration modeDwell, Set<String> shadowedAlgorithms) {
 
     static final String CONFIG_CURRENT_STEP = "setpointCurrentStep";
     static final String CONFIG_POWER_STEP = "setpointPowerStep";
     static final String CONFIG_SETPOINT_INTERVAL = "setpointInterval";
+    static final String CONFIG_MODE_DWELL = "modeDwell";
 
     /**
      * The parameters this record adds to the engine's configuration description.
      */
-    static final Set<String> CONFIG_KEYS = Set.of(CONFIG_CURRENT_STEP, CONFIG_POWER_STEP, CONFIG_SETPOINT_INTERVAL);
+    static final Set<String> CONFIG_KEYS = Set.of(CONFIG_CURRENT_STEP, CONFIG_POWER_STEP, CONFIG_SETPOINT_INTERVAL,
+            CONFIG_MODE_DWELL);
 
     static final double DEFAULT_CURRENT_STEP = 1;
     static final double DEFAULT_POWER_STEP = 230;
     static final Duration DEFAULT_SETPOINT_INTERVAL = Duration.ofSeconds(60);
+    static final Duration DEFAULT_MODE_DWELL = Duration.ofMinutes(15);
 
     /**
      * Returns the settings of a site that configured none.
@@ -74,6 +78,7 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
                 positive(properties, CONFIG_CURRENT_STEP, DEFAULT_CURRENT_STEP),
                 positive(properties, CONFIG_POWER_STEP, DEFAULT_POWER_STEP),
                 duration(properties, CONFIG_SETPOINT_INTERVAL, 1, DEFAULT_SETPOINT_INTERVAL),
+                duration(properties, CONFIG_MODE_DWELL, 60, DEFAULT_MODE_DWELL),
                 ConfigLists.toSet(properties.get(EnergyEngineConfiguration.CONFIG_SHADOWED_ALGORITHMS)));
     }
 
