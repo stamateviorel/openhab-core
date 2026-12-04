@@ -25,6 +25,9 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * A source of energy on the site: the grid connection, PV production, or a battery.
+ * <p>
+ * Readings are signed grid positive = export, PV positive = producing, battery positive = charging. A setpoint takes
+ * the same sign as the reading. A controllable provider must declare a {@code [minPower, maxPower]} clamp.
  *
  * @param id the stable participant id, defaulting to the name of the Item carrying the declaration
  * @param itemName the Item holding the live power reading
@@ -42,7 +45,8 @@ import org.openhab.core.library.unit.Units;
  * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it - an absolute
  *            quantity in the control Item's own dimension - or {@code null} to require an exact match
  * @param maxReadingAge how old this provider's reading may be before it counts as stale, or {@code null} when it
- *            declares no age
+ *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states
+ *            count as stale either way
  *
  * @author Stamate Viorel - Initial contribution
  */

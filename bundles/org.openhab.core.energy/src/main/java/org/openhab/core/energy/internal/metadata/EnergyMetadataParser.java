@@ -170,7 +170,7 @@ public final class EnergyMetadataParser {
         reportUnknownKeys(configuration, PROVIDER_KEYS, warnings);
         for (String key : RESERVED_KEYS) {
             if (configuration.containsKey(key)) {
-                warnings.add("key '" + key + "' is reserved for a later wave of the specification and is ignored");
+                warnings.add("key '" + key + "' is reserved and not supported yet; it is ignored");
             }
         }
 

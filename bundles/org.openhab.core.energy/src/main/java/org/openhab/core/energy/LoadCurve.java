@@ -20,6 +20,9 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * A normalized load curve: the characteristic draw of a program as a fraction of rated power over relative time.
+ * <p>
+ * The samples are evenly spaced across {@link BatchProfile#runtime()}; a flat program is the single sample
+ * {@code 1.0}.
  *
  * @param samples the fractions of rated power, program start first
  *

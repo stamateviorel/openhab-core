@@ -41,7 +41,8 @@ import org.openhab.core.library.types.QuantityType;
  * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it - an absolute
  *            quantity in the control Item's own dimension - or {@code null} to require an exact match
  * @param maxReadingAge how old a reading from this consumer may be before it counts as stale, or {@code null} when it
- *            declares no age
+ *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states
+ *            count as stale either way
  *
  * @author Stamate Viorel - Initial contribution
  */

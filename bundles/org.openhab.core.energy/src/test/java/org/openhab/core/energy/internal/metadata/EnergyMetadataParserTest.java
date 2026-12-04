@@ -384,7 +384,7 @@ public class EnergyMetadataParserTest {
     }
 
     @Test
-    public void providerKeysReservedForLaterWavesAreReported() throws EnergyMetadataParseException {
+    public void providerKeysReservedForFutureUseAreReported() throws EnergyMetadataParseException {
         ParsedDeclaration parsed = EnergyMetadataParser.parse("Grid_Power", "provider",
                 Map.of("role", "grid", "price", "Grid_Price", "schedule", "Grid_Schedule"));
 

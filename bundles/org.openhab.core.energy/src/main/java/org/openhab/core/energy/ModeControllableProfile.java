@@ -31,7 +31,8 @@ import org.openhab.core.library.unit.Units;
  * archetype, with the modes blocked / normal / encouraged / forced.
  *
  * @param modes the accepted modes, most restricted first
- * @param modeDraws the power a named mode is known to draw, empty where the site declares none
+ * @param modeDraws the power a named mode is known to draw, empty where the site declares none; a figure for one mode
+ *            says nothing about the others
  *
  * @author Stamate Viorel - Initial contribution
  */

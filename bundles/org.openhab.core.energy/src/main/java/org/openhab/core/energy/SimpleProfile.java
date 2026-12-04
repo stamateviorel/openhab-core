@@ -24,6 +24,10 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * An ON/OFF consumer - a DHW boiler, an immersion-heater stage, a fridge, a dumb resistive load.
+ * <p>
+ * The protection times are measured from the steered Item's last state change, so they survive a restart where that
+ * Item is persisted. Once {@code maxOff} is exceeded the engine switches the device back on regardless of price or
+ * surplus.
  *
  * @param onThreshold the surplus above which the engine may switch the device on, or {@code null} if not declared
  * @param ratedPower the power this consumer is booked at, or {@code null} if not declared
