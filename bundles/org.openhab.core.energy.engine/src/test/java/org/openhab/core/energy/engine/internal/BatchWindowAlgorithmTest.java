@@ -1,0 +1,292 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.internal;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.mockito.Mockito.mock;
+import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.Deadline;
+import org.openhab.core.energy.Demand;
+import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.LoadCurve;
+import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.window.SeriesSense;
+import org.openhab.core.energy.window.SlotSeries;
+import org.openhab.core.library.types.OnOffType;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
+
+/**
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public class BatchWindowAlgorithmTest {
+
+    private static final Duration RUNTIME = Duration.ofHours(2);
+    private static final Instant DEADLINE = T0.plus(Duration.ofHours(8));
+
+    private final BatchWindowAlgorithm algorithm = new BatchWindowAlgorithm(SteeringSettings.defaults(),
+            () -> ZoneOffset.UTC, new SurplusAllocation(SteeringSettings.defaults()));
+    private @Nullable SlotSeries ranking;
+    private @Nullable SlotSeries solar;
+
+    @BeforeEach
+    public void readTheSeriesOfTheTest() {
+        algorithm.setSeriesSources(() -> Optional.ofNullable(ranking), () -> Optional.ofNullable(solar));
+    }
+
+    private static EnergyConsumer dishwasher(BatchProfile profile, @Nullable Deadline deadline) {
+        EnergyConsumer consumer = EnergyConsumer.of("dish", "Dish_Start", profile, 60);
+        return deadline == null ? consumer
+                : consumer.withDemand(Demand.of(new QuantityType<>(1.5, Units.KILOWATT_HOUR), deadline));
+    }
+
+    private static EnergyConsumer dishwasher(@Nullable Deadline deadline) {
+        return dishwasher(BatchProfile.flat(1800, RUNTIME), deadline);
+    }
+
+    private static ParticipantState off(EnergyConsumer consumer) {
+        return ParticipantState.of(consumer).withReportedState("OFF").withLastChangedAt(T0.minus(Duration.ofHours(1)));
+    }
+
+    private List<Decision> evaluate(Instant now, double gridWatts, ParticipantState state) {
+        EnergyContext context = EnergyContext.builder(now, EnergyLevel.NORMAL).gridWatts(gridWatts).participant(state)
+                .build();
+        return algorithm.evaluate(context);
+    }
+
+    private static Instant at(int hoursAfterT0) {
+        return T0.plus(Duration.ofHours(hoursAfterT0));
+    }
+
+    @Test
+    public void theProgramStartsAtTheCheapestWindowBeforeItsDeadline() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 30, 30);
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        assertThat(evaluate(at(0), 0, state), is(empty()));
+        assertThat(evaluate(at(2), 0, state), is(empty()));
+
+        List<Decision> decisions = evaluate(at(3), 0, state);
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.on()));
+        assertThat(decisions.get(0).algorithmId(), is(BatchWindowAlgorithm.ID));
+    }
+
+    @Test
+    public void aWindowEndingAfterTheDeadlineIsNotChosen() {
+        // the cheapest two hours straddle the deadline
+        ranking = SlotSeries.hourly(T0, 30, 1, 1, 30, 30, 30, 30, 30, 0, 0);
+
+        assertThat(evaluate(at(1), 0, off(dishwasher(Deadline.at(DEADLINE)))), hasSize(1));
+    }
+
+    @Test
+    public void theLoadCurveWeighsTheWindow() {
+        ranking = SlotSeries.hourly(T0, 20, 1, 50, 20, 20, 9, 9, 20);
+        BatchProfile frontLoaded = new BatchProfile(new QuantityType<>(1800, Units.WATT), RUNTIME, LoadCurve.of(1, 0));
+
+        // flat, 15:00 to 17:00 costs 18 against 51 from 11:00; front-loaded, only the first hour counts
+        assertThat(evaluate(at(1), 0, off(dishwasher(Deadline.at(DEADLINE)))), is(empty()));
+        assertThat(evaluate(at(1), 0, off(dishwasher(frontLoaded, Deadline.at(DEADLINE)))), hasSize(1));
+    }
+
+    @Test
+    public void withoutAnObjectiveRankingTheSunniestWindowIsChosen() {
+        solar = SlotSeries.hourly(T0, 0, 1000, 5000, 6000, 3000, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        assertThat(evaluate(at(1), 0, state), is(empty()));
+        assertThat(evaluate(at(2), 0, state), hasSize(1));
+    }
+
+    @Test
+    public void theObjectiveRankingOutranksTheSolarForecast() {
+        ranking = SlotSeries.hourly(T0, 1, 1, 30, 30, 30, 30, 30, 30);
+        solar = SlotSeries.hourly(T0, 0, 0, 5000, 6000, 0, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+
+        assertThat(evaluate(at(0), 0, off(dishwasher(Deadline.at(DEADLINE)))), hasSize(1));
+    }
+
+    @Test
+    public void theWindowIsPlannedAgainEveryCycleUntilTheProgramStarts() {
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 30, 30);
+        assertThat(evaluate(at(1), 0, state), is(empty()));
+
+        ranking = SlotSeries.hourly(T0, 30, 2, 2, 5, 5, 30, 30, 30);
+        assertThat(evaluate(at(1), 0, state), hasSize(1));
+    }
+
+    @Test
+    public void withoutDataTheProgramStartsWhenTheSurplusCoversIt() {
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        assertThat(evaluate(at(0), 1000, state), is(empty()));
+        assertThat(evaluate(at(0), 1800, state), hasSize(1));
+    }
+
+    @Test
+    public void theProgramIsOfferedOnlyWhatTheBetterPrioritySurplusConsumersLeave() {
+        SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+        new ControllableSurplusAlgorithm(shared);
+        BatchWindowAlgorithm sharing = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
+                shared);
+        EnergyConsumer ev = wallbox("ev", 10, 6, 16).withPhases(Set.of(1, 2, 3));
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(6000)
+                .participant(ParticipantState.of(ev).withReportedState("0 A").withPhases(ev.phases()))
+                .participant(off(dishwasher(Deadline.at(DEADLINE)))).build();
+
+        // the wallbox takes 8 A, 5520 W, and leaves 480 W
+        assertThat(sharing.evaluate(context), is(empty()));
+        assertThat(algorithm.evaluate(context), hasSize(1));
+    }
+
+    @Test
+    public void withoutDataOrSurplusTheProgramStartsAtTheLatestStartThatMeetsTheDeadline() {
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        assertThat(evaluate(at(5), 0, state), is(empty()));
+        List<Decision> decisions = evaluate(at(6), -3000, state);
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).reason(), containsString("finish by"));
+    }
+
+    @Test
+    public void aDeadlineWithinTheRuntimeStartsTheProgramWhateverThePrices() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 30, 30, 30, 99, 99, 1, 1);
+
+        assertThat(evaluate(at(7), 0, off(dishwasher(Deadline.at(DEADLINE)))), hasSize(1));
+    }
+
+    @Test
+    public void withoutADeadlineTheProgramWaitsForSurplusOrTheLongestWait() {
+        ranking = SlotSeries.hourly(T0, 1, 1, 1, 1);
+        EnergyConsumer consumer = dishwasher(null);
+
+        assertThat(evaluate(at(0), 0, off(consumer)), is(empty()));
+        assertThat(evaluate(at(0), 2000, off(consumer)), hasSize(1));
+
+        ParticipantState longOff = ParticipantState.of(consumer).withReportedState("OFF")
+                .withLastChangedAt(T0.minus(Duration.ofHours(13)));
+        assertThat(evaluate(at(0), 0, longOff).get(0).reason(), containsString("waited"));
+    }
+
+    @Test
+    public void theLongestWaitIsConfigurable() {
+        BatchWindowAlgorithm impatient = new BatchWindowAlgorithm(
+                SteeringSettings.fromProperties(Map.<String, Object> of("batchMaxWait", 1)), () -> ZoneOffset.UTC,
+                new SurplusAllocation(SteeringSettings.defaults()));
+        ParticipantState state = ParticipantState.of(dishwasher(null)).withReportedState("OFF")
+                .withLastChangedAt(T0.minus(Duration.ofMinutes(90)));
+
+        assertThat(impatient.evaluate(context(EnergyLevel.NORMAL).gridWatts(0).participant(state).build()), hasSize(1));
+    }
+
+    @Test
+    public void aRunningProgramIsNeverInterrupted() {
+        ranking = SlotSeries.hourly(T0, 99, 99, 1, 1, 1, 1, 1, 1);
+        ParticipantState running = ParticipantState.of(dishwasher(Deadline.at(DEADLINE))).withReportedState("ON");
+
+        assertThat(evaluate(at(0), -9000, running), is(empty()));
+    }
+
+    @Test
+    public void aProgramWithAReadinessItemStartsOnceEachTimeItIsReady() {
+        EnergyConsumer consumer = dishwasher(Deadline.at(DEADLINE)).withReadiness("Dish_Ready");
+
+        assertThat(evaluate(at(0), 2000, off(consumer).withReady(false)), is(empty()));
+        assertThat(evaluate(at(0), 2000, off(consumer)), hasSize(1));
+        evaluate(at(1), 2000, ParticipantState.of(consumer).withReportedState("ON"));
+
+        // the program has finished and the machine is still marked ready
+        assertThat(evaluate(at(3), 2000, off(consumer)), is(empty()));
+
+        evaluate(at(4), 2000, off(consumer).withReady(false));
+        assertThat(evaluate(at(5), 2000, off(consumer)), hasSize(1));
+    }
+
+    @Test
+    public void aProgramWithoutAReadinessItemRunsOncePerDeadline() {
+        EnergyConsumer consumer = dishwasher(Deadline.daily(LocalTime.of(18, 0)));
+
+        evaluate(at(0), 2000, ParticipantState.of(consumer).withReportedState("ON"));
+        assertThat(evaluate(at(3), 2000, off(consumer)), is(empty()));
+
+        // after 18:00 the next deadline is tomorrow's
+        assertThat(evaluate(at(9), 2000, off(consumer)), hasSize(1));
+    }
+
+    @Test
+    public void aProgramThatIsHandsOffOrAwaitingAnAcknowledgementIsLeftAlone() {
+        EnergyConsumer consumer = dishwasher(Deadline.at(DEADLINE));
+
+        assertThat(evaluate(at(0), 5000, off(consumer.withHandsOff())), is(empty()));
+        assertThat(evaluate(at(0), 5000, off(consumer).withCommandPending(true)), is(empty()));
+    }
+
+    @Test
+    public void theFirstSlotIsCutAtNowSoTheWindowCanStartMidSlot() {
+        SlotSeries hours = SlotSeries.hourly(T0, 5, 30);
+
+        SlotSeries cut = BatchWindowAlgorithm.between(hours, T0.plus(Duration.ofMinutes(30)), at(2)).orElseThrow();
+
+        assertThat(cut.size(), is(2));
+        assertThat(cut.start(), is(T0.plus(Duration.ofMinutes(30))));
+        assertThat(BatchWindowAlgorithm.between(hours, at(3), at(4)).isEmpty(), is(true));
+    }
+
+    @Test
+    public void inTheEngineTheAlgorithmCanBeKeptInShadow() {
+        MapItemStateReader reader = new MapItemStateReader();
+        RecordingSink sink = new RecordingSink();
+        reader.putWatts("Grid_Power", 3000);
+        reader.put("Dish_Start", OnOffType.OFF);
+        reader.putLastChange("Dish_Start", T0.minus(Duration.ofHours(1)));
+        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
+                withRecordingSink(Map.of("shadow", false, "shadowedAlgorithms", BatchWindowAlgorithm.ID)));
+        engine.setParticipantSnapshotSource(new FixedParticipants(
+                EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID), dishwasher(Deadline.at(DEADLINE))));
+        engine.addActuationSink(sink);
+        engine.addAlgorithm(algorithm);
+
+        CycleOutcome outcome = engine.runCycleNow();
+
+        assertThat(outcome.shadowed(), hasSize(1));
+        assertThat(outcome.shadowed().get(0).action(), is(ControlAction.on()));
+        assertThat(sink.dispatched(), is(empty()));
+    }
+}

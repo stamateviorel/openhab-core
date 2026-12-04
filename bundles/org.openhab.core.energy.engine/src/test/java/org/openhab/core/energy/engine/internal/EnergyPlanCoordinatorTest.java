@@ -135,6 +135,19 @@ public class EnergyPlanCoordinatorTest {
         assertThat(cheapest.code(), is(greaterThan(dearest.code())));
     }
 
+    @Test
+    public void theObjectiveRankingIsKeptForPlacingLoads() {
+        Harness harness = new Harness();
+        assertThat(harness.coordinator().ranking().isEmpty(), is(true));
+        harness.withSpotPrices(30, 10, 20);
+
+        harness.coordinator().derive();
+
+        SlotSeries ranking = harness.coordinator().ranking().orElseThrow();
+        assertThat(ranking.size(), is(3));
+        assertThat(ranking.rankedIndices().getFirst(), is(1));
+    }
+
     /**
      * A site with nothing installed derives nothing, says so, and does not fabricate a plan.
      * <p>

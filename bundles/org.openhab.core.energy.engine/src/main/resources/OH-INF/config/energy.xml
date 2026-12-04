@@ -159,6 +159,13 @@
 			<default>15</default>
 			<advanced>true</advanced>
 		</parameter>
+		<parameter name="batchMaxWait" type="integer" unit="h" min="0" groupName="steering">
+			<label>Longest Wait for Surplus</label>
+			<description>Hours a program device such as a dishwasher that has no deadline waits for solar surplus before the
+				energy manager starts it anyway.</description>
+			<default>12</default>
+			<advanced>true</advanced>
+		</parameter>
 	</config-description>
 
 	<config-description uri="system:energy-level">

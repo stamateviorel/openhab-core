@@ -148,6 +148,7 @@ public class EnergyPlanCoordinator {
     private volatile @Nullable Duration refreshInterval;
     private volatile @Nullable Boolean surplusForecast;
     private volatile Set<PlanDerivationCondition> conditions = Set.of();
+    private volatile @Nullable SlotSeries ranking;
     private volatile @Nullable ScheduledFuture<?> refreshHandle;
 
     /**
@@ -249,6 +250,16 @@ public class EnergyPlanCoordinator {
         }
     }
 
+    /**
+     * Returns the ranking the objective in force produced at the last derivation that had data to rank, which is
+     * what a load is placed against.
+     *
+     * @return the ranking, or empty when nothing has been ranked yet
+     */
+    public Optional<SlotSeries> ranking() {
+        return Optional.ofNullable(ranking);
+    }
+
     private Optional<PlannedLevelSchedule> deriveWith(Set<PlanDerivationCondition> found) {
         Optional<EnergyPriceSeries> consumption = effectiveConsumptionPrice(found);
         if (consumption.isEmpty()) {
@@ -265,6 +276,7 @@ public class EnergyPlanCoordinator {
         inputs = objectivePlane.withResolvedCarbon(inputs);
 
         ObjectiveResolution resolution = objectivePlane.resolve(inputs);
+        resolution.ranking().ifPresent(ranked -> ranking = ranked);
         if (!resolution.isAsRequested()) {
             found.add(PlanDerivationCondition.OBJECTIVE_DEGRADED);
         }
