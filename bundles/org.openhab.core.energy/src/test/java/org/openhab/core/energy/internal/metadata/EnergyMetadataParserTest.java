@@ -301,6 +301,18 @@ public class EnergyMetadataParserTest {
     }
 
     @Test
+    public void theLevelsTheEditorOffersAreAllAcceptedAndAlwaysMeansBlocked() throws EnergyMetadataParseException {
+        assertThat(
+                consumer("A", Map.of("profile", "simple", "level", "Blocked")).levelGate().orElseThrow().minimumLevel(),
+                is(EnergyLevel.BLOCKED));
+        assertThat(
+                consumer("B", Map.of("profile", "simple", "level", "always")).levelGate().orElseThrow().minimumLevel(),
+                is(EnergyLevel.BLOCKED));
+        assertThat(consumer("C", Map.of("profile", "simple", "level", "overcapacity")).levelGate().orElseThrow()
+                .minimumLevel(), is(EnergyLevel.OVERCAPACITY));
+    }
+
+    @Test
     public void theLevelIsAlsoAcceptedAsAFixtureCode() throws EnergyMetadataParseException {
         EnergyConsumer poolPump = consumer("Pool_Pump", Map.of("profile", "simple", "level", "2"));
 

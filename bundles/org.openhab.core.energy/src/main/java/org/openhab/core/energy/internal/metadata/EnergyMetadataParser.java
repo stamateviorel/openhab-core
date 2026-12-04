@@ -131,6 +131,7 @@ public final class EnergyMetadataParser {
 
     /** The legacy {@code level} value that means "hands off"; read on any consumer and reported as a warning. */
     private static final String NEVER = "never";
+    private static final String ALWAYS = "always";
 
     private EnergyMetadataParser() {
     }
@@ -418,7 +419,14 @@ public final class EnergyMetadataParser {
                 Deadline.daily(LocalTime.of(deadlineHour, 0)), flag(configuration, KEY_CONSECUTIVE));
     }
 
-    /** Reads the "run at level &ge; N" gate of a Simple consumer. */
+    /**
+     * Reads the "run at level &ge; N" gate of a Simple consumer.
+     * <p>
+     * The accepted values are the level names {@code blocked}, {@code normal}, {@code encouraged} and
+     * {@code overcapacity} in any case (the ones the metadata editor offers), their codes {@code 0} to {@code 3},
+     * and {@code always} as another word for {@code blocked}. The legacy {@code never} is read as
+     * {@code handsOff=true}.
+     */
     private static LevelGate levelGate(Map<String, Object> configuration) throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_LEVEL);
         if (declared == null || NEVER.equalsIgnoreCase(declared)) {
@@ -431,11 +439,16 @@ public final class EnergyMetadataParser {
             }
             return LevelGate.atLeast(byCode.get());
         }
+        if (ALWAYS.equalsIgnoreCase(declared)) {
+            return LevelGate.atLeast(EnergyLevel.BLOCKED);
+        }
         try {
             return LevelGate.atLeast(EnergyLevel.valueOf(declared.toUpperCase(Locale.ROOT)));
         } catch (IllegalArgumentException e) {
-            throw new EnergyMetadataParseException("unknown energy level '" + declared + "', use " + humanList(
-                    Arrays.stream(EnergyLevel.values()).map(v -> v.name().toLowerCase(Locale.ROOT)).toList()));
+            throw new EnergyMetadataParseException("unknown energy level '" + declared + "', use "
+                    + humanList(
+                            Arrays.stream(EnergyLevel.values()).map(v -> v.name().toLowerCase(Locale.ROOT)).toList())
+                    + " (or a code from 0 to 3, or " + ALWAYS + ")");
         }
     }
 

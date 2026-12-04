@@ -8,9 +8,14 @@
 	<config-description uri="system:energy-declaration">
 		<parameter name="sources" type="text" multiple="true">
 			<label>Declaration Sources</label>
-			<description>Which ways of declaring devices to the energy manager are allowed. Leave empty to allow all of them.
-				Naming one runs the site on that one alone. When two of them describe the same device, the winner is fixed: your own
-				item metadata beats a declaration contributed by an add-on, which beats a discovered proposal.</description>
+			<description>Which ways of declaring devices to the energy manager are allowed, by ID: metadata (the energy metadata
+				of
+				your Items), programmatic (declared by code such as a rule) and the ID of any add-on that contributes
+				declarations. Leave
+				empty to allow all of them. Naming one runs the site on that one alone. When two of them describe
+				the same device, the winner is fixed: your own
+				item metadata beats a declaration contributed by an add-on, which
+				beats a discovered proposal.</description>
 		</parameter>
 	</config-description>
 
