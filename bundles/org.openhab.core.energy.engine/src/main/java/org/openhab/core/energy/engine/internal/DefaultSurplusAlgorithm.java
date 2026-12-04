@@ -112,7 +112,10 @@ public class DefaultSurplusAlgorithm implements EnergyAlgorithm {
             if (threshold.isEmpty()) {
                 continue;
             }
-            double pool = context.surplusWattsFor(consumer.priority()).orElse(0);
+            // A running load is judged on the signed figure: its own draw is added back below, and adding it to a
+            // surplus clamped at zero would keep it on through any import smaller than that draw's worth of headroom.
+            double pool = (running ? context.signedSurplusWattsFor(consumer.priority())
+                    : context.surplusWattsFor(consumer.priority())).orElse(0);
             double ownDraw = running ? ownDrawWatts(state, threshold.getAsDouble()) : 0;
             double available = pool - consumed + ownDraw;
             if (available >= threshold.getAsDouble()) {

@@ -264,6 +264,36 @@ public class EnergyEngineCycleTest {
         assertThat(outcome.outcomes(), is(empty()));
     }
 
+    @Test
+    public void aRunningLoadIsShedWhenTheImportExceedsWhatItsOwnDrawWouldFree() {
+        EnergyConsumer heating = simple("heating", 1, 3000);
+        // importing 5 kW with the 3 kW load on: off, it would still import 2 kW - the clamped surplus read 0 and
+        // the add-back of the load's own draw made it look affordable forever
+        reader.putWatts("Grid_Power", -5000);
+        reader.put("heating_Switch", OnOffType.ON);
+        EnergyEngine engine = engine(Map.of(), grid, heating);
+        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+
+        CycleOutcome outcome = engine.runCycleNow();
+
+        assertThat(outcome.outcomes(), hasSize(1));
+        assertThat(outcome.outcomes().get(0).decision().participantId(), is("heating"));
+        assertThat(outcome.outcomes().get(0).decision().action(), is(ControlAction.off()));
+    }
+
+    @Test
+    public void aRunningLoadStaysOnWhileNothingIsImported() {
+        EnergyConsumer heating = simple("heating", 1, 3000);
+        reader.putWatts("Grid_Power", 0);
+        reader.put("heating_Switch", OnOffType.ON);
+        EnergyEngine engine = engine(Map.of(), grid, heating);
+        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+
+        CycleOutcome outcome = engine.runCycleNow();
+
+        assertThat(outcome.outcomes(), is(empty()));
+    }
+
     /**
      * Scenario "Battery charging is part of the surplus": nothing exported and 3 kW absorbed by a battery the engine
      * may reclaim, and a solar-first consumer is started on it rather than starved.

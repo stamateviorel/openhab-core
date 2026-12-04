@@ -195,14 +195,35 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         return surplusWatts(reclaimableBatteryWatts(provider -> consumerPriority < provider.priority()));
     }
 
+    /**
+     * Returns what {@link #surplusWattsFor(int)} reports before the clamp at zero: negative while the site imports
+     * more than the battery charging the consumer outranks could cover.
+     * <p>
+     * The clamp keeps a surplus a magnitude, which is right for deciding whether to start something and wrong for
+     * deciding whether to keep something running: a running load's own draw is added back to the surplus, and
+     * adding it to a clamped zero hides an import of any size below that draw's worth of headroom, so the load is
+     * never shed however much the site imports.
+     *
+     * @param consumerPriority the claiming consumer's priority, lower being better
+     * @return the signed surplus in watts, or empty when no grid reading is available
+     */
+    public OptionalDouble signedSurplusWattsFor(int consumerPriority) {
+        return signedSurplusWatts(reclaimableBatteryWatts(provider -> consumerPriority < provider.priority()));
+    }
+
     private OptionalDouble surplusWatts(double reclaimableBatteryWatts) {
+        OptionalDouble signed = signedSurplusWatts(reclaimableBatteryWatts);
+        return signed.isEmpty() ? signed : OptionalDouble.of(Math.max(0, signed.getAsDouble()));
+    }
+
+    private OptionalDouble signedSurplusWatts(double reclaimableBatteryWatts) {
         QuantityType<Power> grid = gridPower;
         if (grid == null) {
             return OptionalDouble.empty();
         }
         // D27: net the reclaimable charge against any import first, then clamp - not two non-negative terms added
         double signedGrid = ModelChecks.toDouble(grid, Units.WATT, "gridPower");
-        return OptionalDouble.of(Math.max(0, signedGrid + reclaimableBatteryWatts));
+        return OptionalDouble.of(signedGrid + reclaimableBatteryWatts);
     }
 
     private double reclaimableBatteryWatts(Predicate<EnergyProvider> reclaimable) {
