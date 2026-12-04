@@ -50,6 +50,15 @@ public enum PriceRole {
     FEED_IN,
 
     /**
+     * The complete price of an imported kilowatt-hour, with nothing to add to it: a flat rate, or an all-in supplier
+     * price.
+     * <p>
+     * It is not a component. The price plane uses it only when the site composes no components of its own, so a site
+     * that names a complete price has said what it pays, and a site that says nothing still gets no invented price.
+     */
+    CONSUMPTION,
+
+    /**
      * A component a site has that none of the other roles describes.
      * <p>
      * Present so that an unusual national arrangement does not have to misuse a role that means something else. It is

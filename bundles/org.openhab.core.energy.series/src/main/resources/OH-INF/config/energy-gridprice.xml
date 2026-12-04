@@ -8,7 +8,11 @@
 	<config-description uri="system:energy-gridprice">
 		<parameter-group name="source">
 			<label>Source</label>
-			<description>Where the raw prices come from and what they are.</description>
+			<description>Where the import prices come from and what they are.</description>
+		</parameter-group>
+		<parameter-group name="feedin">
+			<label>Feed-in Price</label>
+			<description>What you are paid for energy you deliver to the grid. Leave everything here empty if you are not paid.</description>
 		</parameter-group>
 		<parameter-group name="market">
 			<label>Market</label>
@@ -26,8 +30,15 @@
 		<parameter name="item" type="text" groupName="source">
 			<context>item</context>
 			<label>Price Item</label>
-			<description>The item that carries the raw future price series, as a binding publishes it. Nothing is read until this
-				is set.</description>
+			<description>The item that carries the raw future price series, as a binding publishes it. Leave it empty if you pay
+				a
+				flat price and fill in the fixed price instead.</description>
+		</parameter>
+		<parameter name="fixedPrice" type="decimal" groupName="source">
+			<label>Fixed Import Price</label>
+			<description>A flat price per unit of energy, as on your bill, for a contract that does not change by the hour. It is
+				used when no price item is set, and it is the complete price you pay unless you choose another price role below.
+				Needs the currency.</description>
 		</parameter>
 		<parameter name="persistenceService" type="text" groupName="source">
 			<label>Persistence Service</label>
@@ -36,9 +47,10 @@
 		</parameter>
 		<parameter name="role" type="text" groupName="source">
 			<label>Price Role</label>
-			<description>What the resulting series is, which tells the price calculation where to use it.</description>
-			<default>spot</default>
+			<description>What the resulting series is, which tells the price calculation where to use it. Left empty, it is the
+				complete import price when you give a fixed price and no item, and a market price otherwise.</description>
 			<options>
+				<option value="consumption">Complete import price</option>
 				<option value="spot">Market or day-ahead price</option>
 				<option value="gridTariff">Grid transport tariff</option>
 				<option value="taxesAndFees">Taxes, levies and fixed fees</option>
@@ -53,8 +65,10 @@
 		</parameter>
 		<parameter name="currency" type="text" required="true" groupName="market">
 			<label>Currency</label>
-			<description>The three-letter currency code of the raw numbers, for example EUR. There is no default: an item carries
-				a number and says nothing about its currency, and a guessed one would show up as a wrong price. Cents are not a
+			<description>The three-letter currency code of the raw numbers and of the fixed prices, for example EUR. There is no
+				default: an item carries
+				a number and says nothing about its currency, and a guessed one would show up as a wrong
+				price. Cents are not a
 				currency; carry the price in whole units and scale it for display.</description>
 		</parameter>
 		<parameter name="energyUnit" type="text" groupName="market">
@@ -67,11 +81,12 @@
 			</options>
 			<limitToOptions>true</limitToOptions>
 		</parameter>
-		<parameter name="marketZone" type="text" required="true" groupName="market">
+		<parameter name="marketZone" type="text" groupName="market">
 			<label>Market Time Zone</label>
 			<description>The time zone of the market that produced the prices, for example Europe/Brussels. It decides which day
 				a price belongs to. It is not your own time zone and is never guessed from it or from UTC, so there is no default
-				and nothing is read until you name one. A central-European day runs from 23:00 to 23:00 UTC, and reading it as a UTC
+				and an item is not read until you name one. A fixed price does not need it. A central-European day runs from 23:00
+				to 23:00 UTC, and reading it as a UTC
 				day puts it a day early.</description>
 		</parameter>
 		<parameter name="vatPercent" type="decimal" unit="%" min="-100" groupName="adjustments">
@@ -109,6 +124,35 @@
 			<description>Tariff windows that depend on the time, written as id;months;days;from;to;amount, for example
 				winter-day;DEC,JAN,FEB;MON,TUE,WED,THU,FRI,SAT;07:00;22:00;0.06. Leave months or days empty for any. The times are
 				read in your own time zone, not the market's.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="feedInItem" type="text" groupName="feedin">
+			<context>item</context>
+			<label>Feed-in Price Item</label>
+			<description>The item that carries the future price you are paid, as a binding publishes it. Leave it empty for a
+				flat
+				feed-in price. Currency, unit, persistence service and market time zone are the ones above.</description>
+		</parameter>
+		<parameter name="feedInFixedPrice" type="decimal" groupName="feedin">
+			<label>Fixed Feed-in Price</label>
+			<description>A flat price you are paid per unit of energy delivered to the grid, in the currency above. It is used
+				when
+				no feed-in item is set.</description>
+		</parameter>
+		<parameter name="feedInVatPercent" type="decimal" unit="%" min="-100" groupName="feedin">
+			<label>Feed-in VAT</label>
+			<description>The tax rate to add to the feed-in price, in percent. Leave empty if none applies.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="feedInFixedFee" type="decimal" groupName="feedin">
+			<label>Feed-in Fixed Fee</label>
+			<description>An amount added to every feed-in price, per the raw energy unit. Use a negative number for a deduction,
+				for example what your supplier keeps.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="feedInScale" type="decimal" groupName="feedin">
+			<label>Feed-in Scale Factor</label>
+			<description>A plain multiplier for the feed-in price, for example 0.9 if you are paid ninety percent of the item.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="tariffDefault" type="decimal" groupName="tariff">

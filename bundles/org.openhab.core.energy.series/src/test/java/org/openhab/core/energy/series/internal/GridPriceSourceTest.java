@@ -234,6 +234,122 @@ public class GridPriceSourceTest {
         assertThat(provider.getRole(), is(PriceRole.SPOT));
     }
 
+    private static GridPriceSource flat(Map<String, Object> configuration) {
+        return new GridPriceSource(new ItemPriceSeriesReader(new SingleService(null)), () -> HELSINKI,
+                Clock.fixed(NOW, HELSINKI), configuration);
+    }
+
+    private static GridFeedInPriceSource feedIn(Map<String, Object> configuration) {
+        return new GridFeedInPriceSource(new ItemPriceSeriesReader(new SingleService(null)), () -> HELSINKI,
+                Clock.fixed(NOW, HELSINKI), configuration);
+    }
+
+    /**
+     * A flat price is one slot that reaches back as far as the history does and forward to the horizon, needs no
+     * market zone, and is the complete import price unless a role says otherwise.
+     */
+    @Test
+    public void aFixedPriceIsAFlatCompleteImportPriceWithNoItemAndNoMarketZone() {
+        GridPriceSource provider = flat(
+                Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30, GridPriceSource.CONFIG_CURRENCY, "EUR"));
+
+        EnergyPriceSeries series = provider.getSeries().orElseThrow();
+
+        assertThat(provider.getRole(), is(PriceRole.CONSUMPTION));
+        assertThat(series.size(), is(1));
+        assertThat(series.values().valueAt(0), is(0.30));
+        assertThat(series.start(), is(NOW.minus(GridPriceSource.FLAT_LOOKBACK)));
+        assertThat(series.end(), is(NOW.plus(Duration.ofHours(48))));
+        assertThat(series.direction(), is(PriceDirection.CONSUMPTION));
+        assertThat(series.currency(), is(EnergyPriceUnits.currency("EUR")));
+    }
+
+    @Test
+    public void aFixedPriceStillNeedsACurrencyAndTakesTheAdjustments() {
+        assertThat(flat(Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30)).getSeries().isPresent(), is(false));
+
+        EnergyPriceSeries series = flat(
+                Map.of(GridPriceSource.CONFIG_FIXED_PRICE, "0,10", GridPriceSource.CONFIG_CURRENCY, "EUR",
+                        GridPriceSource.CONFIG_VAT_PERCENT, 21, GridPriceSource.CONFIG_ROLE, "spot"))
+                .getSeries().orElseThrow();
+
+        assertThat(series.values().valueAt(0), closeTo(0.121, 1e-9));
+    }
+
+    @Test
+    public void anUnreadableFixedPriceIsIgnored() {
+        List<String> warnings = new ArrayList<>();
+        GridPriceSource.GridPriceConfiguration parsed = GridPriceSource.GridPriceConfiguration
+                .fromProperties(Map.of(GridPriceSource.CONFIG_FIXED_PRICE, "cheap"), warnings::add);
+
+        assertThat(parsed.fixedPrice(), is(nullValue()));
+        assertThat(warnings, hasSize(1));
+    }
+
+    @Test
+    public void anItemWinsOverAFixedPrice() {
+        FakeStore store = aDayOfHourlyPrices(new DecimalType(50), new DecimalType(80));
+
+        EnergyPriceSeries series = source(store,
+                Map.of(GridPriceSource.CONFIG_ITEM, ITEM, GridPriceSource.CONFIG_FIXED_PRICE, 9.0)).getSeries()
+                .orElseThrow();
+
+        assertThat(series.size(), is(2));
+        assertThat(series.values().valueAt(0), is(50.0));
+    }
+
+    /**
+     * Both prices come out of one configuration: the same page, a second series with the feed-in role.
+     */
+    @Test
+    public void theFeedInPriceIsASecondSeriesOfTheSameConfiguration() {
+        Map<String, Object> configuration = Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30,
+                GridPriceSource.CONFIG_FEED_IN_FIXED_PRICE, 0.05, GridPriceSource.CONFIG_CURRENCY, "EUR");
+
+        GridFeedInPriceSource provider = feedIn(configuration);
+        EnergyPriceSeries series = provider.getSeries().orElseThrow();
+
+        assertThat(provider.getRole(), is(PriceRole.FEED_IN));
+        assertThat(provider.getSourceId(), is("gridprice-feedin"));
+        assertThat(provider.getServiceRanking(), is(GridPriceSource.CORE_DEFAULT_RANKING));
+        assertThat(series.direction(), is(PriceDirection.FEED_IN));
+        assertThat(series.values().valueAt(0), is(0.05));
+        assertThat(flat(configuration).getSeries().orElseThrow().values().valueAt(0), is(0.30));
+    }
+
+    @Test
+    public void theFeedInPriceKeepsItsOwnAdjustmentsAndNoneOfTheImportOnes() {
+        EnergyPriceSeries series = feedIn(
+                Map.of(GridPriceSource.CONFIG_FEED_IN_FIXED_PRICE, 0.10, GridPriceSource.CONFIG_CURRENCY, "EUR",
+                        GridPriceSource.CONFIG_FEED_IN_SCALE, 0.5, GridPriceSource.CONFIG_VAT_PERCENT, 21,
+                        GridPriceSource.CONFIG_FIXED_FEE, 1.0, GridPriceSource.CONFIG_TARIFF_DEFAULT, 3))
+                .getSeries().orElseThrow();
+
+        assertThat(series.values().valueAt(0), closeTo(0.05, 1e-9));
+    }
+
+    @Test
+    public void theFeedInPriceIsReadFromItsOwnItem() {
+        FakeStore store = aDayOfHourlyPrices(new DecimalType(0.04), new DecimalType(0.06));
+
+        EnergyPriceSeries series = new GridFeedInPriceSource(new ItemPriceSeriesReader(new SingleService(store)),
+                () -> HELSINKI, Clock.fixed(NOW, HELSINKI), Map.of(GridPriceSource.CONFIG_FEED_IN_ITEM, ITEM,
+                        GridPriceSource.CONFIG_CURRENCY, "EUR", GridPriceSource.CONFIG_MARKET_ZONE, "Europe/Helsinki"))
+                .getSeries().orElseThrow();
+
+        assertThat(series.size(), is(2));
+        assertThat(series.direction(), is(PriceDirection.FEED_IN));
+    }
+
+    @Test
+    public void withNoFeedInKeysTheFeedInPriceIsAbsentAndTheImportPriceIsUntouched() {
+        Map<String, Object> configuration = Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30,
+                GridPriceSource.CONFIG_CURRENCY, "EUR");
+
+        assertThat(feedIn(configuration).getSeries().isPresent(), is(false));
+        assertThat(flat(configuration).getSeries().isPresent(), is(true));
+    }
+
     /**
      * The market zone has no shipped value, and nothing is read until a site names one.
      * <p>

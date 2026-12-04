@@ -15,6 +15,7 @@ package org.openhab.core.energy.series.internal;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.time.Month;
 import java.time.ZoneId;
@@ -42,6 +43,8 @@ import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.price.PriceRole;
 import org.openhab.core.energy.price.TariffCalendar;
 import org.openhab.core.energy.price.TariffPeriod;
+import org.openhab.core.energy.window.Slot;
+import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.dimension.Currency;
 import org.openhab.core.library.unit.Units;
@@ -92,6 +95,16 @@ import org.slf4j.LoggerFactory;
  * <dd>The adjustments. <strong>They are applied in the order named in {@value #CONFIG_PIPELINE}</strong>, because the
  * requirement lists four adjustments and never says which order they apply in - and VAT on a price that already
  * carries a transfer fee is a different number from a fee added after VAT.</dd>
+ * <dt>{@value #CONFIG_FIXED_PRICE}</dt>
+ * <dd>A flat price, for a site with no price Item. It is read when {@value #CONFIG_ITEM} is empty, goes through the
+ * same
+ * adjustments, and needs no market zone because a flat price has no delivery day. Without a {@value #CONFIG_ROLE} it is
+ * the complete import price.</dd>
+ * <dt>{@value #CONFIG_FEED_IN_ITEM} / {@value #CONFIG_FEED_IN_FIXED_PRICE} / {@value #CONFIG_FEED_IN_VAT_PERCENT} /
+ * {@value #CONFIG_FEED_IN_FIXED_FEE} / {@value #CONFIG_FEED_IN_SCALE}</dt>
+ * <dd>The same for the price paid for energy delivered to the grid, which {@link GridFeedInPriceSource} publishes as a
+ * second series from the same configuration. The persistence service, currency, energy unit, market zone and horizon
+ * are shared with the import price.</dd>
  * <dt>{@value #CONFIG_TARIFF_PERIODS}</dt>
  * <dd>Conditional tariff windows, written {@code id;months;days;from;to;amount}, for example
  * {@code winter-day;DEC,JAN,FEB;MON,TUE,WED,THU,FRI,SAT;07:00;22:00;0.06}. Months and days may be left empty for
@@ -147,6 +160,18 @@ public class GridPriceSource implements EnergyPriceSource {
     public static final String CONFIG_TARIFF_PERIODS = "tariffPeriods";
     /** The {@code tariffDefault} configuration key. */
     public static final String CONFIG_TARIFF_DEFAULT = "tariffDefault";
+    /** The {@code fixedPrice} configuration key. */
+    public static final String CONFIG_FIXED_PRICE = "fixedPrice";
+    /** The {@code feedInItem} configuration key. */
+    public static final String CONFIG_FEED_IN_ITEM = "feedInItem";
+    /** The {@code feedInFixedPrice} configuration key. */
+    public static final String CONFIG_FEED_IN_FIXED_PRICE = "feedInFixedPrice";
+    /** The {@code feedInVatPercent} configuration key. */
+    public static final String CONFIG_FEED_IN_VAT_PERCENT = "feedInVatPercent";
+    /** The {@code feedInFixedFee} configuration key. */
+    public static final String CONFIG_FEED_IN_FIXED_FEE = "feedInFixedFee";
+    /** The {@code feedInScale} configuration key. */
+    public static final String CONFIG_FEED_IN_SCALE = "feedInScale";
     /** The {@code pipeline} configuration key. */
     public static final String CONFIG_PIPELINE = "pipeline";
 
@@ -156,12 +181,32 @@ public class GridPriceSource implements EnergyPriceSource {
     public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_ITEM, CONFIG_PERSISTENCE_SERVICE, CONFIG_ROLE,
             CONFIG_CURRENCY, CONFIG_ENERGY_UNIT, CONFIG_MARKET_ZONE, CONFIG_HORIZON_HOURS, CONFIG_VAT_PERCENT,
             CONFIG_FIXED_FEE, CONFIG_SCALE, CONFIG_TARGET_ENERGY_UNIT, CONFIG_TARIFF_PERIODS, CONFIG_TARIFF_DEFAULT,
-            CONFIG_PIPELINE);
+            CONFIG_PIPELINE, CONFIG_FIXED_PRICE, CONFIG_FEED_IN_ITEM, CONFIG_FEED_IN_FIXED_PRICE,
+            CONFIG_FEED_IN_VAT_PERCENT, CONFIG_FEED_IN_FIXED_FEE, CONFIG_FEED_IN_SCALE);
+
+    /**
+     * How far back a flat price is held, which is as far as the energy history reaches.
+     */
+    static final Duration FLAT_LOOKBACK = Duration.ofDays(400);
+
+    /**
+     * The configuration keys of the feed-in price and the import-price key each one stands in for.
+     */
+    private static final Map<String, String> FEED_IN_KEYS = Map.of(CONFIG_FEED_IN_ITEM, CONFIG_ITEM,
+            CONFIG_FEED_IN_FIXED_PRICE, CONFIG_FIXED_PRICE, CONFIG_FEED_IN_VAT_PERCENT, CONFIG_VAT_PERCENT,
+            CONFIG_FEED_IN_FIXED_FEE, CONFIG_FIXED_FEE, CONFIG_FEED_IN_SCALE, CONFIG_SCALE);
+
+    /**
+     * What the feed-in price shares with the import price.
+     */
+    private static final Set<String> SHARED_KEYS = Set.of(CONFIG_PERSISTENCE_SERVICE, CONFIG_CURRENCY,
+            CONFIG_ENERGY_UNIT, CONFIG_MARKET_ZONE, CONFIG_HORIZON_HOURS);
 
     private final Logger logger = LoggerFactory.getLogger(GridPriceSource.class);
     private final ItemPriceSeriesReader reader;
     private final TimeZoneProvider timeZoneProvider;
     private final Clock clock;
+    private final boolean feedIn;
 
     private volatile GridPriceConfiguration configuration = GridPriceConfiguration.unconfigured();
 
@@ -188,9 +233,24 @@ public class GridPriceSource implements EnergyPriceSource {
      */
     public GridPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
             Map<String, Object> properties) {
+        this(reader, timeZoneProvider, clock, properties, false);
+    }
+
+    /**
+     * Creates the provider for either of the two prices one configuration holds.
+     *
+     * @param reader the Item-backed reader
+     * @param timeZoneProvider the site's own zone
+     * @param clock the clock the horizon is measured from
+     * @param properties the component configuration
+     * @param feedIn whether this is the price paid for energy delivered to the grid, read from the {@code feedIn} keys
+     */
+    GridPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
+            Map<String, Object> properties, boolean feedIn) {
         this.reader = reader;
         this.timeZoneProvider = timeZoneProvider;
         this.clock = clock;
+        this.feedIn = feedIn;
         applyConfiguration(properties);
     }
 
@@ -206,7 +266,7 @@ public class GridPriceSource implements EnergyPriceSource {
 
     @Override
     public String getSourceId() {
-        return "gridprice";
+        return feedIn ? "gridprice-feedin" : "gridprice";
     }
 
     @Override
@@ -225,20 +285,44 @@ public class GridPriceSource implements EnergyPriceSource {
         String item = active.item();
         Unit<Currency> currency = active.currency();
         ZoneId marketZone = active.marketZone();
-        if (item == null || currency == null || marketZone == null) {
+        Double fixed = active.fixedPrice();
+        if (currency == null) {
             return Optional.empty();
         }
-        Optional<EnergyPriceSeries> raw = reader.read(item, active.persistenceService(), active.horizon(), currency,
-                active.energyUnit(), marketZone, active.direction(), clock.instant());
+        Instant now = clock.instant();
+        Optional<EnergyPriceSeries> raw;
+        if (item != null) {
+            if (marketZone == null) {
+                return Optional.empty();
+            }
+            raw = reader.read(item, active.persistenceService(), active.horizon(), currency, active.energyUnit(),
+                    marketZone, active.direction(), now);
+        } else if (fixed != null) {
+            raw = Optional.of(flat(fixed, active, currency, now));
+        } else {
+            return Optional.empty();
+        }
         if (raw.isEmpty()) {
             return Optional.empty();
         }
         try {
             return Optional.of(active.provider(timeZoneProvider.getTimeZone()).apply(raw.get()));
         } catch (PriceCompositionException e) {
-            logger.warn("The grid price pipeline could not be applied to item '{}': {}", item, e.getMessage());
+            logger.warn("The grid price pipeline could not be applied to '{}': {}",
+                    item == null ? "the fixed price" : item, e.getMessage());
             return Optional.empty();
         }
+    }
+
+    /**
+     * Builds a price that does not change: one slot from {@link #FLAT_LOOKBACK} ago to the end of the horizon, so that
+     * the energy history, which prices what already happened, finds it as well as a plan that looks ahead.
+     */
+    private EnergyPriceSeries flat(double price, GridPriceConfiguration active, Unit<Currency> currency, Instant now) {
+        PriceDirection direction = active.direction();
+        Slot slot = new Slot(now.minus(FLAT_LOOKBACK), now.plus(active.horizon()), price);
+        return new EnergyPriceSeries(new SlotSeries(List.of(slot), direction.sense()), currency, active.energyUnit(),
+                timeZoneProvider.getTimeZone(), direction);
     }
 
     /**
@@ -251,19 +335,26 @@ public class GridPriceSource implements EnergyPriceSource {
     }
 
     private void applyConfiguration(Map<String, Object> properties) {
-        configuration = GridPriceConfiguration.fromProperties(properties, warning -> logger.warn("{}", warning));
-        List<String> missing = new ArrayList<>();
-        if (configuration.item() == null) {
-            missing.add(CONFIG_ITEM);
+        configuration = GridPriceConfiguration.fromProperties(feedIn ? feedInView(properties) : properties,
+                warning -> logger.warn("{}", warning));
+        if (configuration.item() == null && configuration.fixedPrice() == null) {
+            if (!feedIn) {
+                logger.info("The generic grid price provider is inert; still to configure: {} or {}", CONFIG_ITEM,
+                        CONFIG_FIXED_PRICE);
+            }
+            return;
         }
+        List<String> missing = new ArrayList<>();
         if (configuration.currency() == null) {
             missing.add(CONFIG_CURRENCY);
         }
-        if (configuration.marketZone() == null) {
+        if (configuration.item() != null && configuration.marketZone() == null) {
             missing.add(CONFIG_MARKET_ZONE);
         }
         if (missing.isEmpty()) {
-            logger.debug("Generic grid price provider reading '{}' as {}", configuration.item(), configuration.role());
+            logger.debug("Generic grid price provider reading {} as {}",
+                    configuration.item() == null ? "a fixed price" : "'" + configuration.item() + "'",
+                    configuration.role());
         } else {
             logger.info("The generic grid price provider is inert; still to configure: {}. An item carries bare "
                     + "numbers and says nothing about what currency they are in or which market's day they belong "
@@ -272,10 +363,34 @@ public class GridPriceSource implements EnergyPriceSource {
     }
 
     /**
+     * Reads the feed-in price out of a configuration that holds both prices: its own keys under the names the import
+     * price uses, and what the two share. Anything that only the import price has - the pipeline order, the tariff
+     * windows, the energy unit conversion - is left out, so a feed-in price cannot inherit it by accident.
+     */
+    private static Map<String, Object> feedInView(Map<String, Object> properties) {
+        Map<String, Object> view = new java.util.HashMap<>();
+        for (String key : SHARED_KEYS) {
+            Object value = properties.get(key);
+            if (value != null) {
+                view.put(key, value);
+            }
+        }
+        FEED_IN_KEYS.forEach((own, shared) -> {
+            Object value = properties.get(own);
+            if (value != null) {
+                view.put(shared, value);
+            }
+        });
+        view.put(CONFIG_ROLE, "feedIn");
+        return view;
+    }
+
+    /**
      * What the generic provider was configured with, parsed once so that {@link #getSeries()} does no parsing.
      *
      * @param item the Item carrying the raw prices, or {@code null} while the provider is unconfigured
      * @param persistenceService the persistence service to read from, or {@code null} for the site's default
+     * @param fixedPrice a flat price to use when there is no Item, or {@code null}
      * @param role what the resulting series is
      * @param currency the currency the numbers are in, or {@code null} while nobody has said
      * @param energyUnit the unit of energy the raw numbers are per
@@ -285,9 +400,10 @@ public class GridPriceSource implements EnergyPriceSource {
      * @param tariffPeriods the conditional tariff windows
      * @param tariffDefault what applies where no window does
      */
-    record GridPriceConfiguration(@Nullable String item, @Nullable String persistenceService, PriceRole role,
-            @Nullable Unit<Currency> currency, Unit<Energy> energyUnit, @Nullable ZoneId marketZone, Duration horizon,
-            List<Step> adjustments, List<TariffPeriod> tariffPeriods, double tariffDefault) {
+    record GridPriceConfiguration(@Nullable String item, @Nullable String persistenceService,
+            @Nullable Double fixedPrice, PriceRole role, @Nullable Unit<Currency> currency, Unit<Energy> energyUnit,
+            @Nullable ZoneId marketZone, Duration horizon, List<Step> adjustments, List<TariffPeriod> tariffPeriods,
+            double tariffDefault) {
 
         private static final String STEP_VAT = "vat";
         private static final String STEP_FEE = "fee";
@@ -323,7 +439,7 @@ public class GridPriceSource implements EnergyPriceSource {
          * @return the unconfigured state
          */
         static GridPriceConfiguration unconfigured() {
-            return new GridPriceConfiguration(null, null, PriceRole.SPOT, null, Units.KILOWATT_HOUR, null,
+            return new GridPriceConfiguration(null, null, null, PriceRole.SPOT, null, Units.KILOWATT_HOUR, null,
                     Duration.ofHours(48), List.of(), List.of(), 0);
         }
 
@@ -376,7 +492,8 @@ public class GridPriceSource implements EnergyPriceSource {
             GridPriceConfiguration defaults = unconfigured();
             String item = text(properties, CONFIG_ITEM);
             String service = text(properties, CONFIG_PERSISTENCE_SERVICE);
-            PriceRole role = defaults.role();
+            Double fixedPrice = fixedPrice(properties, onWarning);
+            PriceRole role = item == null && fixedPrice != null ? PriceRole.CONSUMPTION : defaults.role();
             String configuredRole = text(properties, CONFIG_ROLE);
             if (configuredRole != null) {
                 PriceRole parsed = role(configuredRole);
@@ -410,8 +527,8 @@ public class GridPriceSource implements EnergyPriceSource {
             Duration horizon = Duration.ofHours(number(properties, CONFIG_HORIZON_HOURS, 48).longValue());
             List<Step> pipeline = pipeline(properties, onWarning);
             List<TariffPeriod> periods = periods(properties, onWarning);
-            return new GridPriceConfiguration(item, service, role, currency, energyUnit, marketZone, horizon, pipeline,
-                    periods, number(properties, CONFIG_TARIFF_DEFAULT, 0).doubleValue());
+            return new GridPriceConfiguration(item, service, fixedPrice, role, currency, energyUnit, marketZone,
+                    horizon, pipeline, periods, number(properties, CONFIG_TARIFF_DEFAULT, 0).doubleValue());
         }
 
         /**
@@ -580,6 +697,24 @@ public class GridPriceSource implements EnergyPriceSource {
                 days.add(found);
             }
             return days;
+        }
+
+        private static @Nullable Double fixedPrice(Map<String, Object> properties,
+                java.util.function.Consumer<String> onWarning) {
+            String configured = text(properties, CONFIG_FIXED_PRICE);
+            if (configured == null) {
+                return null;
+            }
+            try {
+                double price = Double.parseDouble(configured.replace(',', '.'));
+                if (Double.isFinite(price)) {
+                    return price;
+                }
+            } catch (NumberFormatException e) {
+                // reported below with the value as written
+            }
+            onWarning.accept("Ignoring fixed price '" + configured + "': it is not a number");
+            return null;
         }
 
         private static @Nullable String text(Map<String, Object> properties, String key) {

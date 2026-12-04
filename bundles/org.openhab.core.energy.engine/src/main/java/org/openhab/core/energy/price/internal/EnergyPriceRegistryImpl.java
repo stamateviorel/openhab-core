@@ -68,6 +68,9 @@ import org.slf4j.LoggerFactory;
  * <dt>{@value #CONFIG_COMPONENTS}</dt>
  * <dd>Which roles make up the effective consumption price, in the order they are summed, for example
  * {@code spot,gridTariff,taxesAndFees}. Empty means the price plane composes nothing.</dd>
+ * <dt>(no components, a complete price)</dt>
+ * <dd>A site that pays one rate has no components to name: a source publishing {@link PriceRole#CONSUMPTION} is the
+ * effective consumption price as it stands. This applies only while {@value #CONFIG_COMPONENTS} is empty.</dd>
  * <dt>{@value #CONFIG_PREFERRED_SOURCES}</dt>
  * <dd>Which source to prefer for a role, written {@code role:sourceId}, for example {@code spot:entsoe}. Empty
  * prefers the highest ranked source of each role.</dd>
@@ -194,9 +197,15 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
     @Override
     public EnergyPriceSeries effectiveConsumptionPrice() throws PriceCompositionException {
         if (composition.isEmpty()) {
+            if (sourceFor(PriceRole.CONSUMPTION).isPresent()) {
+                return seriesFor(PriceRole.CONSUMPTION)
+                        .orElseThrow(() -> new PriceCompositionException(PricePlaneCondition.NO_SOURCE,
+                                "the source of the complete import price has no prices yet"));
+            }
             throw new PriceCompositionException(PricePlaneCondition.COMPOSITION_UNCONFIGURED,
                     "the effective consumption price is not configured: name the components it is made of in '"
-                            + CONFIG_COMPONENTS + "', for example spot,gridTariff,taxesAndFees");
+                            + CONFIG_COMPONENTS + "', for example spot,gridTariff,taxesAndFees, or give a source the "
+                            + "complete import price");
         }
         List<PriceComponent> resolved = components();
         if (resolved.size() < composition.size()) {
@@ -216,7 +225,7 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
     @Override
     public Set<PricePlaneCondition> conditions() {
         Set<PricePlaneCondition> conditions = EnumSet.noneOf(PricePlaneCondition.class);
-        if (composition.isEmpty()) {
+        if (composition.isEmpty() && sourceFor(PriceRole.CONSUMPTION).isEmpty()) {
             conditions.add(PricePlaneCondition.COMPOSITION_UNCONFIGURED);
         } else {
             try {

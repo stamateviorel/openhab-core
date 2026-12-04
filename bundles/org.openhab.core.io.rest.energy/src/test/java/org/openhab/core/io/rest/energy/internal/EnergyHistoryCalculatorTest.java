@@ -42,6 +42,7 @@ import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceUnits;
 import org.openhab.core.energy.price.PriceCompositionException;
 import org.openhab.core.energy.price.PriceDirection;
+import org.openhab.core.energy.price.PricePlaneCondition;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.unit.Units;
 
@@ -347,6 +348,45 @@ public class EnergyHistoryCalculatorTest {
         assertThat(dto.buckets.get(1).compensation, is(0.2));
         assertThat(dto.totals.cost, is(0.8));
         assertThat(dto.totals.compensation, is(0.2));
+        assertThat(dto.totals.currency, is("EUR"));
+    }
+
+    @Test
+    public void flatPricesThatReachBackPriceTheWholeRange() throws PriceCompositionException {
+        feed("Grid", "2026-12-04T10:00:00Z", -2000.0);
+        feed("Grid", "2026-12-04T11:30:00Z", 4000.0);
+        EnergyPriceRegistry registry = mock(EnergyPriceRegistry.class);
+        Instant from = Instant.parse("2026-12-04T10:00:00Z").minus(Duration.ofDays(400));
+        Duration width = Duration.ofDays(450);
+        when(registry.effectiveConsumptionPrice()).thenReturn(EnergyPriceSeries.of(from, width,
+                EnergyPriceUnits.currency("EUR"), Units.KILOWATT_HOUR, BRUSSELS, PriceDirection.CONSUMPTION, 0.30));
+        when(registry.feedInPrice()).thenReturn(Optional.of(EnergyPriceSeries.of(from, width,
+                EnergyPriceUnits.currency("EUR"), Units.KILOWATT_HOUR, BRUSSELS, PriceDirection.FEED_IN, 0.05)));
+        prices = registry;
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", grid());
+
+        assertThat(dto.totals.cost, is(0.9));
+        assertThat(dto.totals.compensation, is(0.1));
+        assertThat(dto.totals.currency, is("EUR"));
+        assertThat(dto.warnings, is(empty()));
+    }
+
+    @Test
+    public void aFeedInPriceCompensatesExportEvenWhenNoImportPriceIsConfigured() throws PriceCompositionException {
+        feed("Grid", "2026-12-04T10:00:00Z", 4000.0);
+        EnergyPriceRegistry registry = mock(EnergyPriceRegistry.class);
+        when(registry.effectiveConsumptionPrice())
+                .thenThrow(new PriceCompositionException(PricePlaneCondition.COMPOSITION_UNCONFIGURED, "unconfigured"));
+        when(registry.feedInPrice()).thenReturn(Optional.of(EnergyPriceSeries.of(Instant.parse("2026-12-04T10:00:00Z"),
+                Duration.ofHours(1), EnergyPriceUnits.currency("EUR"), Units.KILOWATT_HOUR, BRUSSELS,
+                PriceDirection.FEED_IN, 0.05)));
+        prices = registry;
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
+
+        assertThat(dto.totals.compensation, is(0.2));
+        assertThat(dto.totals.cost, is(nullValue()));
         assertThat(dto.totals.currency, is("EUR"));
     }
 

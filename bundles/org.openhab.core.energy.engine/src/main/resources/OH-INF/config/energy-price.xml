@@ -10,7 +10,8 @@
 			<label>Price Components</label>
 			<description>What your consumption price is made of, in the order it is added up, for example spot, gridTariff and
 				taxesAndFees. Left empty, no price is composed: there is no default, because a wholesale price shown as a consumer
-				price would be wrong on every bill.</description>
+				price would be wrong on every bill. A flat or all-in price needs no components: give the price source a fixed price
+				or the complete import price role instead.</description>
 			<options>
 				<option value="spot">Market or day-ahead price</option>
 				<option value="gridTariff">Grid transport tariff</option>

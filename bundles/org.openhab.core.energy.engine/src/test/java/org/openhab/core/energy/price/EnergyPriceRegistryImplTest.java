@@ -116,6 +116,37 @@ public class EnergyPriceRegistryImplTest {
     }
 
     @Test
+    public void aCompleteImportPriceIsTheConsumptionPriceWhenNoComponentsAreNamed() throws PriceCompositionException {
+        EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(Map.of());
+        registry.addSource(source("flat", PriceRole.CONSUMPTION, -2, 0.30));
+        registry.addSource(source("flat-feedin", PriceRole.FEED_IN, -2, 0.05));
+
+        assertThat(registry.effectiveConsumptionPrice().values().valueAt(0), is(0.30));
+        assertThat(registry.feedInPrice().orElseThrow().values().valueAt(0), is(0.05));
+        assertThat(registry.conditions(), is(empty()));
+    }
+
+    @Test
+    public void aCompleteImportPriceIsIgnoredOnceComponentsAreNamed() throws PriceCompositionException {
+        EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(
+                Map.of(EnergyPriceRegistryImpl.CONFIG_COMPONENTS, "spot"));
+        registry.addSource(source("flat", PriceRole.CONSUMPTION, -2, 0.30));
+        registry.addSource(source("entsoe", PriceRole.SPOT, 0, 0.10));
+
+        assertThat(registry.effectiveConsumptionPrice().values().valueAt(0), is(0.10));
+    }
+
+    @Test
+    public void aCompleteImportPriceWithNoPricesYetIsReportedAsAMissingSource() {
+        EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(Map.of());
+        registry.addSource(new TestSource("flat", PriceRole.CONSUMPTION, -2, null));
+
+        assertThat(assertThrows(PriceCompositionException.class, registry::effectiveConsumptionPrice).getCondition(),
+                is(PricePlaneCondition.NO_SOURCE));
+        assertThat(registry.conditions(), contains(PricePlaneCondition.NO_SOURCE));
+    }
+
+    @Test
     public void aConfiguredCompositionWithNoSourceReportsTheMissingRoleRatherThanAPrice() {
         EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(
                 Map.of(EnergyPriceRegistryImpl.CONFIG_COMPONENTS, "spot,gridTariff"));
