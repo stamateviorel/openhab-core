@@ -337,7 +337,7 @@ public class EnergyResourceTest {
         QueryablePersistenceService service = mock(QueryablePersistenceService.class);
         when(service.getId()).thenReturn("inmemory");
         when(service.query(any())).thenReturn(List.of());
-        when(persistence.get(null)).thenReturn(service);
+        when(persistence.getDefault()).thenReturn(service);
         when(registry.getParticipants()).thenReturn(List.of());
     }
 

@@ -249,7 +249,8 @@ public class EnergyResource implements RESTResource {
                 return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "'interval' must be hour, day or month");
             }
         }
-        PersistenceService service = persistenceServiceRegistry.get(serviceId);
+        PersistenceService service = serviceId == null || serviceId.isBlank() ? persistenceServiceRegistry.getDefault()
+                : persistenceServiceRegistry.get(serviceId);
         if (!(service instanceof QueryablePersistenceService queryable)) {
             return JSONResponse.createErrorResponse(Status.SERVICE_UNAVAILABLE,
                     serviceId == null || serviceId.isBlank() ? "There is no queryable default persistence service"
