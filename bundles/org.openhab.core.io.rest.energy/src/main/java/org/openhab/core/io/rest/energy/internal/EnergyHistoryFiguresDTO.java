@@ -1,0 +1,55 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.io.rest.energy.internal;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * The energy figures of one bucket or of the whole range, in kWh. A figure is absent when the source is not declared
+ * or there is no data for it.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+public class EnergyHistoryFiguresDTO {
+
+    /** The energy taken from the grid. */
+    public Double gridImport;
+
+    /** The energy delivered to the grid. */
+    public Double gridExport;
+
+    /** The PV production. */
+    public Double solar;
+
+    /** The energy put into the battery. */
+    public Double batteryCharge;
+
+    /** The energy taken out of the battery. */
+    public Double batteryDischarge;
+
+    /**
+     * The load of the site: {@code solar - gridExport + gridImport - batteryCharge + batteryDischarge}. Counts only
+     * the time in which every source it is made of has data.
+     */
+    public Double home;
+
+    /** The energy of each consumer that declares a measurement Item, keyed by participant id. */
+    public Map<String, Double> consumers = new LinkedHashMap<>();
+
+    /** The price of the imported energy, in the currency of the totals. */
+    public Double cost;
+
+    /** The payment for the exported energy, in the currency of the totals. */
+    public Double compensation;
+}

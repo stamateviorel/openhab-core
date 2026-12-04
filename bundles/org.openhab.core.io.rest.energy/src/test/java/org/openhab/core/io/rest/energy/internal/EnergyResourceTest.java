@@ -16,6 +16,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.*;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,10 +43,13 @@ import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
+import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.persistence.PersistenceServiceRegistry;
+import org.openhab.core.persistence.QueryablePersistenceService;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
 
@@ -65,12 +69,16 @@ public class EnergyResourceTest {
     private final ItemRegistry itemRegistry = mock(ItemRegistry.class);
     private final ConfigStatusService configStatusService = mock(ConfigStatusService.class);
     private final EnergyEngineStatus engine = mock(EnergyEngineStatus.class);
+    private final PersistenceServiceRegistry persistence = mock(PersistenceServiceRegistry.class);
+    private final TimeZoneProvider timeZoneProvider = mock(TimeZoneProvider.class);
 
-    private EnergyResource resource = new EnergyResource(registry, itemRegistry, configStatusService);
+    private EnergyResource resource = new EnergyResource(registry, itemRegistry, configStatusService, persistence,
+            timeZoneProvider);
 
     @BeforeEach
     public void setUp() {
-        resource = new EnergyResource(registry, itemRegistry, configStatusService);
+        when(timeZoneProvider.getTimeZone()).thenReturn(ZoneId.of("Europe/Brussels"));
+        resource = new EnergyResource(registry, itemRegistry, configStatusService, persistence, timeZoneProvider);
     }
 
     private void declare(EnergyParticipant participant, DeclarationOrigin origin, String sourceId) {
@@ -294,5 +302,80 @@ public class EnergyResourceTest {
     @Test
     public void evaluateIsUnavailableWithoutTheEngine() {
         assertThat(resource.evaluate().getStatus(), is(503));
+    }
+
+    private Response history(@Nullable String from, @Nullable String to, @Nullable String interval) {
+        return resource.getHistory(from, to, interval, null);
+    }
+
+    private void queryableDefault() {
+        QueryablePersistenceService service = mock(QueryablePersistenceService.class);
+        when(service.getId()).thenReturn("inmemory");
+        when(service.query(any())).thenReturn(List.of());
+        when(persistence.get(null)).thenReturn(service);
+        when(registry.getParticipants()).thenReturn(List.of());
+    }
+
+    @Test
+    public void historyNeedsBothEndsOfTheRange() {
+        queryableDefault();
+
+        assertThat(history(null, "2026-12-04T10:00:00Z", null).getStatus(), is(400));
+        assertThat(history("2026-12-04T10:00:00Z", null, null).getStatus(), is(400));
+        assertThat(history("yesterday", "2026-12-04T10:00:00Z", null).getStatus(), is(400));
+        assertThat(history("2026-12-04T10:00:00", "2026-12-04T11:00:00Z", null).getStatus(), is(400));
+    }
+
+    @Test
+    public void historyRefusesAnEmptyOrReversedRange() {
+        queryableDefault();
+
+        assertThat(history("2026-12-04T10:00:00Z", "2026-12-04T10:00:00Z", null).getStatus(), is(400));
+        assertThat(history("2026-12-04T11:00:00Z", "2026-12-04T10:00:00Z", null).getStatus(), is(400));
+    }
+
+    @Test
+    public void historyRefusesAnUnknownInterval() {
+        queryableDefault();
+
+        assertThat(history("2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", "week").getStatus(), is(400));
+    }
+
+    @Test
+    public void historyRefusesARangeOverFourHundredDays() {
+        queryableDefault();
+
+        assertThat(history("2025-01-01T00:00:00Z", "2026-02-06T00:00:00Z", "day").getStatus(), is(400));
+        assertThat(history("2025-01-01T00:00:00Z", "2026-01-31T00:00:00Z", "day").getStatus(), is(200));
+    }
+
+    @Test
+    public void historyIsUnavailableWithoutAQueryablePersistenceService() {
+        assertThat(history("2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", null).getStatus(), is(503));
+
+        when(persistence.get("rrd")).thenReturn(mock(org.openhab.core.persistence.PersistenceService.class));
+        assertThat(resource.getHistory("2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", null, "rrd").getStatus(),
+                is(503));
+    }
+
+    @Test
+    public void historyChoosesTheIntervalFromTheSpanAndNamesTheService() {
+        queryableDefault();
+
+        Response response = history("2026-12-04T10:00:00+01:00", "2026-12-06T10:00:00+01:00", null);
+
+        assertThat(response.getStatus(), is(200));
+        EnergyHistoryDTO dto = (EnergyHistoryDTO) response.getEntity();
+        assertThat(dto.interval, is("hour"));
+        assertThat(dto.serviceId, is("inmemory"));
+        assertThat(dto.unit, is("kWh"));
+        assertThat(dto.from, is("2026-12-04T10:00:00+01:00"));
+        assertThat(dto.buckets, hasSize(48));
+        assertThat(
+                ((EnergyHistoryDTO) history("2026-12-04T10:00:00Z", "2026-12-07T10:00:00Z", null).getEntity()).interval,
+                is("day"));
+        assertThat(
+                ((EnergyHistoryDTO) history("2026-10-04T10:00:00Z", "2026-12-07T10:00:00Z", null).getEntity()).interval,
+                is("month"));
     }
 }

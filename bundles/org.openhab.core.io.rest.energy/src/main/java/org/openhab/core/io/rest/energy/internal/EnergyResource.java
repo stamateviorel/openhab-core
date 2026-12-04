@@ -12,7 +12,11 @@
  */
 package org.openhab.core.io.rest.energy.internal;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -32,15 +36,21 @@ import org.openhab.core.config.core.status.ConfigStatusService;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.forecast.ForecastRegistry;
+import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
+import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.persistence.PersistenceService;
+import org.openhab.core.persistence.PersistenceServiceRegistry;
+import org.openhab.core.persistence.QueryablePersistenceService;
 import org.openhab.core.types.State;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -54,6 +64,7 @@ import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsName;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsResource;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -63,6 +74,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
@@ -91,18 +103,44 @@ public class EnergyResource implements RESTResource {
     private final EnergyParticipantRegistry registry;
     private final ItemRegistry itemRegistry;
     private final ConfigStatusService configStatusService;
+    private final PersistenceServiceRegistry persistenceServiceRegistry;
+    private final TimeZoneProvider timeZoneProvider;
     private final List<EnergyParticipantSource> sources = new CopyOnWriteArrayList<>();
 
     private volatile @Nullable EnergyEngineStatus engineStatus;
+    private volatile @Nullable EnergyPriceRegistry priceRegistry;
+    private volatile @Nullable ForecastRegistry forecastRegistry;
 
     @Activate
     public EnergyResource( //
             final @Reference EnergyParticipantRegistry registry, //
             final @Reference ItemRegistry itemRegistry, //
-            final @Reference ConfigStatusService configStatusService) {
+            final @Reference ConfigStatusService configStatusService, //
+            final @Reference PersistenceServiceRegistry persistenceServiceRegistry, //
+            final @Reference TimeZoneProvider timeZoneProvider) {
         this.registry = registry;
         this.itemRegistry = itemRegistry;
         this.configStatusService = configStatusService;
+        this.persistenceServiceRegistry = persistenceServiceRegistry;
+        this.timeZoneProvider = timeZoneProvider;
+    }
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setPriceRegistry(EnergyPriceRegistry priceRegistry) {
+        this.priceRegistry = priceRegistry;
+    }
+
+    protected void unsetPriceRegistry(EnergyPriceRegistry priceRegistry) {
+        this.priceRegistry = null;
+    }
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setForecastRegistry(ForecastRegistry forecastRegistry) {
+        this.forecastRegistry = forecastRegistry;
+    }
+
+    protected void unsetForecastRegistry(ForecastRegistry forecastRegistry) {
+        this.forecastRegistry = null;
     }
 
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
@@ -177,6 +215,68 @@ public class EnergyResource implements RESTResource {
     public Response getFlows() {
         EnergyFlowCalculator calculator = new EnergyFlowCalculator(this::stateOf, this::labelOf);
         return Response.ok(calculator.compute(registry.getParticipants(), Instant.now())).build();
+    }
+
+    @GET
+    @Path("/history")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "getEnergyHistory", summary = "Get the energy of the site per hour, day or month, in kWh.", responses = {
+            @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnergyHistoryDTO.class))),
+            @ApiResponse(responseCode = "400", description = "A parameter is missing or invalid, or the range is too long"),
+            @ApiResponse(responseCode = "503", description = "There is no queryable persistence service") })
+    public Response getHistory(
+            @QueryParam("from") @Parameter(description = "start of the range, ISO-8601 with an offset") @Nullable String from,
+            @QueryParam("to") @Parameter(description = "end of the range, ISO-8601 with an offset") @Nullable String to,
+            @QueryParam("interval") @Parameter(description = "hour, day or month; by default hour up to 2 days, day up to 62 days, else month") @Nullable String interval,
+            @QueryParam("serviceId") @Parameter(description = "the persistence service to read, by default the default one") @Nullable String serviceId) {
+        Instant start = parseInstant(from);
+        Instant end = parseInstant(to);
+        if (start == null || end == null) {
+            return JSONResponse.createErrorResponse(Status.BAD_REQUEST,
+                    "'from' and 'to' are required and must be ISO-8601 date-times with an offset");
+        }
+        if (!end.isAfter(start)) {
+            return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "'to' must be after 'from'");
+        }
+        HistoryInterval bucketWidth;
+        if (interval == null || interval.isBlank()) {
+            bucketWidth = HistoryInterval.defaultFor(Duration.between(start, end));
+        } else {
+            bucketWidth = HistoryInterval.parse(interval).orElse(null);
+            if (bucketWidth == null) {
+                return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "'interval' must be hour, day or month");
+            }
+        }
+        PersistenceService service = persistenceServiceRegistry.get(serviceId);
+        if (!(service instanceof QueryablePersistenceService queryable)) {
+            return JSONResponse.createErrorResponse(Status.SERVICE_UNAVAILABLE,
+                    serviceId == null || serviceId.isBlank() ? "There is no queryable default persistence service"
+                            : "The persistence service '" + serviceId + "' is not available or not queryable");
+        }
+        ZoneId zone = timeZoneProvider.getTimeZone();
+        EnergyHistoryCalculator calculator = new EnergyHistoryCalculator(zone,
+                new PersistencePowerHistory(queryable, zone), this::labelOf, priceRegistry, forecastRegistry);
+        EnergyHistoryDTO dto;
+        try {
+            dto = calculator.compute(registry.getParticipants(), start, end, bucketWidth, Instant.now());
+        } catch (IllegalArgumentException e) {
+            return JSONResponse.createErrorResponse(Status.BAD_REQUEST, String.valueOf(e.getMessage()));
+        }
+        dto.from = EnergyHistoryCalculator.iso(start.atZone(zone));
+        dto.to = EnergyHistoryCalculator.iso(end.atZone(zone));
+        dto.serviceId = service.getId();
+        return Response.ok(dto).build();
+    }
+
+    private static @Nullable Instant parseInstant(@Nullable String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return ZonedDateTime.parse(text.trim()).toInstant();
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     @POST
