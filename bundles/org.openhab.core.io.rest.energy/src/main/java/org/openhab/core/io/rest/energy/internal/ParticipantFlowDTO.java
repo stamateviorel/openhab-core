@@ -1,0 +1,42 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.io.rest.energy.internal;
+
+/**
+ * The present power of one participant.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+public class ParticipantFlowDTO {
+
+    /** The participant id. */
+    public String id = "";
+
+    /** {@code provider} or {@code consumer}. */
+    public String type = "";
+
+    /** The role of a provider: {@code grid}, {@code pv} or {@code battery}. Absent for a consumer. */
+    public String role;
+
+    /** The Item the power was read from, absent for a consumer that declares no measurement Item. */
+    public String itemName;
+
+    /**
+     * The power in watts on the site convention: grid positive = export, PV positive = producing, battery positive =
+     * charging, consumer positive = consuming. Absent when the reading is stale or there is none.
+     */
+    public Double watts;
+
+    /** Whether the Item is missing or its state is not a usable power. */
+    public boolean stale;
+}

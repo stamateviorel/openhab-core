@@ -1,0 +1,246 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.io.rest.energy.internal;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.mockito.Mockito.*;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.openhab.core.config.core.status.ConfigStatusInfo;
+import org.openhab.core.config.core.status.ConfigStatusMessage;
+import org.openhab.core.config.core.status.ConfigStatusService;
+import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.SimpleProfile;
+import org.openhab.core.energy.engine.AlgorithmInfo;
+import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.events.EnergyCycleDTO;
+import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.EnergyParticipantRegistry;
+import org.openhab.core.energy.spi.EnergyParticipantSource;
+import org.openhab.core.energy.spi.ParticipantDeclaration;
+import org.openhab.core.items.Item;
+import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.types.State;
+import org.openhab.core.types.UnDefType;
+
+import com.google.gson.Gson;
+
+import jakarta.ws.rs.core.Response;
+
+/**
+ * Test class for {@link EnergyResource}.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public class EnergyResourceTest {
+
+    private final EnergyParticipantRegistry registry = mock(EnergyParticipantRegistry.class);
+    private final ItemRegistry itemRegistry = mock(ItemRegistry.class);
+    private final ConfigStatusService configStatusService = mock(ConfigStatusService.class);
+    private final EnergyEngineStatus engine = mock(EnergyEngineStatus.class);
+
+    private EnergyResource resource = new EnergyResource(registry, itemRegistry, configStatusService);
+
+    @BeforeEach
+    public void setUp() {
+        resource = new EnergyResource(registry, itemRegistry, configStatusService);
+    }
+
+    private void declare(EnergyParticipant participant, DeclarationOrigin origin, String sourceId) {
+        when(registry.getEffectiveDeclaration(participant.id()))
+                .thenReturn(new ParticipantDeclaration(sourceId, participant, origin));
+    }
+
+    private void item(String name, State state) {
+        Item item = mock(Item.class);
+        when(item.getState()).thenReturn(state);
+        when(itemRegistry.get(name)).thenReturn(item);
+    }
+
+    @Test
+    public void participantsCarryTheirDeclaration() {
+        EnergyProvider grid = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
+        EnergyConsumer car = EnergyConsumer
+                .of("car", "Car_Switch", SimpleProfile.plain(), EnergyConsumer.DEFAULT_PRIORITY)
+                .withMeasurement("Car_Power").withHandsOff().withPhases(Set.of(2, 1));
+        when(registry.getParticipants()).thenReturn(List.of(grid, car));
+        declare(grid, DeclarationOrigin.EXPLICIT, "metadata");
+        declare(car, DeclarationOrigin.CONTRIBUTED, "script");
+
+        Response response = resource.getParticipants();
+
+        assertThat(response.getStatus(), is(200));
+        EnergyParticipantsDTO dto = (EnergyParticipantsDTO) response.getEntity();
+        assertThat(dto.participants, hasSize(2));
+        EnergyParticipantDTO gridDto = dto.participants.get(0);
+        assertThat(gridDto.type, is("provider"));
+        assertThat(gridDto.role, is("grid"));
+        assertThat(gridDto.itemName, is("Grid_Power"));
+        assertThat(gridDto.origin, is("EXPLICIT"));
+        assertThat(gridDto.sourceId, is("metadata"));
+        EnergyParticipantDTO carDto = dto.participants.get(1);
+        assertThat(carDto.type, is("consumer"));
+        assertThat(carDto.profileType, is("simple"));
+        assertThat(carDto.handsOff, is(true));
+        assertThat(carDto.controlItemName, is("Car_Switch"));
+        assertThat(carDto.measureItemName, is("Car_Power"));
+        assertThat(carDto.phases, is(List.of(1, 2)));
+        assertThat(dto.blocked, is(empty()));
+    }
+
+    @Test
+    public void blockedParticipantsCarryTheReportedReason() {
+        when(registry.getParticipants()).thenReturn(List.of());
+        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
+        when(source.getSourceId()).thenReturn("metadata");
+        when(source.getBlockedParticipants()).thenReturn(Set.of("Broken_Item", "Resolved_Item"));
+        EnergyProvider resolved = EnergyProvider.of("Resolved_Item", ProviderRole.PV);
+        declare(resolved, DeclarationOrigin.EXPLICIT, "other");
+        resource.addSource(source);
+        ConfigStatusMessage message = Objects.requireNonNull(new Gson().fromJson(
+                "{\"parameterName\":\"Broken_Item\",\"type\":\"ERROR\",\"message\":\"role is missing\"}",
+                ConfigStatusMessage.class));
+        when(configStatusService.getConfigStatus(eq("org.openhab.energy.participants"), any()))
+                .thenReturn(new ConfigStatusInfo(List.of(message)));
+
+        EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants().getEntity();
+
+        assertThat(dto.blocked, hasSize(1));
+        assertThat(dto.blocked.get(0).id, is("Broken_Item"));
+        assertThat(dto.blocked.get(0).sourceIds, is(List.of("metadata")));
+        assertThat(dto.blocked.get(0).reason, is("role is missing"));
+    }
+
+    @Test
+    public void statusIsUnavailableWithoutTheEngine() {
+        Response response = resource.getStatus();
+
+        assertThat(response.getStatus(), is(503));
+    }
+
+    @Test
+    public void statusReportsTheEngine() {
+        EnergyCycleDTO cycle = new EnergyCycleDTO();
+        cycle.level = "NORMAL";
+        EnergyDecisionDTO decision = new EnergyDecisionDTO();
+        decision.participantId = "car";
+        when(engine.isShadow()).thenReturn(true);
+        when(engine.getLastCycle()).thenReturn(cycle);
+        when(engine.getLastDecisions()).thenReturn(List.of(decision));
+        when(engine.getAlgorithms()).thenReturn(List.of(new AlgorithmInfo("surplus", 100)));
+        resource.setEngineStatus(engine);
+
+        Response response = resource.getStatus();
+
+        assertThat(response.getStatus(), is(200));
+        EnergyStatusDTO dto = (EnergyStatusDTO) response.getEntity();
+        assertThat(dto.shadow, is(true));
+        assertThat(dto.stopped, is(false));
+        assertThat(dto.lastCycle, is(sameInstance(cycle)));
+        assertThat(dto.lastDecisions, hasSize(1));
+        assertThat(dto.algorithms.get(0).id, is("surplus"));
+        assertThat(dto.algorithms.get(0).priority, is(100));
+    }
+
+    @Test
+    public void statusBeforeTheFirstCycleHasNoCycle() {
+        when(engine.getLastDecisions()).thenReturn(List.of());
+        when(engine.getAlgorithms()).thenReturn(List.of());
+        resource.setEngineStatus(engine);
+
+        EnergyStatusDTO dto = (EnergyStatusDTO) resource.getStatus().getEntity();
+
+        assertThat(dto.lastCycle, is(nullValue()));
+        assertThat(dto.lastDecisions, is(empty()));
+    }
+
+    @Test
+    public void statusIsUnavailableAgainOnceTheEngineLeaves() {
+        resource.setEngineStatus(engine);
+        resource.unsetEngineStatus(engine);
+
+        assertThat(resource.getStatus().getStatus(), is(503));
+    }
+
+    @Test
+    public void flowsReadTheItemStates() {
+        EnergyProvider grid = new EnergyProvider("grid", "Grid_Power", ProviderRole.GRID, null, null, null, null,
+                EnergyProvider.DEFAULT_PRIORITY, true, Map.of(), null, null, null, null);
+        EnergyProvider pv = EnergyProvider.of("pv", "Pv_Power", ProviderRole.PV);
+        when(registry.getParticipants()).thenReturn(List.of(grid, pv));
+        item("Grid_Power", QuantityType.valueOf("2 kW"));
+        item("Pv_Power", UnDefType.UNDEF);
+
+        Response response = resource.getFlows();
+
+        assertThat(response.getStatus(), is(200));
+        EnergyFlowsDTO dto = (EnergyFlowsDTO) response.getEntity();
+        assertThat(dto.grid, is(-2000.0));
+        assertThat(dto.pv, is(nullValue()));
+        assertThat(dto.house, is(nullValue()));
+        assertThat(dto.participants.get(1).stale, is(true));
+    }
+
+    @Test
+    public void flowsTreatAMissingItemAsStale() {
+        when(registry.getParticipants()).thenReturn(List.of(EnergyProvider.of("grid", "Gone", ProviderRole.GRID)));
+
+        EnergyFlowsDTO dto = (EnergyFlowsDTO) resource.getFlows().getEntity();
+
+        assertThat(dto.participants.get(0).stale, is(true));
+        assertThat(dto.grid, is(nullValue()));
+    }
+
+    @Test
+    public void evaluateIsAcceptedWhenTheEngineSubmitsACycle() {
+        when(engine.triggerEvaluation()).thenReturn(true);
+        resource.setEngineStatus(engine);
+
+        assertThat(resource.evaluate().getStatus(), is(202));
+    }
+
+    @Test
+    public void evaluateConflictsWithAStoppedEngine() {
+        when(engine.isStopped()).thenReturn(true);
+        resource.setEngineStatus(engine);
+
+        assertThat(resource.evaluate().getStatus(), is(409));
+        verify(engine, never()).triggerEvaluation();
+    }
+
+    @Test
+    public void evaluateConflictsWhenTheEngineRefuses() {
+        resource.setEngineStatus(engine);
+
+        assertThat(resource.evaluate().getStatus(), is(409));
+    }
+
+    @Test
+    public void evaluateIsUnavailableWithoutTheEngine() {
+        assertThat(resource.evaluate().getStatus(), is(503));
+    }
+}

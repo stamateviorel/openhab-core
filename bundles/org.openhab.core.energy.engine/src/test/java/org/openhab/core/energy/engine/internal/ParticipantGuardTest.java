@@ -20,6 +20,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -154,7 +155,7 @@ public class ParticipantGuardTest {
         CycleOutcome outcome = engine.runCycleNow();
 
         assertThat(outcome.context().participants(), hasKey("manual"));
-        assertThat(outcome.context().participants().get("manual").measuredWatts(), is(480.0));
+        assertThat(Objects.requireNonNull(outcome.context().participants().get("manual")).measuredWatts(), is(480.0));
     }
 
     /**

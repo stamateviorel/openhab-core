@@ -171,7 +171,7 @@ class CycleEventReporter {
      * @param outcome the cycle it belongs to
      * @return the payload
      */
-    private static EnergyDecisionDTO decisionOf(DecisionOutcome decisionOutcome, CycleOutcome outcome) {
+    static EnergyDecisionDTO decisionOf(DecisionOutcome decisionOutcome, CycleOutcome outcome) {
         Decision decision = decisionOutcome.decision();
         Decision proposed = decisionOutcome.original();
         EnergyDecisionDTO dto = new EnergyDecisionDTO();
@@ -195,7 +195,7 @@ class CycleEventReporter {
      * @param gaps the declaration gaps this cycle saw
      * @return the payload
      */
-    private static EnergyCycleDTO cycleOf(CycleOutcome outcome, Map<String, String> gaps) {
+    static EnergyCycleDTO cycleOf(CycleOutcome outcome, Map<String, String> gaps) {
         EnergyCycleDTO dto = new EnergyCycleDTO();
         dto.timestamp = outcome.context().timestamp().toString();
         dto.level = outcome.context().level().name();

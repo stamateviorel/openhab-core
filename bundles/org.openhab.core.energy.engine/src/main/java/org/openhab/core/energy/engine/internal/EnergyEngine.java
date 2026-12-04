@@ -41,12 +41,16 @@ import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.engine.ActuationSink;
+import org.openhab.core.energy.engine.AlgorithmInfo;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyAlgorithmRegistry;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
+import org.openhab.core.energy.events.EnergyCycleDTO;
+import org.openhab.core.energy.events.EnergyDecisionDTO;
 import org.openhab.core.energy.level.CurrentLevelFunction;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.items.ItemRegistry;
@@ -100,10 +104,11 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = EnergyAlgorithmRegistry.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-        + "=org.openhab.core.energy")
+@Component(immediate = true, service = { EnergyAlgorithmRegistry.class,
+        EnergyEngineStatus.class }, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
+                + "=org.openhab.core.energy")
 @ConfigurableService(category = "energy", label = "Energy Management", description_uri = EnergyEngine.CONFIG_URI)
-public class EnergyEngine implements EnergyAlgorithmRegistry {
+public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus {
 
     /**
      * The configuration PID under which the engine reads its parameters.
@@ -147,6 +152,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry {
             EnergyEngineConfiguration.DEFAULT_ACK_WINDOW, false);
     private volatile Instant lastCycleAt = Instant.EPOCH;
     private volatile @Nullable CycleOutcome lastCycle;
+    private volatile @Nullable EnergyCycleDTO lastCycleSummary;
+    private volatile List<EnergyDecisionDTO> lastDecisionSummaries = List.of();
     private volatile boolean nonEnforcementReported;
 
     /**
@@ -289,7 +296,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry {
             events.retainParticipants(context.participants().keySet());
             logCycle(outcome);
             events.report(outcome, gaps);
-            lastCycle = outcome;
+            remember(outcome, gaps);
             return outcome;
         } finally {
             cycleLock.unlock();
@@ -318,8 +325,31 @@ public class EnergyEngine implements EnergyAlgorithmRegistry {
         CycleOutcome halted = new CycleOutcome(EnergyContext.builder(clock.instant(), EnergyLevel.NORMAL).build(),
                 List.of(), gate.isShadow(), true);
         events.report(halted, Map.of());
-        lastCycle = halted;
+        remember(halted, Map.of());
         return halted;
+    }
+
+    private void remember(CycleOutcome outcome, Map<String, String> gaps) {
+        lastCycle = outcome;
+        lastCycleSummary = CycleEventReporter.cycleOf(outcome, gaps);
+        lastDecisionSummaries = outcome.outcomes().stream()
+                .map(decisionOutcome -> CycleEventReporter.decisionOf(decisionOutcome, outcome)).toList();
+    }
+
+    @Override
+    public @Nullable EnergyCycleDTO getLastCycle() {
+        return lastCycleSummary;
+    }
+
+    @Override
+    public List<EnergyDecisionDTO> getLastDecisions() {
+        return lastDecisionSummaries;
+    }
+
+    @Override
+    public List<AlgorithmInfo> getAlgorithms() {
+        return algorithms().stream().map(algorithm -> new AlgorithmInfo(algorithm.getId(), algorithm.getPriority()))
+                .toList();
     }
 
     /**
@@ -382,6 +412,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry {
      *
      * @return {@code true} if a cycle was submitted, {@code false} if the trigger was ignored or debounced
      */
+    @Override
     public boolean triggerEvaluation() {
         EnergyEngineConfiguration config = configuration;
         if (gate.isStopped()) {
@@ -413,6 +444,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry {
      *
      * @return {@code true} if the engine is in shadow mode
      */
+    @Override
     public boolean isShadow() {
         return gate.isShadow();
     }
@@ -439,6 +471,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry {
      *
      * @return {@code true} if all actuation is halted
      */
+    @Override
     public boolean isStopped() {
         return gate.isStopped();
     }
@@ -1013,7 +1046,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry {
      */
     private ActuationSink selectedSink(@Nullable EnergyParticipant participant) {
         String declared = participant == null ? null : participant.sinkId();
-        if (declared != null && !declared.isBlank()) {
+        if (participant != null && declared != null && !declared.isBlank()) {
             ActuationSink sink = actuationSinks.get(declared);
             if (sink != null) {
                 return sink;
