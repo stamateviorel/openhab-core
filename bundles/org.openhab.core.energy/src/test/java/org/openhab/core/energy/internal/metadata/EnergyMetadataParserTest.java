@@ -441,6 +441,40 @@ public class EnergyMetadataParserTest {
     }
 
     /**
+     * The cumulative energy counters of a provider and the one of a consumer are optional Item names.
+     */
+    @Test
+    public void cumulativeEnergyMetersAreDeclarable() throws EnergyMetadataParseException {
+        EnergyProvider grid = provider("Grid_Power",
+                Map.of("role", "grid", "meter", "Grid_Import_Total", "returnMeter", "Grid_Export_Total"));
+        assertThat(grid.meterItemName(), is("Grid_Import_Total"));
+        assertThat(grid.returnMeterItemName(), is("Grid_Export_Total"));
+        assertThat(provider("Pv_Power", Map.of("role", "pv", "meter", "Pv_Total")).meterItemName(), is("Pv_Total"));
+        assertThat(consumer("Dish_Switch", Map.of("profile", "simple", "onThreshold", "100", "meter", "Dish_Total"))
+                .meterItemName(), is("Dish_Total"));
+        assertThat(provider("Grid_Power", Map.of("role", "grid")).meterItemName(), is(nullValue()));
+        assertThat(EnergyMetadataParser.parse("Grid_Power", "provider", Map.of("role", "grid", "meter", "Total"))
+                .warnings(), is(empty()));
+    }
+
+    @Test
+    public void aPvProviderHasNoReturnMeter() throws EnergyMetadataParseException {
+        EnergyMetadataParser.ParsedDeclaration parsed = EnergyMetadataParser.parse("Pv_Power", "provider",
+                Map.of("role", "pv", "meter", "Pv_Total", "returnMeter", "Pv_Back"));
+
+        assertThat(((EnergyProvider) parsed.participant()).returnMeterItemName(), is(nullValue()));
+        assertThat(parsed.warnings(), contains("'returnMeter' does nothing for a pv provider and is ignored"));
+    }
+
+    @Test
+    public void aReturnMeterOnAConsumerIsAnUnknownKey() throws EnergyMetadataParseException {
+        EnergyMetadataParser.ParsedDeclaration parsed = EnergyMetadataParser.parse("Dish_Switch", "consumer",
+                Map.of("profile", "simple", "onThreshold", "100", "returnMeter", "Dish_Total"));
+
+        assertThat(parsed.warnings(), contains("unknown key 'returnMeter' is ignored"));
+    }
+
+    /**
      * A declared window or age of zero is refused rather than read as "no declaration": a site that means the
      * default leaves the key out, and one that typed zero has said something it cannot have meant.
      * <p>

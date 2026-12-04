@@ -43,6 +43,7 @@ import org.openhab.core.library.types.QuantityType;
  * @param maxReadingAge how old a reading from this consumer may be before it counts as stale, or {@code null} when it
  *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states
  *            count as stale either way
+ * @param meterItemName the Item holding the cumulative energy this consumer has used, or {@code null}
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -50,7 +51,7 @@ import org.openhab.core.library.types.QuantityType;
 public record EnergyConsumer(String id, String itemName, PowerProfile profile, @Nullable Demand demand, int priority,
         @Nullable String measureItemName, @Nullable String readyItemName, boolean handsOff, Set<Integer> phases,
         @Nullable String sinkId, @Nullable Duration ackWindow, @Nullable QuantityType<?> ackTolerance,
-        @Nullable Duration maxReadingAge) implements EnergyParticipant {
+        @Nullable Duration maxReadingAge, @Nullable String meterItemName) implements EnergyParticipant {
 
     /** The priority a consumer declaring none is placed at. */
     public static final int DEFAULT_PRIORITY = EnergyParticipant.DEFAULT_PRIORITY;
@@ -87,6 +88,10 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
         ackWindow = ModelChecks.requirePositiveOrNull(ackWindow, "ackWindow");
         ackTolerance = ModelChecks.requireNonNegativeOrNull(ackTolerance, "ackTolerance");
         maxReadingAge = ModelChecks.requirePositiveOrNull(maxReadingAge, "maxReadingAge");
+        String meter = meterItemName;
+        if (meter != null) {
+            meterItemName = ModelChecks.requireText(meter, "meterItemName");
+        }
     }
 
     /**
@@ -110,31 +115,37 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
      */
     public static EnergyConsumer of(String id, String itemName, PowerProfile profile, int priority) {
         return new EnergyConsumer(id, itemName, profile, null, priority, null, null, false, Set.of(), null, null, null,
-                null);
+                null, null);
     }
 
     /** Returns a copy declaring the future demand of this consumer. */
     public EnergyConsumer withDemand(Demand declaredDemand) {
         return new EnergyConsumer(id, itemName, profile, declaredDemand, priority, measureItemName, readyItemName,
-                handsOff, phases, sinkId, ackWindow, ackTolerance, maxReadingAge);
+                handsOff, phases, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName);
     }
 
     /** Returns a copy declaring the Item that reports what this consumer actually draws. */
     public EnergyConsumer withMeasurement(String itemNameOfMeasurement) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, itemNameOfMeasurement, readyItemName,
-                handsOff, phases, sinkId, ackWindow, ackTolerance, maxReadingAge);
+                handsOff, phases, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName);
+    }
+
+    /** Returns a copy declaring the Item that holds the cumulative energy this consumer has used. */
+    public EnergyConsumer withMeter(String itemNameOfMeter) {
+        return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, handsOff,
+                phases, sinkId, ackWindow, ackTolerance, maxReadingAge, itemNameOfMeter);
     }
 
     /** Returns a copy declaring the readiness interlock of this consumer. */
     public EnergyConsumer withReadiness(String itemNameOfInterlock) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, itemNameOfInterlock,
-                handsOff, phases, sinkId, ackWindow, ackTolerance, maxReadingAge);
+                handsOff, phases, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName);
     }
 
     /** Returns a copy marked hands-off: the engine reads it and never steers it. */
     public EnergyConsumer withHandsOff() {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, true, phases,
-                sinkId, ackWindow, ackTolerance, maxReadingAge);
+                sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName);
     }
 
     /**
@@ -144,13 +155,13 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
      */
     public EnergyConsumer withPhases(Set<Integer> declaredPhases) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, handsOff,
-                declaredPhases, sinkId, ackWindow, ackTolerance, maxReadingAge);
+                declaredPhases, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName);
     }
 
     /** Returns a copy whose decisions are written through the named actuation sink rather than the site-wide one. */
     public EnergyConsumer withSink(String declaredSinkId) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, handsOff,
-                phases, declaredSinkId, ackWindow, ackTolerance, maxReadingAge);
+                phases, declaredSinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName);
     }
 
     /**
@@ -160,7 +171,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
      */
     public EnergyConsumer withAckWindow(Duration declaredWindow) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, handsOff,
-                phases, sinkId, declaredWindow, ackTolerance, maxReadingAge);
+                phases, sinkId, declaredWindow, ackTolerance, maxReadingAge, meterItemName);
     }
 
     /**
@@ -170,7 +181,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
      */
     public EnergyConsumer withAckTolerance(QuantityType<?> declaredTolerance) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, handsOff,
-                phases, sinkId, ackWindow, declaredTolerance, maxReadingAge);
+                phases, sinkId, ackWindow, declaredTolerance, maxReadingAge, meterItemName);
     }
 
     /**
@@ -180,7 +191,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
      */
     public EnergyConsumer withMaxReadingAge(Duration declaredAge) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, handsOff,
-                phases, sinkId, ackWindow, ackTolerance, declaredAge);
+                phases, sinkId, ackWindow, ackTolerance, declaredAge, meterItemName);
     }
 
     /** Returns the level gate of this consumer. */

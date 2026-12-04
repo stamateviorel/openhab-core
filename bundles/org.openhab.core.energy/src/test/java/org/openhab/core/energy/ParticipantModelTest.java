@@ -329,11 +329,11 @@ public class ParticipantModelTest {
     public void aControllableProviderMustCarryACompleteClamp() {
         assertThrows(IllegalArgumentException.class,
                 () -> new EnergyProvider("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Setpoint", null,
-                        null, null, 100, false, Map.of(), null, null, null, null));
+                        null, null, 100, false, Map.of(), null, null, null, null, null, null));
         assertThrows(IllegalArgumentException.class,
                 () -> new EnergyProvider("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Setpoint",
-                        new QuantityType<>(-3000, Units.WATT), null, null, 100, false, Map.of(), null, null, null,
-                        null));
+                        new QuantityType<>(-3000, Units.WATT), null, null, 100, false, Map.of(), null, null, null, null,
+                        null, null));
         assertThat("an uncontrollable provider needs none",
                 EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID).minPower(), is(nullValue()));
     }
@@ -346,7 +346,7 @@ public class ParticipantModelTest {
     public void aProviderClampMayBeStatedAsAPowerOrAsACurrent() {
         EnergyProvider amps = new EnergyProvider("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Setpoint",
                 new QuantityType<>("-16 A"), new QuantityType<>("16 A"), null, 100, false, Map.of(), null, null, null,
-                null);
+                null, null, null);
         assertThat(amps.isCurrentClamped(), is(true));
         assertThat(amps.isPowerClamped(), is(false));
 
@@ -358,7 +358,7 @@ public class ParticipantModelTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new EnergyProvider("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Setpoint",
                         new QuantityType<>("-16 A"), new QuantityType<>("3000 W"), null, 100, false, Map.of(), null,
-                        null, null, null));
+                        null, null, null, null, null));
     }
 
     /**

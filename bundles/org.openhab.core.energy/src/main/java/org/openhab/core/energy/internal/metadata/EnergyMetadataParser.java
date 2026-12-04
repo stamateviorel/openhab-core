@@ -74,6 +74,8 @@ public final class EnergyMetadataParser {
     private static final String KEY_ACK_WINDOW = "ackWindow";
     private static final String KEY_ACK_TOLERANCE = "ackTolerance";
     private static final String KEY_MAX_AGE = "maxAge";
+    private static final String KEY_METER = "meter";
+    private static final String KEY_RETURN_METER = "returnMeter";
 
     private static final String KEY_ROLE = "role";
     private static final String KEY_CONTROL = "control";
@@ -112,12 +114,11 @@ public final class EnergyMetadataParser {
     /** The per-phase reading Item keys of a provider, {@code phase1} to {@code phase3}, indexed by phase. */
     private static final Map<Integer, String> PHASE_ITEM_KEYS = Map.of(1, "phase1", 2, "phase2", 3, "phase3");
 
-    private static final Set<String> PROVIDER_KEYS = union(
-            Set.of(KEY_ID, KEY_PRIORITY, KEY_SINK, KEY_ACK_WINDOW, KEY_ACK_TOLERANCE, KEY_MAX_AGE, KEY_ROLE,
-                    KEY_CONTROL, KEY_MIN, KEY_MAX, KEY_SOC, KEY_INVERT, KEY_PRICE, KEY_SCHEDULE),
-            new LinkedHashSet<>(PHASE_ITEM_KEYS.values()));
+    private static final Set<String> PROVIDER_KEYS = union(Set.of(KEY_ID, KEY_PRIORITY, KEY_SINK, KEY_ACK_WINDOW,
+            KEY_ACK_TOLERANCE, KEY_MAX_AGE, KEY_METER, KEY_RETURN_METER, KEY_ROLE, KEY_CONTROL, KEY_MIN, KEY_MAX,
+            KEY_SOC, KEY_INVERT, KEY_PRICE, KEY_SCHEDULE), new LinkedHashSet<>(PHASE_ITEM_KEYS.values()));
     private static final Set<String> CONSUMER_KEYS = Set.of(KEY_ID, KEY_PRIORITY, KEY_SINK, KEY_ACK_WINDOW,
-            KEY_ACK_TOLERANCE, KEY_MAX_AGE, KEY_PROFILE, KEY_MEASURE, KEY_READY, KEY_HANDS_OFF, KEY_PHASES,
+            KEY_ACK_TOLERANCE, KEY_MAX_AGE, KEY_METER, KEY_PROFILE, KEY_MEASURE, KEY_READY, KEY_HANDS_OFF, KEY_PHASES,
             KEY_DEMAND_KWH, KEY_DEADLINE_HOUR, KEY_CONSECUTIVE);
     private static final Set<String> SIMPLE_KEYS = Set.of(KEY_LEVEL, KEY_ON_THRESHOLD, KEY_RATED_POWER, KEY_MIN_ON,
             KEY_MAX_ON, KEY_MIN_OFF, KEY_MAX_OFF);
@@ -197,10 +198,16 @@ public final class EnergyMetadataParser {
         if (controlItemName == null && (minPower != null || maxPower != null)) {
             warnings.add(KEY_MIN + " and " + KEY_MAX + " do nothing without a " + KEY_CONTROL + " item");
         }
+        String returnMeterItemName = text(configuration, KEY_RETURN_METER);
+        if (returnMeterItemName != null && role == ProviderRole.PV) {
+            warnings.add("'" + KEY_RETURN_METER + "' does nothing for a pv provider and is ignored");
+            returnMeterItemName = null;
+        }
         return new EnergyProvider(id(itemName, configuration), itemName, role, controlItemName, minPower, maxPower,
                 socItemName, priority(configuration), flag(configuration, KEY_INVERT), phaseItems(configuration),
                 text(configuration, KEY_SINK), duration(configuration, KEY_ACK_WINDOW),
-                bound(configuration, KEY_ACK_TOLERANCE), duration(configuration, KEY_MAX_AGE));
+                bound(configuration, KEY_ACK_TOLERANCE), duration(configuration, KEY_MAX_AGE),
+                text(configuration, KEY_METER), returnMeterItemName);
     }
 
     /**
@@ -237,7 +244,8 @@ public final class EnergyMetadataParser {
         return new EnergyConsumer(id(itemName, configuration), itemName, profile, parseDemand(configuration),
                 priority(configuration), text(configuration, KEY_MEASURE), text(configuration, KEY_READY), handsOff,
                 phases(configuration), text(configuration, KEY_SINK), duration(configuration, KEY_ACK_WINDOW),
-                bound(configuration, KEY_ACK_TOLERANCE), duration(configuration, KEY_MAX_AGE));
+                bound(configuration, KEY_ACK_TOLERANCE), duration(configuration, KEY_MAX_AGE),
+                text(configuration, KEY_METER));
     }
 
     /** Reads the hands-off flag, which every profile class carries. */

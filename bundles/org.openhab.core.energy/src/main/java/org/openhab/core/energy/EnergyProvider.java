@@ -47,6 +47,10 @@ import org.openhab.core.library.unit.Units;
  * @param maxReadingAge how old this provider's reading may be before it counts as stale, or {@code null} when it
  *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states
  *            count as stale either way
+ * @param meterItemName the Item holding a cumulative energy counter, or {@code null}: what a grid imported, a PV
+ *            produced, a battery charged
+ * @param returnMeterItemName the Item holding the opposite cumulative counter, or {@code null}: what a grid exported,
+ *            a battery discharged
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -54,8 +58,8 @@ import org.openhab.core.library.unit.Units;
 public record EnergyProvider(String id, String itemName, ProviderRole role, @Nullable String controlItemName,
         @Nullable QuantityType<?> minPower, @Nullable QuantityType<?> maxPower, @Nullable String socItemName,
         int priority, boolean invert, Map<Integer, String> phaseItemNames, @Nullable String sinkId,
-        @Nullable Duration ackWindow, @Nullable QuantityType<?> ackTolerance,
-        @Nullable Duration maxReadingAge) implements EnergyParticipant {
+        @Nullable Duration ackWindow, @Nullable QuantityType<?> ackTolerance, @Nullable Duration maxReadingAge,
+        @Nullable String meterItemName, @Nullable String returnMeterItemName) implements EnergyParticipant {
 
     /** The priority a provider declaring none is placed at, shared with {@link EnergyConsumer#DEFAULT_PRIORITY}. */
     public static final int DEFAULT_PRIORITY = EnergyParticipant.DEFAULT_PRIORITY;
@@ -86,6 +90,14 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
         ackWindow = ModelChecks.requirePositiveOrNull(ackWindow, "ackWindow");
         ackTolerance = ModelChecks.requireNonNegativeOrNull(ackTolerance, "ackTolerance");
         maxReadingAge = ModelChecks.requirePositiveOrNull(maxReadingAge, "maxReadingAge");
+        String meter = meterItemName;
+        if (meter != null) {
+            meterItemName = ModelChecks.requireText(meter, "meterItemName");
+        }
+        String returnMeter = returnMeterItemName;
+        if (returnMeter != null) {
+            returnMeterItemName = ModelChecks.requireText(returnMeter, "returnMeterItemName");
+        }
         QuantityType<?> minimum = minPower;
         QuantityType<?> maximum = maxPower;
         if (control != null && (minimum == null || maximum == null)) {
@@ -126,7 +138,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      */
     public static EnergyProvider of(String id, String itemName, ProviderRole role) {
         return new EnergyProvider(id, itemName, role, null, null, null, null, DEFAULT_PRIORITY, false, Map.of(), null,
-                null, null, null);
+                null, null, null, null, null);
     }
 
     /**
@@ -144,13 +156,14 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
             double minWatts, double maxWatts, @Nullable String socItemName) {
         return new EnergyProvider(id, itemName, role, controlItemName, new QuantityType<>(minWatts, Units.WATT),
                 new QuantityType<>(maxWatts, Units.WATT), socItemName, DEFAULT_PRIORITY, false, Map.of(), null, null,
-                null, null);
+                null, null, null, null);
     }
 
     /** Returns a copy carrying a priority on the consumer scale. */
     public EnergyProvider withPriority(int declaredPriority) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName,
-                declaredPriority, invert, phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge);
+                declaredPriority, invert, phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName,
+                returnMeterItemName);
     }
 
     /**
@@ -159,7 +172,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      */
     public EnergyProvider inverted() {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority, true,
-                phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge);
+                phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName, returnMeterItemName);
     }
 
     /**
@@ -169,13 +182,14 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      */
     public EnergyProvider withPhaseItems(Map<Integer, String> readings) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority,
-                invert, readings, sinkId, ackWindow, ackTolerance, maxReadingAge);
+                invert, readings, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName, returnMeterItemName);
     }
 
     /** Returns a copy whose setpoints are written through the named actuation sink rather than the site-wide one. */
     public EnergyProvider withSink(String declaredSinkId) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority,
-                invert, phaseItemNames, declaredSinkId, ackWindow, ackTolerance, maxReadingAge);
+                invert, phaseItemNames, declaredSinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName,
+                returnMeterItemName);
     }
 
     /**
@@ -185,7 +199,8 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      */
     public EnergyProvider withAckWindow(Duration declaredWindow) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority,
-                invert, phaseItemNames, sinkId, declaredWindow, ackTolerance, maxReadingAge);
+                invert, phaseItemNames, sinkId, declaredWindow, ackTolerance, maxReadingAge, meterItemName,
+                returnMeterItemName);
     }
 
     /**
@@ -195,7 +210,8 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      */
     public EnergyProvider withAckTolerance(QuantityType<?> declaredTolerance) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority,
-                invert, phaseItemNames, sinkId, ackWindow, declaredTolerance, maxReadingAge);
+                invert, phaseItemNames, sinkId, ackWindow, declaredTolerance, maxReadingAge, meterItemName,
+                returnMeterItemName);
     }
 
     /**
@@ -205,7 +221,20 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      */
     public EnergyProvider withMaxReadingAge(Duration declaredAge) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority,
-                invert, phaseItemNames, sinkId, ackWindow, ackTolerance, declaredAge);
+                invert, phaseItemNames, sinkId, ackWindow, ackTolerance, declaredAge, meterItemName,
+                returnMeterItemName);
+    }
+
+    /**
+     * Returns a copy declaring the cumulative energy counters the history is taken from instead of the integrated
+     * power: what a grid imported, a PV produced, a battery charged, and what a grid exported or a battery discharged.
+     *
+     * @param meter the Item of the first counter, or {@code null} for none
+     * @param returnMeter the Item of the opposite counter, or {@code null} for none
+     */
+    public EnergyProvider withMeters(@Nullable String meter, @Nullable String returnMeter) {
+        return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority,
+                invert, phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge, meter, returnMeter);
     }
 
     /**
