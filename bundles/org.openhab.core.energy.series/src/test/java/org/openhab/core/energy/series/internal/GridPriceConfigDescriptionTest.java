@@ -84,6 +84,12 @@ public class GridPriceConfigDescriptionTest {
     }
 
     @Test
+    public void noParameterIsRequiredSoASiteWithoutPricesIsNotAskedForACurrency() throws Exception {
+        declaredParameters().forEach((name, parameter) -> assertThat("'" + name + "' must not be required",
+                parameter.getAttribute("required"), is(not("true"))));
+    }
+
+    @Test
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
         assertThat(translations, hasKey("service.system.energy-gridprice.label"));

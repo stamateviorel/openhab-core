@@ -567,6 +567,26 @@ public class GridPriceSourceTest {
     }
 
     /**
+     * A services configuration file splits a list on commas, so a window written there separates its months and days
+     * with slashes.
+     */
+    @Test
+    public void aTariffWindowMayListMonthsAndDaysWithSlashes() {
+        State[] flat = new State[24];
+        java.util.Arrays.fill(flat, new DecimalType(0.10));
+        FakeStore store = aDayOfHourlyPrices(flat);
+
+        EnergyPriceSeries series = source(store, Map.of(GridPriceSource.CONFIG_ITEM, ITEM,
+                GridPriceSource.CONFIG_MARKET_ZONE, "Europe/Helsinki", GridPriceSource.CONFIG_TARIFF_PERIODS,
+                "winter-day;DEC/JAN/FEB;MON/TUE/WED/THU/FRI/SAT;07:00;22:00;0.06",
+                GridPriceSource.CONFIG_TARIFF_DEFAULT, 0.02, GridPriceSource.CONFIG_PIPELINE, List.of("tariff")))
+                .getSeries().orElseThrow();
+
+        assertThat(series.values().valueAt(6), is(closeTo(0.12, 1e-9)));
+        assertThat(series.values().valueAt(7), is(closeTo(0.16, 1e-9)));
+    }
+
+    /**
      * The feed-in role produces a feed-in series, so the same generic provider serves both directions without a
      * second component.
      */

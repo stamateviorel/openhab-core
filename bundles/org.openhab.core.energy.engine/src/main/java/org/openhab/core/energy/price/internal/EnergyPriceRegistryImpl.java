@@ -120,6 +120,7 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
     private final Logger logger = LoggerFactory.getLogger(EnergyPriceRegistryImpl.class);
     private final List<EnergyPriceSource> sources = new CopyOnWriteArrayList<>();
 
+    private volatile String lastHint = "";
     private volatile List<PriceRole> composition = List.of();
     private volatile Map<PriceRole, String> preferred = Map.of();
     private volatile SeriesAlignment alignment = SeriesAlignment.unionOfBoundaries();
@@ -154,6 +155,7 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
         sources.add(source);
         logger.debug("Price source '{}' publishing {} joined at ranking {}", source.getSourceId(), source.getRole(),
                 source.getServiceRanking());
+        warnAboutUncomposedSources();
     }
 
     /**
@@ -205,7 +207,7 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
             throw new PriceCompositionException(PricePlaneCondition.COMPOSITION_UNCONFIGURED,
                     "the effective consumption price is not configured: name the components it is made of in '"
                             + CONFIG_COMPONENTS + "', for example spot,gridTariff,taxesAndFees, or give a source the "
-                            + "complete import price");
+                            + "complete import price" + componentHint());
         }
         List<PriceComponent> resolved = components();
         if (resolved.size() < composition.size()) {
@@ -280,9 +282,46 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
         if (composition.isEmpty()) {
             logger.info("The energy price plane composes nothing yet - name the components of your effective "
                     + "consumption price in '{}'; there is no shipped default", CONFIG_COMPONENTS);
+            warnAboutUncomposedSources();
         } else {
+            lastHint = "";
             logger.debug("Effective consumption price composed from {} aligned by '{}', preferring {}", composition,
                     alignment.getId(), preferred);
+        }
+    }
+
+    /**
+     * Names the price sources that publish a part of the price while nothing composes them.
+     * <p>
+     * A price Item with no role is a market price, and with no components nothing is summed, so a user who only set
+     * the price source gets no consumption price and no other hint than "unconfigured".
+     *
+     * @return a sentence to append to the unconfigured report, empty when there is nothing to point at
+     */
+    private String componentHint() {
+        List<String> parts = new ArrayList<>();
+        for (EnergyPriceSource source : sources) {
+            PriceRole role = source.getRole();
+            if (role != PriceRole.CONSUMPTION && role != PriceRole.FEED_IN) {
+                parts.add("'" + source.getSourceId() + "' publishes only " + role.name().toLowerCase(Locale.ROOT));
+            }
+        }
+        if (parts.isEmpty()) {
+            return "";
+        }
+        return "; " + String.join(", ", parts) + ", which is a part of the price and not what you pay: set '"
+                + CONFIG_COMPONENTS + "' to compose it, or set the price role of that source to consumption if it is "
+                + "already the complete price";
+    }
+
+    private void warnAboutUncomposedSources() {
+        if (!composition.isEmpty()) {
+            return;
+        }
+        String hint = componentHint();
+        if (!hint.isEmpty() && !hint.equals(lastHint)) {
+            lastHint = hint;
+            logger.warn("The energy price plane has no consumption price{}", hint);
         }
     }
 

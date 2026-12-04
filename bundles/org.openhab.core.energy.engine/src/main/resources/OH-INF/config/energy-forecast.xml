@@ -14,9 +14,11 @@
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="staleAfter" type="integer" unit="h" min="1">
-			<label>Forecast Maximum Age</label>
-			<description>How old the newest run of a forecast may be, in hours, before the system reports that it is planning on
-				outdated data. Planning continues on what is available either way. There is no default, because how old a forecast
+			<label>Forecast Maximum Age (hours)</label>
+			<description>How old the newest run of a forecast may be, in hours (not seconds, unlike the measurement setting of
+				the same name), before the system reports that it is planning on
+				outdated data. Planning continues on what is
+				available either way. There is no default, because how old a forecast
 				may be depends on your site.</description>
 		</parameter>
 	</config-description>

@@ -50,9 +50,9 @@
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="shadowedParticipants" type="text" multiple="true" groupName="operation">
-			<label>Devices Kept in Shadow Mode</label>
-			<description>Devices that stay in shadow mode (log only) while Shadow Mode is off for everything else. Use this to
-				bring devices under control one at a time.</description>
+			<label>Devices Kept in Shadow Mode (IDs)</label>
+			<description>Devices, by participant ID (the Item name unless the declaration sets an id), that stay in shadow mode
+				(log only) while Shadow Mode is off for everything else. Use this to bring devices under control one at a time.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="cycleInterval" type="integer" unit="s" min="1" groupName="timing">
@@ -61,15 +61,19 @@
 			<default>60</default>
 		</parameter>
 		<parameter name="eventResponsive" type="boolean" groupName="timing">
-			<label>Evaluate on Changes</label>
-			<description>Also evaluate as soon as something relevant changes, instead of only at the regular interval.</description>
+			<label>Evaluate on Changes (Reserved)</label>
+			<description>Reserved: this switch changes nothing today. The energy manager evaluates at the regular interval and
+				whenever an evaluation is requested, for example with Evaluate now, whatever this is set to. It does not watch
+				Item
+				changes.</description>
 			<default>false</default>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="triggerDebounce" type="integer" unit="s" min="0" groupName="timing">
 			<label>Minimum Time Between Triggered Evaluations</label>
 			<description>Shortest time in seconds between two evaluations that were triggered by a change instead of the regular
-				interval. 0 runs an evaluation for every change. Only used when Evaluate on Changes is on.</description>
+				interval, such as a requested evaluation. 0 runs an evaluation for every request. A request that arrives sooner is
+				queued and runs when the time has passed.</description>
 			<default>5</default>
 			<advanced>true</advanced>
 		</parameter>
@@ -91,18 +95,19 @@
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="staleAfter" type="integer" unit="s" min="0" groupName="safety">
-			<label>Maximum Measurement Age</label>
-			<description>Age in seconds at which a measurement counts as outdated. 0 turns the age check off, so only a
-				measurement that cannot be read at all puts the site in its safe state.</description>
+			<label>Maximum Measurement Age (seconds)</label>
+			<description>Age, in seconds (not hours, unlike the forecast setting of the same name), at which a measurement counts
+				as outdated. 0 turns the age check off, so only a
+				measurement that cannot be read at all puts the site in its safe
+				state.</description>
 			<default>0</default>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="actuationSink" type="text" groupName="commands">
 			<label>Command Target</label>
-			<description>ID of the component that carries out the commands. Leave empty to only log them. A component that really
-				switches devices is used only when it is named here, for example item, which sends commands to the control Items
-				of
-				your devices.</description>
+			<description>ID of the component that carries out the commands. Leave empty to only log them: with it empty the
+				energy manager never switches a device, even with Shadow Mode off. Enter item to send commands to the control Items
+				of your devices; item is what switches devices. The status shows whether commands are really being carried out.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="ackHandling" type="text" groupName="commands">
@@ -192,37 +197,43 @@
 		</parameter>
 		<parameter name="overcapacitySlots" type="integer" min="0" groupName="bands">
 			<label>Overcapacity Slots</label>
-			<description>Number of cheapest slots that count as overcapacity.</description>
+			<description>Number of cheapest slots that count as overcapacity. Counted in slots whatever their length: the default
+				of 4 is four hours of hourly prices but only one hour of 15-minute prices, where 16 gives the same four hours.</description>
 			<default>4</default>
 		</parameter>
 		<parameter name="encouragedSlots" type="integer" min="0" groupName="bands">
 			<label>Encouraged Slots</label>
-			<description>Number of next cheapest slots that count as encouraged.</description>
+			<description>Number of next cheapest slots that count as encouraged. Counted in slots whatever their length: the
+				default of 4 is four hours of hourly prices but only one hour of 15-minute prices, where 16 gives the same four
+				hours.</description>
 			<default>4</default>
 		</parameter>
 		<parameter name="blockedSlots" type="integer" min="0" groupName="bands">
 			<label>Blocked Slots</label>
-			<description>Number of dearest slots that count as blocked.</description>
+			<description>Number of dearest slots that count as blocked. Counted in slots whatever their length: the default of 4
+				is four hours of hourly prices but only one hour of 15-minute prices, where 16 gives the same four hours.</description>
 			<default>4</default>
 		</parameter>
 		<parameter name="overcapacityFraction" type="decimal" min="0" max="1" groupName="bands">
 			<label>Overcapacity Fraction</label>
 			<description>Share of the day that counts as overcapacity, between 0 and 1. Only used when Level Derivation is a
-				fraction of the series. The default of one sixth is four slots of a twenty-four hour day.</description>
+				fraction of the series. The default of one sixth is four hours of a twenty-four hour day, whatever the length of a
+				slot.</description>
 			<default>0.16666666666666666</default>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="encouragedFraction" type="decimal" min="0" max="1" groupName="bands">
 			<label>Encouraged Fraction</label>
 			<description>Share of the day that counts as encouraged, between 0 and 1. Only used when Level Derivation is a
-				fraction of the series. The default of one sixth is four slots of a twenty-four hour day.</description>
+				fraction of the series. The default of one sixth is four hours of a twenty-four hour day, whatever the length of a
+				slot.</description>
 			<default>0.16666666666666666</default>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="blockedFraction" type="decimal" min="0" max="1" groupName="bands">
 			<label>Blocked Fraction</label>
 			<description>Share of the day that counts as blocked, between 0 and 1. Only used when Level Derivation is a fraction
-				of the series. The default of one sixth is four slots of a twenty-four hour day.</description>
+				of the series. The default of one sixth is four hours of a twenty-four hour day, whatever the length of a slot.</description>
 			<default>0.16666666666666666</default>
 			<advanced>true</advanced>
 		</parameter>

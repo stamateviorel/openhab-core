@@ -116,6 +116,19 @@ public class EnergyPriceRegistryImplTest {
     }
 
     @Test
+    public void aMarketPriceAloneIsReportedAsNeedingComponents() {
+        EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(Map.of());
+        registry.addSource(source("gridprice", PriceRole.SPOT, 0, 0.10));
+
+        PriceCompositionException e = assertThrows(PriceCompositionException.class,
+                registry::effectiveConsumptionPrice);
+
+        assertThat(e.getCondition(), is(PricePlaneCondition.COMPOSITION_UNCONFIGURED));
+        assertThat(e.getMessage(), allOf(containsString("'gridprice' publishes only spot"),
+                containsString("'components'"), containsString("consumption")));
+    }
+
+    @Test
     public void aCompleteImportPriceIsTheConsumptionPriceWhenNoComponentsAreNamed() throws PriceCompositionException {
         EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(Map.of());
         registry.addSource(source("flat", PriceRole.CONSUMPTION, -2, 0.30));

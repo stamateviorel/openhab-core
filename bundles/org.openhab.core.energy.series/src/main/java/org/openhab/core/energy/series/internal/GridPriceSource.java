@@ -356,7 +356,7 @@ public class GridPriceSource implements EnergyPriceSource {
                     configuration.item() == null ? "a fixed price" : "'" + configuration.item() + "'",
                     configuration.role());
         } else {
-            logger.info("The generic grid price provider is inert; still to configure: {}. An item carries bare "
+            logger.warn("The generic grid price provider is inert; still to configure: {}. An item carries bare "
                     + "numbers and says nothing about what currency they are in or which market's day they belong "
                     + "to, and none of the three is inferred", missing);
         }
@@ -642,13 +642,13 @@ public class GridPriceSource implements EnergyPriceSource {
         /**
          * Reads month names, accepting both the full name and the three-letter abbreviation a bill uses.
          *
-         * @param text the comma-separated list, empty meaning every month
+         * @param text the list separated by commas, slashes or plus signs, empty meaning every month
          * @return the months
          * @throws IllegalArgumentException if a name matches nothing
          */
         private static Set<Month> months(String text) {
             Set<Month> months = EnumSet.noneOf(Month.class);
-            for (String name : text.split(",")) {
+            for (String name : text.split("[,/+]")) {
                 if (name.isBlank()) {
                     continue;
                 }
@@ -672,13 +672,13 @@ public class GridPriceSource implements EnergyPriceSource {
         /**
          * Reads day names, accepting both the full name and the three-letter abbreviation.
          *
-         * @param text the comma-separated list, empty meaning every day
+         * @param text the list separated by commas, slashes or plus signs, empty meaning every day
          * @return the days
          * @throws IllegalArgumentException if a name matches nothing
          */
         private static Set<DayOfWeek> days(String text) {
             Set<DayOfWeek> days = EnumSet.noneOf(DayOfWeek.class);
-            for (String name : text.split(",")) {
+            for (String name : text.split("[,/+]")) {
                 if (name.isBlank()) {
                     continue;
                 }

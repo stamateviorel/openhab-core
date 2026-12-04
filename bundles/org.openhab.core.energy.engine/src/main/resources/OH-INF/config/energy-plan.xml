@@ -16,9 +16,10 @@
 		<parameter name="surplusForecast" type="boolean">
 			<label>Forecast Solar Surplus</label>
 			<description>Build a forecast of future solar surplus for the goals that rank on one, by subtracting the heating
-				demand forecast from the solar production forecast. Off by default. Without a heating demand forecast installed, the
-				result describes solar production rather than surplus, and the system says so.</description>
-			<default>false</default>
+				demand forecast from the solar production forecast. Leave unset for automatic: the forecast is used when a heating
+				demand forecast is installed, and withheld when it would only repeat the solar production forecast. On forces it
+				on,
+				even as production alone; off disables it.</description>
 			<advanced>true</advanced>
 		</parameter>
 	</config-description>
