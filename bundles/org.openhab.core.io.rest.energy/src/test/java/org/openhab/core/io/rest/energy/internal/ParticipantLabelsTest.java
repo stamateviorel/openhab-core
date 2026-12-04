@@ -15,12 +15,15 @@ package org.openhab.core.io.rest.energy.internal;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
@@ -37,7 +40,8 @@ import org.openhab.core.library.items.NumberItem;
 public class ParticipantLabelsTest {
 
     private final Map<String, Item> items = new HashMap<>();
-    private final ParticipantLabels labels = new ParticipantLabels(items::get);
+    private final List<EnergyParticipant> participants = new ArrayList<>();
+    private final ParticipantLabels labels = new ParticipantLabels(items::get, () -> participants);
 
     private NumberItem number(String name, String label, String... groups) {
         NumberItem item = new NumberItem(name);
@@ -134,5 +138,22 @@ public class ParticipantLabelsTest {
         number("Item", "Item", "A");
 
         assertThat(labels.of(consumer("Item")), is(new ParticipantLabel("Item", null)));
+    }
+
+    @Test
+    public void providersSharingAnEquipmentKeepTheirItemLabels() {
+        group("Inverter", "Solar inverter", "Equipment");
+        group("Battery_Pack", "Home battery", "Equipment");
+        number("Pv_Power", "Solar power", "Inverter");
+        number("Grid_Power", "Grid power", "Inverter");
+        number("Battery_Power", "Battery power", "Battery_Pack");
+        EnergyProvider pv = EnergyProvider.of("pv", "Pv_Power", ProviderRole.PV);
+        EnergyProvider grid = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
+        EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY);
+        participants.addAll(List.of(pv, grid, battery));
+
+        assertThat(labels.of(pv), is(new ParticipantLabel("Solar power", "Inverter")));
+        assertThat(labels.of(grid), is(new ParticipantLabel("Grid power", "Inverter")));
+        assertThat(labels.of(battery), is(new ParticipantLabel("Home battery", "Battery_Pack")));
     }
 }

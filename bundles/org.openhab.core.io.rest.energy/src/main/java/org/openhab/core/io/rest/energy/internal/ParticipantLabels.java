@@ -13,21 +13,28 @@
 package org.openhab.core.io.rest.energy.internal;
 
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.items.Item;
 import org.openhab.core.semantics.SemanticsPredicates;
 
 /**
  * Names the participants for a user: by the semantic Equipment their Item belongs to, as a device is known to people,
  * and else by what the Item itself is called.
+ * <p>
+ * Providers that share one Equipment, such as the grid, PV and battery readings of one inverter, keep the label of
+ * their
+ * Item: the label of the Equipment would not tell them apart.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -35,12 +42,15 @@ import org.openhab.core.semantics.SemanticsPredicates;
 class ParticipantLabels {
 
     private final Function<String, @Nullable Item> items;
+    private final Supplier<Collection<EnergyParticipant>> participants;
 
     /**
      * @param items returns the named Item, or {@code null} if there is none
+     * @param participants returns the participants of the site
      */
-    ParticipantLabels(Function<String, @Nullable Item> items) {
+    ParticipantLabels(Function<String, @Nullable Item> items, Supplier<Collection<EnergyParticipant>> participants) {
         this.items = items;
+        this.participants = participants;
     }
 
     /** Returns the label of the participant, looking for an Equipment from its own Item and then its measurement. */
@@ -53,10 +63,26 @@ class ParticipantLabels {
             Item equipment = item == null ? null : equipmentOf(item);
             if (equipment != null) {
                 String label = equipment.getLabel();
-                return new ParticipantLabel(label == null || label.isBlank() ? own : label, equipment.getName());
+                boolean shared = participant instanceof EnergyProvider
+                        && sharedWithAnotherProvider(participant, equipment);
+                return new ParticipantLabel(label == null || label.isBlank() || shared ? own : label,
+                        equipment.getName());
             }
         }
         return new ParticipantLabel(own, null);
+    }
+
+    private boolean sharedWithAnotherProvider(EnergyParticipant participant, Item equipment) {
+        for (EnergyParticipant other : participants.get()) {
+            if (other instanceof EnergyProvider && !other.id().equals(participant.id())) {
+                Item item = items.apply(other.itemName());
+                Item otherEquipment = item == null ? null : equipmentOf(item);
+                if (otherEquipment != null && otherEquipment.getName().equals(equipment.getName())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Returns the label of the named Item, or the name when there is no such Item or it has no label. */

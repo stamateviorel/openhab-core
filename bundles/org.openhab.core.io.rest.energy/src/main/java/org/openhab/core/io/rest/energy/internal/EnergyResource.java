@@ -124,7 +124,7 @@ public class EnergyResource implements RESTResource {
         this.configStatusService = configStatusService;
         this.persistenceServiceRegistry = persistenceServiceRegistry;
         this.timeZoneProvider = timeZoneProvider;
-        this.labels = new ParticipantLabels(itemRegistry::get);
+        this.labels = new ParticipantLabels(itemRegistry::get, registry::getParticipants);
     }
 
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
