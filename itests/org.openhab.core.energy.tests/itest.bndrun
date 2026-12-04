@@ -1,0 +1,16 @@
+-include: ../itest-common.bndrun
+
+Bundle-SymbolicName: ${project.artifactId}
+Fragment-Host: org.openhab.core.energy.engine
+
+-runrequires: \
+	bnd.identity;id='org.openhab.core.energy.tests',\
+	bnd.identity;id='org.openhab.core.energy.series',\
+	bnd.identity;id='org.openhab.core.energy.forecast.store',\
+	bnd.identity;id='org.openhab.core.energy.publish',\
+	bnd.identity;id='org.openhab.core.energy.actuation'
+
+#
+# The -runbundles list is written by the resolver (mvn -DwithResolver package), not by hand.
+#
+-runbundles:
