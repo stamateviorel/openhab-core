@@ -30,6 +30,7 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.ControllableProfile.BelowMinimum;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
@@ -115,6 +116,20 @@ public final class EngineTestFixtures {
      */
     public static EnergyConsumer wallbox(String id, int priority, double minAmperes, double maxAmperes) {
         return EnergyConsumer.of(id, id + "_Current", ControllableProfile.amperes(minAmperes, maxAmperes), priority);
+    }
+
+    /**
+     * Creates a current-bounded consumer declared to hold its minimum rather than stop below it.
+     *
+     * @param id the participant id
+     * @param priority the allocation priority
+     * @param minAmperes the lowest current it accepts while charging
+     * @param maxAmperes the highest current it accepts
+     * @return the consumer
+     */
+    public static EnergyConsumer holdingWallbox(String id, int priority, double minAmperes, double maxAmperes) {
+        return EnergyConsumer.of(id, id + "_Current",
+                ControllableProfile.amperes(minAmperes, maxAmperes).withBelowMinimum(BelowMinimum.HOLD), priority);
     }
 
     /**

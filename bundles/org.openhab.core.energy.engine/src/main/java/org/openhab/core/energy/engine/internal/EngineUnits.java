@@ -103,6 +103,25 @@ final class EngineUnits {
     }
 
     /**
+     * Tells whether a state rendered as text reads as zero, in whatever unit it carries: what a stopped setpoint
+     * consumer reports.
+     *
+     * @param text the rendered state
+     * @return {@code true} if the state is a number, with or without a unit, equal to zero
+     */
+    static boolean isZero(String text) {
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        try {
+            return Math.abs(new QuantityType<>(trimmed).doubleValue()) <= EXACT_EPSILON;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
      * Compares an observed figure against a commanded one, either exactly or within a declared tolerance band.
      * <p>
      * <strong>The band is absolute and in the control Item's own dimension - never a fraction of the commanded

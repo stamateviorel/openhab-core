@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -29,6 +30,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.library.unit.Units;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,7 +43,9 @@ import org.slf4j.LoggerFactory;
  * <ul>
  * <li>every increase is refused - that half lives in {@link ElectricalLimitFloor}, because it is a property of the
  * allocation loop rather than of a participant;</li>
- * <li>a Controllable load is floored at its declared minimum rather than left at whatever it was last allowed;</li>
+ * <li>a Controllable load running above its declared minimum is floored there rather than left at whatever it was
+ * last allowed; one already at or below it - a stopped charger reporting 0 A - is left alone, so the floor never
+ * raises a load, and one whose setpoint cannot be read is left alone for the same reason;</li>
  * <li>a ModeControllable load drops to its most restricted mode;</li>
  * <li>a Simple load is switched off.</li>
  * </ul>
@@ -116,14 +120,30 @@ public class SafeStatePass {
             return Optional.empty();
         }
         return switch (maybeConsumer.get().profile()) {
-            case ControllableProfile controllable ->
-                floorTo(state, controllable.isPowerBased() ? ControlAction.watts(controllable.min().doubleValue())
-                        : ControlAction.amperes(controllable.min().doubleValue()));
+            case ControllableProfile controllable -> floorSetpoint(state, controllable);
             case ModeControllableProfile modes -> floorTo(state, ControlAction.mode(modes.mostRestricted()));
             case SimpleProfile simple -> switchOff(state, context);
             // a Batch programme that has not started is simply not started: the floor refuses every increase
             case BatchProfile batch -> Optional.empty();
         };
+    }
+
+    /**
+     * Floors a setpoint consumer at its minimum when it runs above it, and never raises one below it.
+     *
+     * @param state the participant state
+     * @param profile its profile
+     * @return the minimum as a setpoint, or empty when that would not reduce its load
+     */
+    private Optional<ControlAction> floorSetpoint(ParticipantState state, ControllableProfile profile) {
+        boolean currentBased = profile.isCurrentBased();
+        OptionalDouble min = EngineUnits.convert(profile.min(), currentBased ? Units.AMPERE : Units.WATT);
+        OptionalDouble reported = EngineProhibitions.reportedSetpoint(state, profile);
+        if (min.isEmpty() || reported.isEmpty() || reported.getAsDouble() <= min.getAsDouble()) {
+            return Optional.empty();
+        }
+        return Optional
+                .of(currentBased ? ControlAction.amperes(min.getAsDouble()) : ControlAction.watts(min.getAsDouble()));
     }
 
     /**

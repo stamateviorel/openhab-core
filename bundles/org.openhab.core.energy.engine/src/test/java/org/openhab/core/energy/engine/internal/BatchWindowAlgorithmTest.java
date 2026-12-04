@@ -165,7 +165,7 @@ public class BatchWindowAlgorithmTest {
         new ControllableSurplusAlgorithm(shared);
         BatchWindowAlgorithm sharing = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
                 shared);
-        EnergyConsumer ev = wallbox("ev", 10, 6, 16).withPhases(Set.of(1, 2, 3));
+        EnergyConsumer ev = holdingWallbox("ev", 10, 6, 16).withPhases(Set.of(1, 2, 3));
         EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(6000)
                 .participant(ParticipantState.of(ev).withReportedState("0 A").withPhases(ev.phases()))
                 .participant(off(dishwasher(Deadline.at(DEADLINE)))).build();

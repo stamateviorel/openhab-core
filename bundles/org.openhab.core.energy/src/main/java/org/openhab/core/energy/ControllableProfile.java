@@ -12,6 +12,10 @@
  */
 package org.openhab.core.energy;
 
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Optional;
+
 import javax.measure.quantity.ElectricCurrent;
 import javax.measure.quantity.Power;
 
@@ -21,14 +25,58 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * A consumer that takes a continuous setpoint between a minimum and a maximum - an EV charger being the archetype.
+ * <p>
+ * What happens when the surplus offered to it falls below its minimum is the owner's choice, {@link BelowMinimum}:
+ * the device is either stopped, with {@link ControlAction#stop()}, or held at its minimum and the difference drawn
+ * from the grid.
  *
  * @param min the lowest setpoint the device accepts while running, in watts or amperes
  * @param max the highest setpoint the device accepts, in the same dimension as {@code min}
+ * @param belowMinimum what is done while the surplus offered to the device stays below {@code min}
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public record ControllableProfile(QuantityType<?> min, QuantityType<?> max) implements PowerProfile {
+public record ControllableProfile(QuantityType<?> min, QuantityType<?> max,
+        BelowMinimum belowMinimum) implements PowerProfile {
+
+    /**
+     * What a setpoint consumer does while the surplus offered to it stays below its minimum.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    public enum BelowMinimum {
+
+        /**
+         * Solar only: the device is stopped, and started again once the surplus covers its minimum.
+         */
+        STOP,
+
+        /**
+         * Minimum plus solar: the minimum is a floor, and the device keeps running on grid power below it.
+         */
+        HOLD;
+
+        /**
+         * Returns the word a declaration uses for this choice.
+         *
+         * @return the lower-case name
+         */
+        public String key() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /**
+         * Reads the choice from the word a declaration uses, in any case.
+         *
+         * @param text the declared word
+         * @return the choice, or empty when the word names none
+         */
+        public static Optional<BelowMinimum> parse(String text) {
+            String trimmed = text.trim();
+            return Arrays.stream(values()).filter(value -> value.key().equalsIgnoreCase(trimmed)).findFirst();
+        }
+    }
 
     /**
      * Validates the profile.
@@ -47,7 +95,36 @@ public record ControllableProfile(QuantityType<?> min, QuantityType<?> max) impl
     }
 
     /**
-     * Creates a power-bounded profile.
+     * Creates a profile that stops the device below its minimum.
+     *
+     * @param min the lowest setpoint the device accepts while running, in watts or amperes
+     * @param max the highest setpoint the device accepts, in the same dimension as {@code min}
+     */
+    public ControllableProfile(QuantityType<?> min, QuantityType<?> max) {
+        this(min, max, BelowMinimum.STOP);
+    }
+
+    /**
+     * Returns a copy of this profile with another choice below the minimum.
+     *
+     * @param choice what is done while the surplus stays below the minimum
+     * @return the copy
+     */
+    public ControllableProfile withBelowMinimum(BelowMinimum choice) {
+        return new ControllableProfile(min, max, choice);
+    }
+
+    /**
+     * Tests whether the device is stopped, rather than held at its minimum, while the surplus is short.
+     *
+     * @return {@code true} for {@link BelowMinimum#STOP}
+     */
+    public boolean stopsBelowMinimum() {
+        return belowMinimum == BelowMinimum.STOP;
+    }
+
+    /**
+     * Creates a power-bounded profile that stops the device below its minimum.
      *
      * @param minWatts the lowest setpoint while running, in watts
      * @param maxWatts the highest setpoint, in watts
@@ -58,7 +135,7 @@ public record ControllableProfile(QuantityType<?> min, QuantityType<?> max) impl
     }
 
     /**
-     * Creates a current-bounded profile.
+     * Creates a current-bounded profile that stops the device below its minimum.
      *
      * @param minAmperes the lowest setpoint while running, in amperes
      * @param maxAmperes the highest setpoint, in amperes

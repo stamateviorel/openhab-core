@@ -186,4 +186,16 @@ public class SafeStatePassTest {
 
         assertThat(safeState.apply(context, List.of()), is(empty()));
     }
+
+    @Test
+    public void aStoppedChargerIsNeverRaisedToItsMinimum() {
+        EnergyConsumer stopping = wallbox("stopping", 1, 6, 32);
+        EnergyConsumer holding = holdingWallbox("holding", 2, 6, 32);
+        EnergyConsumer unknown = wallbox("unknown", 3, 6, 32);
+        EnergyContext context = stale(true).participant(ParticipantState.of(stopping).withReportedState("0 A"))
+                .participant(ParticipantState.of(holding).withReportedState("0"))
+                .participant(ParticipantState.of(unknown)).build();
+
+        assertThat(safeState.apply(context, List.of()), is(empty()));
+    }
 }

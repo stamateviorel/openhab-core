@@ -14,15 +14,18 @@ package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalDouble;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.library.unit.Units;
 
 /**
  * The engine-owned prohibitions, in the two shapes the electrical-limit rung and the safe state need them: which
@@ -96,6 +99,35 @@ final class EngineProhibitions {
     static boolean isRunningBatch(ParticipantState state) {
         return state.consumer().filter(consumer -> consumer.profile() instanceof BatchProfile).isPresent()
                 && state.isReportedOn();
+    }
+
+    /**
+     * Tells whether this participant is a setpoint consumer, declared to stop below its minimum, that is running: its
+     * reported setpoint is above zero or, when it reports none, it draws power.
+     *
+     * @param state the participant state
+     * @return {@code true} if a stop would reduce its load
+     */
+    static boolean isRunningStoppableSetpoint(ParticipantState state) {
+        Optional<EnergyConsumer> consumer = state.consumer();
+        if (consumer.isEmpty() || !(consumer.get().profile() instanceof ControllableProfile profile)
+                || !profile.stopsBelowMinimum()) {
+            return false;
+        }
+        return reportedSetpoint(state, profile).orElse(state.measuredWatts()) > EngineUnits.EXACT_EPSILON;
+    }
+
+    /**
+     * Returns the setpoint a setpoint consumer reports, in the dimension of its bounds.
+     *
+     * @param state the participant state
+     * @param profile its profile
+     * @return the setpoint, or empty when it reports none that can be read
+     */
+    static OptionalDouble reportedSetpoint(ParticipantState state, ControllableProfile profile) {
+        String reported = state.reportedState();
+        return reported == null ? OptionalDouble.empty()
+                : EngineUnits.parse(reported, profile.isCurrentBased() ? Units.AMPERE : Units.WATT);
     }
 
     /**

@@ -94,6 +94,7 @@ public class PowerEstimator {
                     ? scale(EngineUnits.amperes(current.current()), nominalVoltage * phaseCount(state))
                     : OptionalDouble.empty();
             case ControlAction.SetMode mode -> OptionalDouble.empty();
+            case ControlAction.Stop stop -> OptionalDouble.of(0);
         };
     }
 

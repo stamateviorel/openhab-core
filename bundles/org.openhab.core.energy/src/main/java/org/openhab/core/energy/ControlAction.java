@@ -27,7 +27,7 @@ import org.openhab.core.library.unit.Units;
  */
 @NonNullByDefault
 public sealed interface ControlAction permits ControlAction.SetPower, ControlAction.SetCurrent, ControlAction.Switch,
-        ControlAction.SetMode, ControlAction.Hold {
+        ControlAction.SetMode, ControlAction.Stop, ControlAction.Hold {
 
     /** Returns a short human-readable rendering of the action, used in the engine's log lines. */
     String describe();
@@ -120,6 +120,21 @@ public sealed interface ControlAction permits ControlAction.SetPower, ControlAct
     }
 
     /**
+     * Stops a {@link ControllableProfile} consumer: its setpoint is set to zero in its own dimension, 0 A for a
+     * current and 0 W for a power, which is what charger bindings read as a pause. It is the only way a setpoint
+     * consumer is commanded below its minimum, and it never increases the site load.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    record Stop() implements ControlAction {
+
+        @Override
+        public String describe() {
+            return "stop";
+        }
+    }
+
+    /**
      * An explicit "no change this cycle". A hold never increases the site load, so the electrical-limit floor never
      * trims or defers it; it only accounts for what the participant already draws.
      *
@@ -168,6 +183,11 @@ public sealed interface ControlAction permits ControlAction.SetPower, ControlAct
      */
     static ControlAction mode(String mode) {
         return new SetMode(mode);
+    }
+
+    /** Creates the stop of a setpoint consumer. */
+    static ControlAction stop() {
+        return new Stop();
     }
 
     /** Creates the "no change" action. */

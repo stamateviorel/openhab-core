@@ -38,6 +38,8 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.library.types.OnOffType;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
 
 /**
  * The engine-owned prohibitions a single decision meets: the hands-off flag, the user-declared level gate and the
@@ -315,5 +317,20 @@ public class ParticipantGuardTest {
         assertThat(outcome.shadowed(), hasSize(1));
         assertThat(outcome.shadowed().get(0).action(), is(ControlAction.off()));
         assertThat(outcome.shadowed().get(0).kind(), is(DecisionKind.LEVEL_GATE));
+    }
+
+    @Test
+    public void aStopIsNotHeldBackByTheReadinessInterlock() {
+        EnergyConsumer ev = wallbox("ev", 1, 6, 16).withReadiness("ev_Plugged");
+        reader.put("ev_Current", new QuantityType<>(6, Units.AMPERE));
+        reader.put("ev_Plugged", OnOffType.OFF);
+        EnergyEngine engine = engine(Map.of("shadow", false), grid, ev);
+        engine.registerAlgorithm("stopper", 1,
+                context -> List.of(Decision.of("ev", ControlAction.stop(), "stopper", 1)));
+
+        engine.runCycleNow();
+
+        assertThat(sink.dispatched(), hasSize(1));
+        assertThat(sink.dispatched().get(0).action(), is(ControlAction.stop()));
     }
 }

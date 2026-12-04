@@ -30,6 +30,10 @@ import org.openhab.core.config.core.ConfigParser;
  * @param currentStep the smallest change of a current setpoint worth sending, in amperes
  * @param powerStep the smallest change of a power setpoint worth sending, in watts
  * @param setpointInterval the shortest time between two changes of one setpoint
+ * @param setpointStopDelay how long the surplus offered to a running setpoint consumer stays below its minimum before
+ *            a consumer declared to stop there is stopped
+ * @param setpointStartDelay how long the surplus offered to a stopped setpoint consumer covers its minimum before it
+ *            is started again
  * @param modeDwell the shortest time a mode is held before it is changed again
  * @param batchMaxWait how long a ready program without a deadline waits for surplus before it is started anyway
  * @param shadowedAlgorithms the algorithms kept in shadow while the engine is live
@@ -38,11 +42,14 @@ import org.openhab.core.config.core.ConfigParser;
  */
 @NonNullByDefault
 record SteeringSettings(double nominalVoltage, double currentStep, double powerStep, Duration setpointInterval,
-        Duration modeDwell, Duration batchMaxWait, Set<String> shadowedAlgorithms) {
+        Duration setpointStopDelay, Duration setpointStartDelay, Duration modeDwell, Duration batchMaxWait,
+        Set<String> shadowedAlgorithms) {
 
     static final String CONFIG_CURRENT_STEP = "setpointCurrentStep";
     static final String CONFIG_POWER_STEP = "setpointPowerStep";
     static final String CONFIG_SETPOINT_INTERVAL = "setpointInterval";
+    static final String CONFIG_SETPOINT_STOP_DELAY = "setpointStopDelay";
+    static final String CONFIG_SETPOINT_START_DELAY = "setpointStartDelay";
     static final String CONFIG_MODE_DWELL = "modeDwell";
     static final String CONFIG_BATCH_MAX_WAIT = "batchMaxWait";
 
@@ -50,11 +57,13 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
      * The parameters this record adds to the engine's configuration description.
      */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_CURRENT_STEP, CONFIG_POWER_STEP, CONFIG_SETPOINT_INTERVAL,
-            CONFIG_MODE_DWELL, CONFIG_BATCH_MAX_WAIT);
+            CONFIG_SETPOINT_STOP_DELAY, CONFIG_SETPOINT_START_DELAY, CONFIG_MODE_DWELL, CONFIG_BATCH_MAX_WAIT);
 
     static final double DEFAULT_CURRENT_STEP = 1;
     static final double DEFAULT_POWER_STEP = 230;
     static final Duration DEFAULT_SETPOINT_INTERVAL = Duration.ofSeconds(60);
+    static final Duration DEFAULT_SETPOINT_STOP_DELAY = Duration.ofMinutes(5);
+    static final Duration DEFAULT_SETPOINT_START_DELAY = Duration.ofMinutes(2);
     static final Duration DEFAULT_MODE_DWELL = Duration.ofMinutes(15);
     static final Duration DEFAULT_BATCH_MAX_WAIT = Duration.ofHours(12);
 
@@ -81,6 +90,8 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
                 positive(properties, CONFIG_CURRENT_STEP, DEFAULT_CURRENT_STEP),
                 positive(properties, CONFIG_POWER_STEP, DEFAULT_POWER_STEP),
                 duration(properties, CONFIG_SETPOINT_INTERVAL, 1, DEFAULT_SETPOINT_INTERVAL),
+                duration(properties, CONFIG_SETPOINT_STOP_DELAY, 1, DEFAULT_SETPOINT_STOP_DELAY),
+                duration(properties, CONFIG_SETPOINT_START_DELAY, 1, DEFAULT_SETPOINT_START_DELAY),
                 duration(properties, CONFIG_MODE_DWELL, 60, DEFAULT_MODE_DWELL),
                 duration(properties, CONFIG_BATCH_MAX_WAIT, 3600, DEFAULT_BATCH_MAX_WAIT),
                 ConfigLists.toSet(properties.get(EnergyEngineConfiguration.CONFIG_SHADOWED_ALGORITHMS)));

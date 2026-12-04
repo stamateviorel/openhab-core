@@ -30,7 +30,9 @@ import org.osgi.service.component.annotations.Reference;
  * A consumer is set to the surplus it is offered plus what it already draws, rounded down to the setpoint step and
  * clamped to its declared bounds; a current is converted to power over the nominal voltage and the phases the
  * consumer declares, one phase when it declares none. It is started only when that reaches its minimum and its
- * readiness interlock is closed, and it is never commanded below its minimum. A change smaller than one step, or
+ * readiness interlock is closed, and it is never commanded below its minimum: below it, a consumer declared to hold
+ * its minimum stays there, and one declared to stop is stopped once the shortfall has lasted the stop delay and
+ * started again once the surplus has covered the minimum for the start delay. A change smaller than one step, or
  * sooner than the setpoint interval after its control Item last changed, is not sent, and nothing is proposed while
  * an earlier command is unacknowledged.
  * <p>

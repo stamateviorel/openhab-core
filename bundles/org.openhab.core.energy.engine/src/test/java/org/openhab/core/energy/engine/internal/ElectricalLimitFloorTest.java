@@ -512,4 +512,53 @@ public class ElectricalLimitFloorTest {
                 List.of(Decision.of("heating", ControlAction.off(), TEST_ALGORITHM, 1)));
         assertThat(reduction.admitted(), hasSize(1));
     }
+
+    private static EnergyContext overloaded(ParticipantState state) {
+        ElectricalLimits limits = ElectricalLimits.ofWatts(20000).withPhaseWatts(1, 3680).withPhaseWatts(2, 3680)
+                .withPhaseWatts(3, 3680);
+        return context(EnergyLevel.NORMAL).limits(limits).uncontrolledWatts(3000).uncontrolledPhaseWatts(1, 3000)
+                .participant(state).build();
+    }
+
+    @Test
+    public void deferringARunningWallboxDeclaredToStopStopsIt() {
+        ParticipantState state = ParticipantState.of(wallbox("wallbox", 1, 6, 32)).withPhases(Set.of(1, 2, 3))
+                .withReportedState("16 A");
+        Decision sixteenAmps = Decision.of("wallbox", ControlAction.amperes(16), TEST_ALGORITHM, 1);
+
+        ElectricalLimitFloor.Result result = floor().apply(overloaded(state), List.of(sixteenAmps));
+
+        assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.stop()));
+        assertThat(result.admitted().get(0).decision().kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(result.admitted().get(0).original(), is(sixteenAmps));
+    }
+
+    @Test
+    public void deferringAWallboxDeclaredToHoldOrNotRunningStopsNothing() {
+        ParticipantState holding = ParticipantState.of(holdingWallbox("wallbox", 1, 6, 32)).withPhases(Set.of(1, 2, 3))
+                .withReportedState("16 A");
+        ParticipantState stopped = ParticipantState.of(wallbox("wallbox", 1, 6, 32)).withPhases(Set.of(1, 2, 3))
+                .withReportedState("0 A");
+        List<Decision> sixteenAmps = List.of(Decision.of("wallbox", ControlAction.amperes(16), TEST_ALGORITHM, 1));
+
+        assertThat(floor().apply(overloaded(holding), sixteenAmps).admitted(), is(empty()));
+        assertThat(floor().apply(overloaded(stopped), sixteenAmps).admitted(), is(empty()));
+    }
+
+    @Test
+    public void aStopPassesTheFloorEvenWhileTheMeasurementsAreStale() {
+        ParticipantState state = ParticipantState.of(wallbox("wallbox", 1, 6, 32)).withPhases(Set.of(1, 2, 3))
+                .withReportedState("6 A");
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(1000))
+                .uncontrolledWatts(3000).measurementsStale(true).participant(state).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("wallbox", ControlAction.stop(), TEST_ALGORITHM, 1)));
+
+        assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.stop()));
+        assertThat(new PowerEstimator(230).loadWatts(state, ControlAction.stop()).getAsDouble(), is(0.0));
+    }
 }

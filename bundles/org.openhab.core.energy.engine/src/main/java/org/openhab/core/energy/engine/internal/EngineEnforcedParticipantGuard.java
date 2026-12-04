@@ -104,7 +104,7 @@ public class EngineEnforcedParticipantGuard {
      * Tells whether this action would start a participant that is not currently running.
      * <p>
      * "Start" has no definition in the corpus; the reading used here is that a participant which does not report
-     * itself as running is being started by any action other than an off or a hold.
+     * itself as running is being started by any action other than an off, a stop or a hold.
      *
      * @param action the proposed action
      * @param state the participant's state in this cycle
@@ -117,13 +117,14 @@ public class EngineEnforcedParticipantGuard {
         return switch (action) {
             case ControlAction.Switch onOff -> onOff.on();
             case ControlAction.Hold hold -> false;
+            case ControlAction.Stop stop -> false;
             default -> true;
         };
     }
 
     /**
      * Tells whether this action would run the participant - the only thing a closed level gate forbids. Switching it
-     * off, or holding it where it is, never is.
+     * off, stopping it or holding it where it is, never is.
      *
      * @param action the proposed action
      * @return {@code true} if the gate has to be consulted
@@ -132,6 +133,7 @@ public class EngineEnforcedParticipantGuard {
         return switch (action) {
             case ControlAction.Switch onOff -> onOff.on();
             case ControlAction.Hold hold -> false;
+            case ControlAction.Stop stop -> false;
             default -> true;
         };
     }

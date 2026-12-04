@@ -13,11 +13,14 @@
 package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
 
 import javax.measure.Unit;
 import javax.measure.quantity.Power;
@@ -48,14 +51,15 @@ import org.openhab.core.library.unit.Units;
  * the minimum of a running setpoint consumer, and the draw of an on/off consumer inside its minimum runtime. An on/off
  * consumer is started when it is offered its threshold and is then booked at its rated power where it declares one.
  * <p>
- * {@link DefaultSurplusAlgorithm} and {@link ControllableSurplusAlgorithm} each run the whole walk through their
- * shared {@link SurplusAllocation} and keep the decisions for their own profile class: the walk is a pure function of
- * the snapshot and the settings, so both see the same allocation.
+ * {@link DefaultSurplusAlgorithm} and {@link ControllableSurplusAlgorithm} share the walk of each cycle through their
+ * {@link SurplusAllocation}, which runs it once per snapshot, and each keeps the decisions for its own profile class.
  * <p>
  * A setpoint consumer is set to what it is offered, rounded down to its step and clamped to its bounds. It is not
- * started below its minimum, and once running it is held at its minimum rather than stopped: the model has no stop
- * action for a setpoint device, and the electrical-limit floor and the safe state floor it there too. A change
- * smaller than one step, or sooner than the setpoint interval after the control Item last changed, is not sent.
+ * started below its minimum. Once running, a consumer declared to hold its minimum is held there; one declared to
+ * stop below it is held there only until it has been offered less than its minimum for the stop delay, and is then
+ * stopped. Such a consumer is started again once it has been offered its minimum for the start delay, so a passing
+ * cloud neither stops nor restarts it. A change smaller than one step, or sooner than the setpoint interval after the
+ * control Item last changed, is not sent.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -65,15 +69,18 @@ final class SurplusWalk {
     private static final double EPSILON = 1e-6;
 
     private final SteeringSettings settings;
+    private final SetpointMemory memory;
     private final PowerEstimator estimator;
 
     /**
      * Creates the walk.
      *
      * @param settings the steering settings
+     * @param memory since when each setpoint consumer has been short of its minimum or has covered it
      */
-    SurplusWalk(SteeringSettings settings) {
+    SurplusWalk(SteeringSettings settings, SetpointMemory memory) {
         this.settings = settings;
+        this.memory = memory;
         this.estimator = new PowerEstimator(settings.nominalVoltage());
     }
 
@@ -91,6 +98,15 @@ final class SurplusWalk {
     List<Decision> allocate(EnergyContext context, boolean steerSimple, boolean steerSetpoints) {
         List<Decision> decisions = new ArrayList<>();
         walk(context, steerSimple, steerSetpoints, Integer.MAX_VALUE, decisions);
+        Set<String> remembered = new HashSet<>();
+        for (ParticipantState state : context.consumers()) {
+            // a consumer awaiting an acknowledgement keeps its clock; one that is not ready or not steered loses it
+            if (steerSetpoints && state.consumer().filter(c -> c.profile() instanceof ControllableProfile).isPresent()
+                    && !EngineProhibitions.isHandsOff(state) && (state.commandPending() || state.ready())) {
+                remembered.add(state.id());
+            }
+        }
+        memory.retain(remembered);
         return decisions;
     }
 
@@ -161,7 +177,7 @@ final class SurplusWalk {
             }
             boolean currentBased = profile.isCurrentBased();
             double wattsPerUnit = currentBased ? settings.nominalVoltage() * estimator.phaseCount(state) : 1;
-            OptionalDouble setpoint = setpoint(state, profile);
+            OptionalDouble setpoint = EngineProhibitions.reportedSetpoint(state, profile);
             boolean running = setpoint.isPresent() ? setpoint.getAsDouble() > EPSILON : state.measuredWatts() > EPSILON;
             double draw = !running ? 0
                     : state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : setpoint.orElse(0) * wattsPerUnit;
@@ -221,16 +237,36 @@ final class SurplusWalk {
             return claim.draw();
         }
         double step = claim.step();
-        OptionalDouble reported = setpoint(claim.state(), profile);
+        OptionalDouble reported = EngineProhibitions.reportedSetpoint(claim.state(), profile);
         double setpoint = reported.orElse(0);
 
+        EnergyConsumer consumer = claim.consumer();
+        Instant now = context.timestamp();
         double target = Math.min(Math.floor(available / claim.wattsPerUnit() / step + EPSILON) * step,
                 max.getAsDouble());
+        String reason = String.format(Locale.ROOT, "%.0f W of surplus is available to it", Math.max(0, available));
         if (target < min.getAsDouble()) {
             if (!claim.running()) {
+                memory.forget(consumer.id());
                 return 0;
             }
+            if (profile.stopsBelowMinimum()) {
+                Duration shortFor = memory.shortFor(consumer.id(), now);
+                if (shortFor.compareTo(settings.setpointStopDelay()) >= 0) {
+                    decisions.add(new Decision(consumer.id(), ControlAction.stop(), ControllableSurplusAlgorithm.ID,
+                            consumer.priority(), DecisionKind.OPTIMIZATION,
+                            "the surplus has stayed below its minimum of " + profile.min() + " for " + shortFor));
+                    return 0;
+                }
+                reason += ", below its minimum of " + profile.min() + " for " + shortFor;
+            }
             target = min.getAsDouble();
+        } else if (profile.stopsBelowMinimum()) {
+            if (claim.running()) {
+                memory.forget(consumer.id());
+            } else if (memory.coveredFor(consumer.id(), now).compareTo(settings.setpointStartDelay()) < 0) {
+                return 0;
+            }
         }
         boolean outOfBounds = reported.isPresent() && (setpoint > max.getAsDouble() + EPSILON
                 || (claim.running() && setpoint < min.getAsDouble() - EPSILON));
@@ -242,19 +278,11 @@ final class SurplusWalk {
             return 0;
         }
         if (reported.isEmpty() || Math.abs(target - setpoint) > EPSILON) {
-            EnergyConsumer consumer = claim.consumer();
             ControlAction action = currentBased ? ControlAction.amperes(target) : ControlAction.watts(target);
             decisions.add(new Decision(consumer.id(), action, ControllableSurplusAlgorithm.ID, consumer.priority(),
-                    DecisionKind.OPTIMIZATION,
-                    String.format(Locale.ROOT, "%.0f W of surplus is available to it", Math.max(0, available))));
+                    DecisionKind.OPTIMIZATION, reason));
         }
         return target * claim.wattsPerUnit();
-    }
-
-    private static OptionalDouble setpoint(ParticipantState state, ControllableProfile profile) {
-        String reported = state.reportedState();
-        return reported == null ? OptionalDouble.empty()
-                : EngineUnits.parse(reported, profile.isCurrentBased() ? Units.AMPERE : Units.WATT);
     }
 
     private boolean tooSoon(EnergyContext context, ParticipantState state) {

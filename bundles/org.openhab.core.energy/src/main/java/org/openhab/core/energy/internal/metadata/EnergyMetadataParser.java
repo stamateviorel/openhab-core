@@ -32,6 +32,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.BatchProfile;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.ControllableProfile.BelowMinimum;
 import org.openhab.core.energy.Deadline;
 import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConsumer;
@@ -50,6 +51,11 @@ import org.openhab.core.util.DurationUtils;
 
 /**
  * Turns one {@code energy} item-metadata entry into an {@link EnergyParticipant}.
+ * <p>
+ * A setpoint consumer ({@code profile="controllable"}) declares {@code min} and {@code max}, both watts or both a
+ * current such as {@code "6 A"}, and may declare {@code belowMinimum}: {@code stop}, the default, stops the device
+ * once the surplus offered to it has stayed below {@code min} for the engine's stop delay (solar only); {@code hold}
+ * keeps it at {@code min} and draws the difference from the grid (minimum plus solar).
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -96,6 +102,7 @@ public final class EnergyMetadataParser {
 
     private static final String KEY_MIN = "min";
     private static final String KEY_MAX = "max";
+    private static final String KEY_BELOW_MINIMUM = "belowMinimum";
 
     private static final String KEY_ON_THRESHOLD = "onThreshold";
     private static final String KEY_RATED_POWER = "ratedPower";
@@ -122,7 +129,7 @@ public final class EnergyMetadataParser {
             KEY_DEMAND_KWH, KEY_DEADLINE_HOUR, KEY_CONSECUTIVE);
     private static final Set<String> SIMPLE_KEYS = Set.of(KEY_LEVEL, KEY_ON_THRESHOLD, KEY_RATED_POWER, KEY_MIN_ON,
             KEY_MAX_ON, KEY_MIN_OFF, KEY_MAX_OFF);
-    private static final Set<String> CONTROLLABLE_KEYS = Set.of(KEY_MIN, KEY_MAX);
+    private static final Set<String> CONTROLLABLE_KEYS = Set.of(KEY_MIN, KEY_MAX, KEY_BELOW_MINIMUM);
     private static final Set<String> MODE_KEYS = Set.of(KEY_MODES, KEY_MODE_DRAWS);
     private static final Set<String> BATCH_KEYS = Set.of(KEY_RATED_W, KEY_RATED_POWER, KEY_RUNTIME_HOURS, KEY_SHAPE);
 
@@ -333,7 +340,25 @@ public final class EnergyMetadataParser {
         if (min == null || max == null) {
             throw new EnergyMetadataParseException("controllable consumer needs " + KEY_MIN + " and " + KEY_MAX);
         }
-        return new ControllableProfile(min, max);
+        return new ControllableProfile(min, max, belowMinimum(configuration));
+    }
+
+    /**
+     * Reads what a setpoint consumer does while the surplus stays below its minimum: {@code stop} (solar only, the
+     * default) or {@code hold} (the minimum is a floor drawn from the grid if need be).
+     */
+    private static BelowMinimum belowMinimum(Map<String, Object> configuration) throws EnergyMetadataParseException {
+        String declared = text(configuration, KEY_BELOW_MINIMUM);
+        if (declared == null) {
+            return BelowMinimum.STOP;
+        }
+        Optional<BelowMinimum> choice = BelowMinimum.parse(declared);
+        if (choice.isEmpty()) {
+            throw new EnergyMetadataParseException(KEY_BELOW_MINIMUM + " must be "
+                    + humanList(Arrays.stream(BelowMinimum.values()).map(BelowMinimum::key).toList()) + ", not '"
+                    + declared + "'");
+        }
+        return choice.get();
     }
 
     private static ModeControllableProfile parseModeProfile(Map<String, Object> configuration)

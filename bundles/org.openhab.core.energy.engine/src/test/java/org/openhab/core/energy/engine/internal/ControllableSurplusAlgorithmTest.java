@@ -18,6 +18,7 @@ import static org.mockito.Mockito.mock;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +28,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.ControllableProfile.BelowMinimum;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyProvider;
@@ -34,6 +36,7 @@ import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.library.types.OnOffType;
@@ -53,7 +56,7 @@ public class ControllableSurplusAlgorithmTest {
     private final DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
 
     private static EnergyConsumer threePhaseWallbox(int priority) {
-        return wallbox("ev", priority, 6, 16).withPhases(THREE_PHASES);
+        return holdingWallbox("ev", priority, 6, 16).withPhases(THREE_PHASES);
     }
 
     private static ParticipantState idle(EnergyConsumer consumer) {
@@ -89,7 +92,7 @@ public class ControllableSurplusAlgorithmTest {
 
     @Test
     public void aWallboxDeclaringNoPhasesIsWeighedOnOnePhaseAndClampedToItsMaximum() {
-        List<Decision> decisions = evaluate(5000, idle(wallbox("ev", 10, 6, 16)));
+        List<Decision> decisions = evaluate(5000, idle(holdingWallbox("ev", 10, 6, 16)));
 
         // 5000 W over 230 V is 21.7 A, above the 16 A maximum
         assertThat(amperes(decisions.get(0)), is(16.0));
@@ -97,7 +100,8 @@ public class ControllableSurplusAlgorithmTest {
 
     @Test
     public void aPowerBoundedConsumerIsSetInWattsRoundedDownToThePowerStep() {
-        EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Power", ControllableProfile.watts(500, 3000), 10);
+        EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Power",
+                ControllableProfile.watts(500, 3000).withBelowMinimum(BelowMinimum.HOLD), 10);
 
         List<Decision> decisions = evaluate(1234, ParticipantState.of(heater).withReportedState("0 W"));
 
@@ -169,8 +173,8 @@ public class ControllableSurplusAlgorithmTest {
         ControllableSurplusAlgorithm us = new ControllableSurplusAlgorithm(
                 new SurplusAllocation(Map.<String, Object> of("nominalVoltage", 120)));
 
-        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(1000).participant(idle(wallbox("ev", 10, 6, 16)))
-                .build();
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(1000)
+                .participant(idle(holdingWallbox("ev", 10, 6, 16))).build();
 
         assertThat(amperes(us.evaluate(context).get(0)), is(8.0));
     }
@@ -346,5 +350,143 @@ public class ControllableSurplusAlgorithmTest {
         assertThat(sink.dispatched(), hasSize(1));
         assertThat(amperes(sink.dispatched().get(0)) * 230 * 3, lessThanOrEqualTo(6000.0));
         assertThat(amperes(sink.dispatched().get(0)), greaterThanOrEqualTo(6.0));
+    }
+
+    private static EnergyConsumer stoppingWallbox() {
+        return wallbox("ev", 10, 6, 16).withPhases(THREE_PHASES);
+    }
+
+    private static List<Decision> evaluateAt(EnergyAlgorithm algorithm, Instant now, double gridWatts,
+            ParticipantState state) {
+        return algorithm.evaluate(
+                EnergyContext.builder(now, EnergyLevel.NORMAL).gridWatts(gridWatts).participant(state).build());
+    }
+
+    private static Instant minutes(double minutes) {
+        return T0.plusSeconds(Math.round(minutes * 60));
+    }
+
+    @Test
+    public void aWallboxDeclaredToStopIsHeldAtItsMinimumUntilTheShortfallHasLastedTheStopDelay() {
+        EnergyConsumer ev = stoppingWallbox();
+
+        List<Decision> held = evaluateAt(algorithm, minutes(0), -5000, charging(ev, 10));
+        assertThat(amperes(held.get(0)), is(6.0));
+        assertThat(held.get(0).reason(), containsString("below its minimum"));
+        assertThat(evaluateAt(algorithm, minutes(4.9), -5000, charging(ev, 6)), is(empty()));
+
+        List<Decision> stopped = evaluateAt(algorithm, minutes(5), -5000, charging(ev, 6));
+        assertThat(stopped, hasSize(1));
+        assertThat(stopped.get(0).action(), is(ControlAction.stop()));
+        assertThat(stopped.get(0).algorithmId(), is(ControllableSurplusAlgorithm.ID));
+
+        // stopped, it is not started again while the site imports
+        assertThat(evaluateAt(algorithm, minutes(6), -2000, idle(ev)), is(empty()));
+    }
+
+    @Test
+    public void aCloudShorterThanTheStopDelayDoesNotStopTheWallbox() {
+        EnergyConsumer ev = stoppingWallbox();
+
+        evaluateAt(algorithm, minutes(0), -1000, charging(ev, 6));
+        // the sun is back after four minutes: 6 A plus 1000 W covers the minimum again
+        evaluateAt(algorithm, minutes(4), 1000, charging(ev, 6));
+        assertThat(evaluateAt(algorithm, minutes(6), -1000, charging(ev, 6)), is(empty()));
+        assertThat(evaluateAt(algorithm, minutes(10.9), -1000, charging(ev, 6)), is(empty()));
+        assertThat(evaluateAt(algorithm, minutes(11), -1000, charging(ev, 6)).get(0).action(),
+                is(ControlAction.stop()));
+    }
+
+    @Test
+    public void aStoppedWallboxStartsOnceTheSurplusHasCoveredItsMinimumForTheStartDelay() {
+        EnergyConsumer ev = stoppingWallbox();
+
+        assertThat(evaluateAt(algorithm, minutes(0), 5000, idle(ev)), is(empty()));
+        assertThat(evaluateAt(algorithm, minutes(1.9), 5000, idle(ev)), is(empty()));
+        // a dip below the minimum starts the wait again
+        assertThat(evaluateAt(algorithm, minutes(2), 3000, idle(ev)), is(empty()));
+        assertThat(evaluateAt(algorithm, minutes(3), 5000, idle(ev)), is(empty()));
+
+        List<Decision> started = evaluateAt(algorithm, minutes(5), 5000, idle(ev));
+        assertThat(started, hasSize(1));
+        assertThat(amperes(started.get(0)), is(7.0));
+    }
+
+    @Test
+    public void aWallboxDeclaredToHoldItsMinimumIsNeverStopped() {
+        EnergyConsumer ev = threePhaseWallbox(10);
+
+        assertThat(amperes(evaluateAt(algorithm, minutes(0), -11000, charging(ev, 10)).get(0)), is(6.0));
+        for (int minute = 1; minute <= 60; minute++) {
+            assertThat(evaluateAt(algorithm, minutes(minute), -11000, charging(ev, 6)), is(empty()));
+        }
+    }
+
+    @Test
+    public void aWallboxThatIsNoLongerReadyForgetsItsShortfall() {
+        EnergyConsumer ev = stoppingWallbox().withReadiness("ev_Plugged");
+
+        evaluateAt(algorithm, minutes(0), -5000, charging(ev, 6));
+        evaluateAt(algorithm, minutes(3), -5000, charging(ev, 6).withReady(false));
+
+        assertThat(evaluateAt(algorithm, minutes(6), -5000, charging(ev, 6)), is(empty()));
+        assertThat(evaluateAt(algorithm, minutes(11), -5000, charging(ev, 6)).get(0).action(),
+                is(ControlAction.stop()));
+    }
+
+    @Test
+    public void theStopAndStartDelaysAreConfigurable() {
+        SurplusAllocation quick = new SurplusAllocation(
+                Map.<String, Object> of("setpointStopDelay", 30, "setpointStartDelay", 10));
+        ControllableSurplusAlgorithm impatient = new ControllableSurplusAlgorithm(quick);
+        EnergyConsumer ev = stoppingWallbox();
+
+        evaluateAt(impatient, T0, -5000, charging(ev, 6));
+        assertThat(evaluateAt(impatient, T0.plusSeconds(30), -5000, charging(ev, 6)).get(0).action(),
+                is(ControlAction.stop()));
+
+        evaluateAt(impatient, T0.plusSeconds(100), 5000, idle(ev));
+        assertThat(amperes(evaluateAt(impatient, T0.plusSeconds(110), 5000, idle(ev)).get(0)), is(7.0));
+    }
+
+    @Test
+    public void bothAlgorithmsSharingTheWalkOfASnapshotAdvanceTheClockOnce() {
+        EnergyConsumer ev = stoppingWallbox();
+        EnergyContext context = EnergyContext.builder(minutes(0), EnergyLevel.NORMAL).gridWatts(-5000)
+                .participant(charging(ev, 6)).build();
+
+        onOff.evaluate(context);
+        algorithm.evaluate(context);
+        assertThat(algorithm.evaluate(context), is(empty()));
+        assertThat(evaluateAt(algorithm, minutes(5), -5000, charging(ev, 6)).get(0).action(), is(ControlAction.stop()));
+    }
+
+    @Test
+    public void inTheEngineTheStopIsSentWhenTheSurplusFallsAway() {
+        MapItemStateReader reader = new MapItemStateReader();
+        RecordingSink sink = new RecordingSink();
+        MutableClock clock = new MutableClock(T0);
+        EnergyProvider grid = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
+        EnergyConsumer ev = stoppingWallbox().withReadiness("ev_Plugged");
+        reader.putWatts("Grid_Power", -11000);
+        reader.put("ev_Current", new QuantityType<>(6, Units.AMPERE));
+        reader.put("ev_Plugged", OnOffType.OFF);
+        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), clock, reader,
+                withRecordingSink(Map.of("shadow", false)));
+        engine.setParticipantSnapshotSource(new FixedParticipants(grid, ev));
+        engine.addActuationSink(sink);
+        engine.addAlgorithm(algorithm);
+
+        // not ready, it is left alone and its shortfall is not timed
+        engine.runCycleNow();
+        clock.advance(Duration.ofMinutes(5));
+        reader.put("ev_Plugged", OnOffType.ON);
+        engine.runCycleNow();
+        assertThat(sink.dispatched(), is(empty()));
+
+        clock.advance(Duration.ofMinutes(5));
+        engine.runCycleNow();
+        assertThat(sink.dispatched(), hasSize(1));
+        assertThat(sink.dispatched().get(0).action(), is(ControlAction.stop()));
     }
 }

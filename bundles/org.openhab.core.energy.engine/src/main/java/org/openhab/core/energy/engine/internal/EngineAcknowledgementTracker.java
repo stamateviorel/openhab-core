@@ -207,6 +207,7 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
                 matches(reported, EngineUnits.watts(power.power()), Units.WATT, bandIn(tolerance, EngineUnits::watts));
             case ControlAction.SetCurrent current -> matches(reported, EngineUnits.amperes(current.current()),
                     Units.AMPERE, bandIn(tolerance, EngineUnits::amperes));
+            case ControlAction.Stop stop -> EngineUnits.isZero(reported);
             case ControlAction.Hold hold -> true;
         };
     }

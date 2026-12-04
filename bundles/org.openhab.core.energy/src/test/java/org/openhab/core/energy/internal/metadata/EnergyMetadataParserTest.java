@@ -26,6 +26,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.BatchProfile;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.ControllableProfile.BelowMinimum;
 import org.openhab.core.energy.Deadline;
 import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConsumer;
@@ -87,6 +88,39 @@ public class EnergyMetadataParserTest {
         assertThat(profile.isCurrentBased(), is(true));
         assertThat(profile.min().doubleValue(), is(6.0));
         assertThat(profile.max().doubleValue(), is(32.0));
+    }
+
+    @Test
+    public void aSetpointConsumerStopsBelowItsMinimumUnlessItIsDeclaredToHold() throws EnergyMetadataParseException {
+        Map<String, Object> wallbox = Map.of("profile", "controllable", "min", "6 A", "max", "16 A");
+        Map<String, Object> holding = Map.of("profile", "controllable", "min", "6 A", "max", "16 A", "belowMinimum",
+                "Hold");
+        Map<String, Object> stopping = Map.of("profile", "controllable", "min", "500", "max", "3000", "belowMinimum",
+                "stop");
+
+        assertThat(((ControllableProfile) consumer("Wallbox_Current", wallbox).profile()).belowMinimum(),
+                is(BelowMinimum.STOP));
+        assertThat(((ControllableProfile) consumer("Wallbox_Current", holding).profile()).belowMinimum(),
+                is(BelowMinimum.HOLD));
+        assertThat(((ControllableProfile) consumer("Heater_Power", stopping).profile()).stopsBelowMinimum(), is(true));
+        assertThat(ControllableProfile.amperes(6, 16).belowMinimum(), is(BelowMinimum.STOP));
+    }
+
+    @Test
+    public void anUnknownChoiceBelowTheMinimumIsRefusedWithTheWordsThatMayBeWritten() {
+        EnergyMetadataParseException failure = assertThrows(EnergyMetadataParseException.class,
+                () -> EnergyMetadataParser.parse("Wallbox_Current", "consumer",
+                        Map.of("profile", "controllable", "min", "6 A", "max", "16 A", "belowMinimum", "pause")));
+
+        assertThat(failure.getMessage(), is("belowMinimum must be stop or hold, not 'pause'"));
+    }
+
+    @Test
+    public void aChoiceBelowTheMinimumOnAnOnOffConsumerIsIgnoredWithAWarning() throws EnergyMetadataParseException {
+        EnergyMetadataParser.ParsedDeclaration parsed = EnergyMetadataParser.parse("Boiler_Switch", "consumer",
+                Map.of("profile", "simple", "belowMinimum", "hold"));
+
+        assertThat(parsed.warnings(), hasItem(containsString("belowMinimum")));
     }
 
     /**

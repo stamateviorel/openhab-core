@@ -49,7 +49,9 @@ import org.slf4j.LoggerFactory;
  * largest value that fits, provided that value is still at or above the participant's declared minimum;</li>
  * <li><strong>defer</strong> - a switch has no intermediate value and can only be deferred, and so is a trim that
  * would fall below the declared minimum. Deferring a Simple load that is <em>already running</em> means switching it
- * off, subject to device protections; the deferral is still published, so a planner may reschedule it;</li>
+ * off, subject to device protections, and deferring a running setpoint consumer declared to stop below its minimum
+ * means stopping it; one declared to hold its minimum is never stopped here. The deferral is still published, so a
+ * planner may reschedule it;</li>
  * <li><strong>leave untouched</strong> - a Batch programme already running and a consumer marked hands-off are never
  * trimmed, deferred or switched off. Their draw is booked up front as load everything else is trimmed against, which
  * is why {@link Ledger} books them before the first decision is considered;</li>
@@ -211,8 +213,19 @@ public class ElectricalLimitFloor {
         String reason = "no headroom: needs " + format(watts) + " W, " + format(allowed) + " W available"
                 + ledger.exemptNote();
         rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED, reason));
-        boolean alreadyOff = decision.action() instanceof ControlAction.Switch onOff && !onOff.on();
-        if (!state.isReportedOn() || alreadyOff) {
+        boolean alreadyOff = decision.action() instanceof ControlAction.Switch onOff && !onOff.on()
+                || decision.action() instanceof ControlAction.Stop;
+        if (alreadyOff) {
+            return;
+        }
+        if (EngineProhibitions.isRunningStoppableSetpoint(state)) {
+            ledger.release(state);
+            Decision stop = new Decision(decision.participantId(), ControlAction.stop(), ID, decision.priority(),
+                    DecisionKind.ELECTRICAL_LIMIT, "deferred by the electrical limit: " + reason);
+            admitted.add(new Admission(stop, decision, "deferring a running setpoint consumer stops it"));
+            return;
+        }
+        if (!state.isReportedOn()) {
             return;
         }
         Optional<String> held = EngineProhibitions.protectionHolding(state, context);
@@ -264,6 +277,7 @@ public class ElectricalLimitFloor {
             case ControlAction.SetCurrent current -> trimCurrent(state, allowedWatts);
             case ControlAction.Switch onOff -> Optional.empty();
             case ControlAction.SetMode mode -> Optional.empty();
+            case ControlAction.Stop stop -> Optional.empty();
             case ControlAction.Hold hold -> Optional.empty();
         };
     }

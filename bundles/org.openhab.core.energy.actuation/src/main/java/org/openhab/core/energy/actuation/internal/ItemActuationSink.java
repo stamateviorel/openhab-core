@@ -62,7 +62,8 @@ import org.slf4j.LoggerFactory;
  * The target is the participant's Item for a consumer and the control Item for a provider. A decision is translated
  * as follows: a switch becomes {@code ON} or {@code OFF}; a mode becomes a string, or a number for an Item that only
  * accepts numbers; a power or current setpoint becomes a quantity in the unit of the Item, or a plain number in watts
- * or amperes for an Item without a dimension. A setpoint to a provider that counts the opposite way round is negated.
+ * or amperes for an Item without a dimension; a stop becomes zero in the unit of the Item. A setpoint to a provider
+ * that counts the opposite way round is negated.
  * A hold sends nothing.
  * <p>
  * This sink acknowledges for itself: an identical command is not sent again while the Item does not report the
@@ -173,8 +174,17 @@ public class ItemActuationSink implements ActuationSink {
             case ControlAction.SetMode mode -> modeCommand(mode.mode(), item);
             case ControlAction.SetPower power -> setpoint(power.power(), Units.WATT, inverted, item);
             case ControlAction.SetCurrent current -> setpoint(current.current(), Units.AMPERE, inverted, item);
+            case ControlAction.Stop stop -> zero(item);
             case ControlAction.Hold hold -> null;
         };
+    }
+
+    private static @Nullable Command zero(Item item) {
+        if (!(item instanceof NumberItem numberItem)) {
+            return null;
+        }
+        Unit<?> itemUnit = numberItem.getUnit();
+        return itemUnit == null ? DecimalType.ZERO : new QuantityType<>(0, itemUnit);
     }
 
     private static @Nullable Command modeCommand(String mode, Item item) {

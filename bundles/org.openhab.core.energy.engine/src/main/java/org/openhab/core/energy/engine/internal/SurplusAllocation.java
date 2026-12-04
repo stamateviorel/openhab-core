@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.osgi.service.component.annotations.Activate;
@@ -33,6 +34,9 @@ import org.osgi.service.component.annotations.Modified;
  * Each algorithm joins it while it is active. A profile class whose algorithm has not joined, or is kept in shadow
  * while the engine is live, is left out of the walk: its consumers keep what they draw and nothing is reserved for
  * them. A program is not part of the walk; it is offered what the walk leaves at its priority.
+ * <p>
+ * The walk is run once per snapshot, however many algorithms ask for it, because it remembers since when each
+ * setpoint consumer has been short of its minimum or has covered it.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -42,7 +46,10 @@ public class SurplusAllocation {
 
     private final Set<String> members = ConcurrentHashMap.newKeySet();
 
+    private final SetpointMemory memory = new SetpointMemory();
+
     private volatile SteeringSettings settings;
+    private @Nullable Walked lastWalk;
 
     /**
      * Creates the allocation as OSGi activates it.
@@ -82,10 +89,19 @@ public class SurplusAllocation {
      * @param context the snapshot of the cycle
      * @return the decisions for the steered consumers, tagged with the id of the algorithm that owns each
      */
-    List<Decision> allocate(EnergyContext context) {
+    synchronized List<Decision> allocate(EnergyContext context) {
         SteeringSettings current = settings;
-        return new SurplusWalk(current).allocate(context, steers(DefaultSurplusAlgorithm.ID, current),
-                steers(ControllableSurplusAlgorithm.ID, current));
+        boolean steerSimple = steers(DefaultSurplusAlgorithm.ID, current);
+        boolean steerSetpoints = steers(ControllableSurplusAlgorithm.ID, current);
+        Walked previous = lastWalk;
+        if (previous != null && previous.context().equals(context) && previous.steerSimple() == steerSimple
+                && previous.steerSetpoints() == steerSetpoints) {
+            return previous.decisions();
+        }
+        List<Decision> decisions = List
+                .copyOf(new SurplusWalk(current, memory).allocate(context, steerSimple, steerSetpoints));
+        lastWalk = new Walked(context, steerSimple, steerSetpoints, decisions);
+        return decisions;
     }
 
     /**
@@ -95,13 +111,27 @@ public class SurplusAllocation {
      * @param priority the priority of the consumer asking
      * @return the watts left, negative while the site imports, or empty without a grid reading
      */
-    OptionalDouble leftFor(EnergyContext context, int priority) {
+    synchronized OptionalDouble leftFor(EnergyContext context, int priority) {
         SteeringSettings current = settings;
-        return new SurplusWalk(current).leftFor(context, priority, steers(DefaultSurplusAlgorithm.ID, current),
-                steers(ControllableSurplusAlgorithm.ID, current));
+        return new SurplusWalk(current, memory.copy()).leftFor(context, priority,
+                steers(DefaultSurplusAlgorithm.ID, current), steers(ControllableSurplusAlgorithm.ID, current));
     }
 
     private boolean steers(String algorithmId, SteeringSettings current) {
         return members.contains(algorithmId) && !current.keepsInShadow(algorithmId);
+    }
+
+    /**
+     * The walk of the last snapshot, which every algorithm sharing the allocation is handed in that cycle.
+     *
+     * @param context the snapshot
+     * @param steerSimple whether on/off consumers were steered
+     * @param steerSetpoints whether setpoint consumers were steered
+     * @param decisions the decisions of the walk
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    private record Walked(EnergyContext context, boolean steerSimple, boolean steerSetpoints,
+            List<Decision> decisions) {
     }
 }

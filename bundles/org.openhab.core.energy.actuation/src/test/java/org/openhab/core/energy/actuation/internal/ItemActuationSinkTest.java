@@ -131,6 +131,39 @@ class ItemActuationSinkTest {
     }
 
     @Test
+    void stopBecomesZeroInTheItemUnit() throws Exception {
+        numberItem("Wallbox", Units.AMPERE, new QuantityType<>(6, Units.AMPERE));
+        EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));
+
+        sink.dispatch(decision(wallbox, ControlAction.stop()), context(T0, wallbox));
+
+        assertThat(sent(), contains(new QuantityType<>(0, Units.AMPERE)));
+    }
+
+    @Test
+    void stopOfADimensionlessNumberIsAPlainZero() throws Exception {
+        numberItem("Heater", null, new DecimalType(1500));
+        EnergyConsumer heater = EnergyConsumer.of("Heater", ControllableProfile.watts(500, 3000));
+
+        sink.dispatch(decision(heater, ControlAction.stop()), context(T0, heater));
+
+        assertThat(sent(), contains(DecimalType.ZERO));
+    }
+
+    @Test
+    void stopOfAStoppedOrNonNumericItemIsNotSent() throws Exception {
+        numberItem("Wallbox", Units.AMPERE, new QuantityType<>(0, Units.AMPERE));
+        EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));
+        item("Heater", List.of(OnOffType.class), OnOffType.ON);
+        EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
+
+        sink.dispatch(decision(wallbox, ControlAction.stop()), context(T0, wallbox));
+        sink.dispatch(decision(heater, ControlAction.stop()), context(T0, heater));
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
     void incompatibleDimensionIsNotSent() throws Exception {
         numberItem("Wallbox", Units.WATT, UnDefType.NULL);
         EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));

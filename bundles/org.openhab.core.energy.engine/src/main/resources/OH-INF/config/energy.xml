@@ -157,6 +157,20 @@
 			<default>60</default>
 			<advanced>true</advanced>
 		</parameter>
+		<parameter name="setpointStopDelay" type="integer" unit="s" min="0" groupName="steering">
+			<label>Stop Delay Below the Minimum</label>
+			<description>Seconds the surplus offered to a running device such as a charger stays below its minimum before it is
+				stopped, if it is declared to stop there, so that a passing cloud does not stop it.</description>
+			<default>300</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointStartDelay" type="integer" unit="s" min="0" groupName="steering">
+			<label>Start Delay Above the Minimum</label>
+			<description>Seconds the surplus offered to a stopped device such as a charger covers its minimum before it is
+				started again.</description>
+			<default>120</default>
+			<advanced>true</advanced>
+		</parameter>
 		<parameter name="modeDwell" type="integer" unit="min" min="0" groupName="steering">
 			<label>Minimum Time in a Mode</label>
 			<description>Shortest time in minutes a device such as a heat pump stays in a mode before the energy manager changes

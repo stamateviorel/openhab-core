@@ -286,4 +286,15 @@ public class EngineAcknowledgementTrackerTest {
         assertThat(tracker.pendingParticipants(), is(empty()));
         assertThat(tracker.isSuppressed(sixteenAmps, context), is(false));
     }
+
+    @Test
+    public void aStopIsAcknowledgedByZeroInAnyUnit() {
+        Decision stop = Decision.of("wallbox", ControlAction.stop(), "test", 1);
+
+        assertThat(EngineAcknowledgementTracker.reportsExactly(stop.action(), "0 A"), is(true));
+        assertThat(EngineAcknowledgementTracker.reportsExactly(stop.action(), "0"), is(true));
+        assertThat(EngineAcknowledgementTracker.reportsExactly(stop.action(), "0.0 W"), is(true));
+        assertThat(EngineAcknowledgementTracker.reportsExactly(stop.action(), "6 A"), is(false));
+        assertThat(EngineAcknowledgementTracker.reportsExactly(stop.action(), "NULL"), is(false));
+    }
 }
