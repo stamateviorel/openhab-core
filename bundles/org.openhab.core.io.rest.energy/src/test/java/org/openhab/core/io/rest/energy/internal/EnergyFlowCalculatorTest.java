@@ -58,7 +58,7 @@ public class EnergyFlowCalculatorTest {
     }
 
     private static EnergyFlowsDTO compute(Map<String, State> states, EnergyParticipant... participants) {
-        return new EnergyFlowCalculator(states::get).compute(List.of(participants), NOW);
+        return new EnergyFlowCalculator(states::get, name -> name.toUpperCase()).compute(List.of(participants), NOW);
     }
 
     @Test
@@ -164,7 +164,8 @@ public class EnergyFlowCalculatorTest {
                 .withMeasurement("heater_power");
         Map<String, @Nullable State> states = Map.of("car_power", kw(7.4), "heater_power", UnDefType.UNDEF);
 
-        EnergyFlowsDTO flows = new EnergyFlowCalculator(states::get).compute(List.of(metered), NOW);
+        EnergyFlowsDTO flows = new EnergyFlowCalculator(states::get, name -> name.toUpperCase())
+                .compute(List.of(metered), NOW);
         assertThat(flows.participants.get(0).watts, is(7400.0));
         assertThat(flows.participants.get(0).itemName, is("car_power"));
 
@@ -173,7 +174,37 @@ public class EnergyFlowCalculatorTest {
         assertThat(flows.participants.get(0).stale, is(false));
         assertThat(flows.participants.get(0).itemName, is(nullValue()));
 
-        flows = new EnergyFlowCalculator(states::get).compute(List.of(dead), NOW);
+        flows = new EnergyFlowCalculator(states::get, name -> name.toUpperCase()).compute(List.of(dead), NOW);
         assertThat(flows.participants.get(0).stale, is(true));
+    }
+
+    @Test
+    public void flowsCarryTheLabelAndTheBatteryStateOfCharge() {
+        EnergyProvider battery = EnergyProvider.controllable("bat", "bat", ProviderRole.BATTERY, "bat_ctl", -5000, 5000,
+                "soc");
+        EnergyConsumer car = EnergyConsumer.of("car", "car_switch", SimpleProfile.plain(),
+                EnergyConsumer.DEFAULT_PRIORITY);
+
+        EnergyFlowsDTO flows = compute(Map.of("bat", watts(0), "soc", new DecimalType(63.5)), battery, car);
+
+        assertThat(flows.participants.get(0).label, is("BAT"));
+        assertThat(flows.participants.get(0).soc, is(63.5));
+        assertThat(flows.participants.get(1).label, is("CAR_SWITCH"));
+        assertThat(flows.participants.get(1).soc, is(nullValue()));
+    }
+
+    @Test
+    public void theStateOfChargeIsAbsentUnlessItIsAPercentage() {
+        EnergyProvider battery = EnergyProvider.controllable("bat", "bat", ProviderRole.BATTERY, "bat_ctl", -5000, 5000,
+                "soc");
+
+        assertThat(compute(Map.of("bat", watts(0), "soc", UnDefType.UNDEF), battery).participants.get(0).soc,
+                is(nullValue()));
+        assertThat(compute(Map.of("bat", watts(0)), battery).participants.get(0).soc, is(nullValue()));
+        assertThat(compute(Map.of("bat", watts(0), "soc", new DecimalType(140)), battery).participants.get(0).soc,
+                is(nullValue()));
+        assertThat(
+                compute(Map.of("bat", watts(0), "soc", QuantityType.valueOf("80 %")), battery).participants.get(0).soc,
+                is(80.0));
     }
 }

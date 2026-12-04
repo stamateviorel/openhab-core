@@ -25,6 +25,9 @@ public class EnergyParticipantDTO {
     /** The participant id. */
     public String id = "";
 
+    /** The label of the participant's Item, or the Item name when it has none. */
+    public String label = "";
+
     /** {@code provider} or {@code consumer}. */
     public String type = "";
 

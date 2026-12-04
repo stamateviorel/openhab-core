@@ -32,11 +32,12 @@ final class EnergyParticipantMapper {
     private EnergyParticipantMapper() {
     }
 
-    static EnergyParticipantDTO map(ParticipantDeclaration declaration) {
+    static EnergyParticipantDTO map(ParticipantDeclaration declaration, String label) {
         EnergyParticipant participant = declaration.participant();
         EnergyParticipantDTO dto = new EnergyParticipantDTO();
         dto.id = participant.id();
         dto.itemName = participant.itemName();
+        dto.label = label;
         dto.priority = participant.priority();
         dto.origin = declaration.origin().name();
         dto.sourceId = declaration.sourceId();

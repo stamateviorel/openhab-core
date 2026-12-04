@@ -22,6 +22,9 @@ public class ParticipantFlowDTO {
     /** The participant id. */
     public String id = "";
 
+    /** The label of the participant's Item, or the Item name when it has none. */
+    public String label = "";
+
     /** {@code provider} or {@code consumer}. */
     public String type = "";
 
@@ -36,6 +39,12 @@ public class ParticipantFlowDTO {
      * charging, consumer positive = consuming. Absent when the reading is stale or there is none.
      */
     public Double watts;
+
+    /**
+     * The state of charge in percent, 0 to 100, of a battery provider that declares a state of charge Item. Absent for
+     * anything else, and when the Item is missing, undefined or outside that range.
+     */
+    public Double soc;
 
     /** Whether the Item is missing or its state is not a usable power. */
     public boolean stale;

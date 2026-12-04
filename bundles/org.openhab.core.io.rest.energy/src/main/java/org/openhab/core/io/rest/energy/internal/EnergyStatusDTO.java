@@ -16,7 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.openhab.core.energy.events.EnergyCycleDTO;
-import org.openhab.core.energy.events.EnergyDecisionDTO;
 
 /**
  * The state of the energy engine.
@@ -35,7 +34,7 @@ public class EnergyStatusDTO {
     public EnergyCycleDTO lastCycle;
 
     /** The decisions of the last cycle. */
-    public List<EnergyDecisionDTO> lastDecisions = new ArrayList<>();
+    public List<DecisionDTO> lastDecisions = new ArrayList<>();
 
     /** The algorithms of the next cycle, in evaluation order. */
     public List<AlgorithmDTO> algorithms = new ArrayList<>();

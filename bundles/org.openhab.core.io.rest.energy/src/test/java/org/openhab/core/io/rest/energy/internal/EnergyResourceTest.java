@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.config.core.status.ConfigStatusInfo;
@@ -42,6 +43,7 @@ import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
@@ -76,8 +78,13 @@ public class EnergyResourceTest {
     }
 
     private void item(String name, State state) {
+        item(name, state, null);
+    }
+
+    private void item(String name, State state, @Nullable String label) {
         Item item = mock(Item.class);
         when(item.getState()).thenReturn(state);
+        when(item.getLabel()).thenReturn(label);
         when(itemRegistry.get(name)).thenReturn(item);
     }
 
@@ -90,6 +97,8 @@ public class EnergyResourceTest {
         when(registry.getParticipants()).thenReturn(List.of(grid, car));
         declare(grid, DeclarationOrigin.EXPLICIT, "metadata");
         declare(car, DeclarationOrigin.CONTRIBUTED, "script");
+        item("Car_Switch", UnDefType.NULL, "Car one");
+        item("Grid_Power", UnDefType.NULL, " ");
 
         Response response = resource.getParticipants();
 
@@ -100,16 +109,32 @@ public class EnergyResourceTest {
         assertThat(gridDto.type, is("provider"));
         assertThat(gridDto.role, is("grid"));
         assertThat(gridDto.itemName, is("Grid_Power"));
+        assertThat(gridDto.label, is("Grid_Power"));
         assertThat(gridDto.origin, is("EXPLICIT"));
         assertThat(gridDto.sourceId, is("metadata"));
         EnergyParticipantDTO carDto = dto.participants.get(1);
         assertThat(carDto.type, is("consumer"));
         assertThat(carDto.profileType, is("simple"));
+        assertThat(carDto.label, is("Car one"));
         assertThat(carDto.handsOff, is(true));
         assertThat(carDto.controlItemName, is("Car_Switch"));
         assertThat(carDto.measureItemName, is("Car_Power"));
         assertThat(carDto.phases, is(List.of(1, 2)));
         assertThat(dto.blocked, is(empty()));
+    }
+
+    @Test
+    public void blockedParticipantsOfAnotherSourceHaveNoItemName() {
+        when(registry.getParticipants()).thenReturn(List.of());
+        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
+        when(source.getSourceId()).thenReturn("script");
+        when(source.getBlockedParticipants()).thenReturn(Set.of("clash"));
+        resource.addSource(source);
+
+        EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants().getEntity();
+
+        assertThat(dto.blocked, hasSize(1));
+        assertThat(dto.blocked.get(0).itemName, is(nullValue()));
     }
 
     @Test
@@ -132,6 +157,7 @@ public class EnergyResourceTest {
         assertThat(dto.blocked, hasSize(1));
         assertThat(dto.blocked.get(0).id, is("Broken_Item"));
         assertThat(dto.blocked.get(0).sourceIds, is(List.of("metadata")));
+        assertThat(dto.blocked.get(0).itemName, is("Broken_Item"));
         assertThat(dto.blocked.get(0).reason, is("role is missing"));
     }
 
@@ -148,9 +174,16 @@ public class EnergyResourceTest {
         cycle.level = "NORMAL";
         EnergyDecisionDTO decision = new EnergyDecisionDTO();
         decision.participantId = "car";
+        EnergyDecisionDTO orphan = new EnergyDecisionDTO();
+        orphan.participantId = "gone";
+        orphan.status = "APPLIED";
+        EnergyConsumer car = EnergyConsumer.of("car", "Car_Switch", SimpleProfile.plain(),
+                EnergyConsumer.DEFAULT_PRIORITY);
+        when(registry.getParticipant("car")).thenReturn(car);
+        item("Car_Switch", UnDefType.NULL, "Car one");
         when(engine.isShadow()).thenReturn(true);
         when(engine.getLastCycle()).thenReturn(cycle);
-        when(engine.getLastDecisions()).thenReturn(List.of(decision));
+        when(engine.getLastDecisions()).thenReturn(List.of(decision, orphan));
         when(engine.getAlgorithms()).thenReturn(List.of(new AlgorithmInfo("surplus", 100)));
         resource.setEngineStatus(engine);
 
@@ -161,7 +194,10 @@ public class EnergyResourceTest {
         assertThat(dto.shadow, is(true));
         assertThat(dto.stopped, is(false));
         assertThat(dto.lastCycle, is(sameInstance(cycle)));
-        assertThat(dto.lastDecisions, hasSize(1));
+        assertThat(dto.lastDecisions, hasSize(2));
+        assertThat(dto.lastDecisions.get(0).participantLabel, is("Car one"));
+        assertThat(dto.lastDecisions.get(1).participantLabel, is("gone"));
+        assertThat(dto.lastDecisions.get(1).status, is("APPLIED"));
         assertThat(dto.algorithms.get(0).id, is("surplus"));
         assertThat(dto.algorithms.get(0).priority, is(100));
     }
@@ -203,6 +239,21 @@ public class EnergyResourceTest {
         assertThat(dto.pv, is(nullValue()));
         assertThat(dto.house, is(nullValue()));
         assertThat(dto.participants.get(1).stale, is(true));
+        assertThat(dto.participants.get(0).label, is("Grid_Power"));
+    }
+
+    @Test
+    public void flowsCarryTheItemLabelAndTheStateOfCharge() {
+        EnergyProvider battery = EnergyProvider.controllable("bat", "Bat_Power", ProviderRole.BATTERY, "Bat_Ctl", -5000,
+                5000, "Bat_Soc");
+        when(registry.getParticipants()).thenReturn(List.of(battery));
+        item("Bat_Power", QuantityType.valueOf("0 W"), "Home battery");
+        item("Bat_Soc", new DecimalType(42));
+
+        EnergyFlowsDTO dto = (EnergyFlowsDTO) resource.getFlows().getEntity();
+
+        assertThat(dto.participants.get(0).label, is("Home battery"));
+        assertThat(dto.participants.get(0).soc, is(42.0));
     }
 
     @Test

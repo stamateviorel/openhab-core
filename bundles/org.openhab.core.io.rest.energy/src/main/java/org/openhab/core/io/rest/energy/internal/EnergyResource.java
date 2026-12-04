@@ -31,6 +31,7 @@ import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusService;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.events.EnergyDecisionDTO;
 import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
@@ -87,6 +88,9 @@ public class EnergyResource implements RESTResource {
     /** The configuration status entity the declaration plane reports its problems under. */
     private static final String PARTICIPANTS_STATUS_ENTITY = "org.openhab.energy.participants";
 
+    /** The id of the source reading declarations from Item metadata, whose blocked ids are Item names. */
+    private static final String METADATA_SOURCE_ID = "metadata";
+
     private static final String NO_ENGINE = "The energy engine is not installed";
 
     private final EnergyParticipantRegistry registry;
@@ -134,7 +138,7 @@ public class EnergyResource implements RESTResource {
         for (EnergyParticipant participant : registry.getParticipants()) {
             ParticipantDeclaration declaration = registry.getEffectiveDeclaration(participant.id());
             if (declaration != null) {
-                dto.participants.add(EnergyParticipantMapper.map(declaration));
+                dto.participants.add(EnergyParticipantMapper.map(declaration, labelOf(participant.itemName())));
             }
         }
         dto.blocked = blockedParticipants();
@@ -156,7 +160,11 @@ public class EnergyResource implements RESTResource {
         dto.shadow = status.isShadow();
         dto.stopped = status.isStopped();
         dto.lastCycle = status.getLastCycle();
-        dto.lastDecisions = new ArrayList<>(status.getLastDecisions());
+        for (EnergyDecisionDTO decision : status.getLastDecisions()) {
+            EnergyParticipant participant = registry.getParticipant(decision.participantId);
+            String label = participant == null ? decision.participantId : labelOf(participant.itemName());
+            dto.lastDecisions.add(new DecisionDTO(decision, label));
+        }
         status.getAlgorithms().forEach(algorithm -> {
             AlgorithmDTO algorithmDto = new AlgorithmDTO();
             algorithmDto.id = algorithm.id();
@@ -172,7 +180,7 @@ public class EnergyResource implements RESTResource {
     @Operation(operationId = "getEnergyFlows", summary = "Get the present power of every participant and the site totals, in watts.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnergyFlowsDTO.class))) })
     public Response getFlows() {
-        EnergyFlowCalculator calculator = new EnergyFlowCalculator(this::stateOf);
+        EnergyFlowCalculator calculator = new EnergyFlowCalculator(this::stateOf, this::labelOf);
         return Response.ok(calculator.compute(registry.getParticipants(), Instant.now())).build();
     }
 
@@ -204,6 +212,13 @@ public class EnergyResource implements RESTResource {
         return item == null ? null : item.getState();
     }
 
+    /** Returns the label of the named Item, or the name when there is no such Item or it has no label. */
+    private String labelOf(String itemName) {
+        Item item = itemRegistry.get(itemName);
+        String label = item == null ? null : item.getLabel();
+        return label == null || label.isBlank() ? itemName : label;
+    }
+
     private List<BlockedParticipantDTO> blockedParticipants() {
         Map<String, BlockedParticipantDTO> blocked = new TreeMap<>();
         for (EnergyParticipantSource source : sources) {
@@ -217,6 +232,9 @@ public class EnergyResource implements RESTResource {
                         blocked.put(id, dto);
                     }
                     dto.sourceIds.add(source.getSourceId());
+                    if (METADATA_SOURCE_ID.equals(source.getSourceId())) {
+                        dto.itemName = id;
+                    }
                 }
             }
         }
