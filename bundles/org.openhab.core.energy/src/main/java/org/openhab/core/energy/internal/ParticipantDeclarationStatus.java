@@ -23,6 +23,7 @@ import org.openhab.core.config.core.status.ConfigStatusCallback;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusProvider;
 import org.openhab.core.config.core.status.ConfigStatusSource;
+import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.osgi.service.component.annotations.Component;
 
 /**
@@ -34,9 +35,6 @@ import org.osgi.service.component.annotations.Component;
 @NonNullByDefault
 @Component(immediate = true, service = { ConfigStatusProvider.class, ParticipantDeclarationStatus.class })
 public class ParticipantDeclarationStatus implements ConfigStatusProvider {
-
-    /** The entity whose configuration status this provider reports. */
-    public static final String ENTITY_ID = "org.openhab.energy.participants";
 
     /** The message key suffix of a declaration the parser refused. */
     public static final String KEY_MALFORMED_DECLARATION = "malformed-declaration";
@@ -58,7 +56,7 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider {
 
     @Override
     public boolean supportsEntity(String entityId) {
-        return ENTITY_ID.equals(entityId);
+        return EnergyDeclarations.STATUS_ENTITY_ID.equals(entityId);
     }
 
     @Override
@@ -110,7 +108,7 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider {
     private static final class ParticipantDeclarationStatusSource extends ConfigStatusSource {
 
         private ParticipantDeclarationStatusSource() {
-            super(ENTITY_ID);
+            super(EnergyDeclarations.STATUS_ENTITY_ID);
         }
 
         @Override

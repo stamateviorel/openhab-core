@@ -156,8 +156,8 @@ public final class EnergyMetadataParser {
             participant = switch (kind) {
                 case VALUE_PROVIDER -> parseProvider(itemName, configuration, warnings);
                 case VALUE_CONSUMER -> parseConsumer(itemName, configuration, warnings);
-                default -> throw new EnergyMetadataParseException("'" + value + "' is not a valid " + NAMESPACE
-                        + " declaration, expected '" + VALUE_PROVIDER + "' or '" + VALUE_CONSUMER + "'");
+                default -> throw new EnergyMetadataParseException(
+                        "the value must be '" + VALUE_PROVIDER + "' or '" + VALUE_CONSUMER + "', not '" + value + "'");
             };
         } catch (IllegalArgumentException e) {
             throw new EnergyMetadataParseException(e.getMessage(), e);
@@ -170,18 +170,18 @@ public final class EnergyMetadataParser {
         reportUnknownKeys(configuration, PROVIDER_KEYS, warnings);
         for (String key : RESERVED_KEYS) {
             if (configuration.containsKey(key)) {
-                warnings.add("key '" + key + "' is reserved and not supported yet; it is ignored");
+                warnings.add("'" + key + "' is reserved and ignored");
             }
         }
 
         String roleText = text(configuration, KEY_ROLE);
         if (roleText == null) {
-            throw new EnergyMetadataParseException("a provider must declare a '" + KEY_ROLE + "', one of "
-                    + Arrays.toString(ProviderRole.values()).toLowerCase(Locale.ROOT));
+            throw new EnergyMetadataParseException("provider needs a " + KEY_ROLE + ": " + humanList(
+                    Arrays.stream(ProviderRole.values()).map(v -> v.name().toLowerCase(Locale.ROOT)).toList()));
         }
         Optional<ProviderRole> parsedRole = ProviderRole.parse(roleText);
         if (parsedRole.isEmpty()) {
-            throw new EnergyMetadataParseException("'" + roleText + "' is not a known " + KEY_ROLE);
+            throw new EnergyMetadataParseException("unknown " + KEY_ROLE + " '" + roleText + "'");
         }
         ProviderRole role = parsedRole.get();
 
@@ -191,12 +191,11 @@ public final class EnergyMetadataParser {
         String socItemName = text(configuration, KEY_SOC);
 
         if (controlItemName != null && (minPower == null || maxPower == null)) {
-            throw new EnergyMetadataParseException("a controllable provider must declare both '" + KEY_MIN + "' and '"
-                    + KEY_MAX + "', as powers or as currents");
+            throw new EnergyMetadataParseException(
+                    "a provider with a control item needs " + KEY_MIN + " and " + KEY_MAX);
         }
         if (controlItemName == null && (minPower != null || maxPower != null)) {
-            warnings.add("'" + KEY_MIN + "'/'" + KEY_MAX + "' clamp a setpoint, but no '" + KEY_CONTROL
-                    + "' item is declared, so nothing is clamped");
+            warnings.add(KEY_MIN + " and " + KEY_MAX + " do nothing without a " + KEY_CONTROL + " item");
         }
         return new EnergyProvider(id(itemName, configuration), itemName, role, controlItemName, minPower, maxPower,
                 socItemName, priority(configuration), flag(configuration, KEY_INVERT), phaseItems(configuration),
@@ -223,7 +222,7 @@ public final class EnergyMetadataParser {
         PowerProfile.Kind kind = profileKind(configuration, warnings);
         reportUnknownKeys(configuration, union(CONSUMER_KEYS, keysOf(kind)), warnings);
 
-        boolean handsOff = handsOff(configuration, kind, warnings);
+        boolean handsOff = handsOff(configuration, warnings);
         PowerProfile profile = switch (kind) {
             case SIMPLE -> parseSimpleProfile(configuration);
             case CONTROLLABLE -> parseControllableProfile(configuration);
@@ -232,8 +231,7 @@ public final class EnergyMetadataParser {
         };
         if (kind != PowerProfile.Kind.SIMPLE && configuration.containsKey(KEY_LEVEL)
                 && !NEVER.equalsIgnoreCase(text(configuration, KEY_LEVEL))) {
-            warnings.add("'" + KEY_LEVEL + "' is only carried by Simple consumers and is ignored for a "
-                    + kind.names().getFirst() + " one");
+            warnings.add("'" + KEY_LEVEL + "' only applies to simple consumers and is ignored");
         }
 
         return new EnergyConsumer(id(itemName, configuration), itemName, profile, parseDemand(configuration),
@@ -243,14 +241,12 @@ public final class EnergyMetadataParser {
     }
 
     /** Reads the hands-off flag, which every profile class carries. */
-    private static boolean handsOff(Map<String, Object> configuration, PowerProfile.Kind kind, List<String> warnings) {
+    private static boolean handsOff(Map<String, Object> configuration, List<String> warnings) {
         if (flag(configuration, KEY_HANDS_OFF)) {
             return true;
         }
         if (NEVER.equalsIgnoreCase(text(configuration, KEY_LEVEL))) {
-            warnings.add("'" + KEY_LEVEL + "=\"" + NEVER + "\"' now reads as '" + KEY_HANDS_OFF
-                    + "=true', which every profile class carries, not as a level gate; it has been applied to this "
-                    + kind.names().getFirst() + " consumer");
+            warnings.add("'" + KEY_LEVEL + "=" + NEVER + "' is read as '" + KEY_HANDS_OFF + "=true'");
             return true;
         }
         return false;
@@ -269,7 +265,7 @@ public final class EnergyMetadataParser {
                 double value = toDouble(trimmed, KEY_PHASES);
                 if (value != Math.rint(value)) {
                     throw new EnergyMetadataParseException(
-                            "'" + KEY_PHASES + "' must be whole numbers but held '" + trimmed + "'");
+                            KEY_PHASES + " must be whole numbers, not '" + trimmed + "'");
                 }
                 indices.add((int) Math.rint(value));
             }
@@ -287,16 +283,14 @@ public final class EnergyMetadataParser {
             throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_PROFILE);
         if (declared == null) {
-            throw new EnergyMetadataParseException("a consumer must declare a '" + KEY_PROFILE + "', one of "
-                    + knownProfileKinds() + "; an absent class is a configuration error and is not read as '"
-                    + PowerProfile.Kind.SIMPLE.names().getFirst() + "'");
+            throw new EnergyMetadataParseException("consumer needs a " + KEY_PROFILE + ": " + knownProfileKinds());
         }
         Optional<PowerProfile.Kind> kind = PowerProfile.Kind.parse(declared);
         if (kind.isPresent()) {
             return kind.get();
         }
         throw new EnergyMetadataParseException(
-                "'" + declared + "' is not a known " + KEY_PROFILE + ", which must be one of " + knownProfileKinds());
+                "unknown " + KEY_PROFILE + " '" + declared + "', use " + knownProfileKinds());
     }
 
     /** Returns the profile classes a declaration may name, for an error message that tells a user what to write. */
@@ -305,7 +299,15 @@ public final class EnergyMetadataParser {
         for (PowerProfile.Kind kind : PowerProfile.Kind.values()) {
             keys.add(kind.names().getFirst());
         }
-        return String.join(", ", keys);
+        return humanList(keys);
+    }
+
+    /** Joins words as "a, b or c". */
+    private static String humanList(List<String> words) {
+        if (words.size() < 2) {
+            return String.join("", words);
+        }
+        return String.join(", ", words.subList(0, words.size() - 1)) + " or " + words.getLast();
     }
 
     private static SimpleProfile parseSimpleProfile(Map<String, Object> configuration)
@@ -320,8 +322,7 @@ public final class EnergyMetadataParser {
         QuantityType<?> min = bound(configuration, KEY_MIN);
         QuantityType<?> max = bound(configuration, KEY_MAX);
         if (min == null || max == null) {
-            throw new EnergyMetadataParseException("a controllable consumer must declare both '" + KEY_MIN + "' and '"
-                    + KEY_MAX + "', as powers or as currents");
+            throw new EnergyMetadataParseException("controllable consumer needs " + KEY_MIN + " and " + KEY_MAX);
         }
         return new ControllableProfile(min, max);
     }
@@ -330,8 +331,8 @@ public final class EnergyMetadataParser {
             throws EnergyMetadataParseException {
         String modes = text(configuration, KEY_MODES);
         if (modes == null) {
-            throw new EnergyMetadataParseException("a mode-controllable consumer must declare its '" + KEY_MODES
-                    + "' as a comma-separated list, most restricted first");
+            throw new EnergyMetadataParseException(
+                    "mode consumer needs " + KEY_MODES + ", a comma-separated list, most restricted first");
         }
         return new ModeControllableProfile(
                 Arrays.stream(modes.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList(),
@@ -353,8 +354,8 @@ public final class EnergyMetadataParser {
             }
             int equals = trimmed.indexOf('=');
             if (equals <= 0 || equals == trimmed.length() - 1) {
-                throw new EnergyMetadataParseException("'" + KEY_MODE_DRAWS
-                        + "' entries read 'mode=power', as in 'forced=2400', but held '" + trimmed + "'");
+                throw new EnergyMetadataParseException(
+                        KEY_MODE_DRAWS + " entries look like 'forced=2400', not '" + trimmed + "'");
             }
             draws.put(trimmed.substring(0, equals).trim(),
                     toPower(trimmed.substring(equals + 1).trim(), KEY_MODE_DRAWS));
@@ -371,7 +372,7 @@ public final class EnergyMetadataParser {
         Double runtimeHours = number(configuration, KEY_RUNTIME_HOURS);
         if (rated == null || runtimeHours == null) {
             throw new EnergyMetadataParseException(
-                    "a batch consumer must declare both '" + KEY_RATED_POWER + "' and '" + KEY_RUNTIME_HOURS + "'");
+                    "batch consumer needs " + KEY_RATED_POWER + " and " + KEY_RUNTIME_HOURS);
         }
         return new BatchProfile(rated, Duration.ofMillis(Math.round(runtimeHours * Duration.ofHours(1).toMillis())),
                 loadCurve(configuration));
@@ -400,11 +401,10 @@ public final class EnergyMetadataParser {
             return null;
         }
         if (kilowattHours == null || deadlineHour == null) {
-            throw new EnergyMetadataParseException(
-                    "'" + KEY_DEMAND_KWH + "' and '" + KEY_DEADLINE_HOUR + "' must be declared together");
+            throw new EnergyMetadataParseException(KEY_DEMAND_KWH + " and " + KEY_DEADLINE_HOUR + " go together");
         }
         if (deadlineHour < 0 || deadlineHour > 23) {
-            throw new EnergyMetadataParseException("'" + KEY_DEADLINE_HOUR + "' must be an hour of the day (0-23)");
+            throw new EnergyMetadataParseException(KEY_DEADLINE_HOUR + " must be an hour from 0 to 23");
         }
         return new Demand(new QuantityType<Energy>(kilowattHours, Units.KILOWATT_HOUR),
                 Deadline.daily(LocalTime.of(deadlineHour, 0)), flag(configuration, KEY_CONSECUTIVE));
@@ -419,15 +419,15 @@ public final class EnergyMetadataParser {
         if (declared.length() == 1 && Character.isDigit(declared.charAt(0))) {
             Optional<EnergyLevel> byCode = EnergyLevel.fromCode(Character.digit(declared.charAt(0), 10));
             if (byCode.isEmpty()) {
-                throw new EnergyMetadataParseException("'" + declared + "' is not a known energy level");
+                throw new EnergyMetadataParseException("unknown energy level '" + declared + "'");
             }
             return LevelGate.atLeast(byCode.get());
         }
         try {
             return LevelGate.atLeast(EnergyLevel.valueOf(declared.toUpperCase(Locale.ROOT)));
         } catch (IllegalArgumentException e) {
-            throw new EnergyMetadataParseException("'" + declared + "' is not a known energy level, expected one of "
-                    + Arrays.toString(EnergyLevel.values()).toLowerCase(Locale.ROOT));
+            throw new EnergyMetadataParseException("unknown energy level '" + declared + "', use " + humanList(
+                    Arrays.stream(EnergyLevel.values()).map(v -> v.name().toLowerCase(Locale.ROOT)).toList()));
         }
     }
 
@@ -462,7 +462,7 @@ public final class EnergyMetadataParser {
     private static void reportUnknownKeys(Map<String, Object> configuration, Set<String> known, List<String> warnings) {
         for (String key : configuration.keySet()) {
             if (!known.contains(key)) {
-                warnings.add("key '" + key + "' is unknown here and is ignored");
+                warnings.add("unknown key '" + key + "' is ignored");
             }
         }
     }
@@ -493,7 +493,7 @@ public final class EnergyMetadataParser {
             return null;
         }
         if (value != Math.rint(value)) {
-            throw new EnergyMetadataParseException("'" + key + "' must be a whole number but was " + value);
+            throw new EnergyMetadataParseException(key + " must be a whole number, not " + value);
         }
         return (int) Math.rint(value);
     }
@@ -511,7 +511,7 @@ public final class EnergyMetadataParser {
         try {
             return Double.parseDouble(text);
         } catch (NumberFormatException e) {
-            throw new EnergyMetadataParseException("'" + key + "' must be a number but was '" + text + "'");
+            throw new EnergyMetadataParseException(key + " must be a number, not '" + text + "'");
         }
     }
 
@@ -530,7 +530,7 @@ public final class EnergyMetadataParser {
             throws EnergyMetadataParseException {
         QuantityType<?> watts = quantity.toUnit(Units.WATT);
         if (watts == null) {
-            throw new EnergyMetadataParseException("'" + key + "' must be a power but was '" + quantity + "'");
+            throw new EnergyMetadataParseException(key + " must be a power, not '" + quantity + "'");
         }
         return new QuantityType<>(watts.doubleValue(), Units.WATT);
     }
@@ -567,8 +567,7 @@ public final class EnergyMetadataParser {
         try {
             return new QuantityType<>(text);
         } catch (IllegalArgumentException e) {
-            throw new EnergyMetadataParseException(
-                    "'" + key + "' must be a number of watts or a quantity such as '6 A' but was '" + text + "'");
+            throw new EnergyMetadataParseException(key + " must be watts or a current like '6 A', not '" + text + "'");
         }
     }
 
@@ -581,8 +580,7 @@ public final class EnergyMetadataParser {
         try {
             return DurationUtils.parse(text);
         } catch (IllegalArgumentException e) {
-            throw new EnergyMetadataParseException(
-                    "'" + key + "' must be a duration such as '45 m' or 'PT45M' but was '" + text + "'");
+            throw new EnergyMetadataParseException(key + " must be a duration like '45 m', not '" + text + "'");
         }
     }
 }

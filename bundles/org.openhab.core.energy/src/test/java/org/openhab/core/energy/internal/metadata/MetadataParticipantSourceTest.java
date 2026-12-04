@@ -36,6 +36,7 @@ import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.internal.ParticipantDeclarationStatus;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.items.Metadata;
 import org.openhab.core.items.MetadataKey;
@@ -101,7 +102,7 @@ public class MetadataParticipantSourceTest {
     public void aWallboxDeclaredInMetadataIsDiscovered() {
         MetadataParticipantSource source = start(energy("Wallbox_Current", "consumer", WALLBOX));
 
-        assertThat(source.getSourceId(), is(MetadataParticipantSource.SOURCE_ID));
+        assertThat(source.getSourceId(), is(EnergyDeclarations.METADATA_SOURCE_ID));
         assertThat(source.getOrigin(), is(DeclarationOrigin.EXPLICIT));
         assertThat(participantIds(source), contains("Wallbox_Current"));
         ParticipantDeclaration declaration = source.getAll().iterator().next();
@@ -286,8 +287,7 @@ public class MetadataParticipantSourceTest {
 
         List<ConfigStatusMessage> status = List.copyOf(configStatus.getConfigStatus());
         assertThat(status, hasSize(1));
-        assertThat(status.getFirst().toString(), allOf(containsString("Boiler_Switch"), containsString("unmanaged"),
-                containsString("no contributed declaration takes its place")));
+        assertThat(status.getFirst().toString(), allOf(containsString("Boiler_Switch"), containsString("unmanaged")));
     }
 
     /**

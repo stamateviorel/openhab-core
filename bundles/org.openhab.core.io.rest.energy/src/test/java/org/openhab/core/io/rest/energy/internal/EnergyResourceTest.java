@@ -38,6 +38,7 @@ import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
@@ -95,7 +96,7 @@ public class EnergyResourceTest {
                 .of("car", "Car_Switch", SimpleProfile.plain(), EnergyConsumer.DEFAULT_PRIORITY)
                 .withMeasurement("Car_Power").withHandsOff().withPhases(Set.of(2, 1));
         when(registry.getParticipants()).thenReturn(List.of(grid, car));
-        declare(grid, DeclarationOrigin.EXPLICIT, "metadata");
+        declare(grid, DeclarationOrigin.EXPLICIT, EnergyDeclarations.METADATA_SOURCE_ID);
         declare(car, DeclarationOrigin.CONTRIBUTED, "script");
         item("Car_Switch", UnDefType.NULL, "Car one");
         item("Grid_Power", UnDefType.NULL, " ");
@@ -149,7 +150,7 @@ public class EnergyResourceTest {
         ConfigStatusMessage message = Objects.requireNonNull(new Gson().fromJson(
                 "{\"parameterName\":\"Broken_Item\",\"type\":\"ERROR\",\"message\":\"role is missing\"}",
                 ConfigStatusMessage.class));
-        when(configStatusService.getConfigStatus(eq("org.openhab.energy.participants"), any()))
+        when(configStatusService.getConfigStatus(eq(EnergyDeclarations.STATUS_ENTITY_ID), any()))
                 .thenReturn(new ConfigStatusInfo(List.of(message)));
 
         EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants().getEntity();

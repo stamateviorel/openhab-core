@@ -23,6 +23,7 @@ import org.openhab.core.energy.internal.ParticipantDeclarationStatus;
 import org.openhab.core.energy.internal.metadata.EnergyMetadataParser.ParsedDeclaration;
 import org.openhab.core.energy.spi.AbstractEnergyParticipantSource;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.items.Metadata;
 import org.openhab.core.items.MetadataPredicates;
@@ -43,9 +44,6 @@ import org.slf4j.LoggerFactory;
 @Component(immediate = true, service = EnergyParticipantSource.class)
 public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         implements RegistryChangeListener<Metadata> {
-
-    /** The id under which this source is enabled and ordered in the registry configuration. */
-    public static final String SOURCE_ID = "metadata";
 
     private final Logger logger = LoggerFactory.getLogger(MetadataParticipantSource.class);
 
@@ -68,7 +66,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     @Activate
     public MetadataParticipantSource(final @Reference MetadataRegistry metadataRegistry,
             final @Reference ParticipantDeclarationStatus configStatus) {
-        super(SOURCE_ID, DeclarationOrigin.EXPLICIT);
+        super(EnergyDeclarations.METADATA_SOURCE_ID, DeclarationOrigin.EXPLICIT);
         this.metadataRegistry = metadataRegistry;
         this.configStatus = configStatus;
     }
@@ -121,8 +119,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             Set<String> blockedIds = blockIdentitiesOf(itemName, metadata);
             logger.warn("Skipping the energy declaration on item '{}': {}. {} stays unmanaged until it is fixed",
                     itemName, e.getMessage(), blockedIds);
-            configStatus.declarationRejected(itemName, e.getMessage() + " - " + blockedIds
-                    + " stays unmanaged until this is fixed, and no contributed " + "declaration takes its place");
+            configStatus.declarationRejected(itemName, e.getMessage() + " - the device stays unmanaged");
             return;
         }
         parsed.warnings().forEach(warning -> logger.warn("Energy declaration on item '{}': {}", itemName, warning));

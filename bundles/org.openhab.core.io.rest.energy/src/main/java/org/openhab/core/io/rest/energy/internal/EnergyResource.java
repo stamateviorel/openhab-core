@@ -32,6 +32,7 @@ import org.openhab.core.config.core.status.ConfigStatusService;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
@@ -84,12 +85,6 @@ public class EnergyResource implements RESTResource {
 
     /** The URI path to this resource */
     public static final String PATH_ENERGY = "energy";
-
-    /** The configuration status entity the declaration plane reports its problems under. */
-    private static final String PARTICIPANTS_STATUS_ENTITY = "org.openhab.energy.participants";
-
-    /** The id of the source reading declarations from Item metadata, whose blocked ids are Item names. */
-    private static final String METADATA_SOURCE_ID = "metadata";
 
     private static final String NO_ENGINE = "The energy engine is not installed";
 
@@ -232,7 +227,7 @@ public class EnergyResource implements RESTResource {
                         blocked.put(id, dto);
                     }
                     dto.sourceIds.add(source.getSourceId());
-                    if (METADATA_SOURCE_ID.equals(source.getSourceId())) {
+                    if (EnergyDeclarations.METADATA_SOURCE_ID.equals(source.getSourceId())) {
                         dto.itemName = id;
                     }
                 }
@@ -248,7 +243,8 @@ public class EnergyResource implements RESTResource {
     /** Returns the message of the declaration problem reported against each Item, keyed by the Item name. */
     private Map<String, String> declarationErrors() {
         Map<String, String> errors = new TreeMap<>();
-        ConfigStatusInfo info = configStatusService.getConfigStatus(PARTICIPANTS_STATUS_ENTITY, Locale.ENGLISH);
+        ConfigStatusInfo info = configStatusService.getConfigStatus(EnergyDeclarations.STATUS_ENTITY_ID,
+                Locale.ENGLISH);
         if (info != null) {
             Collection<ConfigStatusMessage> messages = info.getConfigStatusMessages(ConfigStatusMessage.Type.ERROR);
             for (ConfigStatusMessage message : messages) {
