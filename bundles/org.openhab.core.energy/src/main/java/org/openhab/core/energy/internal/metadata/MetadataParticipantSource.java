@@ -116,9 +116,8 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         try {
             parsed = EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration());
         } catch (EnergyMetadataParseException e) {
-            Set<String> blockedIds = blockIdentitiesOf(itemName, metadata);
-            logger.warn("Skipping the energy declaration on item '{}': {}. {} stays unmanaged until it is fixed",
-                    itemName, e.getMessage(), blockedIds);
+            blockIdentitiesOf(itemName, metadata);
+            logger.warn("Energy declaration on item '{}' skipped: {}", itemName, e.getMessage());
             configStatus.declarationRejected(itemName, e.getMessage() + " - the device stays unmanaged");
             return;
         }
