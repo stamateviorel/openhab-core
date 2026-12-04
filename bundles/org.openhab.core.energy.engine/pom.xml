@@ -30,7 +30,6 @@
       <artifactId>org.openhab.core.config.core</artifactId>
       <version>${project.version}</version>
     </dependency>
-    <!-- D28: read-only, and only to tell "this Item's history is not being kept" from "no change observed yet" -->
     <dependency>
       <groupId>org.openhab.core.bundles</groupId>
       <artifactId>org.openhab.core.persistence</artifactId>
