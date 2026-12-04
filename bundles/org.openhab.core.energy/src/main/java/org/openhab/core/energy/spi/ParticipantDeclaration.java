@@ -18,19 +18,6 @@ import org.openhab.core.energy.EnergyParticipant;
 
 /**
  * One statement, by one source, that a given {@link EnergyParticipant} exists.
- * <p>
- * A declaration is <em>not</em> the participant: several sources may declare the same participant id, and the
- * {@link EnergyParticipantRegistry} keeps all of those statements side by side and resolves which one is effective.
- * That is what makes "explicit declaration wins" expressible without any source having to know about the others.
- * <p>
- * The registry key is therefore the pair {@code sourceId + participantId} and not the participant id alone -
- * see {@link #getUID()}. Callers that want the participant id use {@link #participantId()}.
- *
- * The declaration carries the declaring source's {@code service.ranking} rather than leaving the registry to look
- * it up, so that resolving an identity's statements is a pure function of the statements themselves. Core's
- * {@link org.openhab.core.common.registry.AbstractRegistry} hands a registry the provider object without its
- * {@code ServiceReference}, so the ranking has to travel with the statement; carrying it here also means the
- * outcome cannot depend on which providers happen to be bound at the moment the comparison runs.
  *
  * @param sourceId the id of the {@link EnergyParticipantSource} that made this statement
  * @param participant the declared participant
@@ -44,9 +31,7 @@ import org.openhab.core.energy.EnergyParticipant;
 public record ParticipantDeclaration(String sourceId, EnergyParticipant participant, DeclarationOrigin origin,
         int serviceRanking) implements Identifiable<String> {
 
-    /**
-     * Separates the source id from the participant id in {@link #getUID()}.
-     */
+    /** Separates the source id from the participant id in {@link #getUID()}. */
     public static final String UID_SEPARATOR = "::";
 
     /**
@@ -90,14 +75,7 @@ public record ParticipantDeclaration(String sourceId, EnergyParticipant particip
         return uid(sourceId, participant.id());
     }
 
-    /**
-     * Returns the id of the declared participant.
-     * <p>
-     * This is the id the engine reasons about; it is shared by every declaration of the same participant, whichever
-     * source made them.
-     *
-     * @return the participant id
-     */
+    /** Returns the id of the declared participant. */
     public String participantId() {
         return participant.id();
     }

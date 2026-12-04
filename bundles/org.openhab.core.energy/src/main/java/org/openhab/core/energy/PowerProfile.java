@@ -20,29 +20,13 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * The control surface of an {@link EnergyConsumer}: how the engine is allowed to steer it.
- * <p>
- * The type is sealed to exactly four variants, which is the whole point of the requirement: every consumer observed
- * across the reference production systems falls into one of them, and a fifth would be a spec change rather than an
- * implementation detail.
- * <ul>
- * <li>{@link SimpleProfile} - ON/OFF only, with the full protection set.</li>
- * <li>{@link ControllableProfile} - a continuous setpoint between a minimum and a maximum.</li>
- * <li>{@link ModeControllableProfile} - an ordered set of discrete modes and no power setpoint.</li>
- * <li>{@link BatchProfile} - a fixed program whose only degree of freedom is the start moment.</li>
- * </ul>
- * Every command derived from a profile is an <em>envelope</em>, never an order: the device keeps its own control
- * intelligence and may draw less than allowed.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public sealed interface PowerProfile permits SimpleProfile, ControllableProfile, ModeControllableProfile, BatchProfile {
 
-    /**
-     * Returns the profile class of this profile.
-     *
-     * @return the profile kind
-     */
+    /** Returns the profile class of this profile. */
     Kind kind();
 
     /**
@@ -72,8 +56,6 @@ public sealed interface PowerProfile permits SimpleProfile, ControllableProfile,
 
         /**
          * Returns the canonical lower-case name of this profile class, plus any accepted aliases, first entry first.
-         *
-         * @return the accepted names of this profile class, canonical name first
          */
         public List<String> names() {
             return names;

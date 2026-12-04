@@ -20,18 +20,8 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * What an algorithm wants done to a participant: one of the control surfaces the four
- * {@link PowerProfile} classes expose, plus an explicit "leave it as it is".
- * <p>
- * The variants map onto the profile classes: {@link SetPower} and {@link SetCurrent} onto
- * {@link ControllableProfile} (which is power-bounded or current-bounded - see its own JavaDoc),
- * {@link Switch} onto {@link SimpleProfile} and onto the start of a {@link BatchProfile} program,
- * {@link SetMode} onto {@link ModeControllableProfile}, and {@link Hold} onto "the engine deliberately proposes no
- * change this cycle". A controllable provider (a battery) is steered with {@link SetPower} as well, its sign
- * following the provider clamp convention.
- * <p>
- * The static factories take plain {@code double}s and {@code String}s so that a script-contributed algorithm can
- * build actions without touching the unit-of-measurement API.
+ * What an algorithm wants done to a participant: one of the control surfaces the four {@link PowerProfile} classes
+ * expose, plus an explicit "leave it as it is".
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -39,11 +29,7 @@ import org.openhab.core.library.unit.Units;
 public sealed interface ControlAction permits ControlAction.SetPower, ControlAction.SetCurrent, ControlAction.Switch,
         ControlAction.SetMode, ControlAction.Hold {
 
-    /**
-     * Returns a short human-readable rendering of the action, used in the engine's log lines.
-     *
-     * @return the description, never {@code null}
-     */
+    /** Returns a short human-readable rendering of the action, used in the engine's log lines. */
     String describe();
 
     /**
@@ -151,7 +137,6 @@ public sealed interface ControlAction permits ControlAction.SetPower, ControlAct
      * Creates a power setpoint.
      *
      * @param watts the requested power in watts, negative for a charging battery
-     * @return the action
      */
     static ControlAction watts(double watts) {
         return new SetPower(new QuantityType<>(watts, Units.WATT));
@@ -161,26 +146,17 @@ public sealed interface ControlAction permits ControlAction.SetPower, ControlAct
      * Creates a current setpoint.
      *
      * @param amperes the requested per-phase current in amperes
-     * @return the action
      */
     static ControlAction amperes(double amperes) {
         return new SetCurrent(new QuantityType<>(amperes, Units.AMPERE));
     }
 
-    /**
-     * Creates the ON command.
-     *
-     * @return the action
-     */
+    /** Creates the ON command. */
     static ControlAction on() {
         return new Switch(true);
     }
 
-    /**
-     * Creates the OFF command.
-     *
-     * @return the action
-     */
+    /** Creates the OFF command. */
     static ControlAction off() {
         return new Switch(false);
     }
@@ -189,17 +165,12 @@ public sealed interface ControlAction permits ControlAction.SetPower, ControlAct
      * Creates a mode selection.
      *
      * @param mode the mode to select
-     * @return the action
      */
     static ControlAction mode(String mode) {
         return new SetMode(mode);
     }
 
-    /**
-     * Creates the "no change" action.
-     *
-     * @return the action
-     */
+    /** Creates the "no change" action. */
     static ControlAction hold() {
         return new Hold();
     }

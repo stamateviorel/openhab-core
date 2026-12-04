@@ -21,11 +21,6 @@ import org.eclipse.jdt.annotation.Nullable;
 
 /**
  * Reads a multi-valued configuration parameter.
- * <p>
- * The parameters concerned are declared {@code multiple="true"}, so the framework hands them over as a
- * {@link Collection}. A single string is still accepted and split on commas, because a {@code .cfg} file and the
- * REST API can both deliver one that way, and because a configuration written before the parameter became
- * multi-valued must keep working.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -35,12 +30,7 @@ public final class ConfigLists {
     private ConfigLists() {
     }
 
-    /**
-     * Reads a multi-valued parameter as a list, in the configured order.
-     *
-     * @param value the raw configuration value
-     * @return the entries, trimmed, without blanks, empty when nothing is configured
-     */
+    /** Reads a multi-valued parameter as a list, in the configured order. */
     public static List<String> toList(@Nullable Object value) {
         if (value == null) {
             return List.of();

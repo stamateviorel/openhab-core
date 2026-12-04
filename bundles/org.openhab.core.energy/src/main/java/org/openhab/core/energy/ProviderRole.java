@@ -26,21 +26,13 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public enum ProviderRole {
 
-    /**
-     * The grid connection. Its power reading carries the canonical sign convention
-     * <strong>positive = export, negative = import</strong>, and site surplus is derived from it.
-     */
+    /** The grid connection. */
     GRID("grid"),
 
-    /**
-     * Photovoltaic production.
-     */
+    /** Photovoltaic production. */
     PV("pv", "solar"),
 
-    /**
-     * An electrical storage system. This is the primary controllable-provider case: it acts as a negative load when
-     * grid cost is high.
-     */
+    /** An electrical storage system. */
     BATTERY("battery", "storage");
 
     private final List<String> names;
@@ -49,20 +41,13 @@ public enum ProviderRole {
         this.names = List.of(names);
     }
 
-    /**
-     * Returns the canonical lower-case name of this role, plus any accepted aliases, first entry first.
-     *
-     * @return the accepted names of this role, canonical name first
-     */
+    /** Returns the canonical lower-case name of this role, plus any accepted aliases, first entry first. */
     public List<String> names() {
         return names;
     }
 
     /**
      * Resolves a user-supplied role name (canonical name or alias, case-insensitive) to a role.
-     * <p>
-     * This is a convenience for declaration mechanisms so that they do not each invent their own alias handling; it
-     * carries no policy of its own.
      *
      * @param name the role name to resolve
      * @return the matching role, or {@link Optional#empty()} if the name is unknown

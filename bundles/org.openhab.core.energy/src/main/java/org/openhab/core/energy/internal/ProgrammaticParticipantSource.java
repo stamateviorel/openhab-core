@@ -35,28 +35,6 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Declaration mechanism (b): participants described programmatically, by an add-on or a user script.
- * <p>
- * One source carries all such contributions, each tagged with the {@code contributorId} that made it. That keeps
- * "unregistered when the contributor goes away" a local operation - {@link #withdrawAll(String)} takes out exactly
- * one contributor's participants and leaves every other contributor untouched - without every script having to
- * register an OSGi service of its own.
- * <p>
- * <strong>Two contributors describing one participant is not an error and neither statement is dropped.</strong>
- * Both are kept side by side and the effective one is chosen by <strong>contributor id ascending</strong>, so the
- * outcome is a function of what was said and not of who said it first: registering the two in the opposite order
- * after a restart produces the same participant, and a contributor that leaves and comes back restores the outcome
- * it had before. When the effective contributor withdraws, the next statement about that participant becomes
- * effective by itself rather than the participant disappearing.
- * <p>
- * The contributor id is a <strong>stand-in for the {@code service.ranking}</strong> the precedence chain names, and
- * it is one deliberately: every contribution made through this service shares this source's single ranking, and a
- * user script has no ranking of its own to register at. A contributor that needs a real one should extend
- * {@link AbstractEnergyParticipantSource} and register as its own {@link EnergyParticipantSource}, at which point
- * the registry's chain applies to it in full. Ascending is the same direction {@code EnergyConsumer}'s priority
- * tie-break takes, so the corpus has one habit rather than two.
- * <p>
- * Nothing here holds a lock while it notifies the registry. The statements are held in the atomic maps of a
- * {@link ConcurrentHashMap}, so a listener that calls straight back into this source cannot deadlock against it.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -65,9 +43,7 @@ import org.slf4j.LoggerFactory;
 public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSource
         implements EnergyParticipantContributor {
 
-    /**
-     * The id under which this source is enabled and ordered in the registry configuration.
-     */
+    /** The id under which this source is enabled and ordered in the registry configuration. */
     public static final String SOURCE_ID = "programmatic";
 
     private final Logger logger = LoggerFactory.getLogger(ProgrammaticParticipantSource.class);
@@ -78,16 +54,12 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
      */
     private final Map<String, NavigableMap<String, EnergyParticipant>> statementsByParticipantId = new ConcurrentHashMap<>();
 
-    /**
-     * Creates the source.
-     */
+    /** Creates the source. */
     public ProgrammaticParticipantSource() {
         super(SOURCE_ID, DeclarationOrigin.CONTRIBUTED);
     }
 
-    /**
-     * Withdraws every contribution, so that stopping the framework does not leave participants behind.
-     */
+    /** Withdraws every contribution, so that stopping the framework does not leave participants behind. */
     @Deactivate
     protected void deactivate() {
         withdrawAll();
@@ -147,34 +119,19 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
         return contributions;
     }
 
-    /**
-     * Returns the contributor whose statement about a participant is the effective one.
-     *
-     * @param participantId the participant id
-     * @return the contributor id, or {@code null} if this source carries no statement about that participant
-     */
+    /** Returns the contributor whose statement about a participant is the effective one. */
     public @Nullable String getContributor(String participantId) {
         NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
         return statements == null || statements.isEmpty() ? null : statements.firstKey();
     }
 
-    /**
-     * Returns every contributor that has made a statement about a participant, effective one first.
-     *
-     * @param participantId the participant id
-     * @return the contributor ids, ascending, empty if this source carries no statement about that participant
-     */
+    /** Returns every contributor that has made a statement about a participant, effective one first. */
     public List<String> getContributors(String participantId) {
         NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
         return statements == null ? List.of() : List.copyOf(statements.keySet());
     }
 
-    /**
-     * Publishes the effective statement about a participant to the registry.
-     *
-     * @param participantId the participant id
-     * @return the contributor whose statement is effective, or {@link Optional#empty()} if there is none left
-     */
+    /** Publishes the effective statement about a participant to the registry. */
     private Optional<String> publishEffective(String participantId) {
         NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
         if (statements == null || statements.isEmpty()) {

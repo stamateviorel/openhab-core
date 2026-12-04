@@ -24,10 +24,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * A consumer running a fixed program that must not be interrupted once started - a dishwasher or a washing machine.
- * <p>
- * The engine's only degree of freedom is the start moment. The optional {@link LoadCurve} lets a scheduler cost a
- * candidate start against the actual shape of the draw instead of an assumed flat rectangle; without it the program
- * is treated as flat at {@code ratedPower} for the whole {@code runtime}.
  *
  * @param ratedPower the power the program draws at full load
  * @param runtime the wall-clock length of the program
@@ -57,7 +53,6 @@ public record BatchProfile(QuantityType<Power> ratedPower, Duration runtime,
      *
      * @param watts the power the program draws, in watts
      * @param runtime the wall-clock length of the program
-     * @return the profile
      */
     public static BatchProfile flat(double watts, Duration runtime) {
         return new BatchProfile(new QuantityType<>(watts, Units.WATT), runtime, null);
@@ -66,8 +61,6 @@ public record BatchProfile(QuantityType<Power> ratedPower, Duration runtime,
     /**
      * Returns the mean fraction of rated power over the program: the load curve's mean, or {@code 1.0} for a flat
      * program.
-     *
-     * @return the mean fraction of rated power
      */
     public double meanFraction() {
         LoadCurve curve = loadCurve;
@@ -75,10 +68,8 @@ public record BatchProfile(QuantityType<Power> ratedPower, Duration runtime,
     }
 
     /**
-     * Returns the highest fraction of rated power the program reaches: the load curve's peak, or {@code 1.0} for a
-     * flat program.
-     *
-     * @return the peak fraction of rated power
+     * Returns the highest fraction of rated power the program reaches: the load curve's peak, or {@code 1.0} for a flat
+     * program.
      */
     public double peakFraction() {
         LoadCurve curve = loadCurve;
@@ -86,31 +77,21 @@ public record BatchProfile(QuantityType<Power> ratedPower, Duration runtime,
     }
 
     /**
-     * Returns the power figure the electrical-limit floor books while <em>admitting</em> this program: rated power
-     * scaled by the curve's peak, which is the worst moment the site has to carry.
-     *
-     * @return the admission figure, in watts
+     * Returns the power figure the electrical-limit floor books while admitting this program: rated power scaled by the
+     * curve's peak, which is the worst moment the site has to carry.
      */
     public QuantityType<Power> admissionPower() {
         return new QuantityType<>(ModelChecks.toDouble(ratedPower, Units.WATT, "ratedPower") * peakFraction(),
                 Units.WATT);
     }
 
-    /**
-     * Returns the power figure this program draws on average over its run: rated power scaled by the curve's mean.
-     *
-     * @return the mean draw, in watts
-     */
+    /** Returns the power figure this program draws on average over its run: rated power scaled by the curve's mean. */
     public QuantityType<Power> meanPower() {
         return new QuantityType<>(ModelChecks.toDouble(ratedPower, Units.WATT, "ratedPower") * meanFraction(),
                 Units.WATT);
     }
 
-    /**
-     * Returns the total energy the program consumes, derived from rated power, runtime and the load curve.
-     *
-     * @return the program energy, in watt-hours
-     */
+    /** Returns the total energy the program consumes, derived from rated power, runtime and the load curve. */
     public QuantityType<Energy> energy() {
         double watts = ModelChecks.toDouble(ratedPower, Units.WATT, "ratedPower");
         double hours = runtime.toMillis() / 3_600_000.0;

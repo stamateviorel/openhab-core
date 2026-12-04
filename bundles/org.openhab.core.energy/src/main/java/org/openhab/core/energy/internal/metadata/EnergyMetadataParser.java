@@ -50,84 +50,22 @@ import org.openhab.core.util.DurationUtils;
 
 /**
  * Turns one {@code energy} item-metadata entry into an {@link EnergyParticipant}.
- * <p>
- * This is the whole of declaration mechanism (a): a pure function from {@code (item name, value, configuration)} to
- * a participant, with no OSGi, no registries and no logging, so the format a user types can be reviewed and tested
- * on its own. The declaration reads
- *
- * <pre>
- * Number Wallbox_Current "Wallbox" { energy="consumer" [ profile="controllable", min="6 A", max="32 A", priority=1 ] }
- * Number Grid_Power      "Grid"    { energy="provider" [ role="grid" ] }
- * </pre>
- *
- * <h2>Failure policy</h2>
- * A declaration is either usable or skipped. Anything that would leave the engine steering a device on a guess -
- * an unreadable value, a missing role, a Controllable consumer without bounds - raises the checked
- * {@link EnergyMetadataParseException}, and the caller skips that item and logs it. It is checked rather than
- * unchecked because a typo in a declaration is the ordinary case this parser exists to recognise, not an
- * unexpected condition. Anything that is merely redundant - a key that does not apply to the declared class, a key
- * reserved for a later wave - is reported through {@link ParsedDeclaration#warnings()} and the declaration is kept.
- * Skipping loudly is the safe failure here: the device stays with whatever automation the user already has, instead
- * of being steered from a half-understood declaration.
- *
- * <h2>Identity and duplicates</h2>
- * The participant id is <strong>the name of the Item carrying the declaration</strong>, overridable with {@code id}.
- * That is what makes a user's metadata and an add-on's contribution recognisable as two statements about one
- * participant; resolving which of them is effective is the registry's job, not this parser's, and a duplicate is
- * never an error here.
- *
- * <h2>Choices this format had to make, which the corpus does not state</h2>
- * <ul>
- * <li>an absent {@code priority} defaults to {@link #DEFAULT_PRIORITY}, which is the model's own
- * {@link EnergyParticipant#DEFAULT_PRIORITY} rather than a second number this parser keeps;</li>
- * <li>durations are written with units ({@code "45 m"}, {@code "PT45M"}), because a bare number would need a unit
- * convention that nothing in the corpus states.</li>
- * </ul>
- *
- * <h2>How a declared quantity says which dimension it is - an unresolved tension, not a choice</h2>
- * Two requirements disagree, and the disagreement is reported rather than settled here:
- * <ul>
- * <li>{@code energy-participants} <em>Declared bounds in power or current</em> keeps the scenario "min 6 A and max
- * 32 A", so a declaration must be able to say amperes;</li>
- * <li>{@code extension-surface} <em>Expressive declaration surface</em> says "a declared value is a bare number
- * whose dimension and unit come from the published {@code energy:} config description".</li>
- * </ul>
- * Nothing states how a bare number says "amps". Until a maintainer rules, this parser accepts <strong>both</strong>
- * spellings: a bare number is watts - the canonical internal unit, which is what the config description would
- * publish - and a value carrying its own unit is honoured as written, so {@code "6 A"} means six amperes. Both
- * requirements' scenarios therefore pass, and neither reading has been closed off.
- *
- * <h2>Where {@code never} went</h2>
- * Hands-off is a property of the <em>consumer</em>, not of the Simple profile's level gate, so every profile class
- * can carry it: an EV or a dishwasher can be marked hands-off without deleting the declaration that gives the
- * electrical-limit floor its visibility of the load. The key is {@code handsOff}; other requirements name the same
- * flag {@code never}. The former spelling {@code level="never"} is still read, is applied to a consumer of any
- * class, and is reported so a site can move it.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public final class EnergyMetadataParser {
 
-    /**
-     * The item-metadata namespace this parser reads.
-     */
+    /** The item-metadata namespace this parser reads. */
     public static final String NAMESPACE = "energy";
 
-    /**
-     * The metadata value declaring a provider.
-     */
+    /** The metadata value declaring a provider. */
     public static final String VALUE_PROVIDER = "provider";
 
-    /**
-     * The metadata value declaring a consumer.
-     */
+    /** The metadata value declaring a consumer. */
     public static final String VALUE_CONSUMER = "consumer";
 
-    /**
-     * The allocation priority assumed when a participant declares none. It is the model's own default rather than a
-     * second number this parser keeps, so the two cannot drift apart.
-     */
+    /** The allocation priority assumed when a participant declares none. */
     public static final int DEFAULT_PRIORITY = EnergyParticipant.DEFAULT_PRIORITY;
 
     private static final String KEY_ID = "id";
@@ -171,9 +109,7 @@ public final class EnergyMetadataParser {
     private static final String KEY_RUNTIME_HOURS = "runtimeHours";
     private static final String KEY_SHAPE = "shape";
 
-    /**
-     * The per-phase reading Item keys of a provider, {@code phase1} to {@code phase3}, indexed by phase.
-     */
+    /** The per-phase reading Item keys of a provider, {@code phase1} to {@code phase3}, indexed by phase. */
     private static final Map<Integer, String> PHASE_ITEM_KEYS = Map.of(1, "phase1", 2, "phase2", 3, "phase3");
 
     private static final Set<String> PROVIDER_KEYS = union(
@@ -189,48 +125,28 @@ public final class EnergyMetadataParser {
     private static final Set<String> MODE_KEYS = Set.of(KEY_MODES, KEY_MODE_DRAWS);
     private static final Set<String> BATCH_KEYS = Set.of(KEY_RATED_W, KEY_RATED_POWER, KEY_RUNTIME_HOURS, KEY_SHAPE);
 
-    /**
-     * Keys the corpus names for a provider but the wave-1 model cannot carry, because the price and forecast planes
-     * are later waves. They are recognized so that a site can already write them without being told they are typos.
-     */
+    /** Provider keys that are recognized but not yet supported. */
     private static final Set<String> RESERVED_KEYS = Set.of(KEY_PRICE, KEY_SCHEDULE);
 
-    /**
-     * The value {@code level} used to take to mean "leave this device alone", before hands-off moved off the Simple
-     * profile onto the consumer. It is still read, on a consumer of any class, and reported.
-     */
+    /** The legacy {@code level} value that means "hands off"; read on any consumer and reported as a warning. */
     private static final String NEVER = "never";
 
     private EnergyMetadataParser() {
     }
 
     /**
-     * A successfully parsed declaration, together with everything about it that deserved the user's attention but
-     * was not bad enough to drop it.
-     *
-     * @param participant the parsed participant
-     * @param warnings human-readable notes about the declaration, empty when it was fully understood
+     * A successfully parsed declaration, together with everything about it that deserved the user's attention but was
+     * not bad enough to drop it.
      */
     public record ParsedDeclaration(EnergyParticipant participant, List<String> warnings) {
 
-        /**
-         * Copies the warnings so the record stays immutable.
-         */
+        /** Copies the warnings so the record stays immutable. */
         public ParsedDeclaration {
             warnings = List.copyOf(warnings);
         }
     }
 
-    /**
-     * Parses one metadata entry.
-     *
-     * @param itemName the name of the item carrying the metadata; it is both the default participant id and the
-     *            Item the engine would read (provider) or steer (consumer)
-     * @param value the metadata value, {@code provider} or {@code consumer}
-     * @param configuration the metadata configuration keys
-     * @return the parsed declaration
-     * @throws EnergyMetadataParseException if the declaration cannot be turned into a participant
-     */
+    /** Parses one metadata entry. */
     public static ParsedDeclaration parse(String itemName, String value, Map<String, Object> configuration)
             throws EnergyMetadataParseException {
         List<String> warnings = new ArrayList<>();
@@ -244,7 +160,6 @@ public final class EnergyMetadataParser {
                         + " declaration, expected '" + VALUE_PROVIDER + "' or '" + VALUE_CONSUMER + "'");
             };
         } catch (IllegalArgumentException e) {
-            // the participant model validates its own arguments, and here those arguments came from the user
             throw new EnergyMetadataParseException(e.getMessage(), e);
         }
         return new ParsedDeclaration(participant, warnings);
@@ -276,8 +191,6 @@ public final class EnergyMetadataParser {
         String socItemName = text(configuration, KEY_SOC);
 
         if (controlItemName != null && (minPower == null || maxPower == null)) {
-            // the clamp is what bounds a setpoint write to an inverter, so a controllable provider without one is
-            // skipped whole rather than accepted with an unbounded write
             throw new EnergyMetadataParseException("a controllable provider must declare both '" + KEY_MIN + "' and '"
                     + KEY_MAX + "', as powers or as currents");
         }
@@ -293,9 +206,6 @@ public final class EnergyMetadataParser {
 
     /**
      * Reads the per-phase reading Items of a provider, declared as {@code phase1}, {@code phase2} and {@code phase3}.
-     *
-     * @param configuration the declaration configuration
-     * @return the reading Item per phase index, empty when the provider reads only an aggregate
      */
     private static Map<Integer, String> phaseItems(Map<String, Object> configuration) {
         Map<Integer, String> readings = new LinkedHashMap<>();
@@ -332,18 +242,7 @@ public final class EnergyMetadataParser {
                 bound(configuration, KEY_ACK_TOLERANCE), duration(configuration, KEY_MAX_AGE));
     }
 
-    /**
-     * Reads the hands-off flag, which every profile class carries.
-     * <p>
-     * The former spelling was {@code level="never"} on a Simple consumer. It is still honoured - on any class, since
-     * that is exactly the population the move exists to serve - and reported, so a site can move it to
-     * {@code handsOff} without ever having been silently unmanaged in the meantime.
-     *
-     * @param configuration the declaration configuration
-     * @param kind the declared profile class
-     * @param warnings collects anything redundant but harmless
-     * @return whether the consumer declared itself hands-off
-     */
+    /** Reads the hands-off flag, which every profile class carries. */
     private static boolean handsOff(Map<String, Object> configuration, PowerProfile.Kind kind, List<String> warnings) {
         if (flag(configuration, KEY_HANDS_OFF)) {
             return true;
@@ -357,13 +256,7 @@ public final class EnergyMetadataParser {
         return false;
     }
 
-    /**
-     * Reads the phases a consumer draws on, declared as the integer indices {@code "1,2,3"}.
-     *
-     * @param configuration the declaration configuration
-     * @return the declared phase indices, empty when the consumer declares none
-     * @throws EnergyMetadataParseException if an index is not a whole number
-     */
+    /** Reads the phases a consumer draws on, declared as the integer indices {@code "1,2,3"}. */
     private static Set<Integer> phases(Map<String, Object> configuration) throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_PHASES);
         if (declared == null) {
@@ -389,22 +282,7 @@ public final class EnergyMetadataParser {
         return declared != null ? declared : DEFAULT_PRIORITY;
     }
 
-    /**
-     * Resolves the declared profile class, which a consumer must state.
-     * <p>
-     * <strong>Both silences are configuration errors and neither is read as Simple.</strong> An <em>unreadable</em>
-     * profile is a typo that would otherwise turn a Batch programme or a Controllable wallbox into something the
-     * engine believes it may switch on and off at will; an <em>absent</em> profile is the same typo one keystroke
-     * earlier - {@code profil="controllable"} leaves the key absent - and it says exactly as little about the control
-     * surface. The two are therefore refused alike, rather than one of them being resolved by picking the safer
-     * guess. A consumer whose class the engine had to guess is a consumer it may steer wrongly, and the whole point
-     * of the failure policy above is that a half-understood declaration steers nothing.
-     *
-     * @param configuration the declaration configuration
-     * @param warnings collects anything redundant but harmless
-     * @return the profile class
-     * @throws EnergyMetadataParseException if no profile is declared, or one is declared that cannot be read
-     */
+    /** Resolves the declared profile class, which a consumer must state. */
     private static PowerProfile.Kind profileKind(Map<String, Object> configuration, List<String> warnings)
             throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_PROFILE);
@@ -421,11 +299,7 @@ public final class EnergyMetadataParser {
                 "'" + declared + "' is not a known " + KEY_PROFILE + ", which must be one of " + knownProfileKinds());
     }
 
-    /**
-     * Returns the profile classes a declaration may name, for an error message that tells a user what to write.
-     *
-     * @return the keys, comma separated
-     */
+    /** Returns the profile classes a declaration may name, for an error message that tells a user what to write. */
     private static String knownProfileKinds() {
         List<String> keys = new ArrayList<>();
         for (PowerProfile.Kind kind : PowerProfile.Kind.values()) {
@@ -464,16 +338,7 @@ public final class EnergyMetadataParser {
                 modeDraws(configuration));
     }
 
-    /**
-     * Reads the optional per-mode draw, declared as {@code modeDraws="normal=800, forced=2400"}.
-     * <p>
-     * It is optional and partial by design: a mode change is exempt from the planner's budget precisely because what
-     * a mode draws is the device's decision, so declaring a figure for one mode says nothing about the others.
-     *
-     * @param configuration the declaration configuration
-     * @return the declared draw per mode name, empty when the site declares none
-     * @throws EnergyMetadataParseException if an entry is not {@code mode=power}
-     */
+    /** Reads the optional per-mode draw, declared as {@code modeDraws="normal=800, forced=2400"}. */
     private static Map<String, QuantityType<Power>> modeDraws(Map<String, Object> configuration)
             throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_MODE_DRAWS);
@@ -545,16 +410,7 @@ public final class EnergyMetadataParser {
                 Deadline.daily(LocalTime.of(deadlineHour, 0)), flag(configuration, KEY_CONSECUTIVE));
     }
 
-    /**
-     * Reads the "run at level &ge; N" gate of a Simple consumer.
-     * <p>
-     * {@code never} is no longer a gate: it moved onto the consumer as {@code handsOff} and is read there, so this
-     * method leaves the gate at "always" for it rather than encoding "leave this device alone" as a level.
-     *
-     * @param configuration the declaration configuration
-     * @return the declared gate, or {@link LevelGate#always()} when none is declared
-     * @throws EnergyMetadataParseException if a level is declared but is not one of the four
-     */
+    /** Reads the "run at level &ge; N" gate of a Simple consumer. */
     private static LevelGate levelGate(Map<String, Object> configuration) throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_LEVEL);
         if (declared == null || NEVER.equalsIgnoreCase(declared)) {
@@ -576,34 +432,13 @@ public final class EnergyMetadataParser {
     }
 
     /**
-     * Resolves the participant id: the name of the Item carrying the declaration, overridden by an explicit
-     * {@code id}.
-     * <p>
-     * This is what lets a user's metadata and an add-on's contribution be recognised as two statements about one
-     * participant instead of two participants.
-     *
-     * @param itemName the Item carrying the declaration
-     * @param configuration the declaration configuration
-     * @return the participant id
+     * Resolves the participant id: the name of the Item carrying the declaration, overridden by an explicit {@code id}.
      */
     private static String id(String itemName, Map<String, Object> configuration) {
         return participantId(itemName, configuration);
     }
 
-    /**
-     * Returns the identity a declaration claims, whether or not the rest of it can be read.
-     * <p>
-     * It is deliberately total: it reads one optional key and falls back to the Item name, so it answers for a
-     * declaration the parser has just <em>refused</em>. That is what {@code MetadataParticipantSource} needs in order
-     * to block the right participant when a declaration is malformed - a malformed declaration blocks the
-     * participant it was about, and the whole point of the block is that it is the identity a lower-ranked
-     * contribution would otherwise take over. Source: owner decision D26 (2026-08-03,
-     * {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}).
-     *
-     * @param itemName the Item carrying the declaration
-     * @param configuration the declaration configuration, readable or not
-     * @return the participant id the declaration claims
-     */
+    /** Returns the identity a declaration claims, whether or not the rest of it can be read. */
     public static String participantId(String itemName, Map<String, Object> configuration) {
         String declared = text(configuration, KEY_ID);
         return declared != null ? declared : itemName;
@@ -686,15 +521,7 @@ public final class EnergyMetadataParser {
         return quantity == null ? null : asPower(quantity, key);
     }
 
-    /**
-     * Parses one text into a power, accepting both spellings the two requirements disagree over - a bare number,
-     * read as the canonical watts, and a value carrying its own unit.
-     *
-     * @param text the declared text
-     * @param key the key it came from, used in the exception message
-     * @return the power, converted to watts
-     * @throws EnergyMetadataParseException if the text is neither readable nor a power
-     */
+    /** Parses a power given as a bare number (watts) or as a value with its own unit. */
     private static QuantityType<Power> toPower(String text, String key) throws EnergyMetadataParseException {
         return asPower(toQuantity(text, key), key);
     }
@@ -731,20 +558,11 @@ public final class EnergyMetadataParser {
         return text == null ? null : toQuantity(text, key);
     }
 
-    /**
-     * Reads one declared quantity, in either of the two spellings the corpus leaves unreconciled.
-     *
-     * @param text the declared text
-     * @param key the key it came from, used in the exception message
-     * @return the quantity
-     * @throws EnergyMetadataParseException if the text is neither a bare number nor a readable quantity
-     */
+    /** Reads one declared quantity, given as a bare number or as a value with its own unit. */
     private static QuantityType<?> toQuantity(String text, String key) throws EnergyMetadataParseException {
         try {
-            // a bare number is watts, the canonical internal unit the config description would publish
             return new QuantityType<>(Double.parseDouble(text), Units.WATT);
         } catch (NumberFormatException notABareNumber) {
-            // fall through: the value carries its own unit, which is how "6 A" says amperes
         }
         try {
             return new QuantityType<>(text);

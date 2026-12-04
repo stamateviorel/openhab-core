@@ -43,41 +43,6 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Aggregates every {@link EnergyParticipantSource} into one view of the site's participants.
- * <p>
- * Sources are tracked as OSGi services by {@link AbstractRegistry}, which is what makes runtime contribution work:
- * installing an add-on adds its declarations, uninstalling it removes them, and neither requires a core change or a
- * restart. Declarations are keyed by {@code sourceId + participantId} rather than by participant id alone, so two
- * sources declaring the same participant coexist in the registry instead of one of them being dropped on a
- * first-come basis - the resolution then happens deliberately, in {@link #resolve()}.
- *
- * <h2>One participant, several statements</h2>
- * A second declaration of an identity already present is <strong>a further statement about that participant, never
- * a second participant and never an error</strong>. That is why the registry key is {@code sourceId + participantId}:
- * every statement is kept, and {@link #resolve()} decides which one is effective on one fixed precedence chain,
- * <strong>explicit {@code energy:} metadata over contributed over discovered, ties between contributed statements
- * broken by {@code service.ranking}</strong>, with the source id as a final total tie-break so that the outcome
- * never depends on the order in which sources registered. A contributor that leaves and comes back therefore
- * restores the outcome it had before, and nothing is rejected or reported as a conflict on the way.
- * <p>
- * The chain is <strong>not</strong> configurable. It used to be - the prototype carried a {@code precedence}
- * parameter so a maintainer could try each answer - and collapsing it is a deliberate reduction in flexibility: a
- * site can no longer decide that a contributed declaration outranks its own metadata.
- *
- * <h2>The chain does not promote past a broken link</h2>
- * A source that has a declaration for an identity and <strong>cannot read it</strong> reports that identity through
- * {@link EnergyParticipantSource#getBlockedParticipants()} rather than simply going quiet, and
- * {@link #applyBlocks(Map)} then leaves the participant out of the resolved view entirely. Source: owner decision
- * <strong>D26</strong> (2026-08-03, {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}). Without it, a typo in a
- * user's own metadata withdraws the explicit statement and promotes the add-on's contribution for the same identity:
- * the device stays managed, on terms its owner never chose. A block reaches only statements that are not strictly
- * more authoritative than it, so an add-on that cannot read its own declaration can never disable a site's.
- *
- * <h2>Configuration ({@value #CONFIGURATION_PID})</h2>
- * <dl>
- * <dt>{@value #CONFIG_SOURCES}</dt>
- * <dd>Comma-separated source ids to use, or empty for all of them. This is the per-role selection every
- * contribution kind gets - which sources take part at all - not a way to reorder the precedence chain.</dd>
- * </dl>
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -88,26 +53,20 @@ import org.slf4j.LoggerFactory;
 public class EnergyParticipantRegistryImpl extends
         AbstractRegistry<ParticipantDeclaration, String, EnergyParticipantSource> implements EnergyParticipantRegistry {
 
-    /**
-     * The configuration pid carrying the declaration-plane settings.
-     */
+    /** The configuration pid carrying the declaration-plane settings. */
     public static final String CONFIGURATION_PID = "org.openhab.core.energy.declaration";
 
-    /**
-     * The URI of the configuration description that renders the declaration parameters in the UI.
-     */
+    /** The URI of the configuration description that renders the declaration parameters in the UI. */
     public static final String CONFIG_URI = "system:energy-declaration";
 
-    /**
-     * The configuration key listing the source ids to use.
-     */
+    /** The configuration key listing the source ids to use. */
     public static final String CONFIG_SOURCES = "sources";
 
     private final Logger logger = LoggerFactory.getLogger(EnergyParticipantRegistryImpl.class);
 
     /**
-     * The fixed precedence chain: the more authoritative origin first, then the higher {@code service.ranking},
-     * then the source id so that the order is total and stateless.
+     * The fixed precedence chain: the more authoritative origin first, then the higher {@code service.ranking}, then
+     * the source id so that the order is total and stateless.
      */
     private static final Comparator<ParticipantDeclaration> BY_AUTHORITY = Comparator
             .comparingInt((ParticipantDeclaration declaration) -> declaration.origin().rank()).reversed()
@@ -115,30 +74,21 @@ public class EnergyParticipantRegistryImpl extends
             .thenComparing(ParticipantDeclaration::sourceId);
 
     /**
-     * The sources themselves, kept because a block is a statement a source makes <em>without</em> a declaration to
-     * carry it, and {@link AbstractRegistry} hands a registry only the elements. Read on every {@link #resolve()},
-     * which is recomputed on every read anyway, so a block that appears or lifts needs no event of its own.
+     * The sources themselves, kept because a block is a statement a source makes without a declaration to carry it, and
+     * {@link AbstractRegistry} hands a registry only the elements.
      */
     private final Set<EnergyParticipantSource> sources = ConcurrentHashMap.newKeySet();
 
     private volatile List<String> enabledSources = List.of();
 
-    /**
-     * Creates the registry.
-     *
-     * @param configuration the component configuration
-     */
+    /** Creates the registry. */
     @Activate
     public EnergyParticipantRegistryImpl(Map<String, @Nullable Object> configuration) {
         super(EnergyParticipantSource.class);
         applyConfiguration(configuration);
     }
 
-    /**
-     * Starts tracking {@link EnergyParticipantSource} providers once OSGi has activated the component.
-     *
-     * @param componentContext the component context supplying the bundle context
-     */
+    /** Starts tracking {@link EnergyParticipantSource} providers once OSGi has activated the component. */
     @Activate
     protected void activate(ComponentContext componentContext) {
         super.activate(componentContext.getBundleContext());
@@ -150,11 +100,7 @@ public class EnergyParticipantRegistryImpl extends
         super.deactivate();
     }
 
-    /**
-     * Applies a changed configuration; the next read of the registry uses it.
-     *
-     * @param configuration the component configuration
-     */
+    /** Applies a changed configuration; the next read of the registry uses it. */
     @Modified
     protected void modified(Map<String, @Nullable Object> configuration) {
         applyConfiguration(configuration);
@@ -196,7 +142,6 @@ public class EnergyParticipantRegistryImpl extends
 
     @Override
     protected void addProvider(Provider<ParticipantDeclaration> provider) {
-        // overridden to make the method available for testing, and to keep sight of the source behind the provider
         if (provider instanceof EnergyParticipantSource source) {
             sources.add(source);
         }
@@ -205,22 +150,13 @@ public class EnergyParticipantRegistryImpl extends
 
     @Override
     protected void removeProvider(Provider<ParticipantDeclaration> provider) {
-        // overridden to make the method available for testing
         if (provider instanceof EnergyParticipantSource source) {
             sources.remove(source);
         }
         super.removeProvider(provider);
     }
 
-    /**
-     * Resolves the declarations into at most one per participant id.
-     * <p>
-     * Recomputed on every read rather than cached: a cache would have to be invalidated on every declaration event
-     * and on every configuration change, and the engine reads this once per evaluation cycle over a participant
-     * count measured in tens.
-     *
-     * @return the effective declaration per participant id
-     */
+    /** Resolves the declarations into at most one per participant id. */
     private Map<String, ParticipantDeclaration> resolve() {
         Map<String, ParticipantDeclaration> effective = new LinkedHashMap<>();
         for (ParticipantDeclaration declaration : getAll()) {
@@ -246,20 +182,6 @@ public class EnergyParticipantRegistryImpl extends
     /**
      * Removes every identity a source has a declaration for and cannot read, unless the statement that survived
      * precedence is strictly more authoritative than the block.
-     * <p>
-     * Source: owner decision <strong>D26</strong> (2026-08-03, {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}).
-     * The rule this replaces is the one the wave-1 slice shipped: a malformed declaration was simply withdrawn, and
-     * the next statement down the chain became effective by itself. That is a silent transfer of control - the
-     * device carries on being steered, on terms its owner never chose, because of one keystroke - and nothing about
-     * its behaviour says which declaration is in force. Blocking makes a typo degrade to "nothing happens", which is
-     * diagnosable, instead of to "something else happens", which is not.
-     * <p>
-     * The comparison is on <em>authority</em> alone - origin first, then {@code service.ranking} - and deliberately
-     * not on the source id that makes {@link #BY_AUTHORITY} total: an alphabetical tie-break decides which of two
-     * equally authoritative statements is effective, and has no business deciding whether a device is steered at
-     * all. Two equally authoritative statements, one of them unreadable, resolve to "nothing happens".
-     *
-     * @param effective the resolved declarations, edited in place
      */
     private void applyBlocks(Map<String, ParticipantDeclaration> effective) {
         for (EnergyParticipantSource source : sources) {
@@ -283,10 +205,6 @@ public class EnergyParticipantRegistryImpl extends
     /**
      * Tells whether a declaration is strictly more authoritative than a source, and therefore survives that source's
      * block.
-     *
-     * @param declaration the statement that survived precedence
-     * @param source the source holding the block
-     * @return {@code true} if the declaration outranks the block
      */
     private static boolean outranks(ParticipantDeclaration declaration, EnergyParticipantSource source) {
         int byOrigin = Integer.compare(declaration.origin().rank(), source.getOrigin().rank());

@@ -25,30 +25,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * A source of energy on the site: the grid connection, PV production, or a battery.
- * <p>
- * {@link #itemName()} is the provider's live power reading, in the one site convention {@link SignConvention} fixes -
- * grid positive = export, PV positive = producing, battery positive = charging. A device that counts the other way
- * round is normalised at this boundary by {@link #invert()}, so that nothing above the declaration knows it
- * disagreed.
- * <p>
- * A provider is <em>controllable</em> when it declares a {@code controlItemName}: the engine may then write a
- * setpoint, which takes the same sign as the provider's own reading - a positive battery setpoint commands charging.
- * A controllable provider <strong>must</strong> declare a {@code [minPower, maxPower]} clamp; a controllable
- * declaration without one is malformed, because accepting it would mean an unbounded setpoint write to an inverter.
- * The clamp is signed and may be stated as a power or as a current, exactly like a Controllable consumer's bounds.
- * <p>
- * {@code priority} is on the same scale consumers use, lower being better, defaulting to
- * {@link EnergyParticipant#DEFAULT_PRIORITY}: it is what makes "is this battery's charging power reclaimable for
- * that consumer?" decidable by comparing two declared numbers.
- * <p>
- * {@code phaseItemNames} optionally names a reading Item per phase index. Without it, per-phase enforcement can only
- * see the load the engine itself dispatched; with it, the uncontrolled load on each phase becomes visible.
- * <p>
- * {@code ackWindow}, {@code ackTolerance} and {@code maxReadingAge} mean here exactly what they mean on
- * {@link EnergyConsumer}: they override the engine's acknowledgement and staleness defaults for this participant
- * alone, the tolerance band being an absolute quantity in the control Item's own dimension rather than a fraction of
- * the commanded value. A provider carrying a safety-relevant reading is the case the age exists for - a grid clamp
- * that stops updating is the input the whole electrical-limit floor rests on.
  *
  * @param id the stable participant id, defaulting to the name of the Item carrying the declaration
  * @param itemName the Item holding the live power reading
@@ -60,12 +36,11 @@ import org.openhab.core.library.unit.Units;
  * @param priority the priority of this provider on the consumer scale, lower is better
  * @param invert whether the device counts the opposite way round and has to be normalised at the edge
  * @param phaseItemNames the reading Item per phase index, empty when the provider reads only an aggregate
- * @param sinkId the actuation sink this provider's setpoints are written through, or {@code null} for the
- *            site-wide one
- * @param ackWindow how long a setpoint sent to this provider may go unacknowledged before it lapses, or
- *            {@code null} to use the engine's default
- * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it - an
- *            absolute quantity in the control Item's own dimension - or {@code null} to require an exact match
+ * @param sinkId the actuation sink this provider's setpoints are written through, or {@code null} for the site-wide one
+ * @param ackWindow how long a setpoint sent to this provider may go unacknowledged before it lapses, or {@code null} to
+ *            use the engine's default
+ * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it - an absolute
+ *            quantity in the control Item's own dimension - or {@code null} to require an exact match
  * @param maxReadingAge how old this provider's reading may be before it counts as stale, or {@code null} when it
  *            declares no age
  *
@@ -78,9 +53,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
         @Nullable Duration ackWindow, @Nullable QuantityType<?> ackTolerance,
         @Nullable Duration maxReadingAge) implements EnergyParticipant {
 
-    /**
-     * The priority a provider declaring none is placed at, shared with {@link EnergyConsumer#DEFAULT_PRIORITY}.
-     */
+    /** The priority a provider declaring none is placed at, shared with {@link EnergyConsumer#DEFAULT_PRIORITY}. */
     public static final int DEFAULT_PRIORITY = EnergyParticipant.DEFAULT_PRIORITY;
 
     /**
@@ -88,7 +61,8 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      *
      * @throws IllegalArgumentException if an identifier or Item name is blank, a controllable provider declares no
      *             complete clamp, the clamp bounds are not both powers or both currents, the minimum exceeds the
-     *             maximum, or a phase index is not 1, 2 or 3
+     *             maximum, or a
+     *             phase index is not 1, 2 or 3
      */
     public EnergyProvider {
         id = ModelChecks.requireText(id, "id");
@@ -134,7 +108,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      *
      * @param itemName the Item holding the live power reading, which is also the participant id
      * @param role the role this provider plays
-     * @return the provider
      */
     public static EnergyProvider of(String itemName, ProviderRole role) {
         return of(itemName, itemName, role);
@@ -146,7 +119,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      * @param id the stable participant id
      * @param itemName the Item holding the live power reading
      * @param role the role this provider plays
-     * @return the provider
      */
     public static EnergyProvider of(String id, String itemName, ProviderRole role) {
         return new EnergyProvider(id, itemName, role, null, null, null, null, DEFAULT_PRIORITY, false, Map.of(), null,
@@ -163,7 +135,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      * @param minWatts the lowest setpoint, in watts, negative for a battery that may discharge
      * @param maxWatts the highest setpoint, in watts, positive for a battery that may charge
      * @param socItemName the Item holding the state of charge, or {@code null}
-     * @return the provider
      */
     public static EnergyProvider controllable(String id, String itemName, ProviderRole role, String controlItemName,
             double minWatts, double maxWatts, @Nullable String socItemName) {
@@ -172,22 +143,15 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
                 null, null);
     }
 
-    /**
-     * Returns a copy carrying a priority on the consumer scale.
-     *
-     * @param declaredPriority the priority, lower is better
-     * @return the copy
-     */
+    /** Returns a copy carrying a priority on the consumer scale. */
     public EnergyProvider withPriority(int declaredPriority) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName,
                 declaredPriority, invert, phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge);
     }
 
     /**
-     * Returns a copy whose readings and setpoints are normalised at the edge, for a device that counts the opposite
-     * way round.
-     *
-     * @return the copy
+     * Returns a copy whose readings and setpoints are normalised at the edge, for a device that counts the opposite way
+     * round.
      */
     public EnergyProvider inverted() {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority, true,
@@ -197,8 +161,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     /**
      * Returns a copy declaring a reading Item per phase.
      *
-     * @param readings the reading Item per phase index
-     * @return the copy
      * @throws IllegalArgumentException if a phase index is not 1, 2 or 3
      */
     public EnergyProvider withPhaseItems(Map<Integer, String> readings) {
@@ -206,12 +168,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
                 invert, readings, sinkId, ackWindow, ackTolerance, maxReadingAge);
     }
 
-    /**
-     * Returns a copy whose setpoints are written through the named actuation sink rather than the site-wide one.
-     *
-     * @param declaredSinkId the sink id
-     * @return the copy
-     */
+    /** Returns a copy whose setpoints are written through the named actuation sink rather than the site-wide one. */
     public EnergyProvider withSink(String declaredSinkId) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority,
                 invert, phaseItemNames, declaredSinkId, ackWindow, ackTolerance, maxReadingAge);
@@ -220,8 +177,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     /**
      * Returns a copy whose setpoints lapse after the declared window rather than after the engine's default.
      *
-     * @param declaredWindow how long a setpoint may go unacknowledged
-     * @return the copy
      * @throws IllegalArgumentException if the window is not positive
      */
     public EnergyProvider withAckWindow(Duration declaredWindow) {
@@ -232,8 +187,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     /**
      * Returns a copy that accepts a reported value within the declared band as an acknowledgement.
      *
-     * @param declaredTolerance the band, an absolute quantity in the control Item's own dimension
-     * @return the copy
      * @throws IllegalArgumentException if the band is negative
      */
     public EnergyProvider withAckTolerance(QuantityType<?> declaredTolerance) {
@@ -244,8 +197,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     /**
      * Returns a copy whose reading counts as stale once it is older than the declared age.
      *
-     * @param declaredAge the maximum age of a reading
-     * @return the copy
      * @throws IllegalArgumentException if the age is not positive
      */
     public EnergyProvider withMaxReadingAge(Duration declaredAge) {
@@ -263,49 +214,29 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
         return SignConvention.normalise(rawWatts, invert);
     }
 
-    /**
-     * Tests whether the engine may write a setpoint to this provider.
-     *
-     * @return {@code true} if a control Item is declared
-     */
+    /** Tests whether the engine may write a setpoint to this provider. */
     public boolean isControllable() {
         return controlItemName != null;
     }
 
-    /**
-     * Tests whether this provider reports a state of charge.
-     *
-     * @return {@code true} if a state-of-charge Item is declared
-     */
+    /** Tests whether this provider reports a state of charge. */
     public boolean hasStateOfCharge() {
         return socItemName != null;
     }
 
-    /**
-     * Tests whether the clamp is expressed as powers.
-     *
-     * @return {@code true} if a clamp is declared in a power unit
-     */
+    /** Tests whether the clamp is expressed as powers. */
     public boolean isPowerClamped() {
         QuantityType<?> minimum = minPower;
         return minimum != null && minimum.getUnit().isCompatible(Units.WATT);
     }
 
-    /**
-     * Tests whether the clamp is expressed as electric currents.
-     *
-     * @return {@code true} if a clamp is declared in a current unit
-     */
+    /** Tests whether the clamp is expressed as electric currents. */
     public boolean isCurrentClamped() {
         QuantityType<?> minimum = minPower;
         return minimum != null && minimum.getUnit().isCompatible(Units.AMPERE);
     }
 
-    /**
-     * Tests whether this provider declares a reading Item per phase.
-     *
-     * @return {@code true} if at least one per-phase reading Item is declared
-     */
+    /** Tests whether this provider declares a reading Item per phase. */
     public boolean hasPerPhaseReadings() {
         return !phaseItemNames.isEmpty();
     }
@@ -314,7 +245,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      * Returns the reading Item of one phase.
      *
      * @param phase the phase index
-     * @return the Item name, or {@link Optional#empty()} if the provider declares none for that phase
      */
     public Optional<String> phaseItemName(int phase) {
         return Optional.ofNullable(phaseItemNames.get(phase));

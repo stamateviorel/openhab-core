@@ -36,31 +36,6 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Declaration mechanism (a): participants declared by the user in the {@code energy} item-metadata namespace.
- * <p>
- * The source watches the {@link MetadataRegistry}, so a declaration that is added, edited or deleted takes effect
- * immediately - whether it arrived from a {@code .items} file, the UI or the REST API - without a restart.
- * <p>
- * It deliberately never consults the {@link org.openhab.core.items.ItemRegistry} or anything Thing-shaped. A
- * declaration is a statement about <em>item names</em>, which is what lets a device that exists only as items - no
- * Thing, no binding, wired through HTTP or a rule - participate on exactly the same terms as any other. Whether the
- * named items exist and can be read is the engine's problem at evaluation time, not this source's problem at
- * declaration time.
- * <p>
- * A declaration that cannot be parsed is skipped whole and leaves the other declarations alone: one typo must not
- * cost a site its whole energy configuration, and half a declaration must never be accepted. It is reported twice
- * over - as a log warning, and to {@link ParticipantDeclarationStatus}, which is what makes "the report is
- * machine-readable"
- * true of something other than a log line a reader has to be watching at the right moment.
- * <p>
- * <strong>Skipping it also blocks the participant.</strong> Source: owner decision <strong>D26</strong>
- * (2026-08-03, {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}). Withdrawing a malformed explicit declaration used
- * to promote whatever an add-on had contributed for the same identity, so a keystroke transferred control of a live
- * device to terms its owner never chose - visible as a configuration error, invisible in the device's behaviour.
- * The source now calls {@link #block(String)} instead, and the participant is unmanaged until the declaration is
- * fixed. Two identities are blocked where they differ: the one this declaration <em>claims</em> now, and the one it
- * last successfully produced. Over-blocking the second is deliberate - the failure mode of D26 is "nothing
- * happens", and a device whose user is mid-edit is exactly the device an add-on should not quietly inherit. Every
- * block this item holds lifts the moment the declaration parses again.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -69,9 +44,7 @@ import org.slf4j.LoggerFactory;
 public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         implements RegistryChangeListener<Metadata> {
 
-    /**
-     * The id under which this source is enabled and ordered in the registry configuration.
-     */
+    /** The id under which this source is enabled and ordered in the registry configuration. */
     public static final String SOURCE_ID = "metadata";
 
     private final Logger logger = LoggerFactory.getLogger(MetadataParticipantSource.class);
@@ -86,17 +59,12 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     private final Map<String, String> participantIdsByItemName = new ConcurrentHashMap<>();
 
     /**
-     * Maps an item name to the identities its unreadable declaration is blocking, so that correcting the
-     * declaration - or deleting it - lifts exactly those blocks and no others. Owner decision D26.
+     * Maps an item name to the identities its unreadable declaration is blocking, so that correcting the declaration -
+     * or deleting it - lifts exactly those blocks and no others.
      */
     private final Map<String, Set<String>> blockedIdsByItemName = new ConcurrentHashMap<>();
 
-    /**
-     * Creates the source.
-     *
-     * @param metadataRegistry the registry holding the {@code energy} declarations
-     * @param configStatus where a refused or incomplete declaration is reported so a user can find it
-     */
+    /** Creates the source. */
     @Activate
     public MetadataParticipantSource(final @Reference MetadataRegistry metadataRegistry,
             final @Reference ParticipantDeclarationStatus configStatus) {
@@ -105,9 +73,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         this.configStatus = configStatus;
     }
 
-    /**
-     * Reads every declaration that already exists and starts following further changes.
-     */
+    /** Reads every declaration that already exists and starts following further changes. */
     @Activate
     protected void activate() {
         metadataRegistry.stream().filter(MetadataPredicates.hasNamespace(EnergyMetadataParser.NAMESPACE))
@@ -115,9 +81,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         metadataRegistry.addRegistryChangeListener(this);
     }
 
-    /**
-     * Stops following changes and withdraws every declaration of this source.
-     */
+    /** Stops following changes and withdraws every declaration of this source. */
     @Deactivate
     protected void deactivate() {
         metadataRegistry.removeRegistryChangeListener(this);
@@ -174,17 +138,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         logger.debug("Item '{}' declares energy participant '{}'", itemName, participantId);
     }
 
-    /**
-     * Blocks every identity a refused declaration is about, and returns them.
-     * <p>
-     * The identity a declaration claims is readable even when the rest of it is not - it is one optional key with the
-     * item name as its fallback. Where the item last produced a <em>different</em> id, that one is blocked as well,
-     * because it is the identity a contribution would otherwise inherit from a user who is mid-edit.
-     *
-     * @param itemName the item carrying the refused declaration
-     * @param metadata the declaration as it stands
-     * @return the blocked identities
-     */
+    /** Blocks every identity a refused declaration is about, and returns them. */
     private Set<String> blockIdentitiesOf(String itemName, Metadata metadata) {
         Set<String> identities = new TreeSet<>();
         identities.add(EnergyMetadataParser.participantId(itemName, metadata.getConfiguration()));
@@ -199,11 +153,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         return identities;
     }
 
-    /**
-     * Lifts every block this item holds, which is what correcting or deleting its declaration means.
-     *
-     * @param itemName the item whose declaration is readable again, or gone
-     */
+    /** Lifts every block this item holds, which is what correcting or deleting its declaration means. */
     private void liftBlocks(String itemName) {
         blockedIdsByItemName.getOrDefault(itemName, Set.of()).forEach(this::unblock);
         blockedIdsByItemName.remove(itemName);

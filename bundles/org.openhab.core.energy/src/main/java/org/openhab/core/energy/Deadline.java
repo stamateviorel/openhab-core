@@ -20,11 +20,6 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * The moment by which a {@link Demand} must be met.
- * <p>
- * The requirement's own examples read two different ways - "4 kWh ready by 07:00" is a recurring daily deadline, while
- * a one-off "ready by this evening" is an absolute instant. Rather than picking one, both readings are modelled as
- * variants of this sealed type, so a declaration mechanism can express either and the engine handles both through
- * {@link #resolve(ZonedDateTime)}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -75,7 +70,6 @@ public sealed interface Deadline permits Deadline.At, Deadline.Daily {
      * Creates a one-off deadline at the given instant.
      *
      * @param instant the absolute deadline
-     * @return the deadline
      */
     static Deadline at(Instant instant) {
         return new At(instant);
@@ -85,7 +79,6 @@ public sealed interface Deadline permits Deadline.At, Deadline.Daily {
      * Creates a deadline that recurs every day at the given local time.
      *
      * @param localTime the daily local deadline time
-     * @return the deadline
      */
     static Deadline daily(LocalTime localTime) {
         return new Daily(localTime);

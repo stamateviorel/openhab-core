@@ -25,15 +25,6 @@ import org.openhab.core.energy.EnergyParticipant;
 
 /**
  * Base class for {@link EnergyParticipantSource} implementations.
- * <p>
- * It keeps the source's declarations in a map keyed by participant id and turns {@link #declare(EnergyParticipant)}
- * and {@link #withdraw(String)} into the provider events the registry listens to, so an implementation only has to
- * decide <em>what</em> it declares - not how to notify anyone about it. Re-declaring an identical participant is a
- * no-op, which keeps a source that rescans its input from flooding the registry with pointless updates.
- * <p>
- * It also keeps the set of identities this source has a declaration for and cannot read - see {@link #block(String)}
- * and owner decision D26 - which the registry reads through {@link #getBlockedParticipants()}. A source that reads
- * typed objects rather than text never blocks anything and never has to know the mechanism exists.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -46,10 +37,7 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     private final int serviceRanking;
     private final Map<String, ParticipantDeclaration> declarations = new ConcurrentHashMap<>();
 
-    /**
-     * The identities this source has a declaration for that it cannot read. Owner decision D26: a malformed
-     * declaration blocks its participant instead of quietly ceding it to the next statement down the chain.
-     */
+    /** The identities this source has a declaration for that it cannot read. */
     private final Set<String> blocked = ConcurrentHashMap.newKeySet();
 
     /**
@@ -111,7 +99,6 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * Returns this source's declaration of a participant.
      *
      * @param participantId the participant id
-     * @return the declaration, or {@code null} if this source does not declare that participant
      */
     public @Nullable ParticipantDeclaration getDeclaration(String participantId) {
         return declarations.get(participantId);
@@ -152,12 +139,6 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     /**
      * Blocks a participant this source has a declaration for but cannot read, withdrawing whatever this source last
      * declared about it.
-     * <p>
-     * Blocking is not the same as going quiet. A withdrawn declaration lets the next statement down the precedence
-     * chain become effective; a block leaves the participant out of the resolved view altogether, so that a typo in
-     * the authoritative declaration degrades to "nothing happens" rather than handing the device to a contribution
-     * its owner never chose. Source: owner decision D26 (2026-08-03,
-     * {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}).
      *
      * @param participantId the identity the unreadable declaration claims
      * @return {@code true} if this source was not already blocking it

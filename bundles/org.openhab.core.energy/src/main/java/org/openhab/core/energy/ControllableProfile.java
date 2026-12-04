@@ -21,14 +21,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * A consumer that takes a continuous setpoint between a minimum and a maximum - an EV charger being the archetype.
- * <p>
- * The bounds are typed as {@code QuantityType<?>} rather than {@code QuantityType<Power>} on purpose: the
- * requirement's own scenario declares a wallbox with "min 6 A and max 32 A", so the control surface may be a current
- * as well as a power. Both bounds must share the same dimension; {@link #isPowerBased()} and
- * {@link #isCurrentBased()} tell an engine which one it is looking at.
- * <p>
- * The minimum is a hard floor while the device runs: the engine must either stay at or above it, or stop the device
- * altogether.
  *
  * @param min the lowest setpoint the device accepts while running, in watts or amperes
  * @param max the highest setpoint the device accepts, in the same dimension as {@code min}
@@ -59,7 +51,6 @@ public record ControllableProfile(QuantityType<?> min, QuantityType<?> max) impl
      *
      * @param minWatts the lowest setpoint while running, in watts
      * @param maxWatts the highest setpoint, in watts
-     * @return the profile
      */
     public static ControllableProfile watts(double minWatts, double maxWatts) {
         return new ControllableProfile(new QuantityType<Power>(minWatts, Units.WATT),
@@ -71,27 +62,18 @@ public record ControllableProfile(QuantityType<?> min, QuantityType<?> max) impl
      *
      * @param minAmperes the lowest setpoint while running, in amperes
      * @param maxAmperes the highest setpoint, in amperes
-     * @return the profile
      */
     public static ControllableProfile amperes(double minAmperes, double maxAmperes) {
         return new ControllableProfile(new QuantityType<ElectricCurrent>(minAmperes, Units.AMPERE),
                 new QuantityType<ElectricCurrent>(maxAmperes, Units.AMPERE));
     }
 
-    /**
-     * Tests whether the bounds are expressed as powers.
-     *
-     * @return {@code true} if the control surface is a power
-     */
+    /** Tests whether the bounds are expressed as powers. */
     public boolean isPowerBased() {
         return min.getUnit().isCompatible(Units.WATT);
     }
 
-    /**
-     * Tests whether the bounds are expressed as electric currents.
-     *
-     * @return {@code true} if the control surface is a current
-     */
+    /** Tests whether the bounds are expressed as electric currents. */
     public boolean isCurrentBased() {
         return min.getUnit().isCompatible(Units.AMPERE);
     }

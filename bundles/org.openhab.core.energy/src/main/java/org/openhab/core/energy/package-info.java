@@ -13,15 +13,6 @@
 /**
  * The energy management participant model: the pure data types that describe which existing Items take part in energy
  * management and how they may be steered.
- * <p>
- * Everything in this package is immutable, free of OSGi, I/O and Item access, and therefore trivially unit-testable.
- * How a participant gets <em>declared</em> (Item metadata, a description-provider SPI, an add-on type, ...) is
- * deliberately not modelled here: that is an open maintainer decision, so the model stays mechanism-neutral.
- *
- * Null-safety follows the openhab-core convention: {@code @NonNullByDefault} sits on every type in this package
- * rather than on the package itself. Declaring it here as well is legal but makes the compiler flag every class as a
- * redundant nullness default, and openhab-core carries no {@code package-info.java} with that annotation anywhere in
- * the tree.
  *
  * @author Stamate Viorel - Initial contribution
  */

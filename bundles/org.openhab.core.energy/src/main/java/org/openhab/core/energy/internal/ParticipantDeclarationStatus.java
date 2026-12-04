@@ -26,15 +26,8 @@ import org.openhab.core.config.core.status.ConfigStatusSource;
 import org.osgi.service.component.annotations.Component;
 
 /**
- * The machine-readable report of the declaration plane: which {@code energy:} declarations could not be used, and
- * which were accepted with something redundant in them.
- * <p>
- * A malformed declaration skips the <em>whole</em> participant, never half of it, and the requirement is that this
- * is reported rather than inferred from a warning somebody has to be tailing the log to see. A pull-based status
- * provider is the surface core already has for that; it needs neither an event nor an Item write.
- * <p>
- * Core asks only the <em>first</em> provider that supports an entity, so this provider answers for its own entity
- * id and cannot share one with the engine's status provider.
+ * The machine-readable report of the declaration plane: which {@code energy:} declarations could not be used, and which
+ * were accepted with something redundant in them.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -42,19 +35,13 @@ import org.osgi.service.component.annotations.Component;
 @Component(immediate = true, service = { ConfigStatusProvider.class, ParticipantDeclarationStatus.class })
 public class ParticipantDeclarationStatus implements ConfigStatusProvider {
 
-    /**
-     * The entity whose configuration status this provider reports.
-     */
+    /** The entity whose configuration status this provider reports. */
     public static final String ENTITY_ID = "org.openhab.energy.participants";
 
-    /**
-     * The message key suffix of a declaration the parser refused.
-     */
+    /** The message key suffix of a declaration the parser refused. */
     public static final String KEY_MALFORMED_DECLARATION = "malformed-declaration";
 
-    /**
-     * The message key suffix of a declaration that was accepted with something redundant in it.
-     */
+    /** The message key suffix of a declaration that was accepted with something redundant in it. */
     public static final String KEY_DECLARATION_WARNING = "declaration-warning";
 
     private static final String ERRORS = "1:";
@@ -79,12 +66,7 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider {
         callback = configStatusCallback;
     }
 
-    /**
-     * Records that a declaration was refused whole, replacing anything previously reported about that item.
-     *
-     * @param itemName the item carrying the declaration
-     * @param reason why it could not be used
-     */
+    /** Records that a declaration was refused whole, replacing anything previously reported about that item. */
     public void declarationRejected(String itemName, String reason) {
         boolean changed = forget(itemName);
         changed |= messages.put(ERRORS + itemName, ConfigStatusMessage.Builder.error(itemName)
@@ -92,12 +74,7 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider {
         announce(changed);
     }
 
-    /**
-     * Records that a declaration was accepted, with whatever was redundant in it.
-     *
-     * @param itemName the item carrying the declaration
-     * @param warnings what the parser reported, possibly empty
-     */
+    /** Records that a declaration was accepted, with whatever was redundant in it. */
     public void declarationAccepted(String itemName, List<String> warnings) {
         boolean changed = forget(itemName);
         for (String warning : warnings) {
@@ -108,11 +85,7 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider {
         announce(changed);
     }
 
-    /**
-     * Forgets everything reported about one item, which is what deleting its declaration means.
-     *
-     * @param itemName the item that no longer declares anything
-     */
+    /** Forgets everything reported about one item, which is what deleting its declaration means. */
     public void declarationWithdrawn(String itemName) {
         announce(forget(itemName));
     }

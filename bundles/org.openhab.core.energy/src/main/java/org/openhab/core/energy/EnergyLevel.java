@@ -17,48 +17,24 @@ import java.util.Optional;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * The ordered four-level site energy availability scale.
- * <p>
- * The scale is deliberately four wide because that is the granularity the real control surfaces have: Smart-Grid
- * (SG-ready) heat pump modes map onto it one-to-one, EVCC-style charge modes map onto it one-to-one, and a plain
- * ON/OFF consumer collapses it to allow/deny through its {@link LevelGate}.
- * <p>
- * The declaration order is ascending availability: {@link #BLOCKED} is the most restrictive level,
- * {@link #OVERCAPACITY} the most permissive. {@link #code()} returns <strong>the</strong> numeric encoding -
- * {@code blocked = 0}, {@code normal = 1}, {@code encouraged = 2}, {@code overcapacity = 3} - fixed centrally so
- * that every component exchanging a level as a number uses the same one and no exchange has to agree an encoding of
- * its own. The acceptance fixtures carry these codes because they are the central ones, not the other way round.
- * <p>
- * SG-ready numbers its four modes 1-4, so the two scales differ by exactly one throughout. That offset is crossed by
- * the named correspondence in {@code SgReadyMode} and never by arithmetic on a code.
- * <p>
- * How the level is <em>derived</em> (price ranking, PV escalation, seasonal windows) belongs to the level classifier
- * and is not part of this enum.
+ * The ordered four-level site energy availability scale, from most restrictive ({@link #BLOCKED}) to most permissive
+ * ({@link #OVERCAPACITY}).
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public enum EnergyLevel {
 
-    /**
-     * The most restrictive level: the most expensive slots of the price schedule. The engine does not run
-     * discretionary loads here.
-     */
+    /** The most restrictive level: the most expensive slots of the price schedule. */
     BLOCKED(0),
 
-    /**
-     * The neutral level: neither expensive nor cheap, and no live surplus.
-     */
+    /** The neutral level: neither expensive nor cheap, and no live surplus. */
     NORMAL(1),
 
-    /**
-     * The "low price" level: cheap slots of the price schedule, or a moderate live surplus.
-     */
+    /** The "low price" level: cheap slots of the price schedule, or a moderate live surplus. */
     ENCOURAGED(2),
 
-    /**
-     * The most permissive level: the cheapest slots of the price schedule, or a large live surplus.
-     */
+    /** The most permissive level: the cheapest slots of the price schedule, or a large live surplus. */
     OVERCAPACITY(3);
 
     private final int code;
@@ -67,21 +43,12 @@ public enum EnergyLevel {
         this.code = code;
     }
 
-    /**
-     * Returns the numeric encoding of this level, 0 (blocked) through 3 (overcapacity).
-     *
-     * @return the numeric level code
-     */
+    /** Returns the numeric encoding of this level, 0 (blocked) through 3 (overcapacity). */
     public int code() {
         return code;
     }
 
-    /**
-     * Tests whether this level is at least as permissive as the given one.
-     *
-     * @param other the level to compare against
-     * @return {@code true} if this level is the same as or more permissive than {@code other}
-     */
+    /** Tests whether this level is at least as permissive as the given one. */
     public boolean atLeast(EnergyLevel other) {
         return code >= other.code;
     }

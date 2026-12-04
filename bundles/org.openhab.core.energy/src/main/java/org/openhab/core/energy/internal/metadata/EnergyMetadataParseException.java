@@ -19,10 +19,6 @@ import org.eclipse.jdt.annotation.Nullable;
 
 /**
  * Thrown when an {@code energy} item-metadata declaration cannot be turned into a participant.
- * <p>
- * It is checked on purpose. The entire input of {@link EnergyMetadataParser} is text a user typed, so a declaration
- * that does not parse is the ordinary case the parser exists to recognise, not an unexpected condition or a
- * programming error - and a caller that forgets to handle it should not compile.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -32,21 +28,12 @@ public class EnergyMetadataParseException extends Exception {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /**
-     * Creates the exception.
-     *
-     * @param message what is wrong with the declaration, in terms the user can act on
-     */
+    /** Creates the exception. */
     public EnergyMetadataParseException(String message) {
         super(message);
     }
 
-    /**
-     * Creates the exception from a rejected value the participant model itself refused.
-     *
-     * @param message what is wrong with the declaration, in terms the user can act on
-     * @param cause the rejection
-     */
+    /** Creates the exception from a rejected value the participant model itself refused. */
     public EnergyMetadataParseException(@Nullable String message, Throwable cause) {
         super(message, cause);
     }
