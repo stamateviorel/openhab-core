@@ -84,21 +84,19 @@ public class PlanConfigDescriptionTest {
     }
 
     /**
-     * The surplus-forecast switch is off by default, and its description admits the quantity is an approximation.
-     * <p>
-     * Unlike the interval this one does ship a default, and the default is "do not": building a surplus series out of
-     * a solar forecast alone produces an upper bound rather than a surplus, and a site should opt into that rather
-     * than discover it.
+     * The surplus-forecast switch ships no default, because unset is the automatic case the code implements, and its
+     * description says what automatic means.
      *
      * @throws Exception if the configuration description cannot be read
      */
     @Test
-    public void theSurplusForecastIsOffByDefaultAndSaysWhyItIsApproximate() throws Exception {
+    public void theSurplusForecastShipsNoDefaultBecauseUnsetMeansAutomatic() throws Exception {
         Element surplus = Objects
                 .requireNonNull(declaredParameters().get(EnergyPlanCoordinator.CONFIG_SURPLUS_FORECAST));
 
-        assertThat(text(surplus, "default"), is("false"));
-        assertThat(text(surplus, "description"), containsString("describes solar production rather than surplus"));
+        assertThat(surplus.getElementsByTagNameNS("*", "default").getLength(), is(0));
+        assertThat(text(surplus, "description"), allOf(containsString("Leave unset for automatic"),
+                containsString("would only repeat the solar production forecast")));
     }
 
     /**

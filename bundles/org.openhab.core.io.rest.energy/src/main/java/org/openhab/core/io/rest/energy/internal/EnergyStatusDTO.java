@@ -19,6 +19,10 @@ import org.openhab.core.energy.events.EnergyCycleDTO;
 
 /**
  * The state of the energy engine.
+ * <p>
+ * Enumerated values in this and the related energy DTOs are the Java enum names and are written in capitals, for
+ * example the {@code level} of the last cycle is {@code NORMAL} and a decision status is {@code APPLIED}. The
+ * {@code energy} metadata keys and the user interface use lower-case names; the metadata parser reads either case.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -29,6 +33,15 @@ public class EnergyStatusDTO {
 
     /** Whether the master stop is engaged. */
     public boolean stopped;
+
+    /**
+     * Whether the engine really switches devices through the site-wide command target. {@code false} while stopped,
+     * in shadow mode, or when no command target that writes is selected and installed.
+     */
+    public boolean actuating;
+
+    /** Why {@link #actuating} is {@code false}, empty when it is {@code true}. */
+    public String actuationNote = "";
 
     /** The last cycle, absent before the first one has run. */
     public EnergyCycleDTO lastCycle;

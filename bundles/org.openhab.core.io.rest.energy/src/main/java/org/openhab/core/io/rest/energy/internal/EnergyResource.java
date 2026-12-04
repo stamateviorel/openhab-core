@@ -194,6 +194,8 @@ public class EnergyResource implements RESTResource {
         EnergyStatusDTO dto = new EnergyStatusDTO();
         dto.shadow = status.isShadow();
         dto.stopped = status.isStopped();
+        dto.actuating = status.isActuating();
+        dto.actuationNote = status.getActuationNote();
         dto.lastCycle = status.getLastCycle();
         for (EnergyDecisionDTO decision : status.getLastDecisions()) {
             EnergyParticipant participant = registry.getParticipant(decision.participantId);
@@ -287,8 +289,8 @@ public class EnergyResource implements RESTResource {
     @RolesAllowed({ Role.ADMIN })
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "evaluateEnergy", summary = "Trigger an energy evaluation cycle.", responses = {
-            @ApiResponse(responseCode = "202", description = "A cycle was submitted"),
-            @ApiResponse(responseCode = "409", description = "The engine is stopped, or refused the request"),
+            @ApiResponse(responseCode = "202", description = "A cycle was submitted, or queued behind the debounce window"),
+            @ApiResponse(responseCode = "409", description = "The engine is stopped"),
             @ApiResponse(responseCode = "503", description = "The energy engine is not installed") })
     public Response evaluate() {
         EnergyEngineStatus status = engineStatus;
@@ -299,8 +301,7 @@ public class EnergyResource implements RESTResource {
             return JSONResponse.createErrorResponse(Status.CONFLICT, "The energy engine is stopped");
         }
         if (!status.triggerEvaluation()) {
-            return JSONResponse.createErrorResponse(Status.CONFLICT,
-                    "The energy engine did not accept the request: it evaluates on a fixed cadence only, or ran a cycle too recently");
+            return JSONResponse.createErrorResponse(Status.CONFLICT, "The energy engine did not accept the request");
         }
         return Response.accepted().build();
     }

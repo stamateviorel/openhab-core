@@ -33,6 +33,15 @@ public interface EnergyEngineStatus {
     /** Returns whether the master stop is engaged. */
     boolean isStopped();
 
+    /**
+     * Returns whether the engine is really switching devices through the site-wide command target. It is not when
+     * the master stop is engaged, shadow mode is on, or no command target that writes is selected and installed.
+     */
+    boolean isActuating();
+
+    /** Returns why {@link #isActuating()} is {@code false}, or an empty text when it is {@code true}. */
+    String getActuationNote();
+
     /** Returns the summary of the last cycle, or {@code null} before the first one has run. */
     @Nullable
     EnergyCycleDTO getLastCycle();
@@ -46,8 +55,8 @@ public interface EnergyEngineStatus {
     /**
      * Asks for a cycle outside the fixed tick.
      *
-     * @return {@code true} if a cycle was submitted, {@code false} if the request was refused because the engine is
-     *         stopped, not configured for event-responsive evaluation, or the last cycle was too recent
+     * @return {@code true} if a cycle was submitted or queued behind the debounce window, {@code false} if the
+     *         request was refused because the engine is stopped
      */
     boolean triggerEvaluation();
 }

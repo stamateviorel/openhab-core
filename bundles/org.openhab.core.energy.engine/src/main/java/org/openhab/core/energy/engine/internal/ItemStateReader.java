@@ -109,4 +109,14 @@ public interface ItemStateReader {
     default HistoryRetention retentionOf(String itemName) {
         return HistoryRetention.UNKNOWN;
     }
+
+    /**
+     * Returns the type of an Item, for example {@code Number:ElectricCurrent}.
+     *
+     * @param itemName the Item name
+     * @return the type, or {@code null} when the Item does not exist or the reader cannot tell
+     */
+    default @Nullable String itemType(String itemName) {
+        return null;
+    }
 }

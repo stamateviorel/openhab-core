@@ -81,6 +81,12 @@ public class RegistryItemStateReader implements ItemStateReader {
     }
 
     @Override
+    public @Nullable String itemType(String itemName) {
+        Item item = item(itemName);
+        return item == null ? null : item.getType();
+    }
+
+    @Override
     public @Nullable Instant lastUpdate(String itemName) {
         Item item = item(itemName);
         if (item == null) {

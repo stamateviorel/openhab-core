@@ -29,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -129,6 +130,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     private final ScheduledExecutorService scheduler;
     private final Clock clock;
+    private final ItemStateReader itemReader;
     private final EnergyContextFactory contextFactory;
     private final ReentrantLock cycleLock = new ReentrantLock();
     private final List<EnergyAlgorithm> contributedAlgorithms = new CopyOnWriteArrayList<>();
@@ -162,6 +164,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      * starts would both see a stale {@code lastCycleAt}, both pass the debounce, and both queue a cycle.
      */
     private final AtomicReference<Instant> lastTriggerAt = new AtomicReference<>(Instant.EPOCH);
+
+    private final AtomicReference<@Nullable String> actuationNoteReported = new AtomicReference<>();
+    private final AtomicBoolean deferredTriggerPending = new AtomicBoolean();
 
     private volatile @Nullable Boolean shadowOverride;
     private volatile @Nullable Boolean stoppedOverride;
@@ -208,6 +213,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             Map<String, Object> properties) {
         this.scheduler = scheduler;
         this.clock = clock;
+        this.itemReader = reader;
         contextFactory = new EnergyContextFactory(reader, clock);
         applyConfiguration(read(properties));
     }
@@ -404,13 +410,13 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Asks for a cycle outside the fixed tick - the seam an event-responsive re-evaluation would use.
+     * Asks for a cycle outside the fixed tick, as the REST evaluate endpoint does.
      * <p>
-     * {@code design.md} §1 leaves open whether the engine should react to Item changes at all, so this prototype
-     * subscribes to nothing: it only offers the entry point, honours it when {@code eventResponsive} is configured,
-     * and debounces it. Whether and what to subscribe to stays a maintainer decision.
+     * The request is honoured whatever {@code eventResponsive} says, because somebody asked for it. The engine still
+     * subscribes to nothing; the debounce is kept, but a request inside it is queued for the end of the debounce
+     * window (at most one) rather than refused.
      *
-     * @return {@code true} if a cycle was submitted, {@code false} if the trigger was ignored or debounced
+     * @return {@code true} if a cycle was submitted or queued, {@code false} if the engine is stopped
      */
     @Override
     public boolean triggerEvaluation() {
@@ -419,21 +425,24 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             logger.trace("Refusing an evaluation trigger: the master stop is engaged");
             return false;
         }
-        if (!config.eventResponsive()) {
-            logger.trace("Ignoring an evaluation trigger: the engine is configured for a fixed cadence only");
-            return false;
-        }
         Instant now = clock.instant();
         Instant submitted = lastTriggerAt.get();
         Instant reference = submitted.isAfter(lastCycleAt) ? submitted : lastCycleAt;
-        if (now.isBefore(reference.plus(config.triggerDebounce()))) {
-            logger.trace("Debouncing an evaluation trigger: the last cycle was less than {} ago",
-                    config.triggerDebounce());
-            return false;
+        Instant earliest = reference.plus(config.triggerDebounce());
+        if (now.isBefore(earliest)) {
+            if (deferredTriggerPending.compareAndSet(false, true)) {
+                long delay = Math.max(1, Duration.between(now, earliest).toMillis());
+                logger.trace("Queueing an evaluation trigger for the end of the debounce window");
+                scheduler.schedule(() -> {
+                    deferredTriggerPending.set(false);
+                    runCycleSafely();
+                }, delay, TimeUnit.MILLISECONDS);
+            }
+            return true;
         }
         if (!lastTriggerAt.compareAndSet(submitted, now)) {
             logger.trace("Debouncing an evaluation trigger: another one was submitted at the same moment");
-            return false;
+            return true;
         }
         scheduler.execute(this::runCycleSafely);
         return true;
@@ -464,6 +473,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             configuration = configuration.withShadow(shadow);
         }
         logger.info("Energy engine shadow mode {}", shadow ? "engaged" : "released");
+        reportActuation();
     }
 
     /**
@@ -495,6 +505,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             }
         }
         logger.info("Energy engine master stop {}", stopped ? "engaged" : "released");
+        reportActuation();
     }
 
     /**
@@ -761,7 +772,16 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      * @return {@code true} if this decision has not just been reported in the same terms
      */
     private boolean isWorthReporting(Decision decision, DecisionStatus status) {
-        return decisionLines.isNew(decision.participantId(), status + " " + decision.describe());
+        return decisionLines.isNew(decision.participantId(), decisionIdentity(decision, status));
+    }
+
+    /**
+     * Names a decision without its reason, which may carry a growing elapsed time and would make every cycle's line
+     * look new.
+     */
+    static String decisionIdentity(Decision decision, DecisionStatus status) {
+        return status + " " + decision.participantId() + " " + decision.action().describe() + " "
+                + decision.algorithmId() + " " + decision.kind();
     }
 
     private Collection<EnergyParticipant> participants() {
@@ -828,6 +848,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 if (degradedProtection(state, consumer) && state.protectionHistory().isFixable()) {
                     found.add(protectionHistoryReport(state));
                 }
+                ControlUnitCheck.mismatch(consumer, itemReader.itemType(consumer.itemName())).ifPresent(found::add);
             });
             String sink = state.participant().sinkId();
             if (sink != null && !sink.isBlank() && !actuationSinks.containsKey(sink)) {
@@ -1027,6 +1048,53 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 configuration.cycleInterval(), configuration.shadow() ? "on" : "off",
                 configuration.stopped() ? "engaged" : "released", acknowledgements.getId(),
                 configuration.actuationSinkId().isBlank() ? LoggingActuationSink.ID : configuration.actuationSinkId());
+        reportActuation();
+    }
+
+    /**
+     * Tells why the engine is not switching devices, or an empty text when it is.
+     * <p>
+     * A site-wide statement: a device that names its own sink is steered through that sink whatever this says.
+     *
+     * @return the reason, empty when the site sink really writes
+     */
+    private String actuationNote() {
+        if (gate.isStopped()) {
+            return "the master stop is engaged";
+        }
+        if (gate.isShadow()) {
+            return "shadow mode is on, so decisions are only logged";
+        }
+        String selected = configuration.actuationSinkId();
+        if (selected.isBlank() || LoggingActuationSink.ID.equals(selected)) {
+            return "no command target is set, so decisions are only logged; set actuationSink to item to switch devices";
+        }
+        if (!actuationSinks.containsKey(selected)) {
+            return "the command target '" + selected + "' is not installed, so decisions are only logged";
+        }
+        return "";
+    }
+
+    private void reportActuation() {
+        String note = actuationNote();
+        if (!Objects.equals(actuationNoteReported.getAndSet(note), note)) {
+            if (note.isEmpty()) {
+                logger.info("Energy engine is switching devices through the '{}' command target",
+                        configuration.actuationSinkId());
+            } else {
+                logger.info("Energy engine is not switching devices: {}", note);
+            }
+        }
+    }
+
+    @Override
+    public boolean isActuating() {
+        return actuationNote().isEmpty();
+    }
+
+    @Override
+    public String getActuationNote() {
+        return actuationNote();
     }
 
     /**

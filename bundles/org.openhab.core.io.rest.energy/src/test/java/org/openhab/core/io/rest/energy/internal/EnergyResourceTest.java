@@ -216,6 +216,7 @@ public class EnergyResourceTest {
         when(registry.getParticipant("car")).thenReturn(car);
         item("Car_Switch", UnDefType.NULL, "Car one");
         when(engine.isShadow()).thenReturn(true);
+        when(engine.getActuationNote()).thenReturn("shadow mode is on, so decisions are only logged");
         when(engine.getLastCycle()).thenReturn(cycle);
         when(engine.getLastDecisions()).thenReturn(List.of(decision, orphan));
         when(engine.getAlgorithms()).thenReturn(List.of(new AlgorithmInfo("surplus", 100)));
@@ -227,6 +228,8 @@ public class EnergyResourceTest {
         EnergyStatusDTO dto = (EnergyStatusDTO) response.getEntity();
         assertThat(dto.shadow, is(true));
         assertThat(dto.stopped, is(false));
+        assertThat(dto.actuating, is(false));
+        assertThat(dto.actuationNote, containsString("shadow mode"));
         assertThat(dto.lastCycle, is(sameInstance(cycle)));
         assertThat(dto.lastDecisions, hasSize(2));
         assertThat(dto.lastDecisions.get(0).participantLabel, is("Car one"));

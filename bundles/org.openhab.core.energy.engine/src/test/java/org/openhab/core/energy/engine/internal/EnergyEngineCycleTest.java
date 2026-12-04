@@ -15,8 +15,10 @@ package org.openhab.core.energy.engine.internal;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
@@ -231,22 +233,58 @@ public class EnergyEngineCycleTest {
     }
 
     @Test
-    public void anEvaluationTriggerIsOnlyHonouredWhenTheEngineIsConfiguredForIt() {
-        EnergyEngine fixedCadence = engine(Map.of());
+    public void anEvaluationRequestIsHonouredOnAFixedCadenceAndQueuedInsideTheDebounce() {
+        EnergyEngine fixedCadence = engine(Map.of("triggerDebounce", 5));
+        assertThat(fixedCadence.triggerEvaluation(), is(true));
+        verify(scheduler).execute(any(Runnable.class));
+
+        // a request inside the debounce window is queued once, not refused
+        assertThat(fixedCadence.triggerEvaluation(), is(true));
+        assertThat(fixedCadence.triggerEvaluation(), is(true));
+        verify(scheduler, times(1)).schedule(any(Runnable.class), anyLong(), eq(TimeUnit.MILLISECONDS));
+
+        // and a stopped engine refuses one
+        fixedCadence.setStopped(true);
         assertThat(fixedCadence.triggerEvaluation(), is(false));
+        fixedCadence.setStopped(false);
 
-        EnergyEngine responsive = engine(Map.of("eventResponsive", true, "triggerDebounce", 5));
-        assertThat(responsive.triggerEvaluation(), is(true));
-
-        // and a stopped engine refuses one whatever it is configured for
-        responsive.setStopped(true);
-        assertThat(responsive.triggerEvaluation(), is(false));
-        responsive.setStopped(false);
-
-        responsive.runCycleNow();
-        assertThat(responsive.triggerEvaluation(), is(false));
         clock.advance(Duration.ofSeconds(6));
-        assertThat(responsive.triggerEvaluation(), is(true));
+        assertThat(fixedCadence.triggerEvaluation(), is(true));
+        verify(scheduler, times(2)).execute(any(Runnable.class));
+    }
+
+    @Test
+    public void theStatusSaysWhetherCommandsReallyReachTheDevices() {
+        EnergyEngine shadow = engine(Map.of());
+        assertThat(shadow.isActuating(), is(false));
+        assertThat(shadow.getActuationNote(), containsString("shadow mode"));
+
+        EnergyEngine live = engine(Map.of("shadow", false));
+        assertThat(live.isActuating(), is(true));
+        assertThat(live.getActuationNote(), is(""));
+        live.setStopped(true);
+        assertThat(live.isActuating(), is(false));
+        assertThat(live.getActuationNote(), containsString("master stop"));
+
+        EnergyEngine loggingOnly = new EnergyEngine(scheduler, clock, reader, Map.of("shadow", false));
+        assertThat(loggingOnly.isActuating(), is(false));
+        assertThat(loggingOnly.getActuationNote(), containsString("actuationSink"));
+
+        EnergyEngine missing = new EnergyEngine(scheduler, clock, reader,
+                Map.of("shadow", false, "actuationSink", "item"));
+        assertThat(missing.isActuating(), is(false));
+        assertThat(missing.getActuationNote(), containsString("'item' is not installed"));
+    }
+
+    @Test
+    public void aDecisionIsTheSameDecisionWhateverItsReasonSays() {
+        Decision first = Decision.of("heater", new ControlAction.Switch(false), "device-protection", 1,
+                "on for 11 min");
+        Decision later = Decision.of("heater", new ControlAction.Switch(false), "device-protection", 1,
+                "on for 12 min");
+
+        assertThat(EnergyEngine.decisionIdentity(first, DecisionStatus.SHADOWED),
+                is(EnergyEngine.decisionIdentity(later, DecisionStatus.SHADOWED)));
     }
 
     @Test
