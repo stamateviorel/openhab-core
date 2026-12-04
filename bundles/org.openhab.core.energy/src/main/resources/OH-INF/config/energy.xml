@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config-description:config-descriptions
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:config-description="https://openhab.org/schemas/config-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/config-description/v1.0.0
+		https://openhab.org/schemas/config-description-1.0.0.xsd">
+
+	<config-description uri="system:energy">
+		<parameter name="shadow" type="boolean">
+			<label>Shadow Mode</label>
+			<description>Only log what would have been done, never act on it. On for a fresh installation, so the
+				decisions can be
+				compared against the automation already in place before anything is handed over.</description>
+			<default>true</default>
+		</parameter>
+		<parameter name="stopped" type="boolean">
+			<label>Master Stop</label>
+			<description>Halt everything: while it is engaged the engine takes no snapshot, invokes no algorithm, and
+				enforces no
+				device protection. Releasing it resumes normal operation.</description>
+			<default>false</default>
+		</parameter>
+		<parameter name="cycleInterval" type="integer" unit="s" min="1">
+			<label>Evaluation Interval</label>
+			<description>How often the engine evaluates the site.</description>
+			<default>60</default>
+		</parameter>
+		<parameter name="eventResponsive" type="boolean">
+			<label>Event Responsive</label>
+			<description>Also evaluate between ticks, as soon as something relevant changes, instead of only on the
+				fixed
+				interval.</description>
+			<default>false</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="triggerDebounce" type="integer" unit="s" min="0">
+			<label>Trigger Debounce</label>
+			<description>Shortest time between two evaluations triggered between ticks. Zero runs every trigger.</description>
+			<default>5</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="ackHandling" type="text">
+			<label>Acknowledgement Handling</label>
+			<description>Who keeps track of commands a device has not confirmed yet: the engine, or the adapter that
+				writes to the
+				device.</description>
+			<options>
+				<option value="engine">Tracked by the engine</option>
+				<option value="adapter">Tracked by the adapter</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<default>engine</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="ackWindow" type="integer" unit="s" min="1">
+			<label>Acknowledgement Window</label>
+			<description>How long to wait for a device to report the value it was commanded before giving up on that
+				command and
+				deciding afresh.</description>
+			<default>60</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="ackSuppressChangedCommands" type="boolean">
+			<label>Suppress Changed Commands</label>
+			<description>Also hold back a command that differs from the one still outstanding.</description>
+			<default>false</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="actuationSink" type="text">
+			<label>Actuation Sink</label>
+			<description>Id of the actuation sink to dispatch to. Empty means the engine only logs; a writing sink is
+				used only
+				when it is named here.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="shadowedAlgorithms" type="text" multiple="true">
+			<label>Shadowed Algorithms</label>
+			<description>Algorithms kept in shadow mode while shadow mode is off for everything else.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="shadowedParticipants" type="text" multiple="true">
+			<label>Shadowed Participants</label>
+			<description>Devices kept in shadow mode while shadow mode is off for everything else.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="budget" type="decimal" unit="W" min="0">
+			<label>Site Power Budget</label>
+			<description>Total power the site may draw. Left empty the engine enforces no total budget.</description>
+		</parameter>
+		<parameter name="phaseBudgets" type="text">
+			<label>Per Phase Budgets</label>
+			<description>Power each phase may draw, written as phase:watts and separated by commas, for example
+				1:5750,2:5750,3:5750.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="nominalVoltage" type="decimal" unit="V" min="1">
+			<label>Nominal Phase Voltage</label>
+			<description>The voltage used to convert a current limit into a power, so that devices declared in amperes
+				can be
+				weighed against a budget in watts.</description>
+			<default>230</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="staleAfter" type="integer" unit="s" min="0">
+			<label>Measurement Staleness Age</label>
+			<description>Age at which a measurement counts as stale. Zero disables the age check, so only a measurement
+				that
+				cannot be read at all trips the safe state.</description>
+			<default>0</default>
+			<advanced>true</advanced>
+		</parameter>
+	</config-description>
+
+	<config-description uri="system:energy-level">
+		<parameter name="derivation" type="text">
+			<label>Level Derivation</label>
+			<description>How the four price bands are cut out of a day of prices: by a fixed number of slots per band,
+				or by a
+				share of the day. The two differ only when several slots carry the same price.</description>
+			<options>
+				<option value="fixed-counts">Fixed number of slots per band</option>
+				<option value="percentiles">Fraction of the series per band</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<default>fixed-counts</default>
+		</parameter>
+		<parameter name="overcapacitySlots" type="integer" min="0">
+			<label>Overcapacity Slots</label>
+			<description>Number of cheapest slots classified as overcapacity.</description>
+			<default>4</default>
+		</parameter>
+		<parameter name="encouragedSlots" type="integer" min="0">
+			<label>Encouraged Slots</label>
+			<description>Number of next cheapest slots classified as encouraged.</description>
+			<default>4</default>
+		</parameter>
+		<parameter name="blockedSlots" type="integer" min="0">
+			<label>Blocked Slots</label>
+			<description>Number of dearest slots classified as blocked.</description>
+			<default>4</default>
+		</parameter>
+		<parameter name="overcapacityFraction" type="decimal" min="0" max="1">
+			<label>Overcapacity Fraction</label>
+			<description>Share of the day classified as overcapacity, used by the percentile derivation. The default of
+				one sixth
+				is four slots of a twenty-four hour day.</description>
+			<default>0.16666666666666666</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="encouragedFraction" type="decimal" min="0" max="1">
+			<label>Encouraged Fraction</label>
+			<description>Share of the day classified as encouraged, used by the percentile derivation. The default of
+				one sixth is
+				four slots of a twenty-four hour day.</description>
+			<default>0.16666666666666666</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="blockedFraction" type="decimal" min="0" max="1">
+			<label>Blocked Fraction</label>
+			<description>Share of the day classified as blocked, used by the percentile derivation. The default of one
+				sixth is
+				four slots of a twenty-four hour day.</description>
+			<default>0.16666666666666666</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="encouragedFrom" type="decimal" unit="W" min="0">
+			<label>Encouraged From</label>
+			<description>Surplus from which the current level is raised to encouraged. There is no default: until this
+				is set, a
+				photovoltaic surplus never raises the level and the site is reported as having no escalation
+				threshold.</description>
+		</parameter>
+		<parameter name="overcapacityFrom" type="decimal" unit="W" min="0">
+			<label>Overcapacity From</label>
+			<description>Surplus from which the current level is raised to overcapacity. Twice Encouraged From when
+				left empty.</description>
+		</parameter>
+	</config-description>
+
+	<config-description uri="system:energy-objective">
+		<parameter name="objective" type="text">
+			<label>Optimization Objective</label>
+			<description>What the planner optimizes for. Leaving it unset optimizes for cost, which is what the
+				framework did
+				before
+				the objective became selectable. A contributed objective is selected by its own id, which is not in this
+				list.</description>
+			<options>
+				<option value="cost">Lowest cost</option>
+				<option value="self-consumption">Maximum self-consumption</option>
+				<option value="carbon">Lowest carbon</option>
+			</options>
+			<default>cost</default>
+		</parameter>
+		<parameter name="absentDataPlane" type="text">
+			<label>Objective Without Data</label>
+			<description>What happens when the selected objective has no series to rank on, for example the carbon
+				objective on a
+				site
+				with no carbon source installed. The specification leaves this open; owner decision D33 settled it
+				for this
+				implementation. An objective that cannot be served is not offered at all, rather than
+				silently answered with a
+				different one.</description>
+			<options>
+				<option value="fall-back">Optimize for cost instead, and report it</option>
+				<option value="hide">Do not offer an objective whose data is missing</option>
+				<option value="refuse">Plan nothing rather than optimize for something else</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<default>hide</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="exportCarbonCredit" type="text">
+			<label>Export Carbon Credit</label>
+			<description>What an exported kilowatt-hour is worth to the carbon objective. The shipped rule withdraws the
+				credit
+				while
+				the feed-in price is negative, on the reasoning that a negative price is the market refusing the power
+				so the
+				generation it would displace is never displaced. That rule rests on reasoning alone, with no source
+				behind it, and
+				this parameter is how it is overturned.</description>
+			<options>
+				<option value="withdraw-on-negative-price">No credit while the feed-in price is negative</option>
+				<option value="always">Credit every export, whatever the price</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<default>withdraw-on-negative-price</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="levelInput" type="text">
+			<label>Level Input</label>
+			<description>Which series the four energy levels are cut out of: the effective consumption price, or the
+				active
+				objective's own ranking. Whether levels should follow the objective is open in the specification; every
+				system behind
+				it has only ever run price-based levels, which is what the default keeps.</description>
+			<options>
+				<option value="price">The consumption price</option>
+				<option value="objective">The active objective's ranking</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<default>price</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="carbonSource" type="text">
+			<label>Carbon Source</label>
+			<description>Id of the carbon source to read, when more than one is installed. Empty reads the highest
+				ranked one.</description>
+			<advanced>true</advanced>
+		</parameter>
+	</config-description>
+
+	<config-description uri="system:energy-declaration">
+		<parameter name="sources" type="text" multiple="true">
+			<label>Declaration Sources</label>
+			<description>Which mechanisms may declare devices to the engine. Empty uses all of them; naming one runs the
+				site on
+				that mechanism alone. Which mechanism wins when two of them describe the same device is fixed, not
+				configured:
+				your
+				own metadata beats a contributed declaration, which beats a discovered proposal.</description>
+		</parameter>
+	</config-description>
+
+</config-description:config-descriptions>
