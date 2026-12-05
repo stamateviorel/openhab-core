@@ -52,6 +52,7 @@ import org.openhab.core.library.unit.Units;
  * @param limits the declared electrical limits
  * @param measurementsStale whether a measurement feeding the electrical-limit floor is missing or stale, in which
  *            case the engine degrades to a safe state instead of optimizing on stale safety data
+ * @param batteryDischarge whether a discharging battery counts against the surplus
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -59,7 +60,8 @@ import org.openhab.core.library.unit.Units;
 public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable QuantityType<Power> gridPower,
         @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
         @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
-        Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale) {
+        Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
+        BatteryDischarge batteryDischarge) {
 
     /**
      * Validates the snapshot and takes immutable, key-ordered copies of its maps.
@@ -130,24 +132,27 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     }
 
     /**
-     * Returns the site surplus in watts: {@code max(0, grid + reclaimable battery charging)}. The grid reading is
-     * signed, so an import is netted against battery charging before the clamp at zero.
+     * Returns the site surplus in watts: {@code max(0, grid + reclaimable battery charging)}, less a
+     * battery discharge where {@link #batteryDischarge()} subtracts it for a consumer outranking
+     * every battery. The grid reading is signed, so an import is netted against battery charging
+     * before the clamp at zero.
      *
      * @return the surplus in watts, or empty when no grid reading is available
      */
     public OptionalDouble surplusWatts() {
-        return surplusWatts(reclaimableBatteryWatts(state -> true));
+        return clamp(signedSurplusWatts(provider -> true));
     }
 
     /**
-     * Returns the surplus in watts one consumer may claim: grid export plus the battery charging it outranks. A
-     * battery outranks a consumer when its priority number is strictly lower; a tie does not.
+     * Returns the surplus in watts one consumer may claim: grid export plus the battery charging it outranks, less
+     * the battery discharge {@link #batteryDischarge()} counts against it. A battery outranks a consumer when its
+     * priority number is strictly lower; a tie does not.
      *
      * @param consumerPriority the claiming consumer's priority, lower being better
      * @return the surplus that consumer may claim in watts, or empty when no grid reading is available
      */
     public OptionalDouble surplusWattsFor(int consumerPriority) {
-        return surplusWatts(reclaimableBatteryWatts(provider -> consumerPriority < provider.priority()));
+        return clamp(signedSurplusWattsFor(consumerPriority));
     }
 
     /**
@@ -158,33 +163,44 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
      * @return the signed surplus in watts, or empty when no grid reading is available
      */
     public OptionalDouble signedSurplusWattsFor(int consumerPriority) {
-        return signedSurplusWatts(reclaimableBatteryWatts(provider -> consumerPriority < provider.priority()));
+        return signedSurplusWatts(provider -> consumerPriority < provider.priority());
     }
 
-    private OptionalDouble surplusWatts(double reclaimableBatteryWatts) {
-        OptionalDouble signed = signedSurplusWatts(reclaimableBatteryWatts);
+    private static OptionalDouble clamp(OptionalDouble signed) {
         return signed.isEmpty() ? signed : OptionalDouble.of(Math.max(0, signed.getAsDouble()));
     }
 
-    private OptionalDouble signedSurplusWatts(double reclaimableBatteryWatts) {
+    /**
+     * Returns grid plus the charging of the batteries the consumer outranks, less the discharge the
+     * configured choice counts against it.
+     */
+    private OptionalDouble signedSurplusWatts(Predicate<EnergyProvider> outranked) {
         QuantityType<Power> grid = gridPower;
         if (grid == null) {
             return OptionalDouble.empty();
         }
-        double signedGrid = ModelChecks.toDouble(grid, Units.WATT, "gridPower");
-        return OptionalDouble.of(signedGrid + reclaimableBatteryWatts);
-    }
-
-    private double reclaimableBatteryWatts(Predicate<EnergyProvider> reclaimable) {
-        double total = 0;
+        double total = ModelChecks.toDouble(grid, Units.WATT, "gridPower");
         for (ParticipantState state : participants.values()) {
             EnergyParticipant participant = state.participant();
             if (participant instanceof EnergyProvider provider && provider.role() == ProviderRole.BATTERY
-                    && state.hasMeasurement() && reclaimable.test(provider)) {
-                total += Math.max(0, state.measuredWatts());
+                    && state.hasMeasurement()) {
+                double watts = state.measuredWatts();
+                if (watts > 0 && outranked.test(provider)) {
+                    total += watts;
+                } else if (watts < 0 && countsDischarge(outranked.test(provider))) {
+                    total += watts;
+                }
             }
         }
-        return total;
+        return OptionalDouble.of(total);
+    }
+
+    private boolean countsDischarge(boolean consumerOutranksBattery) {
+        return switch (batteryDischarge) {
+            case IGNORE -> false;
+            case SUBTRACT -> true;
+            case PRIORITY -> !consumerOutranksBattery;
+        };
     }
 
     /**
@@ -225,6 +241,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         private @Nullable QuantityType<Power> uncontrolledLoad;
         private ElectricalLimits limits = ElectricalLimits.unlimited();
         private boolean measurementsStale;
+        private BatteryDischarge batteryDischarge = BatteryDischarge.IGNORE;
 
         private Builder(Instant timestamp, EnergyLevel level) {
             this.timestamp = timestamp;
@@ -321,13 +338,24 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         }
 
         /**
+         * Sets whether a discharging battery counts against the surplus.
+         *
+         * @param choice the choice
+         * @return this builder
+         */
+        public Builder batteryDischarge(BatteryDischarge choice) {
+            batteryDischarge = choice;
+            return this;
+        }
+
+        /**
          * Builds the snapshot.
          *
          * @return the immutable snapshot
          */
         public EnergyContext build() {
             return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
-                    uncontrolledPhaseLoad, participants, limits, measurementsStale);
+                    uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge);
         }
     }
 }
