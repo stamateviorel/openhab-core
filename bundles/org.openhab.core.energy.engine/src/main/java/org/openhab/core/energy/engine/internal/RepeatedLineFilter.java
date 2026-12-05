@@ -52,9 +52,13 @@ class RepeatedLineFilter {
      * Forgets every subject outside the given set, so that a device which leaves the site and comes back is
      * reported again rather than silently suppressed, and the map cannot grow without bound.
      *
-     * @param subjects the subjects still worth remembering
+     * @param subjects the subjects still worth remembering; a subject written as {@code id + "\n" + detail} is kept
+     *            while {@code id} is in the set
      */
     void retainOnly(Set<String> subjects) {
-        lastLineBySubject.keySet().retainAll(subjects);
+        lastLineBySubject.keySet().removeIf(key -> {
+            int split = key.indexOf('\n');
+            return !subjects.contains(split < 0 ? key : key.substring(0, split));
+        });
     }
 }

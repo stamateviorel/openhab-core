@@ -60,7 +60,9 @@ public class LoggingActuationSink implements ActuationSink {
      */
     @Override
     public void dispatch(Decision decision, EnergyContext context) {
-        if (dispatchedLines.isNew(decision.participantId(), decision.describe())) {
+        // the reason is left out of the comparison: it may carry an elapsed time that grows every cycle
+        if (dispatchedLines.isNew(decision.participantId() + "\n" + decision.algorithmId(),
+                decision.participantId() + " " + decision.action().describe() + " " + decision.kind())) {
             logger.info("Energy decision dispatched at {}: {}", context.timestamp(), decision.describe());
         } else {
             logger.debug("Energy decision dispatched at {}: {}", context.timestamp(), decision.describe());

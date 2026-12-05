@@ -60,6 +60,8 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
      * Maps an item name to the identities its unreadable declaration is blocking, so that correcting the declaration -
      * or deleting it - lifts exactly those blocks and no others.
      */
+    /** What was last said about each item's declaration, so an unchanged one is not said again. */
+    private final Map<String, String> reportedByItemName = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> blockedIdsByItemName = new ConcurrentHashMap<>();
 
     /** Creates the source. */
@@ -117,11 +119,17 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             parsed = EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration());
         } catch (EnergyMetadataParseException e) {
             blockIdentitiesOf(itemName, metadata);
-            logger.warn("Energy declaration on item '{}' skipped: {}", itemName, e.getMessage());
+            String message = String.valueOf(e.getMessage());
+            if (!message.equals(reportedByItemName.put(itemName, message))) {
+                logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
+            }
             configStatus.declarationRejected(itemName, e.getMessage() + " - the device stays unmanaged");
             return;
         }
-        parsed.warnings().forEach(warning -> logger.warn("Energy declaration on item '{}': {}", itemName, warning));
+        String warnings = String.join("\n", parsed.warnings());
+        if (!warnings.equals(reportedByItemName.put(itemName, warnings))) {
+            parsed.warnings().forEach(warning -> logger.warn("Energy declaration on item '{}': {}", itemName, warning));
+        }
         configStatus.declarationAccepted(itemName, parsed.warnings());
 
         liftBlocks(itemName);
@@ -157,6 +165,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
 
     private void withdrawItem(String itemName) {
         configStatus.declarationWithdrawn(itemName);
+        reportedByItemName.remove(itemName);
         liftBlocks(itemName);
         String participantId = participantIdsByItemName.remove(itemName);
         if (participantId != null) {
