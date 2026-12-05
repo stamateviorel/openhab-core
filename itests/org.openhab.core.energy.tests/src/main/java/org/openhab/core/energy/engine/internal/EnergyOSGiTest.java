@@ -50,6 +50,7 @@ import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.price.PricePlaneCondition;
 import org.openhab.core.energy.price.PriceRole;
 import org.openhab.core.items.Item;
+import org.openhab.core.items.ItemProvider;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.persistence.FilterCriteria;
@@ -87,6 +88,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
             "org.openhab.core.energy.publish", "org.openhab.core.energy.actuation" };
 
     private static final String PRICE_PID = "org.openhab.core.energy.price";
+    private static final String PUBLISH_PROVIDER = "org.openhab.core.energy.publish.internal.EnergyItemProvider";
     private static final String MANAGEMENT_PID = "org.openhab.core.energy";
     private static final String PRICE_ITEM = "SpotPrice";
     private static final String STORE_ID = "itest-store";
@@ -247,13 +249,16 @@ public class EnergyOSGiTest extends JavaOSGiTest {
      * A fresh install must not add Items to the operator's model: the status Items appear only once enabled.
      */
     @Test
-    public void thePublishingCompanionContributesNothingByDefault() throws InterruptedException {
+    public void thePublishingCompanionContributesNothingByDefault() {
         ItemRegistry items = requireNonNull(getService(ItemRegistry.class));
         assertThat(items, is(notNullValue()));
         assertThat(requireNonNull(findBundle("org.openhab.core.energy.publish")).getState(), is(Bundle.ACTIVE));
 
-        // absence cannot be waited for; give the companion time to have published had it been going to
-        Thread.sleep(2000);
+        // absence cannot be waited for: wait until the provider is registered, which is when it would have published
+        waitForAssert(() -> assertThat(
+                getService(ItemProvider.class,
+                        reference -> PUBLISH_PROVIDER.equals(reference.getProperty("component.name"))),
+                is(notNullValue())));
 
         assertThat(items.get("EnergyEngineStatus"), is(nullValue()));
         assertThat(items.get("EnergyCurrentLevel"), is(nullValue()));
