@@ -54,6 +54,7 @@
     <module>org.openhab.core.energy.actuation</module>
     <module>org.openhab.core.energy.engine</module>
     <module>org.openhab.core.energy.forecast.store</module>
+    <module>org.openhab.core.energy.history</module>
     <module>org.openhab.core.energy.publish</module>
     <module>org.openhab.core.energy.series</module>
     <module>org.openhab.core.ephemeris</module>

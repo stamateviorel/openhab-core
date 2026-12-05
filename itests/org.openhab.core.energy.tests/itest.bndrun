@@ -7,6 +7,7 @@ Fragment-Host: org.openhab.core.energy.engine
 	bnd.identity;id='org.openhab.core.energy.tests',\
 	bnd.identity;id='org.openhab.core.energy.series',\
 	bnd.identity;id='org.openhab.core.energy.forecast.store',\
+	bnd.identity;id='org.openhab.core.energy.history',\
 	bnd.identity;id='org.openhab.core.energy.publish',\
 	bnd.identity;id='org.openhab.core.energy.actuation'
 
@@ -59,6 +60,7 @@ Fragment-Host: org.openhab.core.energy.engine
 	org.openhab.core.energy.actuation;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.engine;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.forecast.store;version='[5.3.0,5.3.1)',\
+	org.openhab.core.energy.history;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.publish;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.series;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.tests;version='[5.3.0,5.3.1)',\

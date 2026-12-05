@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.io.rest.energy.internal;
+package org.openhab.core.energy.history.internal;
 
 import java.time.Instant;
 
@@ -18,13 +18,13 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 
 /**
- * A persisted power reading.
+ * A persisted reading of a cumulative energy counter.
  *
  * @param time when the Item took the value
- * @param watts the power in watts, or {@code null} if the state was not a power
+ * @param kilowattHours the counter in kilowatt-hours, or {@code null} if the state was not an energy
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-record PowerSample(Instant time, @Nullable Double watts) {
+record EnergySample(Instant time, @Nullable Double kilowattHours) {
 }

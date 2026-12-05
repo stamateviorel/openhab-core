@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.io.rest.energy.internal;
+package org.openhab.core.energy.history.dto;
 
 /**
  * The forecast PV production of one slot.

@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.io.rest.energy.internal;
+package org.openhab.core.energy.history.internal;
 
 import java.time.Instant;
 import java.util.List;

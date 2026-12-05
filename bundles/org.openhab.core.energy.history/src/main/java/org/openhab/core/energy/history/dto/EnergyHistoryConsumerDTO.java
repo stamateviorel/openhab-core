@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.io.rest.energy.internal;
+package org.openhab.core.energy.history.dto;
 
 /**
  * A consumer with figures in the history.
@@ -22,10 +22,10 @@ public class EnergyHistoryConsumerDTO {
     /** The participant id, the key of the consumer figures. */
     public String id = "";
 
-    /** The label of the consumer's Equipment, else of its Item, else the Item name. */
+    /** The name of the consumer's Item, until a caller replaces it with a label for people. */
     public String label = "";
 
-    /** The name of the semantic Equipment the participant's Item belongs to, where it belongs to one. */
+    /** The name of the semantic Equipment the participant's Item belongs to; set by callers that resolve it. */
     public String equipmentName;
 
     /** The meter or measurement Item the figures are computed from. */

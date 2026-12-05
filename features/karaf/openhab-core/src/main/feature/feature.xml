@@ -241,6 +241,7 @@
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.engine/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.series/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.forecast.store/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.history/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.publish/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.actuation/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.io.rest.energy/${project.version}</bundle>

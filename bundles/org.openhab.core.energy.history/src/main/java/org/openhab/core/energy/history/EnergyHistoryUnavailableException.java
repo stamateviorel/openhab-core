@@ -10,21 +10,21 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.io.rest.energy.internal;
-
-import java.time.Instant;
+package org.openhab.core.energy.history;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jdt.annotation.Nullable;
 
 /**
- * A persisted reading of a cumulative energy counter.
- *
- * @param time when the Item took the value
- * @param kilowattHours the counter in kilowatt-hours, or {@code null} if the state was not an energy
+ * Thrown when the history of the site cannot be read because no queryable persistence service is available.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-record EnergySample(Instant time, @Nullable Double kilowattHours) {
+public class EnergyHistoryUnavailableException extends Exception {
+
+    private static final long serialVersionUID = 1L;
+
+    public EnergyHistoryUnavailableException(String message) {
+        super(message);
+    }
 }

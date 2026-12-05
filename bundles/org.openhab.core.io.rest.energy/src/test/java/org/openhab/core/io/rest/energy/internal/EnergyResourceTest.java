@@ -39,6 +39,8 @@ import org.openhab.core.energy.engine.AlgorithmInfo;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
+import org.openhab.core.energy.history.internal.EnergyHistoryServiceImpl;
 import org.openhab.core.energy.spi.DeclarationOrigin;
 import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantRegistry;
@@ -77,16 +79,19 @@ public class EnergyResourceTest {
 
     private final LocaleService localeService = mock(LocaleService.class);
 
-    private EnergyResource resource = new EnergyResource(registry, itemRegistry, configStatusService, persistence,
-            timeZoneProvider, localeService);
+    private EnergyResource resource = resource();
 
     @BeforeEach
     public void setUp() {
         when(timeZoneProvider.getTimeZone()).thenReturn(ZoneId.of("Europe/Brussels"));
         when(localeService.getLocale(any())).thenReturn(Locale.ENGLISH);
         when(localeService.getLocale("nl")).thenReturn(Locale.forLanguageTag("nl"));
-        resource = new EnergyResource(registry, itemRegistry, configStatusService, persistence, timeZoneProvider,
-                localeService);
+        resource = resource();
+    }
+
+    private EnergyResource resource() {
+        return new EnergyResource(registry, itemRegistry, configStatusService,
+                new EnergyHistoryServiceImpl(registry, persistence, timeZoneProvider), localeService);
     }
 
     private void declare(EnergyParticipant participant, DeclarationOrigin origin, String sourceId) {
@@ -450,6 +455,28 @@ public class EnergyResourceTest {
         assertThat(
                 ((EnergyHistoryDTO) history("2026-10-04T10:00:00Z", "2026-12-07T10:00:00Z", null).getEntity()).interval,
                 is("month"));
+    }
+
+    @Test
+    public void historyNamesItsConsumersByTheirEquipment() {
+        queryableDefault();
+        GroupItem charger = new GroupItem("EV_Charger");
+        charger.setLabel("EV charger");
+        charger.addTag("Equipment");
+        when(itemRegistry.get("EV_Charger")).thenReturn(charger);
+        Item current = mock(Item.class);
+        when(current.getLabel()).thenReturn("EV charge current");
+        when(current.getGroupNames()).thenReturn(List.of("EV_Charger"));
+        when(itemRegistry.get("Ev_Current")).thenReturn(current);
+        when(registry.getParticipants()).thenReturn(
+                List.of(EnergyConsumer.of("ev", "Ev_Current", SimpleProfile.plain(), 5).withMeasurement("Ev_Power")));
+
+        EnergyHistoryDTO dto = (EnergyHistoryDTO) history("2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", null)
+                .getEntity();
+
+        assertThat(dto.consumers, hasSize(1));
+        assertThat(dto.consumers.get(0).label, is("EV charger"));
+        assertThat(dto.consumers.get(0).equipmentName, is("EV_Charger"));
     }
 
     @Test

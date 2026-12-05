@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.io.rest.energy.internal;
+package org.openhab.core.energy.history.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -21,10 +21,14 @@ import java.util.function.Consumer;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
 import org.openhab.core.persistence.FilterCriteria;
 import org.openhab.core.persistence.FilterCriteria.Ordering;
 import org.openhab.core.persistence.HistoricItem;
 import org.openhab.core.persistence.QueryablePersistenceService;
+import org.openhab.core.types.State;
 
 /**
  * A {@link PowerHistory} backed by a persistence service.
@@ -73,8 +77,7 @@ class PersistencePowerHistory implements PowerHistory {
     public List<EnergySample> readEnergy(String itemName, Instant from, Instant to) {
         EnergyBinner binner = new EnergyBinner(binSeconds(from, to), itemName);
         forEach(itemName, from, to,
-                item -> binner.add(
-                        new EnergySample(item.getInstant(), EnergyFlowCalculator.toKilowattHours(item.getState()))),
+                item -> binner.add(new EnergySample(item.getInstant(), toKilowattHours(item.getState()))),
                 binner::barrier);
         return binner.finish();
     }
@@ -164,7 +167,7 @@ class PersistencePowerHistory implements PowerHistory {
         }
 
         void add(HistoricItem item) {
-            PowerSample sample = new PowerSample(item.getInstant(), EnergyFlowCalculator.toWatts(item.getState()));
+            PowerSample sample = new PowerSample(item.getInstant(), toWatts(item.getState()));
             PowerSample previous = pending;
             if (previous != null) {
                 settle(previous, sample.time());
@@ -270,5 +273,32 @@ class PersistencePowerHistory implements PowerHistory {
             barrier();
             return out;
         }
+    }
+
+    /**
+     * Returns the state as kilowatt-hours, or {@code null} if it is {@code UNDEF}, {@code NULL}, missing or not an
+     * energy. A plain number counts as kilowatt-hours.
+     */
+    static @Nullable Double toKilowattHours(@Nullable State state) {
+        Double kilowattHours = null;
+        if (state instanceof QuantityType<?> quantity) {
+            QuantityType<?> converted = quantity.toUnit(Units.KILOWATT_HOUR);
+            kilowattHours = converted == null ? null : converted.doubleValue();
+        } else if (state instanceof DecimalType decimal) {
+            kilowattHours = decimal.doubleValue();
+        }
+        return kilowattHours == null || !Double.isFinite(kilowattHours) ? null : kilowattHours;
+    }
+
+    /** Returns the state as watts, or {@code null} if it is {@code UNDEF}, {@code NULL}, missing or not a power. */
+    static @Nullable Double toWatts(@Nullable State state) {
+        Double watts = null;
+        if (state instanceof QuantityType<?> quantity) {
+            QuantityType<?> converted = quantity.toUnit(Units.WATT);
+            watts = converted == null ? null : converted.doubleValue();
+        } else if (state instanceof DecimalType decimal) {
+            watts = decimal.doubleValue();
+        }
+        return watts == null || !Double.isFinite(watts) ? null : watts;
     }
 }

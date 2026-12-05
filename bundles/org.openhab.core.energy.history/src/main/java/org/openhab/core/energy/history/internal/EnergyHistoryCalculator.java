@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.io.rest.energy.internal;
+package org.openhab.core.energy.history.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -40,6 +40,11 @@ import org.openhab.core.energy.SignConvention;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.history.dto.EnergyHistoryBucketDTO;
+import org.openhab.core.energy.history.dto.EnergyHistoryConsumerDTO;
+import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
+import org.openhab.core.energy.history.dto.EnergyHistoryTotalsDTO;
+import org.openhab.core.energy.history.dto.SolarForecastSlotDTO;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceUnits;
@@ -73,15 +78,13 @@ class EnergyHistoryCalculator {
 
     private final ZoneId zone;
     private final PowerHistory history;
-    private final Function<EnergyParticipant, ParticipantLabel> labelOf;
     private final @Nullable EnergyPriceRegistry prices;
     private final @Nullable ForecastRegistry forecasts;
 
-    EnergyHistoryCalculator(ZoneId zone, PowerHistory history, Function<EnergyParticipant, ParticipantLabel> labelOf,
-            @Nullable EnergyPriceRegistry prices, @Nullable ForecastRegistry forecasts) {
+    EnergyHistoryCalculator(ZoneId zone, PowerHistory history, @Nullable EnergyPriceRegistry prices,
+            @Nullable ForecastRegistry forecasts) {
         this.zone = zone;
         this.history = history;
-        this.labelOf = labelOf;
         this.prices = prices;
         this.forecasts = forecasts;
     }
@@ -166,9 +169,7 @@ class EnergyHistoryCalculator {
                     EnergyHistoryConsumerDTO info = new EnergyHistoryConsumerDTO();
                     info.id = consumer.id();
                     info.itemName = measure != null && meter == null ? measure : String.valueOf(meter);
-                    ParticipantLabel label = labelOf.apply(consumer);
-                    info.label = label.label();
-                    info.equipmentName = label.equipmentName();
+                    info.label = consumer.itemName();
                     dto.consumers.add(info);
                 }
             }

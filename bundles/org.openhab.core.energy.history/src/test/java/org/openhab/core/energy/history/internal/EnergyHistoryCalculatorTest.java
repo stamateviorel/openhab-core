@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.io.rest.energy.internal;
+package org.openhab.core.energy.history.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -37,6 +37,8 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.history.dto.EnergyHistoryBucketDTO;
+import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceUnits;
@@ -87,8 +89,7 @@ public class EnergyHistoryCalculatorTest {
                 return meters.getOrDefault(itemName, List.of());
             }
         };
-        return new EnergyHistoryCalculator(BRUSSELS, history,
-                participant -> new ParticipantLabel("L " + participant.itemName(), null), prices, forecasts);
+        return new EnergyHistoryCalculator(BRUSSELS, history, prices, forecasts);
     }
 
     private EnergyHistoryDTO compute(HistoryInterval interval, String from, String to,
@@ -482,7 +483,7 @@ public class EnergyHistoryCalculatorTest {
         assertThat(dto.consumers, hasSize(1));
         assertThat(dto.consumers.get(0).id, is("car"));
         assertThat(dto.consumers.get(0).itemName, is("Car_Power"));
-        assertThat(dto.consumers.get(0).label, is("L Car_Switch"));
+        assertThat(dto.consumers.get(0).label, is("Car_Switch"));
         assertThat(dto.consumers.get(0).equipmentName, is(nullValue()));
     }
 

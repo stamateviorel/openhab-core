@@ -40,6 +40,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.history.EnergyHistoryService;
 import org.openhab.core.energy.level.PlannedLevelPublisher;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
@@ -262,6 +263,14 @@ public class EnergyOSGiTest extends JavaOSGiTest {
 
         assertThat(items.get("EnergyEngineStatus"), is(nullValue()));
         assertThat(items.get("EnergyCurrentLevel"), is(nullValue()));
+    }
+
+    /**
+     * The history bundle is wired to the persistence registry and the participant registry, so its service is there.
+     */
+    @Test
+    public void theHistoryServiceIsRegistered() {
+        waitForAssert(() -> assertThat(getService(EnergyHistoryService.class), is(notNullValue())));
     }
 
     /**
