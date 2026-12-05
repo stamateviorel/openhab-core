@@ -230,7 +230,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
             }
             Instant latest = anchor.plus(settings.batchMaxWait());
             return now.isBefore(latest) ? Optional.empty()
-                    : Optional.of("it has waited " + settings.batchMaxWait() + " for surplus");
+                    : Optional.of("it has waited " + Durations.describe(settings.batchMaxWait()) + " for surplus");
         }
         Instant latestStart = deadline.minus(profile.runtime());
         if (!now.isBefore(latestStart)) {

@@ -116,6 +116,7 @@ final class EngineProhibitions {
         if (elapsed.isEmpty() || elapsed.get().compareTo(minOn) >= 0) {
             return Optional.empty();
         }
-        return Optional.of("it has run for only " + elapsed.get() + " of its declared minOn of " + minOn);
+        return Optional.of("it has run for only " + Durations.describe(elapsed.get()) + " of its declared minOn of "
+                + Durations.describe(minOn));
     }
 }

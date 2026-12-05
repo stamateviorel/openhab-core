@@ -29,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigurableService;
+import org.openhab.core.energy.engine.internal.Durations;
 import org.openhab.core.energy.engine.internal.EnergyConfigStatus;
 import org.openhab.core.energy.engine.spi.SourceRanking;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
@@ -231,7 +232,7 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         if (series.isStale(clock.instant(), staleAfter)) {
             reported.add(ForecastPlaneCondition.SOURCE_STALE);
             logger.debug("Forecast '{}' for role {} was generated at {}, which is older than the declared {}",
-                    series.sourceId(), series.role().id(), series.generatedAt(), staleAfter);
+                    series.sourceId(), series.role().id(), series.generatedAt(), Durations.describe(staleAfter));
         }
     }
 

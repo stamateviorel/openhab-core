@@ -93,7 +93,7 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
                 logger.debug(
                         "Acknowledgement window of {} expired for participant '{}' and command {}; the command lapses "
                                 + "and control resumes",
-                        terms.window(), participantId, outstanding.action().describe());
+                        Durations.describe(terms.window()), participantId, outstanding.action().describe());
             }
         }
     }

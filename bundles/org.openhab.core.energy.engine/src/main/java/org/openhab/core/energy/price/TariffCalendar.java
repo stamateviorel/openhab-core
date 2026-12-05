@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.TreeSet;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.engine.internal.Durations;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
@@ -86,8 +87,9 @@ public record TariffCalendar(ZoneId zone, List<TariffPeriod> periods, double def
         }
         if (Duration.between(from, to).compareTo(MAXIMUM_SPAN) > 0) {
             throw new PriceCompositionException(PricePlaneCondition.TARIFF_SPAN_TOO_LONG,
-                    "a tariff calendar is rendered over a price series' own span; " + Duration.between(from, to)
-                            + " is longer than the " + MAXIMUM_SPAN + " this will enumerate");
+                    "a tariff calendar is rendered over a price series' own span; "
+                            + Durations.describe(Duration.between(from, to)) + " is longer than the "
+                            + Durations.describe(MAXIMUM_SPAN) + " this will enumerate");
         }
         List<Instant> changes = new ArrayList<>(candidateBoundaries(from, to));
         List<Slot> slots = new ArrayList<>(changes.size());

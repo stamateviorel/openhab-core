@@ -51,25 +51,25 @@ final class DeclaredProtections {
         if (running) {
             Duration maxOn = profile.maxOn();
             if (maxOn != null && elapsed.compareTo(maxOn) >= 0) {
-                return Optional.of(new Due(ControlAction.off(),
-                        "it has run for " + elapsed + ", reaching its declared maxOn of " + maxOn));
+                return Optional.of(new Due(ControlAction.off(), "it has run for " + Durations.describe(elapsed)
+                        + ", reaching its declared maxOn of " + Durations.describe(maxOn)));
             }
             Duration minOn = profile.minOn();
             if (minOn != null && elapsed.compareTo(minOn) < 0) {
-                return Optional.of(new Due(ControlAction.on(),
-                        "it has run for only " + elapsed + " of its declared minOn of " + minOn));
+                return Optional.of(new Due(ControlAction.on(), "it has run for only " + Durations.describe(elapsed)
+                        + " of its declared minOn of " + Durations.describe(minOn)));
             }
             return Optional.empty();
         }
         Duration maxOff = profile.maxOff();
         if (maxOff != null && elapsed.compareTo(maxOff) >= 0) {
-            return Optional.of(new Due(ControlAction.on(),
-                    "it has been off for " + elapsed + ", reaching its declared maxOff of " + maxOff));
+            return Optional.of(new Due(ControlAction.on(), "it has been off for " + Durations.describe(elapsed)
+                    + ", reaching its declared maxOff of " + Durations.describe(maxOff)));
         }
         Duration minOff = profile.minOff();
         if (minOff != null && elapsed.compareTo(minOff) < 0) {
-            return Optional.of(new Due(ControlAction.off(),
-                    "it has been off for only " + elapsed + " of its declared minOff of " + minOff));
+            return Optional.of(new Due(ControlAction.off(), "it has been off for only " + Durations.describe(elapsed)
+                    + " of its declared minOff of " + Durations.describe(minOff)));
         }
         return Optional.empty();
     }

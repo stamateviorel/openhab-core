@@ -366,7 +366,7 @@ public class EnergyPlanCoordinator {
         }
         long millis = interval.toMillis();
         refreshHandle = scheduler.scheduleWithFixedDelay(this::derive, millis, millis, TimeUnit.MILLISECONDS);
-        logger.debug("The energy level plan is re-derived every {}", interval);
+        logger.debug("The energy level plan is re-derived every {}", Durations.describe(interval));
     }
 
     private void cancelRefresh() {

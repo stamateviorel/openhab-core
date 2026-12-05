@@ -169,7 +169,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     protected void activate() {
         schedule();
         logger.info("Energy management started in {} mode, evaluating every {}",
-                configuration.shadow() ? "shadow" : "live", configuration.cycleInterval());
+                configuration.shadow() ? "shadow" : "live", Durations.describe(configuration.cycleInterval()));
     }
 
     /** Re-reads the configuration and reschedules. */

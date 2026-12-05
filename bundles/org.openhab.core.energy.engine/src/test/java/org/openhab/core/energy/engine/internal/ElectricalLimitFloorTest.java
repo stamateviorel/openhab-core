@@ -265,7 +265,7 @@ public class ElectricalLimitFloorTest {
     }
 
     /**
-     * The second stated exception: a Batch programme already running is left alone, whatever the overload.
+     * The second stated exception: a Batch program already running is left alone, whatever the overload.
      */
     @Test
     public void aRunningBatchProgrammeIsNotInterrupted() {
@@ -279,7 +279,7 @@ public class ElectricalLimitFloorTest {
 
         assertThat(result.rejected(), is(empty()));
         assertThat(result.admitted(), hasSize(1));
-        assertThat(result.admitted().get(0).detail(), containsString("running batch programme"));
+        assertThat(result.admitted().get(0).detail(), containsString("running batch program"));
     }
 
     /**

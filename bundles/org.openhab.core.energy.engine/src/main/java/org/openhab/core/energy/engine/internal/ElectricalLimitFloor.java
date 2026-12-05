@@ -185,7 +185,7 @@ public class ElectricalLimitFloor {
     }
 
     private String exemptionReason(ParticipantState state) {
-        return EngineProhibitions.isRunningBatch(state) ? "a running batch programme is not interrupted"
+        return EngineProhibitions.isRunningBatch(state) ? "a running batch program is not interrupted"
                 : "the participant is marked hands-off";
     }
 

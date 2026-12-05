@@ -294,10 +294,10 @@ final class SurplusWalk {
                     decisions.add(new Decision(consumer.id(), ControlAction.stop(), ControllableSurplusAlgorithm.ID,
                             consumer.priority(), DecisionKind.OPTIMIZATION,
                             "the surplus has stayed below its minimum of " + profile.min() + " for "
-                                    + shortFor.toSeconds() + " s"));
+                                    + Durations.describe(shortFor)));
                     return 0;
                 }
-                reason += ", below its minimum of " + profile.min() + " for " + shortFor.toSeconds() + " s";
+                reason += ", below its minimum of " + profile.min() + " for " + Durations.describe(shortFor);
             }
             target = min.getAsDouble();
         } else if (profile.stopsBelowMinimum()) {

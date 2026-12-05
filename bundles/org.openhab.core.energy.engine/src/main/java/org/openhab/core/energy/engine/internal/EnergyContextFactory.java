@@ -312,7 +312,7 @@ public class EnergyContextFactory {
         boolean stale = lastUpdate.plus(staleAfter).isBefore(now);
         if (stale) {
             logger.debug("Item '{}' has not been updated since {}, which is older than the configured {}", itemName,
-                    lastUpdate, staleAfter);
+                    lastUpdate, Durations.describe(staleAfter));
         }
         return stale;
     }
