@@ -721,4 +721,96 @@ public class GridPriceSourceTest {
         assertThat(series.orElseThrow().values().valueAt(6), is(closeTo(0.11, 1e-9)));
         assertThat(series.orElseThrow().values().valueAt(7), is(closeTo(0.15, 1e-9)));
     }
+
+    /**
+     * Half way through the 10:00 slot the running slot is part of the series, not only what starts after now.
+     */
+    @Test
+    public void theSlotRunningNowIsIncludedWhenNowIsMidSlot() {
+        FakeStore store = new FakeStore();
+        store.put(ITEM, NOW.plus(Duration.ofHours(10)), new DecimalType(1));
+        store.put(ITEM, NOW.plus(Duration.ofHours(11)), new DecimalType(2));
+        store.put(ITEM, NOW.plus(Duration.ofHours(12)), new DecimalType(3));
+        Instant midSlot = NOW.plus(Duration.ofMinutes(10 * 60 + 30));
+        GridPriceSource provider = new GridPriceSource(new ItemPriceSeriesReader(new SingleService(store)),
+                () -> HELSINKI, Clock.fixed(midSlot, HELSINKI), Map.of(GridPriceSource.CONFIG_ITEM, ITEM,
+                        GridPriceSource.CONFIG_CURRENCY, "EUR", GridPriceSource.CONFIG_MARKET_ZONE, "Europe/Helsinki"));
+
+        EnergyPriceSeries series = provider.getSeries().orElseThrow();
+
+        assertThat(series.size(), is(3));
+        assertThat(series.values().valueAt(0), is(1.0));
+        assertThat(series.values().slots().getFirst().start(), is(NOW.plus(Duration.ofHours(10))));
+    }
+
+    @Test
+    public void aPriceTooOldToBeInForceIsNotTakenAsTheRunningSlot() {
+        FakeStore store = new FakeStore();
+        store.put(ITEM, NOW.minus(Duration.ofDays(3)), new DecimalType(99));
+        store.put(ITEM, NOW.plus(Duration.ofHours(1)), new DecimalType(1));
+        store.put(ITEM, NOW.plus(Duration.ofHours(2)), new DecimalType(2));
+
+        EnergyPriceSeries series = source(store, Map.of(GridPriceSource.CONFIG_ITEM, ITEM)).getSeries().orElseThrow();
+
+        assertThat(series.size(), is(2));
+        assertThat(series.values().valueAt(0), is(1.0));
+    }
+
+    @Test
+    public void historyDaysReadsThePastSoItsCostCanBePriced() {
+        FakeStore store = new FakeStore();
+        store.put(ITEM, NOW.minus(Duration.ofHours(2)), new DecimalType(5));
+        store.put(ITEM, NOW.minus(Duration.ofHours(1)), new DecimalType(6));
+        store.put(ITEM, NOW, new DecimalType(7));
+        store.put(ITEM, NOW.plus(Duration.ofHours(1)), new DecimalType(8));
+
+        EnergyPriceSeries withoutHistory = source(store, Map.of(GridPriceSource.CONFIG_ITEM, ITEM)).getSeries()
+                .orElseThrow();
+        EnergyPriceSeries withHistory = source(store,
+                Map.of(GridPriceSource.CONFIG_ITEM, ITEM, GridPriceSource.CONFIG_HISTORY_DAYS, 1)).getSeries()
+                .orElseThrow();
+
+        assertThat(withoutHistory.size(), is(2));
+        assertThat(withHistory.size(), is(4));
+        assertThat(withHistory.values().valueAt(0), is(5.0));
+    }
+
+    @Test
+    public void nonFiniteAndHexConfigurationNumbersAreIgnored() {
+        FakeStore store = aDayOfHourlyPrices(new DecimalType(1), new DecimalType(2));
+
+        for (String bad : new String[] { "NaN", "Infinity", "0x10" }) {
+            Optional<EnergyPriceSeries> series = source(store,
+                    Map.of(GridPriceSource.CONFIG_ITEM, ITEM, GridPriceSource.CONFIG_PIPELINE, List.of("scale=" + bad)))
+                    .getSeries();
+            assertThat(bad, series.orElseThrow().values().valueAt(0), is(1.0));
+            assertThat(bad,
+                    flat(Map.of(GridPriceSource.CONFIG_FIXED_PRICE, bad, GridPriceSource.CONFIG_CURRENCY, "EUR"))
+                            .getSeries().isPresent(),
+                    is(false));
+        }
+    }
+
+    @Test
+    public void aBlankConfigurationValueDoesNotCountAsSet() {
+        FakeStore store = aDayOfHourlyPrices(new DecimalType(1), new DecimalType(2));
+
+        EnergyPriceSeries series = source(store,
+                Map.of(GridPriceSource.CONFIG_ITEM, ITEM, GridPriceSource.CONFIG_SCALE, "",
+                        GridPriceSource.CONFIG_VAT_PERCENT, " ", GridPriceSource.CONFIG_TARIFF_PERIODS, List.of(),
+                        GridPriceSource.CONFIG_FIXED_FEE, ""))
+                .getSeries().orElseThrow();
+
+        assertThat(series.values().valueAt(0), is(1.0));
+    }
+
+    @Test
+    public void anInvalidPipelineIsReportedAsNoSeriesInsteadOfAnException() {
+        FakeStore store = aDayOfHourlyPrices(new DecimalType(1), new DecimalType(2));
+
+        GridPriceSource provider = source(store,
+                Map.of(GridPriceSource.CONFIG_ITEM, ITEM, GridPriceSource.CONFIG_PIPELINE, List.of("vat=-200")));
+
+        assertThat(provider.getSeries().isPresent(), is(false));
+    }
 }

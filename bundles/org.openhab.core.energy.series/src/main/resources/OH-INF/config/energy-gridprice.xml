@@ -32,8 +32,7 @@
 			<label>Price Item</label>
 			<description>The item that carries the raw future price series, as a binding publishes it. Leave it empty if you pay
 				a flat price and fill in the fixed price instead. With no Price Role set, an item is a market price, which on its
-				own gives no price you pay: set the Price Role to Complete import price, or add the other components (grid
-				tariff,
+				own gives no price you pay: set the Price Role to Complete import price, or add the other components (grid tariff,
 				taxes and fees) to the price composition.</description>
 		</parameter>
 		<parameter name="fixedPrice" type="decimal" groupName="source">
@@ -51,8 +50,7 @@
 			<label>Price Role</label>
 			<description>What the resulting series is, which tells the price calculation where to use it. Left empty, it is the
 				complete import price when you give a fixed price and no item, and a market price when you give an item. A market
-				price alone is not what you pay: choose Complete import price for an item that already is, or define the
-				components
+				price alone is not what you pay: choose Complete import price for an item that already is, or define the components
 				in the price composition.</description>
 			<options>
 				<option value="consumption">Complete import price</option>
@@ -63,19 +61,25 @@
 			</options>
 			<limitToOptions>true</limitToOptions>
 		</parameter>
-		<parameter name="horizonHours" type="integer" unit="h" min="1" groupName="source">
+		<parameter name="horizonHours" type="integer" unit="h" min="1" max="168" groupName="source">
 			<label>Horizon</label>
-			<description>How far ahead to read the series, in hours.</description>
+			<description>How far ahead to read the series, in hours (1 to 168).</description>
 			<default>48</default>
+		</parameter>
+		<parameter name="historyDays" type="integer" unit="d" min="0" max="62" groupName="source">
+			<label>History</label>
+			<description>How many days back to read the series, so that the energy history can price a past period at the prices
+				of the day. Left at 0, only the price in force now and the future prices are read, and the cost of a past period is
+				left out of the history.</description>
+			<default>0</default>
+			<advanced>true</advanced>
 		</parameter>
 		<parameter name="currency" type="text" groupName="market">
 			<label>Currency</label>
 			<description>The three-letter currency code of the raw numbers and of the fixed prices, for example EUR. Needed as
 				soon as a price item, a fixed price or a feed-in price is set; a warning is logged when it is missing. There is no
-				default: an item carries
-				a number and says nothing about its currency, and a guessed one would show up as a wrong
-				price. Cents are not a
-				currency; carry the price in whole units and scale it for display.</description>
+				default: an item carries a number and says nothing about its currency, and a guessed one would show up as a wrong
+				price. Cents are not a currency; carry the price in whole units and scale it for display.</description>
 		</parameter>
 		<parameter name="energyUnit" type="text" groupName="market">
 			<label>Raw Energy Unit</label>
@@ -92,8 +96,7 @@
 			<description>The time zone of the market that produced the prices, for example Europe/Brussels. It decides which day
 				a price belongs to. It is not your own time zone and is never guessed from it or from UTC, so there is no default
 				and an item is not read until you name one. A fixed price does not need it. A central-European day runs from 23:00
-				to 23:00 UTC, and reading it as a UTC
-				day puts it a day early.</description>
+				to 23:00 UTC, and reading it as a UTC day puts it a day early.</description>
 		</parameter>
 		<parameter name="vatPercent" type="decimal" unit="%" min="-100" groupName="adjustments">
 			<label>VAT</label>
@@ -120,29 +123,19 @@
 		<parameter name="pipeline" type="text" multiple="true" groupName="adjustments">
 			<label>Adjustment Order</label>
 			<description>The adjustments to apply, in the order your own bill applies them, one step per entry: vat=24 (percent),
-				fee=0.0279 (an amount per raw energy unit), scale=0.9 (a plain multiplier), denomination=1 (convert to the
-				target
-				unit per kilowatt hour) or denomination=1000 (per megawatt hour), any other value is ignored with a warning and
-				tariff (add the time-of-use
-				tariff periods).
-				When set, this replaces the separate adjustment settings above, and the
-				order matters:
-				value-added tax on a price
-				that already includes a transfer fee gives a different number than a fee
-				added
-				afterwards. Left empty, the
-				adjustments that have a value are applied in the order scale, denomination,
-				tariff,
-				vat, fee.</description>
+				fee=0.0279 (an amount per raw energy unit), scale=0.9 (a plain multiplier), denomination=1 (convert to the target
+				unit per kilowatt hour), denomination=1000 (per megawatt hour) or tariff (add the time-of-use tariff periods). Any
+				other entry is ignored with a warning. When set, this replaces the separate adjustment settings above, and the order
+				matters: value-added tax on a price that already includes a transfer fee gives a different number than a fee added
+				afterwards. Left empty, the adjustments that have a value are applied in the order scale, denomination, tariff, vat,
+				fee.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="tariffPeriods" type="text" multiple="true" groupName="tariff">
 			<label>Tariff Periods</label>
 			<description>Tariff windows that depend on the time, written as id;months;days;from;to;amount, for example
-				winter-day;DEC/JAN/FEB;MON/TUE/WED/THU/FRI/SAT;07:00;22:00;0.06. Separate several months or days with a slash
-				(a
-				comma also works in the user interface, but breaks a services configuration file, which splits a list on
-				commas).
+				winter-day;DEC/JAN/FEB;MON/TUE/WED/THU/FRI/SAT;07:00;22:00;0.06. Separate several months or days with a slash (a
+				comma also works in the user interface, but breaks a services configuration file, which splits a list on commas).
 				Leave months or days empty for any. The times are read in your own time zone, not the market's.</description>
 			<advanced>true</advanced>
 		</parameter>
@@ -150,14 +143,12 @@
 			<context>item</context>
 			<label>Feed-in Price Item</label>
 			<description>The item that carries the future price you are paid, as a binding publishes it. Leave it empty for a
-				flat
-				feed-in price. Currency, unit, persistence service and market time zone are the ones above.</description>
+				flat feed-in price. Currency, unit, persistence service and market time zone are the ones above.</description>
 		</parameter>
 		<parameter name="feedInFixedPrice" type="decimal" groupName="feedin">
 			<label>Fixed Feed-in Price</label>
 			<description>A flat price you are paid per unit of energy delivered to the grid, in the currency above. It is used
-				when
-				no feed-in item is set.</description>
+				when no feed-in item is set.</description>
 		</parameter>
 		<parameter name="feedInVatPercent" type="decimal" unit="%" min="-100" groupName="feedin">
 			<label>Feed-in VAT</label>

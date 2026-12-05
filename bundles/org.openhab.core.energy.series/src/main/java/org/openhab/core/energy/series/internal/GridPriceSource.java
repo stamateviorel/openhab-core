@@ -93,6 +93,7 @@ public class GridPriceSource implements EnergyPriceSource {
     public static final String CONFIG_ENERGY_UNIT = "energyUnit";
     public static final String CONFIG_MARKET_ZONE = "marketZone";
     public static final String CONFIG_HORIZON_HOURS = "horizonHours";
+    public static final String CONFIG_HISTORY_DAYS = "historyDays";
     public static final String CONFIG_VAT_PERCENT = "vatPercent";
     public static final String CONFIG_FIXED_FEE = "fixedFee";
     public static final String CONFIG_SCALE = "scale";
@@ -108,9 +109,9 @@ public class GridPriceSource implements EnergyPriceSource {
     public static final String CONFIG_PIPELINE = "pipeline";
 
     public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_ITEM, CONFIG_PERSISTENCE_SERVICE, CONFIG_ROLE,
-            CONFIG_CURRENCY, CONFIG_ENERGY_UNIT, CONFIG_MARKET_ZONE, CONFIG_HORIZON_HOURS, CONFIG_VAT_PERCENT,
-            CONFIG_FIXED_FEE, CONFIG_SCALE, CONFIG_TARGET_ENERGY_UNIT, CONFIG_TARIFF_PERIODS, CONFIG_TARIFF_DEFAULT,
-            CONFIG_PIPELINE, CONFIG_FIXED_PRICE, CONFIG_FEED_IN_ITEM, CONFIG_FEED_IN_FIXED_PRICE,
+            CONFIG_CURRENCY, CONFIG_ENERGY_UNIT, CONFIG_MARKET_ZONE, CONFIG_HORIZON_HOURS, CONFIG_HISTORY_DAYS,
+            CONFIG_VAT_PERCENT, CONFIG_FIXED_FEE, CONFIG_SCALE, CONFIG_TARGET_ENERGY_UNIT, CONFIG_TARIFF_PERIODS,
+            CONFIG_TARIFF_DEFAULT, CONFIG_PIPELINE, CONFIG_FIXED_PRICE, CONFIG_FEED_IN_ITEM, CONFIG_FEED_IN_FIXED_PRICE,
             CONFIG_FEED_IN_VAT_PERCENT, CONFIG_FEED_IN_FIXED_FEE, CONFIG_FEED_IN_SCALE);
 
     static final Duration FLAT_LOOKBACK = Duration.ofDays(400);
@@ -120,7 +121,14 @@ public class GridPriceSource implements EnergyPriceSource {
             CONFIG_FEED_IN_FIXED_FEE, CONFIG_FIXED_FEE, CONFIG_FEED_IN_SCALE, CONFIG_SCALE);
 
     private static final Set<String> SHARED_KEYS = Set.of(CONFIG_PERSISTENCE_SERVICE, CONFIG_CURRENCY,
-            CONFIG_ENERGY_UNIT, CONFIG_MARKET_ZONE, CONFIG_HORIZON_HOURS);
+            CONFIG_ENERGY_UNIT, CONFIG_MARKET_ZONE, CONFIG_HORIZON_HOURS, CONFIG_HISTORY_DAYS);
+
+    /** The most hours ahead and days back a read may reach, as the configuration description states. */
+    static final int MAX_HORIZON_HOURS = 168;
+    static final int MAX_HISTORY_DAYS = 62;
+
+    private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern
+            .compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?");
 
     private final Logger logger = LoggerFactory.getLogger(GridPriceSource.class);
     private final ItemPriceSeriesReader reader;
@@ -180,25 +188,25 @@ public class GridPriceSource implements EnergyPriceSource {
         if (currency == null) {
             return Optional.empty();
         }
-        Instant now = clock.instant();
-        Optional<EnergyPriceSeries> raw;
-        if (item != null) {
-            if (marketZone == null) {
+        try {
+            Instant now = clock.instant();
+            Optional<EnergyPriceSeries> raw;
+            if (item != null) {
+                if (marketZone == null) {
+                    return Optional.empty();
+                }
+                raw = reader.read(item, active.persistenceService(), active.lookback(), active.horizon(), currency,
+                        active.energyUnit(), marketZone, active.direction(), now);
+            } else if (fixed != null) {
+                raw = Optional.of(flat(fixed, active, currency, now));
+            } else {
                 return Optional.empty();
             }
-            raw = reader.read(item, active.persistenceService(), active.horizon(), currency, active.energyUnit(),
-                    marketZone, active.direction(), now);
-        } else if (fixed != null) {
-            raw = Optional.of(flat(fixed, active, currency, now));
-        } else {
-            return Optional.empty();
-        }
-        if (raw.isEmpty()) {
-            return Optional.empty();
-        }
-        try {
+            if (raw.isEmpty()) {
+                return Optional.empty();
+            }
             return Optional.of(active.provider(timeZoneProvider.getTimeZone()).apply(raw.get()));
-        } catch (PriceCompositionException e) {
+        } catch (PriceCompositionException | IllegalArgumentException e) {
             logger.warn("The grid price pipeline could not be applied to '{}': {}",
                     item == null ? "the fixed price" : item, e.getMessage());
             return Optional.empty();
@@ -280,14 +288,15 @@ public class GridPriceSource implements EnergyPriceSource {
      * @param energyUnit the unit of energy the raw numbers are per
      * @param marketZone the market's zone, which names the delivery day, or {@code null} while unset
      * @param horizon how far ahead to read
+     * @param lookback how far back to read, so that a cost over a past span can be priced, or zero
      * @param adjustments the pipeline, in the order the site named
      * @param tariffPeriods the conditional tariff windows
      * @param tariffDefault what applies where no window does
      */
     record GridPriceConfiguration(@Nullable String item, @Nullable String persistenceService,
             @Nullable Double fixedPrice, PriceRole role, @Nullable Unit<Currency> currency, Unit<Energy> energyUnit,
-            @Nullable ZoneId marketZone, Duration horizon, List<Step> adjustments, List<TariffPeriod> tariffPeriods,
-            double tariffDefault) {
+            @Nullable ZoneId marketZone, Duration horizon, Duration lookback, List<Step> adjustments,
+            List<TariffPeriod> tariffPeriods, double tariffDefault) {
 
         private static final String STEP_VAT = "vat";
         private static final String STEP_FEE = "fee";
@@ -311,7 +320,7 @@ public class GridPriceSource implements EnergyPriceSource {
          */
         static GridPriceConfiguration unconfigured() {
             return new GridPriceConfiguration(null, null, null, PriceRole.SPOT, null, Units.KILOWATT_HOUR, null,
-                    Duration.ofHours(48), List.of(), List.of(), 0);
+                    Duration.ofHours(48), Duration.ZERO, List.of(), List.of(), 0);
         }
 
         /**
@@ -393,11 +402,14 @@ public class GridPriceSource implements EnergyPriceSource {
                     onWarning.accept("Ignoring unknown market zone '" + configuredZone + "'");
                 }
             }
-            Duration horizon = Duration.ofHours(number(properties, CONFIG_HORIZON_HOURS, 48).longValue());
+            Duration horizon = Duration.ofHours(
+                    Math.max(1, Math.min(MAX_HORIZON_HOURS, number(properties, CONFIG_HORIZON_HOURS, 48).longValue())));
+            Duration lookback = Duration.ofDays(
+                    Math.max(0, Math.min(MAX_HISTORY_DAYS, number(properties, CONFIG_HISTORY_DAYS, 0).longValue())));
             List<Step> pipeline = pipeline(properties, onWarning);
             List<TariffPeriod> periods = periods(properties, onWarning);
             return new GridPriceConfiguration(item, service, fixedPrice, role, currency, energyUnit, marketZone,
-                    horizon, pipeline, periods, number(properties, CONFIG_TARIFF_DEFAULT, 0).doubleValue());
+                    horizon, lookback, pipeline, periods, number(properties, CONFIG_TARIFF_DEFAULT, 0).doubleValue());
         }
 
         /**
@@ -424,13 +436,12 @@ public class GridPriceSource implements EnergyPriceSource {
                 }
                 double argument = 0;
                 if (parts.length == 2) {
-                    try {
-                        argument = Double.parseDouble(parts[1].trim());
-                    } catch (NumberFormatException e) {
-                        onWarning.accept(
-                                "Ignoring pipeline step '" + entry + "': '" + parts[1].trim() + "' is not a number");
+                    String text = parts[1].trim();
+                    if (!PLAIN_NUMBER.matcher(text).matches() || !Double.isFinite(Double.parseDouble(text))) {
+                        onWarning.accept("Ignoring pipeline step '" + entry + "': '" + text + "' is not a number");
                         continue;
                     }
+                    argument = Double.parseDouble(text);
                 }
                 if (STEP_DENOMINATION.equals(name) && argument != 1 && argument != 1000) {
                     onWarning.accept(
@@ -445,21 +456,21 @@ public class GridPriceSource implements EnergyPriceSource {
         private static List<String> derived(Map<String, Object> properties,
                 java.util.function.Consumer<String> onWarning) {
             List<String> derived = new ArrayList<>();
-            if (properties.containsKey(CONFIG_SCALE)) {
+            if (text(properties, CONFIG_SCALE) != null) {
                 derived.add(STEP_SCALE + "=" + number(properties, CONFIG_SCALE, 1));
             }
-            if (properties.containsKey(CONFIG_TARGET_ENERGY_UNIT)) {
+            if (text(properties, CONFIG_TARGET_ENERGY_UNIT) != null) {
                 derived.add(STEP_DENOMINATION + "="
                         + ("MWh".equalsIgnoreCase(String.valueOf(text(properties, CONFIG_TARGET_ENERGY_UNIT))) ? 1000
                                 : 1));
             }
-            if (properties.containsKey(CONFIG_TARIFF_PERIODS)) {
+            if (!list(properties.get(CONFIG_TARIFF_PERIODS)).isEmpty()) {
                 derived.add(STEP_TARIFF);
             }
-            if (properties.containsKey(CONFIG_VAT_PERCENT)) {
+            if (text(properties, CONFIG_VAT_PERCENT) != null) {
                 derived.add(STEP_VAT + "=" + number(properties, CONFIG_VAT_PERCENT, 0));
             }
-            if (properties.containsKey(CONFIG_FIXED_FEE)) {
+            if (text(properties, CONFIG_FIXED_FEE) != null) {
                 derived.add(STEP_FEE + "=" + number(properties, CONFIG_FIXED_FEE, 0));
             }
             if (derived.size() > 1) {
@@ -572,13 +583,9 @@ public class GridPriceSource implements EnergyPriceSource {
             if (configured == null) {
                 return null;
             }
-            try {
-                double price = Double.parseDouble(configured.replace(',', '.'));
-                if (Double.isFinite(price)) {
-                    return price;
-                }
-            } catch (NumberFormatException e) {
-                // reported below
+            String plain = configured.replace(',', '.');
+            if (PLAIN_NUMBER.matcher(plain).matches() && Double.isFinite(Double.parseDouble(plain))) {
+                return Double.parseDouble(plain);
             }
             onWarning.accept("Ignoring fixed price '" + configured + "': it is not a number");
             return null;
@@ -595,14 +602,11 @@ public class GridPriceSource implements EnergyPriceSource {
         private static Number number(Map<String, Object> properties, String key, Number fallback) {
             Object value = properties.get(key);
             if (value instanceof Number configured) {
-                return configured;
+                return Double.isFinite(configured.doubleValue()) ? configured : fallback;
             }
-            if (value != null) {
-                try {
-                    return Double.valueOf(value.toString().trim());
-                } catch (NumberFormatException e) {
-                    return fallback;
-                }
+            if (value != null && PLAIN_NUMBER.matcher(value.toString().trim()).matches()) {
+                double parsed = Double.parseDouble(value.toString().trim());
+                return Double.isFinite(parsed) ? parsed : fallback;
             }
             return fallback;
         }

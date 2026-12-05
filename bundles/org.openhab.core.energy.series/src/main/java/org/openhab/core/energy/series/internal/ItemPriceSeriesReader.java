@@ -45,8 +45,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reads the future price series an Item carries out of persistence. A slot ends where the next entry starts; the last
- * slot takes the width of the entry before it, so a series of fewer than two entries is refused.
+ * Reads the price series an Item carries out of persistence: the entry in force now, the future entries and, if asked,
+ * a stretch of the past. A slot ends where the next entry starts; the last slot takes the width of the entry before it,
+ * so a series of fewer than two entries is refused.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -61,7 +62,7 @@ public class ItemPriceSeriesReader {
     }
 
     /**
-     * Reads the future prices an Item currently carries.
+     * Reads the prices an Item currently carries.
      *
      * @param itemName the Item the source publishes its prices to
      * @param serviceId the persistence service to read from, or {@code null} for the site's default
@@ -71,22 +72,56 @@ public class ItemPriceSeriesReader {
      * @param marketZone the market's time zone, which names the delivery day
      * @param direction whether these prices value an imported or an exported kilowatt-hour
      * @param now the moment to read forward from
-     * @return the series, or empty when the service cannot be queried or has fewer than two future entries
+     * @return the series, or empty when the service cannot be queried or has fewer than two entries
      */
     public Optional<EnergyPriceSeries> read(String itemName, @Nullable String serviceId, Duration horizon,
             Unit<Currency> currency, Unit<Energy> energyUnit, ZoneId marketZone, PriceDirection direction,
             Instant now) {
+        return read(itemName, serviceId, Duration.ZERO, horizon, currency, energyUnit, marketZone, direction, now);
+    }
+
+    /**
+     * Reads the prices an Item carries, from some way back to some way ahead of now.
+     *
+     * @param lookback how far back to read, so that a cost over a past span can be priced; zero reads from now on
+     * @see #read(String, String, Duration, Unit, Unit, ZoneId, PriceDirection, Instant)
+     */
+    public Optional<EnergyPriceSeries> read(String itemName, @Nullable String serviceId, Duration lookback,
+            Duration horizon, Unit<Currency> currency, Unit<Energy> energyUnit, ZoneId marketZone,
+            PriceDirection direction, Instant now) {
         Optional<QueryablePersistenceService> service = queryable(serviceId);
         if (service.isEmpty()) {
             return Optional.empty();
         }
-        FilterCriteria criteria = new FilterCriteria().setItemName(itemName)
-                .setBeginDate(ZonedDateTime.ofInstant(now, marketZone))
+        Instant from = now.minus(lookback);
+        List<HistoricItem> entries = new ArrayList<>();
+        FilterCriteria inForce = new FilterCriteria().setItemName(itemName)
+                .setEndDate(ZonedDateTime.ofInstant(from, marketZone)).setOrdering(FilterCriteria.Ordering.DESCENDING)
+                .setPageSize(1);
+        HistoricItem latest = null;
+        for (HistoricItem item : service.get().query(inForce)) {
+            if (!item.getInstant().isAfter(from)
+                    && (latest == null || item.getInstant().isAfter(latest.getInstant()))) {
+                latest = item;
+            }
+        }
+        if (latest != null) {
+            entries.add(latest);
+        }
+        FilterCriteria range = new FilterCriteria().setItemName(itemName)
+                .setBeginDate(ZonedDateTime.ofInstant(from, marketZone))
                 .setEndDate(ZonedDateTime.ofInstant(now.plus(horizon), marketZone))
                 .setOrdering(FilterCriteria.Ordering.ASCENDING);
-
-        List<HistoricItem> entries = new ArrayList<>();
-        service.get().query(criteria).forEach(entries::add);
+        service.get().query(range).forEach(item -> {
+            if (entries.isEmpty() || item.getInstant().isAfter(entries.getLast().getInstant())) {
+                entries.add(item);
+            }
+        });
+        // an entry exactly at the start of the window supersedes the one in force before it
+        if (entries.size() > 1 && !entries.get(1).getInstant().isAfter(from)) {
+            entries.removeFirst();
+        }
+        dropStaleLead(itemName, entries);
         if (entries.size() < 2) {
             logger.debug("Item '{}' carries {} future price entries, which is not enough to derive a slot width",
                     itemName, entries.size());
@@ -111,6 +146,23 @@ public class ItemPriceSeriesReader {
         }
         return Optional.of(new EnergyPriceSeries(new SlotSeries(slots, direction.sense()), currency, energyUnit,
                 marketZone, direction));
+    }
+
+    /**
+     * Drops the entry in force before the read window when it is so old that its price cannot be taken to still hold:
+     * its slot would be much wider than the one after it.
+     */
+    private void dropStaleLead(String itemName, List<HistoricItem> entries) {
+        if (entries.size() < 3) {
+            return;
+        }
+        Duration lead = Duration.between(entries.get(0).getInstant(), entries.get(1).getInstant());
+        Duration next = Duration.between(entries.get(1).getInstant(), entries.get(2).getInstant());
+        if (lead.compareTo(next.multipliedBy(2)) > 0) {
+            logger.debug("Item '{}': the price entry at {} is too old to be taken as still in force", itemName,
+                    entries.get(0).getInstant());
+            entries.removeFirst();
+        }
     }
 
     private Optional<QueryablePersistenceService> queryable(@Nullable String serviceId) {

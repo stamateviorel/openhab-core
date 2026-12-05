@@ -786,4 +786,13 @@ public class EnergyMetadataParserTest {
         assertThrows(EnergyMetadataParseException.class,
                 () -> provider("Grid", Map.of("role", "grid", "invert", "ture")));
     }
+
+    @Test
+    public void aLevelOnANonSimpleConsumerIsWarnedAboutOnce() throws EnergyMetadataParseException {
+        ParsedDeclaration parsed = EnergyMetadataParser.parse("Wallbox", "consumer",
+                Map.of("profile", "controllable", "min", "6 A", "max", "16 A", "level", "normal"));
+
+        assertThat(parsed.warnings(), hasSize(1));
+        assertThat(parsed.warnings().getFirst(), containsString("only applies to simple consumers"));
+    }
 }

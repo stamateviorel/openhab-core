@@ -14,9 +14,12 @@ package org.openhab.core.energy.series.internal;
 
 import java.time.Clock;
 import java.util.Map;
+import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceSource;
+import org.openhab.core.energy.price.PriceRole;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.persistence.PersistenceServiceRegistry;
 import org.osgi.framework.Constants;
@@ -36,7 +39,9 @@ import org.osgi.service.component.annotations.Reference;
 @NonNullByDefault
 @Component(immediate = true, service = EnergyPriceSource.class, configurationPid = GridPriceSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_RANKING
         + ":Integer=" + GridPriceSource.CORE_DEFAULT_RANKING)
-public class GridFeedInPriceSource extends GridPriceSource {
+public class GridFeedInPriceSource implements EnergyPriceSource {
+
+    private final GridPriceSource delegate;
 
     @Activate
     public GridFeedInPriceSource(@Reference PersistenceServiceRegistry persistenceServices,
@@ -46,12 +51,36 @@ public class GridFeedInPriceSource extends GridPriceSource {
 
     public GridFeedInPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
             Map<String, Object> properties) {
-        super(reader, timeZoneProvider, clock, properties, true);
+        delegate = new GridPriceSource(reader, timeZoneProvider, clock, properties, true);
+    }
+
+    @Modified
+    public void modified(Map<String, Object> properties) {
+        delegate.modified(properties);
     }
 
     @Override
-    @Modified
-    public void modified(Map<String, Object> properties) {
-        super.modified(properties);
+    public String getSourceId() {
+        return delegate.getSourceId();
+    }
+
+    @Override
+    public PriceRole getRole() {
+        return delegate.getRole();
+    }
+
+    @Override
+    public int getServiceRanking() {
+        return delegate.getServiceRanking();
+    }
+
+    @Override
+    public Optional<EnergyPriceSeries> getSeries() {
+        return delegate.getSeries();
+    }
+
+    /** Returns the pipeline as a user would read it back. */
+    public String describe() {
+        return delegate.describe();
     }
 }
