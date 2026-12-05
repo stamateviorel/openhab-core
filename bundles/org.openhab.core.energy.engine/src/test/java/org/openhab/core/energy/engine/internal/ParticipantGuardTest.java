@@ -77,7 +77,7 @@ public class ParticipantGuardTest {
         reader.putWatts("Grid_Power", 6000);
         reader.put("manual_Switch", OnOffType.OFF);
         EnergyEngine engine = engine(Map.of(), grid, manual);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -121,7 +121,7 @@ public class ParticipantGuardTest {
         EnergyConsumer manual = handsOff("manual", 1, 500);
         reader.put("manual_Switch", OnOffType.OFF);
         EnergyEngine engine = engine(Map.of("shadow", false), grid, manual);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
         engine.registerAlgorithm("eager", 1, context -> List.of(Decision.of("manual", ControlAction.on(), "eager", 1)));
         engine.addAlgorithm(new EnergyAlgorithm() {
             @Override
@@ -310,7 +310,7 @@ public class ParticipantGuardTest {
         reader.put("pump_Switch", OnOffType.ON);
         EnergyEngine engine = engine(Map.of(), grid, pump);
         engine.setCurrentLevelFunction(new FixedLevel(EnergyLevel.NORMAL));
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 

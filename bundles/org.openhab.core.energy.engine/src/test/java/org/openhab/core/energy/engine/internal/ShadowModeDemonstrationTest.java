@@ -137,7 +137,7 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(configuration));
         engine.setParticipantSnapshotSource(new RegistryParticipantSnapshotSource(registry));
         engine.addActuationSink(sink);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
         // a wallbox algorithm, so the demonstration also exercises a continuous action and the limit floor
         engine.registerAlgorithm("demo-wallbox", 1,
                 context -> context.surplusWatts().isPresent() && context.surplusWatts().getAsDouble() > 1400

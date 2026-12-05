@@ -120,7 +120,7 @@ public class LevelPlaneWiringTest {
         EnergyConsumer pump = gated("pump", 1, 1000, LevelGate.atLeast(EnergyLevel.ENCOURAGED));
         reader.putWatts("Grid_Power", 6000);
         EnergyEngine engine = engine(levels, Map.of(), grid, pump);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -141,7 +141,7 @@ public class LevelPlaneWiringTest {
         EnergyConsumer pump = gated("pump", 1, 1000, LevelGate.atLeast(EnergyLevel.ENCOURAGED));
         reader.putWatts("Grid_Power", 6000);
         EnergyEngine engine = engine(levels, Map.of(), grid, pump);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -161,7 +161,7 @@ public class LevelPlaneWiringTest {
 
         EnergyConsumer pump = gated("pump", 1, 1000, LevelGate.atLeast(EnergyLevel.ENCOURAGED));
         EnergyEngine engine = engine(levels, Map.of(), grid, pump);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         // no surplus: the plan stands and the pump stays gated
         reader.putWatts("Grid_Power", 0);

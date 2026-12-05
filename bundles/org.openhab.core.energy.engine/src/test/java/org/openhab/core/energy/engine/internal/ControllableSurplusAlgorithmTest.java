@@ -51,7 +51,7 @@ public class ControllableSurplusAlgorithmTest {
 
     private static final Set<Integer> THREE_PHASES = Set.of(1, 2, 3);
 
-    private final SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+    private final SurplusAllocation shared = new SurplusAllocation(instantSwitching());
     private final ControllableSurplusAlgorithm algorithm = new ControllableSurplusAlgorithm(shared);
     private final DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
 
@@ -91,8 +91,16 @@ public class ControllableSurplusAlgorithmTest {
     }
 
     @Test
-    public void aWallboxDeclaringNoPhasesIsWeighedOnOnePhaseAndClampedToItsMaximum() {
+    public void aWallboxDeclaringNoPhasesIsWeighedOnThreePhases() {
         List<Decision> decisions = evaluate(5000, idle(holdingWallbox("ev", 10, 6, 16)));
+
+        // undeclared phases are taken as three, the worst case for the limits: 5000 W over 3 x 230 V is 7.2 A
+        assertThat(amperes(decisions.get(0)), is(7.0));
+    }
+
+    @Test
+    public void aSinglePhaseWallboxIsClampedToItsMaximum() {
+        List<Decision> decisions = evaluate(5000, idle(holdingWallbox("ev", 10, 6, 16)).withPhases(Set.of(1)));
 
         // 5000 W over 230 V is 21.7 A, above the 16 A maximum
         assertThat(amperes(decisions.get(0)), is(16.0));
@@ -174,7 +182,7 @@ public class ControllableSurplusAlgorithmTest {
                 new SurplusAllocation(Map.<String, Object> of("nominalVoltage", 120)));
 
         EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(1000)
-                .participant(idle(holdingWallbox("ev", 10, 6, 16))).build();
+                .participant(idle(holdingWallbox("ev", 10, 6, 16)).withPhases(Set.of(1))).build();
 
         assertThat(amperes(us.evaluate(context).get(0)), is(8.0));
     }
@@ -294,10 +302,10 @@ public class ControllableSurplusAlgorithmTest {
         EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(6000).participant(idle(ev))
                 .participant(ParticipantState.of(boiler).withReportedState("OFF")).build();
 
-        assertThat(new DefaultSurplusAlgorithm().evaluate(context).get(0).action(), is(ControlAction.on()));
+        assertThat(instantSurplus().evaluate(context).get(0).action(), is(ControlAction.on()));
 
         SurplusAllocation shadowing = new SurplusAllocation(
-                Map.<String, Object> of("shadowedAlgorithms", ControllableSurplusAlgorithm.ID));
+                Map.<String, Object> of("shadowedAlgorithms", ControllableSurplusAlgorithm.ID, "switchOnDelay", 0));
         new ControllableSurplusAlgorithm(shadowing);
         assertThat(new DefaultSurplusAlgorithm(shadowing).evaluate(context).get(0).action(), is(ControlAction.on()));
 

@@ -133,6 +133,25 @@ public final class EngineTestFixtures {
     }
 
     /**
+     * Returns the default steering settings with the on/off switching delays turned off, so a
+     * test that is about something else sees a Simple load switch in the cycle that decides it.
+     *
+     * @return the settings
+     */
+    public static SteeringSettings instantSwitching() {
+        return SteeringSettings.fromProperties(Map.of("switchOnDelay", 0, "switchOffDelay", 0));
+    }
+
+    /**
+     * Creates the on/off surplus algorithm on an allocation of its own with {@link #instantSwitching()}.
+     *
+     * @return the algorithm
+     */
+    public static DefaultSurplusAlgorithm instantSurplus() {
+        return new DefaultSurplusAlgorithm(new SurplusAllocation(instantSwitching()));
+    }
+
+    /**
      * Starts a snapshot at {@link #T0} with the given level.
      *
      * @param level the site level

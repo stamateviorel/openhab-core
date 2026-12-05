@@ -71,6 +71,9 @@ final class SurplusWalk {
 
     private static final double EPSILON = 1e-6;
 
+    /** How long a switched load's meter may lag the switch before its reading is trusted. */
+    static final Duration SWITCH_SETTLE = Duration.ofMinutes(2);
+
     private final SteeringSettings settings;
     private final SetpointMemory memory;
     private final PowerEstimator estimator;
@@ -108,9 +111,9 @@ final class SurplusWalk {
                         : OptionalDouble.of(pool(context, claim, reclaimable) - granted);
                 double booked = program(context, claim, batch, programs, offered, decisions);
                 granted += bookPrograms ? booked : 0;
-            } else if (claim.profile() instanceof ModeControllableProfile) {
-                // no decision of its own, the mode algorithm makes it; what the next mode draws is
-                // simply not offered again to a consumer further down
+            } else if (claim.pending() || claim.profile() instanceof ModeControllableProfile) {
+                // no decision of its own: a pending command is awaited, a mode is the mode
+                // algorithm's; what either is about to draw is not offered to a consumer further down
                 granted += claim.draw();
             } else if (surplus.isPresent()) {
                 double available = pool(context, claim, reclaimable) - granted + claim.fixed();
@@ -128,8 +131,10 @@ final class SurplusWalk {
         for (ParticipantState state : context.consumers()) {
             // a consumer awaiting an acknowledgement keeps its clock; one that is not ready or not
             // steered loses it
-            if (steerSetpoints && state.consumer().filter(c -> c.profile() instanceof ControllableProfile).isPresent()
-                    && !EngineProhibitions.isHandsOff(state) && (state.commandPending() || state.ready())) {
+            boolean timed = steerSetpoints
+                    && state.consumer().filter(c -> c.profile() instanceof ControllableProfile).isPresent()
+                    || steerSimple && state.consumer().filter(c -> c.profile() instanceof SimpleProfile).isPresent();
+            if (timed && !EngineProhibitions.isHandsOff(state) && (state.commandPending() || state.ready())) {
                 remembered.add(state.id());
             }
         }
@@ -166,23 +171,33 @@ final class SurplusWalk {
         }
         EnergyConsumer consumer = maybeConsumer.get();
         if (consumer.profile() instanceof SimpleProfile profile) {
+            if (state.commandPending()) {
+                return Optional.of(pending(state, consumer, profile));
+            }
             if (!state.isReportedOn()) {
-                return Optional.of(new Claim(state, consumer, profile, false, 0, 0, 1, 1));
+                return Optional.of(new Claim(state, consumer, profile, false, 0, 0, 0, 1, 1, false));
             }
             QuantityType<Power> threshold = profile.onThreshold();
-            double draw = state.hasMeasurement() ? state.measuredWatts()
+            double reflected = state.hasMeasurement() ? state.measuredWatts()
                     : threshold == null ? 0 : EngineUnits.watts(threshold).orElse(0);
+            // a meter lags a switch-on, so a load that has only just switched is booked at its rating
+            double draw = settling(context, state) ? Math.max(reflected, estimator.ratedLoadWatts(state).orElse(0))
+                    : reflected;
             boolean held = EngineProhibitions.protectionHolding(state, context).isPresent();
-            return Optional.of(new Claim(state, consumer, profile, true, draw, held ? draw : 0, 1, 1));
+            return Optional
+                    .of(new Claim(state, consumer, profile, true, reflected, draw, held ? draw : 0, 1, 1, false));
         }
         if (consumer.profile() instanceof BatchProfile profile) {
-            return Optional.of(new Claim(state, consumer, profile, state.isReportedOn(), 0, 0, 1, 1));
+            return Optional.of(new Claim(state, consumer, profile, state.isReportedOn(), 0, 0, 0, 1, 1, false));
         }
         if (consumer.profile() instanceof ModeControllableProfile profile) {
             return modeClaim(context, state, consumer, profile);
         }
         if (consumer.profile() instanceof ControllableProfile profile) {
-            if (state.commandPending() || !state.ready()) {
+            if (state.commandPending()) {
+                return Optional.of(pending(state, consumer, profile));
+            }
+            if (!state.ready()) {
                 return Optional.empty();
             }
             boolean currentBased = profile.isCurrentBased();
@@ -193,10 +208,28 @@ final class SurplusWalk {
                     : state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : setpoint.orElse(0) * wattsPerUnit;
             double minimum = EngineUnits.convert(profile.min(), currentBased ? Units.AMPERE : Units.WATT).orElse(0)
                     * wattsPerUnit;
-            return Optional.of(new Claim(state, consumer, profile, running, draw, Math.min(draw, minimum), wattsPerUnit,
-                    currentBased ? settings.currentStep() : settings.powerStep()));
+            return Optional.of(new Claim(state, consumer, profile, running, draw, draw, Math.min(draw, minimum),
+                    wattsPerUnit, currentBased ? settings.currentStep() : settings.powerStep(), false));
         }
         return Optional.empty();
+    }
+
+    /**
+     * Claims what a consumer with an unacknowledged command is about to draw on top of what it
+     * draws now, so that the same surplus is not offered to a consumer further down.
+     */
+    private Claim pending(ParticipantState state, EnergyConsumer consumer, PowerProfile profile) {
+        ControlAction command = state.pendingCommand();
+        double now = estimator.currentDrawWatts(state);
+        double commanded = command == null ? now : estimator.loadWatts(state, command).orElse(now);
+        double rise = Math.max(0, commanded - now);
+        return new Claim(state, consumer, profile, estimator.isRunning(state), rise, rise, rise, 1, 1, true);
+    }
+
+    /** Tells whether a switched load changed so recently that its meter may not show it yet. */
+    private boolean settling(EnergyContext context, ParticipantState state) {
+        Optional<Duration> inState = state.timeInState(context.timestamp());
+        return inState.isPresent() && inState.get().compareTo(SWITCH_SETTLE) < 0;
     }
 
     /**
@@ -205,7 +238,11 @@ final class SurplusWalk {
      */
     private Optional<Claim> modeClaim(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
             ModeControllableProfile profile) {
-        if (state.commandPending() || !state.ready()) {
+        if (state.commandPending()) {
+            Claim pending = pending(state, consumer, profile);
+            return pending.draw() > EPSILON ? Optional.of(pending) : Optional.empty();
+        }
+        if (!state.ready()) {
             return Optional.empty();
         }
         OptionalDouble target = estimator.loadWatts(state,
@@ -223,7 +260,7 @@ final class SurplusWalk {
             }
         }
         double rise = Math.max(0, target.getAsDouble() - current);
-        return rise > EPSILON ? Optional.of(new Claim(state, consumer, profile, true, rise, rise, 1, 1))
+        return rise > EPSILON ? Optional.of(new Claim(state, consumer, profile, true, rise, rise, rise, 1, 1, false))
                 : Optional.empty();
     }
 
@@ -244,11 +281,13 @@ final class SurplusWalk {
         if (onThreshold == null || threshold.isEmpty()) {
             return claim.draw();
         }
+        Instant now = context.timestamp();
         if (available >= threshold.getAsDouble()) {
+            Duration covered = memory.coveredFor(consumer.id(), now);
             if (claim.running()) {
                 return claim.draw();
             }
-            if (!claim.state().ready()) {
+            if (!claim.state().ready() || covered.compareTo(settings.switchOnDelay()) < 0) {
                 return 0;
             }
             decisions.add(new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
@@ -257,10 +296,14 @@ final class SurplusWalk {
             QuantityType<Power> rated = profile.ratedPower();
             return rated == null ? threshold.getAsDouble() : EngineUnits.watts(rated).orElse(threshold.getAsDouble());
         }
+        Duration shortFor = memory.shortFor(consumer.id(), now);
         if (claim.running()) {
-            decisions.add(
-                    new Decision(consumer.id(), ControlAction.off(), DefaultSurplusAlgorithm.ID, consumer.priority(),
-                            DecisionKind.OPTIMIZATION, "surplus no longer covers its threshold of " + onThreshold));
+            if (shortFor.compareTo(settings.switchOffDelay()) < 0) {
+                return claim.draw();
+            }
+            decisions.add(new Decision(consumer.id(), ControlAction.off(), DefaultSurplusAlgorithm.ID,
+                    consumer.priority(), DecisionKind.OPTIMIZATION, "surplus has not covered its threshold of "
+                            + onThreshold + " for " + Durations.describe(shortFor)));
         }
         return claim.fixed();
     }
@@ -335,10 +378,13 @@ final class SurplusWalk {
      * @author Stamate Viorel - Initial contribution
      */
     private record Claim(ParticipantState state, EnergyConsumer consumer, PowerProfile profile, boolean running,
-            double draw, double fixed, double wattsPerUnit, double step) {
+            double reflected, double draw, double fixed, double wattsPerUnit, double step, boolean pending) {
 
+        /**
+         * Returns what switching it off would add to the export: the draw the grid reading shows less what it keeps.
+         */
         double reclaimable() {
-            return draw - fixed;
+            return pending ? 0 : reflected - fixed;
         }
     }
 }

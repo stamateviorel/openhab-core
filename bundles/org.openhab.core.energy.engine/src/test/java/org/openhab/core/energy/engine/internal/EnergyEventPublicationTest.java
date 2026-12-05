@@ -91,7 +91,7 @@ public class EnergyEventPublicationTest {
         EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(configuration));
         engine.setParticipantSnapshotSource(new FixedParticipants(grid, boiler, wallbox));
         engine.addActuationSink(sink);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
         engine.registerAlgorithm("test-wallbox", 1, context -> List.of(
                 Decision.of("wallbox", ControlAction.amperes(wallboxAmperes), "test-wallbox", 1, "the test says so")));
         engine.setEventPublisher(published);
@@ -301,7 +301,7 @@ public class EnergyEventPublicationTest {
         EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(Map.of()));
         engine.setParticipantSnapshotSource(new FixedParticipants(grid, boiler, wallbox));
         engine.addActuationSink(sink);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
         nextHour(4800);
 
         CycleOutcome outcome = engine.runCycleNow();

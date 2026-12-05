@@ -466,7 +466,7 @@ public class EngineControlsTest extends JavaTest {
         reader.put("boiler_Switch", OnOffType.OFF);
         EnergyEngine engine = engine(withRecordingSink(Map.of()), grid, boiler);
 
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
         assertThat(engine.algorithms().stream().map(algorithm -> algorithm.getId()).toList(),
                 hasItem(DefaultSurplusAlgorithm.ID));
 
@@ -482,7 +482,7 @@ public class EngineControlsTest extends JavaTest {
         reader.putWatts("Grid_Power", 6000);
         reader.put("boiler_Switch", OnOffType.OFF);
         EnergyEngine engine = engine(withRecordingSink(Map.of()), grid, boiler);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         // a contribution registered under the core algorithm's own id replaces it entirely
         engine.registerAlgorithm(DefaultSurplusAlgorithm.ID, 1,

@@ -88,10 +88,9 @@
 		<parameter name="staleAfter" type="integer" unit="s" min="0" groupName="safety">
 			<label>Maximum Measurement Age (seconds)</label>
 			<description>Age, in seconds (not hours, unlike the forecast setting of the same name), at which a measurement counts
-				as outdated. 0 turns the age check off, so only a
-				measurement that cannot be read at all puts the site in its safe
-				state.</description>
-			<default>0</default>
+				as outdated. Leave empty to check only the grid readings, at 300 seconds. 0 turns the age check off, so only a
+				measurement that cannot be read at all puts the site in its safe state. An outdated grid, solar or battery reading
+				puts the site in its safe state; an outdated device meter only stops that device's own reading from being used.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="actuationSink" type="text" groupName="commands">
@@ -160,6 +159,32 @@
 			<description>Seconds the surplus offered to a stopped device such as a charger covers its minimum before it is
 				started again.</description>
 			<default>120</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="switchOnDelay" type="integer" unit="s" min="0" groupName="steering">
+			<label>Switch-On Delay</label>
+			<description>Seconds the surplus has to cover an on/off device such as a boiler before it is switched on, so that a
+				passing gap in the clouds does not switch it.</description>
+			<default>120</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="switchOffDelay" type="integer" unit="s" min="0" groupName="steering">
+			<label>Switch-Off Delay</label>
+			<description>Seconds the surplus has to stay too small for a running on/off device before it is switched off, so that
+				a passing cloud does not switch it off.</description>
+			<default>300</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryDischarge" type="text" groupName="steering">
+			<label>Home Battery Discharge</label>
+			<description>Whether power the home battery delivers counts as surplus for the devices the energy manager switches on
+				with surplus.</description>
+			<default>ignore</default>
+			<options>
+				<option value="ignore">Counts as surplus for every device</option>
+				<option value="subtract">Never counts: surplus is only what the panels deliver</option>
+				<option value="priority">Counts only for devices with a better priority than the battery</option>
+			</options>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="modeDwell" type="integer" unit="min" min="0" groupName="steering">
