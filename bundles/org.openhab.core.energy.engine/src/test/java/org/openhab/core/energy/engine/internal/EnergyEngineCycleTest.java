@@ -84,7 +84,7 @@ public class EnergyEngineCycleTest {
         EnergyConsumer heating = simple("heating", 1, 3000);
         reader.putWatts("Grid_Power", 4000);
         EnergyEngine engine = engine(Map.of(), grid, heating);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -129,7 +129,7 @@ public class EnergyEngineCycleTest {
         EnergyConsumer boiler = simple("boiler", 2, 3000);
         reader.putWatts("Grid_Power", 4000);
         EnergyEngine engine = engine(Map.of(), grid, heating, boiler);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -143,7 +143,7 @@ public class EnergyEngineCycleTest {
         EnergyConsumer boiler = simple("boiler", 2, 3000);
         reader.putWatts("Grid_Power", 12000);
         EnergyEngine engine = engine(Map.of("budget", 10000), grid, heating, boiler);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -205,7 +205,8 @@ public class EnergyEngineCycleTest {
     public void aScriptAlgorithmMeetsTheSameGuardrailsAsTheBuiltInOne() {
         // the phases are declared on the device, not assigned centrally: a phase is a property of the wallbox
         EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32).withPhases(Set.of(1, 2, 3));
-        EnergyEngine engine = engine(Map.of("budget", 6000), wallbox);
+        reader.putWatts("Grid_Power", 0);
+        EnergyEngine engine = engine(Map.of("budget", 6000), grid, wallbox);
         engine.registerAlgorithm("night-script", 1,
                 context -> List.of(Decision.of("wallbox", ControlAction.amperes(32), "night-script", 1, "cheap hour")));
 
@@ -237,7 +238,7 @@ public class EnergyEngineCycleTest {
     public void anEvaluationRequestIsHonouredOnAFixedCadenceAndQueuedInsideTheDebounce() {
         EnergyEngine fixedCadence = engine(Map.of("triggerDebounce", 5));
         assertThat(fixedCadence.triggerEvaluation(), is(true));
-        verify(scheduler).execute(any(Runnable.class));
+        verify(scheduler).submit(any(Runnable.class));
 
         // a request inside the debounce window is queued once, not refused
         assertThat(fixedCadence.triggerEvaluation(), is(true));
@@ -251,7 +252,7 @@ public class EnergyEngineCycleTest {
 
         clock.advance(Duration.ofSeconds(6));
         assertThat(fixedCadence.triggerEvaluation(), is(true));
-        verify(scheduler, times(2)).execute(any(Runnable.class));
+        verify(scheduler, times(2)).submit(any(Runnable.class));
     }
 
     @Test
@@ -295,7 +296,7 @@ public class EnergyEngineCycleTest {
         reader.putWatts("Grid_Power", -900);
         reader.put("heating_Switch", OnOffType.OFF);
         EnergyEngine engine = engine(Map.of(), grid, heating);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -311,7 +312,7 @@ public class EnergyEngineCycleTest {
         reader.putWatts("Grid_Power", -5000);
         reader.put("heating_Switch", OnOffType.ON);
         EnergyEngine engine = engine(Map.of(), grid, heating);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -326,7 +327,7 @@ public class EnergyEngineCycleTest {
         reader.putWatts("Grid_Power", 0);
         reader.put("heating_Switch", OnOffType.ON);
         EnergyEngine engine = engine(Map.of(), grid, heating);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -350,7 +351,7 @@ public class EnergyEngineCycleTest {
         reader.putWatts("Battery_Power", 3000);
         reader.put("heating_Switch", OnOffType.OFF);
         EnergyEngine engine = engine(Map.of(), grid, battery, heating);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -475,7 +476,7 @@ public class EnergyEngineCycleTest {
         reader.putWatts("Battery_Power", 3000);
         reader.put("trickle_Switch", OnOffType.OFF);
         EnergyEngine engine = engine(Map.of(), grid, battery, trickle);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 
@@ -544,7 +545,7 @@ public class EnergyEngineCycleTest {
                 ModeControllableProfile.of("off", "eco", "comfort"), 1);
         reader.putWatts("Grid_Power", 9000);
         EnergyEngine engine = engine(Map.of(), grid, heatPump);
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
         engine.addAlgorithm(new DeviceProtectionAlgorithm());
 
         CycleOutcome outcome = engine.runCycleNow();
@@ -587,7 +588,7 @@ public class EnergyEngineCycleTest {
     @Test
     public void anEngineWithoutAParticipantSourceEvaluatesAnEmptySite() {
         EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, Map.of());
-        engine.addAlgorithm(new DefaultSurplusAlgorithm());
+        engine.addAlgorithm(instantSurplus());
 
         CycleOutcome outcome = engine.runCycleNow();
 

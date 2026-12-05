@@ -45,8 +45,10 @@ import org.slf4j.LoggerFactory;
  * <p>
  * A Simple load inside its declared minimum runtime is held rather than shed. A program that is
  * already running is never interrupted, and a consumer marked hands-off is never touched, though its
- * draw still counts against the limits. A participant that already has a decision this cycle is left
- * alone. Decisions made here carry {@link DecisionKind#ELECTRICAL_LIMIT}, the strongest rung.
+ * draw still counts against the limits. A decision this cycle that keeps a participant above its
+ * floor is replaced by the floor, unless it is an electrical limit or a device protection, the two
+ * rungs the electrical floor lets through a stale reading. Decisions made here carry
+ * {@link DecisionKind#ELECTRICAL_LIMIT}, the strongest rung.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -62,7 +64,21 @@ public class SafeStatePass {
      */
     public static final int PRIORITY = 0;
 
+    private static final double EPSILON = 1e-6;
+
     private final Logger logger = LoggerFactory.getLogger(SafeStatePass.class);
+
+    private final PowerEstimator estimator;
+
+    /** Creates the pass at the default nominal voltage. */
+    public SafeStatePass() {
+        this(new PowerEstimator(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
+    }
+
+    /** Creates the pass. */
+    public SafeStatePass(PowerEstimator estimator) {
+        this.estimator = estimator;
+    }
 
     /** Floors every steered participant the cycle has not already decided about. */
     public List<ElectricalLimitFloor.Admission> apply(EnergyContext context,
@@ -71,10 +87,23 @@ public class SafeStatePass {
             return floored;
         }
         Set<String> decided = new HashSet<>();
+        List<ElectricalLimitFloor.Admission> result = new ArrayList<>();
         for (ElectricalLimitFloor.Admission admission : floored) {
-            decided.add(admission.decision().participantId());
+            Decision decision = admission.decision();
+            decided.add(decision.participantId());
+            ParticipantState state = context.participants().get(decision.participantId());
+            if (state == null || decision.kind() == DecisionKind.ELECTRICAL_LIMIT
+                    || decision.kind() == DecisionKind.DEVICE_PROTECTION
+                    || EngineProhibitions.isExemptFromShedding(state)) {
+                result.add(admission);
+                continue;
+            }
+            Optional<ControlAction> floor = floorTarget(state, context)
+                    .filter(target -> isAbove(state, decision.action(), target));
+            result.add(floor.isEmpty() ? admission
+                    : new ElectricalLimitFloor.Admission(decision(state, floor.get()), decision,
+                            "safety input is stale, so the floor replaces it"));
         }
-        List<ElectricalLimitFloor.Admission> result = new ArrayList<>(floored);
         for (ParticipantState state : context.consumers()) {
             if (decided.contains(state.id()) || EngineProhibitions.isExemptFromShedding(state)) {
                 continue;
@@ -101,6 +130,45 @@ public class SafeStatePass {
             // a program that has not started is not started: the floor refuses every increase
             case BatchProfile batch -> Optional.empty();
         };
+    }
+
+    /**
+     * Returns the floor of a participant whatever it reports: its minimum, its most restricted mode,
+     * or off unless a protection holds it.
+     */
+    private Optional<ControlAction> floorTarget(ParticipantState state, EnergyContext context) {
+        Optional<EnergyConsumer> consumer = state.consumer();
+        if (consumer.isEmpty()) {
+            return Optional.empty();
+        }
+        return switch (consumer.get().profile()) {
+            case ControllableProfile controllable -> {
+                boolean currentBased = controllable.isCurrentBased();
+                OptionalDouble min = EngineUnits.convert(controllable.min(), currentBased ? Units.AMPERE : Units.WATT);
+                yield min.isEmpty() ? Optional.empty()
+                        : Optional.of(currentBased ? ControlAction.amperes(min.getAsDouble())
+                                : ControlAction.watts(min.getAsDouble()));
+            }
+            case ModeControllableProfile modes -> Optional.of(ControlAction.mode(modes.mostRestricted()));
+            case SimpleProfile simple ->
+                EngineProhibitions.protectionHolding(state, context).isPresent() ? Optional.empty()
+                        : Optional.of(ControlAction.off());
+            case BatchProfile batch -> Optional.empty();
+        };
+    }
+
+    /** Tells whether an action keeps a participant above the floor it would be sent to. */
+    private boolean isAbove(ParticipantState state, ControlAction action, ControlAction floor) {
+        if (action instanceof ControlAction.Stop || action instanceof ControlAction.Hold
+                || action instanceof ControlAction.Switch onOff && !onOff.on()) {
+            return false;
+        }
+        if (action instanceof ControlAction.SetMode mode && floor instanceof ControlAction.SetMode restricted) {
+            return !mode.mode().equalsIgnoreCase(restricted.mode());
+        }
+        OptionalDouble load = estimator.loadWatts(state, action);
+        OptionalDouble floorLoad = estimator.loadWatts(state, floor);
+        return load.isEmpty() || floorLoad.isEmpty() || load.getAsDouble() > floorLoad.getAsDouble() + EPSILON;
     }
 
     /**

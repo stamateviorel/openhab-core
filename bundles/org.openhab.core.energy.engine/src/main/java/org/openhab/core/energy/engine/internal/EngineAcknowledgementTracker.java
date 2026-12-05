@@ -26,6 +26,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.library.types.QuantityType;
@@ -107,7 +108,10 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
         if (outstanding.action().equals(decision.action())) {
             return true;
         }
-        return suppressChangedCommands;
+        // an electrical limit that stops or switches off is never held back behind another command
+        return suppressChangedCommands && !(decision.kind() == DecisionKind.ELECTRICAL_LIMIT
+                && (decision.action() instanceof ControlAction.Stop
+                        || decision.action() instanceof ControlAction.Switch onOff && !onOff.on()));
     }
 
     @Override
@@ -137,7 +141,7 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
         }
     }
 
-    /** Exposes the command outstanding for a participant, for tests and diagnostics. */
+    @Override
     public @Nullable ControlAction outstanding(String participantId) {
         Pending outstanding = pending.get(participantId);
         return outstanding == null ? null : outstanding.action();

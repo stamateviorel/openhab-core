@@ -16,6 +16,8 @@ import java.time.Instant;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 
@@ -51,6 +53,13 @@ public interface AcknowledgementTracker {
 
     /** Returns the participants with an outstanding, unacknowledged command. */
     Set<String> pendingParticipants();
+
+    /**
+     * Returns the command outstanding for a participant, or {@code null} when none is or this tracker does not tell.
+     */
+    default @Nullable ControlAction outstanding(String participantId) {
+        return null;
+    }
 
     /**
      * Forgets every outstanding command - used when the master stop is engaged, so that releasing

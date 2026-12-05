@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +39,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigurableService;
+import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
@@ -108,8 +110,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final CycleEventReporter events = new CycleEventReporter();
 
     private final EvaluationPass evaluationPass = new EvaluationPass();
-    private final SafeStatePass safeState = new SafeStatePass();
-    private final EngineEnforcedParticipantGuard participantGuard = new EngineEnforcedParticipantGuard();
+    private volatile SafeStatePass safeState = new SafeStatePass();
+    private volatile EngineEnforcedParticipantGuard participantGuard = new EngineEnforcedParticipantGuard();
     private final AtomicLong rejectedDecisions = new AtomicLong();
 
     private volatile EnergyEngineConfiguration configuration = EnergyEngineConfiguration.defaults();
@@ -140,6 +142,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile @Nullable ParticipantSnapshotSource participantSnapshotSource;
     private volatile @Nullable CurrentLevelFunction currentLevelFunction;
     private volatile @Nullable ScheduledFuture<?> cycleHandle;
+    private final Set<Future<?>> queuedCycles = ConcurrentHashMap.newKeySet();
+    private volatile boolean active = true;
 
     /** Creates the engine as OSGi activates it. */
     @Activate
@@ -167,6 +171,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** Starts the cycle once the component is fully constructed. */
     @Activate
     protected void activate() {
+        active = true;
         schedule();
         logger.info("Energy management started in {} mode, evaluating every {}",
                 configuration.shadow() ? "shadow" : "live", Durations.describe(configuration.cycleInterval()));
@@ -191,7 +196,11 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** Stops the cycle when OSGi deactivates the component. */
     @Deactivate
     public void deactivate() {
+        active = false;
         cancel();
+        queuedCycles.forEach(queued -> queued.cancel(false));
+        queuedCycles.clear();
+        deferredTriggerPending.set(false);
         logger.debug("Energy engine deactivated");
     }
 
@@ -210,9 +219,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
             EnergyContext snapshot = contextFactory.createSnapshot(participants(), this::currentLevel,
                     new EnergyContextFactory.SnapshotRequest(config.limits(), tracker.pendingParticipants(),
-                            config.staleAfter()));
+                            config.staleAfter(), config.batteryDischarge()));
             tracker.observe(snapshot);
-            EnergyContext context = refreshPending(snapshot, tracker.pendingParticipants());
+            EnergyContext context = refreshPending(snapshot, tracker);
             lastCycleAt = context.timestamp();
             Map<String, String> gaps = declarationGaps(context);
             reportDeclarationGaps(gaps, declarationNotes(context));
@@ -220,7 +229,21 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             List<DecisionOutcome> outcomes = new ArrayList<>();
             EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms());
             outcomes.addAll(evaluated.discarded());
-            ElectricalLimitFloor.Result floored = limitFloor.apply(context, evaluated.winners());
+            EngineEnforcedParticipantGuard guard = participantGuard;
+            // what is withheld, shadowed or suppressed is decided before anything is booked, so a
+            // decision that will not be sent neither claims nor frees headroom
+            List<Decision> sendable = new ArrayList<>();
+            for (Decision winner : evaluated.winners()) {
+                Optional<String> veto = guard.veto(winner, context);
+                if (veto.isPresent()) {
+                    logger.debug("Withholding {}: {}", winner.describe(), veto.get());
+                    outcomes.add(DecisionOutcome.of(winner, DecisionStatus.WITHHELD, veto.get()));
+                } else {
+                    sendable.add(winner);
+                }
+            }
+            ElectricalLimitFloor.Result floored = limitFloor.apply(context, sendable, (decision,
+                    replaced) -> mayWrite(activeGate, decision, replaced) && !tracker.isSuppressed(decision, context));
             outcomes.addAll(floored.rejected());
 
             for (ElectricalLimitFloor.Admission admission : safeState.apply(context, floored.admitted())) {
@@ -318,10 +341,10 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             if (deferredTriggerPending.compareAndSet(false, true)) {
                 long delay = Math.max(1, Duration.between(now, earliest).toMillis());
                 logger.trace("Queueing an evaluation trigger for the end of the debounce window");
-                scheduler.schedule(() -> {
+                track(scheduler.schedule(() -> {
                     deferredTriggerPending.set(false);
                     runCycleSafely();
-                }, delay, TimeUnit.MILLISECONDS);
+                }, delay, TimeUnit.MILLISECONDS));
             }
             return true;
         }
@@ -329,7 +352,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             logger.trace("Debouncing an evaluation trigger: another one was submitted at the same moment");
             return true;
         }
-        scheduler.execute(this::runCycleSafely);
+        track(scheduler.submit(this::runCycleSafely));
         return true;
     }
 
@@ -513,7 +536,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             logger.debug("Withholding {}: {}", decision.describe(), veto.get());
             return new DecisionOutcome(decision, admission.original(), DecisionStatus.WITHHELD, veto.get());
         }
-        if (!activeGate.allowsWrite(decision)) {
+        if (!mayWrite(activeGate, decision, admission.original())) {
             if (activeGate.isStopped()) {
                 if (isWorthReporting(decision, DecisionStatus.STOPPED)) {
                     logger.info("Master stop engaged: would have applied {}", decision.describe());
@@ -546,6 +569,14 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
         tracker.recordDispatch(decision, context.timestamp());
         return new DecisionOutcome(decision, admission.original(), DecisionStatus.APPLIED, admission.detail());
+    }
+
+    /**
+     * Tells whether the gate lets a decision through. One the floor made in place of another is
+     * shadowed whenever the one it replaces is.
+     */
+    private static boolean mayWrite(ActuationGate gate, Decision decision, @Nullable Decision replaced) {
+        return gate.allowsWrite(decision) && (replaced == null || gate.allowsWrite(replaced));
     }
 
     /** Tells whether a decision that was reached but not applied is worth an {@code info} line. */
@@ -595,8 +626,24 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** Derives the gaps this cycle's declarations carry. */
     private Map<String, String> declarationGaps(EnergyContext context) {
         Map<String, String> gaps = new TreeMap<>();
+        Map<String, String> readings = contextFactory.readingGaps();
+        String site = readings.get(ElectricalLimitFloor.ID);
+        if (site != null) {
+            gaps.put(ElectricalLimitFloor.ID, site);
+        }
+        boolean phaseBudgets = !context.limits().phaseBudgets().isEmpty();
         for (ParticipantState state : context.participants().values()) {
             List<String> found = new ArrayList<>();
+            String reading = readings.get(state.id());
+            if (reading != null) {
+                found.add(reading);
+            }
+            if (state.phases().isEmpty() && PowerEstimator.isCurrentSteered(state)) {
+                found.add("it is steered by a current and declares no phases, so it is taken to draw on three: "
+                        + "declare its phases so that its current converts to the right power");
+            } else if (state.phases().isEmpty() && phaseBudgets && state.consumer().isPresent()) {
+                found.add("phase budgets are set and it declares no phases, so its draw is booked on every phase");
+            }
             state.consumer().ifPresent(consumer -> {
                 if (consumer.ratingIsInferred()) {
                     found.add("it declares no rated power, so its on-threshold is booked as its rating");
@@ -670,16 +717,20 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Rewrites the "a command is outstanding" flags after the acknowledgement tracker has
-     * reconciled them.
+     * Rewrites the outstanding commands after the acknowledgement tracker has reconciled them.
      */
-    private EnergyContext refreshPending(EnergyContext context, Set<String> pending) {
+    private EnergyContext refreshPending(EnergyContext context, AcknowledgementTracker tracker) {
+        Set<String> pending = tracker.pendingParticipants();
         Map<String, ParticipantState> updated = new TreeMap<>();
         boolean changed = false;
         for (Map.Entry<String, ParticipantState> entry : context.participants().entrySet()) {
             ParticipantState state = entry.getValue();
             boolean isPending = pending.contains(entry.getKey());
-            if (state.commandPending() != isPending) {
+            ControlAction command = isPending ? tracker.outstanding(entry.getKey()) : null;
+            if (command != null && !command.equals(state.pendingCommand())) {
+                state = state.withPendingCommand(command);
+                changed = true;
+            } else if (state.commandPending() != isPending) {
                 state = state.withCommandPending(isPending);
                 changed = true;
             }
@@ -690,7 +741,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
         return new EnergyContext(context.timestamp(), context.level(), context.gridPower(), context.pvPower(),
                 context.batteryPower(), context.uncontrolledLoad(), context.uncontrolledPhaseLoad(), updated,
-                context.limits(), context.measurementsStale());
+                context.limits(), context.measurementsStale(), context.batteryDischarge());
     }
 
     /** Installs a configuration, preserving anything an operator engaged at runtime. */
@@ -733,8 +784,10 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** Rebuilds the derived components from an already-resolved effective configuration. */
     private void rebuildDerivedComponents(EnergyEngineConfiguration effective) {
         SteeringSettings steps = steering;
-        limitFloor = new ElectricalLimitFloor(new PowerEstimator(effective.nominalVoltage()), steps.currentStep(),
-                steps.powerStep());
+        PowerEstimator estimator = new PowerEstimator(effective.nominalVoltage());
+        limitFloor = new ElectricalLimitFloor(estimator, steps.currentStep(), steps.powerStep());
+        participantGuard = new EngineEnforcedParticipantGuard(estimator);
+        safeState = new SafeStatePass(estimator);
         gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                 effective.shadowedParticipants());
         AcknowledgementTracker previous = acknowledgements;
@@ -831,8 +884,19 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return new EngineAcknowledgementTracker(config.ackWindow(), config.ackSuppressChangedCommands());
     }
 
+    /** Remembers a queued cycle so that deactivation can cancel it. */
+    private void track(@Nullable Future<?> queued) {
+        if (queued != null) {
+            queuedCycles.removeIf(Future::isDone);
+            queuedCycles.add(queued);
+        }
+    }
+
     /** Runs a cycle on a pool thread, and only if no other cycle is running. */
     private void runCycleSafely() {
+        if (!active) {
+            return;
+        }
         if (!cycleLock.tryLock()) {
             logger.debug("Skipping an energy cycle: the previous one is still running");
             return;

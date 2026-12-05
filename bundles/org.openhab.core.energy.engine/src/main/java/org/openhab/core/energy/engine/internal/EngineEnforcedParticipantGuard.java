@@ -33,6 +33,18 @@ public class EngineEnforcedParticipantGuard {
     /** The id of this guard, used in log lines. */
     public static final String ID = "engine-enforced";
 
+    private final PowerEstimator estimator;
+
+    /** Creates the guard at the default nominal voltage. */
+    public EngineEnforcedParticipantGuard() {
+        this(new PowerEstimator(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
+    }
+
+    /** Creates the guard. */
+    public EngineEnforcedParticipantGuard(PowerEstimator estimator) {
+        this.estimator = estimator;
+    }
+
     /** Returns the id of this guard. */
     public String getId() {
         return ID;
@@ -53,23 +65,21 @@ public class EngineEnforcedParticipantGuard {
                 return gate;
             }
         }
-        if (!state.ready() && isStart(decision.action(), state)) {
+        if (!state.ready() && isStart(decision, state)) {
             return Optional.of("the readiness interlock of the participant is open");
         }
         return Optional.empty();
     }
 
-    /** Tells whether this action would start a participant that is not running. */
-    private boolean isStart(ControlAction action, ParticipantState state) {
-        if (state.isReportedOn()) {
+    /**
+     * Tells whether this action would start a participant that is not running. An electrical limit
+     * and anything that does not raise the draw is never a start.
+     */
+    private boolean isStart(Decision decision, ParticipantState state) {
+        if (decision.kind() == DecisionKind.ELECTRICAL_LIMIT || estimator.isRunning(state)) {
             return false;
         }
-        return switch (action) {
-            case ControlAction.Switch onOff -> onOff.on();
-            case ControlAction.Hold hold -> false;
-            case ControlAction.Stop stop -> false;
-            default -> true;
-        };
+        return wouldRun(decision.action()) && !estimator.doesNotRaise(state, decision.action());
     }
 
     /**
