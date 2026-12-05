@@ -350,4 +350,77 @@ public class BatchWindowAlgorithmTest {
         assertThat(algorithm.evaluate(EnergyContext.builder(at(6), EnergyLevel.NORMAL).participant(state).build()),
                 hasSize(1));
     }
+
+    private static BatchWindowAlgorithm restarted() {
+        return new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
+                new SurplusAllocation(SteeringSettings.defaults()));
+    }
+
+    @Test
+    public void afterARestartAFinishedProgramStillMarkedReadyIsNotStartedAgain() {
+        EnergyConsumer consumer = dishwasher(Deadline.at(DEADLINE)).withReadiness("Dish_Ready");
+        // it became ready three hours ago and finished an hour ago
+        ParticipantState finished = off(consumer).withReadyChangedAt(T0.minus(Duration.ofHours(3)));
+        // marked ready again after that run
+        ParticipantState rearmed = off(consumer).withReadyChangedAt(T0.minus(Duration.ofMinutes(30)));
+
+        assertThat(restarted().evaluate(context(EnergyLevel.NORMAL).gridWatts(2000).participant(finished).build()),
+                is(empty()));
+        assertThat(restarted().evaluate(context(EnergyLevel.NORMAL).gridWatts(2000).participant(rearmed).build()),
+                hasSize(1));
+    }
+
+    @Test
+    public void theLongestWaitOfAReadyProgramIsCountedFromWhenItBecameReady() {
+        EnergyConsumer consumer = dishwasher(null).withReadiness("Dish_Ready");
+        ParticipantState readyLongAgo = ParticipantState.of(consumer).withReportedState("OFF")
+                .withLastChangedAt(T0.minus(Duration.ofHours(20))).withReadyChangedAt(T0.minus(Duration.ofHours(13)));
+
+        List<Decision> decisions = restarted()
+                .evaluate(context(EnergyLevel.NORMAL).gridWatts(0).participant(readyLongAgo).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).reason(), containsString("waited"));
+    }
+
+    @Test
+    public void afterARestartAProgramThatRanForItsDailyDeadlineIsNotStartedAgain() {
+        EnergyConsumer consumer = dishwasher(Deadline.daily(LocalTime.of(18, 0)));
+        // T0 is 10:00; the run ended at 09:00, after yesterday's 18:00 deadline
+        ParticipantState ranToday = off(consumer);
+        ParticipantState ranYesterdayMorning = ParticipantState.of(consumer).withReportedState("OFF")
+                .withLastChangedAt(T0.minus(Duration.ofHours(20)));
+
+        assertThat(restarted().evaluate(context(EnergyLevel.NORMAL).gridWatts(2000).participant(ranToday).build()),
+                is(empty()));
+        assertThat(
+                restarted()
+                        .evaluate(context(EnergyLevel.NORMAL).gridWatts(2000).participant(ranYesterdayMorning).build()),
+                hasSize(1));
+    }
+
+    @Test
+    public void inTheEngineTheReadinessItemHistoryKeepsAFinishedProgramFromStartingAgain() {
+        MapItemStateReader reader = new MapItemStateReader();
+        RecordingSink sink = new RecordingSink();
+        reader.putWatts("Grid_Power", 3000);
+        reader.put("Dish_Start", OnOffType.OFF);
+        reader.putLastChange("Dish_Start", T0.minus(Duration.ofHours(1)));
+        reader.put("Dish_Ready", OnOffType.ON);
+        reader.putLastChange("Dish_Ready", T0.minus(Duration.ofHours(3)));
+        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
+                withRecordingSink(Map.of("shadow", false)));
+        engine.setParticipantSnapshotSource(
+                new FixedParticipants(EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID),
+                        dishwasher(Deadline.at(DEADLINE)).withReadiness("Dish_Ready")));
+        engine.addActuationSink(sink);
+        engine.addAlgorithm(restarted());
+
+        engine.runCycleNow();
+        assertThat(sink.dispatched(), is(empty()));
+
+        reader.putLastChange("Dish_Ready", T0.minus(Duration.ofMinutes(10)));
+        engine.runCycleNow();
+        assertThat(sink.dispatched(), hasSize(1));
+    }
 }

@@ -72,13 +72,16 @@ import org.openhab.core.library.unit.Units;
  *            {@code lastChangedAt} is {@code null}; {@code null} when it has never had to be
  * @param protectionHistory where the protection clock comes from, and which condition applies when it is not the
  *            device's own history
+ * @param readyChangedAt when the readiness Item last changed state, or {@code null} when the participant declares
+ *            none or the site does not persist it
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public record ParticipantState(EnergyParticipant participant, @Nullable QuantityType<Power> measuredPower,
         @Nullable String reportedState, boolean ready, boolean commandPending, Set<Integer> phases,
-        @Nullable Instant lastChangedAt, @Nullable Instant firstObservedAt, ProtectionHistory protectionHistory) {
+        @Nullable Instant lastChangedAt, @Nullable Instant firstObservedAt, ProtectionHistory protectionHistory,
+        @Nullable Instant readyChangedAt) {
 
     /**
      * Validates the state and takes an immutable, numerically ordered copy of the phase set.
@@ -107,7 +110,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public static ParticipantState of(EnergyParticipant participant) {
         return new ParticipantState(participant, null, null, true, false, Set.of(), null, null,
-                ProtectionHistory.FROM_DEVICE);
+                ProtectionHistory.FROM_DEVICE, null);
     }
 
     /**
@@ -118,7 +121,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withMeasuredWatts(double watts) {
         return new ParticipantState(participant, new QuantityType<>(watts, Units.WATT), reportedState, ready,
-                commandPending, phases, lastChangedAt, firstObservedAt, protectionHistory);
+                commandPending, phases, lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt);
     }
 
     /**
@@ -129,7 +132,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withReportedState(String state) {
         return new ParticipantState(participant, measuredPower, state, ready, commandPending, phases, lastChangedAt,
-                firstObservedAt, protectionHistory);
+                firstObservedAt, protectionHistory, readyChangedAt);
     }
 
     /**
@@ -140,7 +143,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withReady(boolean isReady) {
         return new ParticipantState(participant, measuredPower, reportedState, isReady, commandPending, phases,
-                lastChangedAt, firstObservedAt, protectionHistory);
+                lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt);
     }
 
     /**
@@ -151,7 +154,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withCommandPending(boolean pending) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, pending, phases, lastChangedAt,
-                firstObservedAt, protectionHistory);
+                firstObservedAt, protectionHistory, readyChangedAt);
     }
 
     /**
@@ -162,7 +165,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withPhases(Set<Integer> assignedPhases) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, assignedPhases,
-                lastChangedAt, firstObservedAt, protectionHistory);
+                lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt);
     }
 
     /**
@@ -173,7 +176,18 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withLastChangedAt(Instant changedAt) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases, changedAt,
-                firstObservedAt, ProtectionHistory.FROM_DEVICE);
+                firstObservedAt, ProtectionHistory.FROM_DEVICE, readyChangedAt);
+    }
+
+    /**
+     * Returns a copy carrying the moment the readiness Item last changed state.
+     *
+     * @param changedAt when the readiness Item last changed state
+     * @return the copy
+     */
+    public ParticipantState withReadyChangedAt(Instant changedAt) {
+        return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
+                lastChangedAt, firstObservedAt, protectionHistory, changedAt);
     }
 
     /**
@@ -185,7 +199,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withFirstObservedAt(Instant observedAt) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
-                lastChangedAt, observedAt, protectionHistory);
+                lastChangedAt, observedAt, protectionHistory, readyChangedAt);
     }
 
     /**
@@ -200,7 +214,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withProtectionHistory(ProtectionHistory condition) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
-                lastChangedAt, firstObservedAt, condition);
+                lastChangedAt, firstObservedAt, condition, readyChangedAt);
     }
 
     /**

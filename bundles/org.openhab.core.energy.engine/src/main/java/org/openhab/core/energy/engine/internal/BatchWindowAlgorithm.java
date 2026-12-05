@@ -27,6 +27,7 @@ import java.util.function.Supplier;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.Deadline;
 import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.LoadCurve;
@@ -69,9 +70,12 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * A program is switched on only, never off, so a running program is never interrupted; the plan is made again every
  * cycle until it starts. A program with a readiness Item is started once each time it becomes ready. Without one it
  * counts as always ready: it is started once per deadline, or, without a deadline, again after each run once the
- * surplus covers it or the maximum wait has passed since its Item was switched off. Which program ran for which
- * readiness or deadline is kept in memory only, so a restart while a finished program is still marked ready can
- * start it again.
+ * surplus covers it or the maximum wait has passed since its Item was switched off. Whether a program has run is read
+ * from the Items' own last state changes: a program with a readiness Item has run once its Item changed after the
+ * readiness Item last did, and one with a daily deadline has run once its Item changed after the deadline of the day
+ * before. A site that persists both Items with {@code restoreOnStartup} therefore keeps this across a restart; where
+ * that history cannot be read the engine remembers it in memory only, and a restart while a finished program is
+ * still marked ready can start it again. A program switched by hand counts as having run.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -207,13 +211,15 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
                 ranThisReadiness.remove(consumer.id());
                 return Optional.empty();
             }
-            if (ranThisReadiness.contains(consumer.id())) {
+            if (ranThisReadiness.contains(consumer.id()) || ranSinceReady(state)) {
                 return Optional.empty();
             }
             Instant since = readySince.putIfAbsent(consumer.id(), now);
-            anchor = since == null ? now : since;
+            Instant readyChanged = state.readyChangedAt();
+            anchor = readyChanged != null ? readyChanged : since == null ? now : since;
         } else {
-            if (deadline != null && deadline.equals(servedDeadline.get(consumer.id()))) {
+            if (deadline != null && (deadline.equals(servedDeadline.get(consumer.id()))
+                    || ranForDailyDeadline(state, demand, deadline))) {
                 return Optional.empty();
             }
             Optional<Duration> sinceOff = state.protectionElapsed(now);
@@ -226,6 +232,29 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         boolean surplusCovers = offered.isPresent() && rated.isPresent()
                 && offered.getAsDouble() >= rated.getAsDouble();
         return startReason(now, profile, deadline, anchor, surplusCovers);
+    }
+
+    /**
+     * Tells from the Items' own history whether the program has run since it became ready: its Item has changed
+     * since the readiness Item last did. A site that persists both Items with {@code restoreOnStartup} keeps this
+     * across a restart.
+     */
+    private static boolean ranSinceReady(ParticipantState state) {
+        Instant changed = state.lastChangedAt();
+        Instant ready = state.readyChangedAt();
+        return changed != null && ready != null && changed.isAfter(ready);
+    }
+
+    /**
+     * Tells from the Item's own history whether the program has run for a daily deadline: its Item has changed since
+     * the deadline of the day before.
+     */
+    private boolean ranForDailyDeadline(ParticipantState state, @Nullable Demand demand, Instant deadline) {
+        Instant changed = state.lastChangedAt();
+        if (changed == null || demand == null || !(demand.deadline() instanceof Deadline.Daily)) {
+            return false;
+        }
+        return changed.isAfter(deadline.atZone(zone.get()).minusDays(1).toInstant());
     }
 
     @Override

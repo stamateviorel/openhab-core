@@ -291,6 +291,11 @@ public class EnergyContextFactory {
         if (reported != null) {
             state = state.withReportedState(reported);
         }
+        String readyItem = consumer.readyItemName();
+        Instant readyChange = readyItem == null ? null : reader.lastChange(readyItem);
+        if (readyChange != null) {
+            state = state.withReadyChangedAt(readyChange);
+        }
         Instant lastChange = reader.lastChange(consumer.itemName());
         if (lastChange != null) {
             firstObserved.remove(consumer.id());
