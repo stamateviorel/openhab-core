@@ -13,6 +13,7 @@
 
 package org.openhab.core.energy.engine.internal;
 
+import static java.util.Objects.requireNonNull;
 import static org.hamcrest.CoreMatchers.*;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.greaterThan;
@@ -40,10 +41,12 @@ import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.level.PlannedLevelPublisher;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
+import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceSource;
 import org.openhab.core.energy.price.EnergyPriceUnits;
 import org.openhab.core.energy.price.PriceDirection;
+import org.openhab.core.energy.price.PricePlaneCondition;
 import org.openhab.core.energy.price.PriceRole;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
@@ -82,6 +85,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
             "org.openhab.core.energy.publish", "org.openhab.core.energy.actuation" };
 
     private static final String PRICE_REGISTRY_PID = "org.openhab.core.energy.price";
+    private static final String PUBLISH_PID = "org.openhab.core.energy.publish";
     private static final String GRID_PRICE_PID = "org.openhab.core.energy.gridprice";
     private static final String PRICE_ITEM = "SpotPrice";
     private static final String STORE_ID = "itest-store";
@@ -110,6 +114,12 @@ public class EnergyOSGiTest extends JavaOSGiTest {
         clearConfiguration();
         // the next test must start from a coordinator that has nothing to derive from
         waitForAssert(() -> assertThat(coordinator.derive().isEmpty(), is(true)));
+        // an empty plan is also what a stale composition without sources gives; the registry has been reset only
+        // once it reports that nothing is composed
+        EnergyPriceRegistry registry = requireNonNull(getService(EnergyPriceRegistry.class));
+        waitForAssert(() -> assertThat(registry.conditions(), hasItem(PricePlaneCondition.COMPOSITION_UNCONFIGURED)));
+        ItemRegistry items = requireNonNull(getService(ItemRegistry.class));
+        waitForAssert(() -> assertThat(items.get("EnergyEngineStatus"), is(nullValue())));
     }
 
     /**
@@ -142,7 +152,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
     public void anInstalledSourceWithoutACompositionDerivesNothingAndSaysSo() {
         register(spotSource(10, 20, 30, 40), EnergyPriceSource.class.getName());
 
-        assertThat(coordinator.derive().isEmpty(), is(true));
+        waitForAssert(() -> assertThat(coordinator.derive().isEmpty(), is(true)));
         assertThat(coordinator.getConditions().toString(), containsString("PRICE_COMPOSITION_FAILED"));
     }
 
@@ -213,13 +223,16 @@ public class EnergyOSGiTest extends JavaOSGiTest {
     }
 
     /**
-     * The opt-in publishing companion actually contributes its Items to core's registry. Registering an
-     * {@code ItemProvider} is one thing; core picking it up is another, and only a framework can show the second.
+     * The opt-in publishing companion actually contributes its Items to core's registry once the operator enables it.
+     * Registering an {@code ItemProvider} is one thing; core picking it up is another, and only a framework can show
+     * the second.
      */
     @Test
-    public void thePublishingCompanionContributesItsItemsToTheRegistry() {
-        ItemRegistry items = getService(ItemRegistry.class);
+    public void thePublishingCompanionContributesItsItemsToTheRegistry() throws IOException {
+        ItemRegistry items = requireNonNull(getService(ItemRegistry.class));
         assertThat(items, is(notNullValue()));
+
+        update(PUBLISH_PID, "enabled", true);
 
         waitForAssert(() -> {
             List<String> names = new ArrayList<>();
@@ -227,6 +240,22 @@ public class EnergyOSGiTest extends JavaOSGiTest {
             assertThat(names, hasItem("EnergyEngineStatus"));
             assertThat(names, hasItem("EnergyCurrentLevel"));
         });
+    }
+
+    /**
+     * A fresh install must not add Items to the operator's model: the status Items appear only once enabled.
+     */
+    @Test
+    public void thePublishingCompanionContributesNothingByDefault() throws InterruptedException {
+        ItemRegistry items = requireNonNull(getService(ItemRegistry.class));
+        assertThat(items, is(notNullValue()));
+        assertThat(requireNonNull(findBundle("org.openhab.core.energy.publish")).getState(), is(Bundle.ACTIVE));
+
+        // absence cannot be waited for; give the companion time to have published had it been going to
+        Thread.sleep(2000);
+
+        assertThat(items.get("EnergyEngineStatus"), is(nullValue()));
+        assertThat(items.get("EnergyCurrentLevel"), is(nullValue()));
     }
 
     /**
@@ -297,6 +326,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
     private void clearConfiguration() throws IOException {
         configAdmin.getConfiguration(PRICE_REGISTRY_PID, null).delete();
         configAdmin.getConfiguration(GRID_PRICE_PID, null).delete();
+        configAdmin.getConfiguration(PUBLISH_PID, null).delete();
     }
 
     private EnergyPriceSource spotSource(double... values) {
