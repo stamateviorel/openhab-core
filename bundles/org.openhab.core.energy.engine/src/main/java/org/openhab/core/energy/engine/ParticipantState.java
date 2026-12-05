@@ -23,6 +23,7 @@ import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
@@ -51,6 +52,8 @@ import org.openhab.core.library.unit.Units;
  * @param protectionHistory where the protection clock comes from
  * @param readyChangedAt when the readiness Item last changed state, or {@code null} when the participant declares
  *            none or the site does not persist it
+ * @param pendingCommand the unacknowledged command, or {@code null} when none is outstanding or the acknowledgement
+ *            handling does not tell
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -58,7 +61,7 @@ import org.openhab.core.library.unit.Units;
 public record ParticipantState(EnergyParticipant participant, @Nullable QuantityType<Power> measuredPower,
         @Nullable String reportedState, boolean ready, boolean commandPending, Set<Integer> phases,
         @Nullable Instant lastChangedAt, @Nullable Instant firstObservedAt, ProtectionHistory protectionHistory,
-        @Nullable Instant readyChangedAt) {
+        @Nullable Instant readyChangedAt, @Nullable ControlAction pendingCommand) {
 
     /**
      * Validates the state and takes an immutable, numerically ordered copy of the phase set.
@@ -86,7 +89,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public static ParticipantState of(EnergyParticipant participant) {
         return new ParticipantState(participant, null, null, true, false, Set.of(), null, null,
-                ProtectionHistory.FROM_DEVICE, null);
+                ProtectionHistory.FROM_DEVICE, null, null);
     }
 
     /**
@@ -97,7 +100,8 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withMeasuredWatts(double watts) {
         return new ParticipantState(participant, new QuantityType<>(watts, Units.WATT), reportedState, ready,
-                commandPending, phases, lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt);
+                commandPending, phases, lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt,
+                pendingCommand);
     }
 
     /**
@@ -108,7 +112,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withReportedState(String state) {
         return new ParticipantState(participant, measuredPower, state, ready, commandPending, phases, lastChangedAt,
-                firstObservedAt, protectionHistory, readyChangedAt);
+                firstObservedAt, protectionHistory, readyChangedAt, pendingCommand);
     }
 
     /**
@@ -119,7 +123,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withReady(boolean isReady) {
         return new ParticipantState(participant, measuredPower, reportedState, isReady, commandPending, phases,
-                lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt);
+                lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt, pendingCommand);
     }
 
     /**
@@ -130,7 +134,18 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withCommandPending(boolean pending) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, pending, phases, lastChangedAt,
-                firstObservedAt, protectionHistory, readyChangedAt);
+                firstObservedAt, protectionHistory, readyChangedAt, pending ? pendingCommand : null);
+    }
+
+    /**
+     * Returns a copy carrying the command still awaiting acknowledgement, which also marks a command as pending.
+     *
+     * @param command the unacknowledged command
+     * @return the copy
+     */
+    public ParticipantState withPendingCommand(ControlAction command) {
+        return new ParticipantState(participant, measuredPower, reportedState, ready, true, phases, lastChangedAt,
+                firstObservedAt, protectionHistory, readyChangedAt, command);
     }
 
     /**
@@ -141,7 +156,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withPhases(Set<Integer> assignedPhases) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, assignedPhases,
-                lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt);
+                lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt, pendingCommand);
     }
 
     /**
@@ -152,7 +167,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withLastChangedAt(Instant changedAt) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases, changedAt,
-                firstObservedAt, ProtectionHistory.FROM_DEVICE, readyChangedAt);
+                firstObservedAt, ProtectionHistory.FROM_DEVICE, readyChangedAt, pendingCommand);
     }
 
     /**
@@ -163,7 +178,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withReadyChangedAt(Instant changedAt) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
-                lastChangedAt, firstObservedAt, protectionHistory, changedAt);
+                lastChangedAt, firstObservedAt, protectionHistory, changedAt, pendingCommand);
     }
 
     /**
@@ -174,7 +189,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withFirstObservedAt(Instant observedAt) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
-                lastChangedAt, observedAt, protectionHistory, readyChangedAt);
+                lastChangedAt, observedAt, protectionHistory, readyChangedAt, pendingCommand);
     }
 
     /**
@@ -185,7 +200,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public ParticipantState withProtectionHistory(ProtectionHistory condition) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
-                lastChangedAt, firstObservedAt, condition, readyChangedAt);
+                lastChangedAt, firstObservedAt, condition, readyChangedAt, pendingCommand);
     }
 
     /**

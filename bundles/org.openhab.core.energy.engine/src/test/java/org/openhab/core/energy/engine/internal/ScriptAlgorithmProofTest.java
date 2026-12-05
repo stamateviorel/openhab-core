@@ -24,6 +24,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -171,7 +172,7 @@ public class ScriptAlgorithmProofTest {
 
     @Test
     public void aScriptedAlgorithmIsSubjectToTheElectricalLimitFloorLikeAnyOther() {
-        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32).withPhases(Set.of(1));
         reader.putWatts("Grid_Power", 0);
         EnergyEngine engine = engine(Map.of("shadow", "false", "budget", "3000"), grid, wallbox);
 

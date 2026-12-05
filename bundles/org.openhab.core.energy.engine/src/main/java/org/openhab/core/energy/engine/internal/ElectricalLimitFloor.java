@@ -20,18 +20,23 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
+import java.util.TreeMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,21 +44,25 @@ import org.slf4j.LoggerFactory;
  * The runtime floor beneath every plan: no cycle may dispatch the site past its declared total
  * budget or past the headroom of a phase, whatever the algorithm proposed and whichever algorithm
  * proposed it. Decisions arrive in {@link ConstraintLadder#STRENGTH_ORDER} and claim headroom from
- * the strongest down, so an overload is resolved from the worst priority up. What happens to a load
- * once reached depends on its shape. A continuous setpoint is trimmed to the largest value that
- * fits, rounded down to the step, if that is still at or above the declared minimum. A switch, or a
- * trim below the minimum, is deferred; deferring a running Simple load switches it off unless a
- * device protection holds it, and a running setpoint consumer declared to stop below its minimum is
- * stopped. A running program and a hands-off consumer are never touched, and their draw is booked
- * first.
+ * the strongest down, so an overload is resolved from the worst priority up. A continuous setpoint
+ * that does not fit is trimmed to the largest value that fits, rounded down to the step and never
+ * above what was decided, if that is still at or above the declared minimum. Otherwise a running
+ * participant is sent to its floor: a Simple load is switched off unless a device protection holds
+ * it, a setpoint consumer is stopped or held at its minimum as it declares, a mode consumer drops to
+ * its most restricted mode. A decision that raises the draw or keeps it is then deferred; one that
+ * lowers it is never deferred, since refusing it would leave the higher draw in place. A running
+ * program and a hands-off consumer are never touched, and their draw is booked first.
  *
  * <p>
- * A participant is booked at the larger of its declared figure and its live measurement while it
- * runs, and at its declared figure otherwise. A consumer already running books its draw before the
- * first decision, and the booking is replaced when a decision for it is committed. While a safety
- * input is stale every increase is deferred except a device-protection decision, because a stale
- * reading is an unknown rather than a known overload. Watts are site load under the sign convention
- * of {@link SignConvention}.
+ * Before the first decision the ledger books every load the snapshot subtracted from the
+ * uncontrolled load (book what you subtract), a command still in flight, and the measured charging
+ * of a battery. A decision that will not be sent, being shadowed or suppressed, replaces its
+ * participant's booking only where it books more, so it never frees headroom. A
+ * participant is booked at the larger of its declared figure and its live measurement. A
+ * participant that declares no phases is booked on every budgeted phase. While a safety input is
+ * stale every increase is deferred except a device-protection decision, because a stale reading is
+ * an unknown rather than a known overload. Watts are site load under the sign convention of
+ * {@link SignConvention}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -86,102 +95,144 @@ public class ElectricalLimitFloor {
         this.powerStep = powerStep;
     }
 
-    /** Applies the floor to one cycle's conflict-resolved decisions. */
+    /** Applies the floor to one cycle's conflict-resolved decisions, every one of which will be sent. */
     public Result apply(EnergyContext context, List<Decision> ordered) {
+        return apply(context, ordered, (decision, replaced) -> true);
+    }
+
+    /** Applies the floor to one cycle's conflict-resolved decisions, booking only what will be sent. */
+    public Result apply(EnergyContext context, List<Decision> ordered, Dispatch dispatch) {
         Ledger ledger = new Ledger(context);
-        List<Admission> admitted = new ArrayList<>();
-        List<DecisionOutcome> rejected = new ArrayList<>();
+        Pass pass = new Pass(context, ledger, dispatch);
 
         for (Decision decision : ordered) {
             ParticipantState state = context.participants().get(decision.participantId());
             if (state == null) {
-                rejected.add(
+                pass.rejected.add(
                         DecisionOutcome.of(decision, DecisionStatus.REJECTED, "participant is not part of this cycle"));
                 continue;
             }
             if (EngineProhibitions.isExemptFromShedding(state)) {
                 // already booked by the ledger; the ladder forbids the floor from touching it
-                admitted.add(new Admission(decision, null, exemptionReason(state) + ", booked but never trimmed"));
+                pass.admitted.add(new Admission(decision, null, exemptionReason(state) + ", booked but never trimmed"));
                 continue;
             }
-            OptionalDouble estimate = bookedWatts(state, decision.action());
-            if (context.measurementsStale() && increasesLoad(state, estimate)
-                    && decision.kind() != DecisionKind.DEVICE_PROTECTION) {
-                rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED,
+            boolean raises = !estimator.doesNotRaise(state, decision.action());
+            if (context.measurementsStale() && raises && decision.kind() != DecisionKind.DEVICE_PROTECTION) {
+                pass.rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED,
                         "safety measurements are stale, load increases are refused until they return"));
                 continue;
             }
+            OptionalDouble estimate = bookedWatts(state, decision.action());
             if (estimate.isEmpty()) {
                 logger.debug("Admitting {} without checking it against the budget: its power demand cannot be "
                         + "derived from the declaration", decision.describe());
-                admitted.add(new Admission(decision, null, "demand unknown, not counted against the budget"));
+                pass.admitted.add(new Admission(decision, null, "demand unknown, not counted against the budget"));
                 continue;
             }
 
             double watts = estimate.getAsDouble();
-            if (watts <= 0) {
-                ledger.commit(watts, state);
-                admitted.add(new Admission(decision, null, ""));
-                continue;
-            }
             double allowed = ledger.headroomFor(state);
-            if (watts <= allowed) {
-                ledger.commit(watts, state);
-                admitted.add(new Admission(decision, null, ""));
+            if (watts <= 0 || watts <= allowed) {
+                pass.admit(decision, null, "", watts, state);
                 continue;
             }
             Optional<ControlAction> trimmedAction = trim(state, decision.action(), allowed);
-            if (trimmedAction.isEmpty()) {
-                defer(context, ledger, decision, state, watts, allowed, admitted, rejected);
+            if (trimmedAction.isPresent()) {
+                ControlAction action = trimmedAction.get();
+                double trimmedWatts = bookedWatts(state, action).orElse(0);
+                if (action.equals(decision.action())) {
+                    pass.admit(decision, null, "", trimmedWatts, state);
+                } else {
+                    pass.admit(decision.withAction(action), decision,
+                            "trimmed to fit " + format(allowed) + " W of available headroom", trimmedWatts, state);
+                }
                 continue;
             }
-            Decision trimmed = decision.withAction(trimmedAction.get());
-            double trimmedWatts = bookedWatts(state, trimmedAction.get()).orElse(0);
-            ledger.commit(trimmedWatts, state);
-            admitted.add(
-                    new Admission(trimmed, decision, "trimmed to fit " + format(allowed) + " W of available headroom"));
+            String reason = "no headroom: needs " + format(watts) + " W, " + format(allowed) + " W available"
+                    + ledger.exemptNote();
+            if (estimator.lowers(state, decision.action())) {
+                lower(pass, decision, state, reason);
+            } else {
+                pass.rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED, reason));
+                floor(pass, decision, state, reason);
+            }
         }
-        return new Result(admitted, rejected);
+        return new Result(pass.admitted, pass.rejected);
     }
 
     /**
-     * Defers a decision the floor has no headroom for, switching the participant off when deferring
-     * a running load means exactly that, and refusing with a reason that names what the floor was
-     * not allowed to shed.
+     * Sends a reduction that does not fit through anyway, or the participant's floor in its place
+     * when the floor is lower still: refusing it would leave the higher draw in place.
      */
-    private void defer(EnergyContext context, Ledger ledger, Decision decision, ParticipantState state, double watts,
-            double allowed, List<Admission> admitted, List<DecisionOutcome> rejected) {
-        String reason = "no headroom: needs " + format(watts) + " W, " + format(allowed) + " W available"
-                + ledger.exemptNote();
-        rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED, reason));
-        boolean alreadyOff = decision.action() instanceof ControlAction.Switch onOff && !onOff.on()
-                || decision.action() instanceof ControlAction.Stop;
-        if (alreadyOff) {
+    private void lower(Pass pass, Decision decision, ParticipantState state, String reason) {
+        Optional<ControlAction> floor = floorAction(state, pass.context);
+        if (floor.isEmpty() || floor.get().equals(decision.action())) {
+            pass.admit(decision, null, "lowers the draw although it does not fit: " + reason,
+                    bookedWatts(state, decision.action()).orElse(0), state);
             return;
         }
-        if (EngineProhibitions.isRunningStoppableSetpoint(state)) {
-            ledger.release(state);
-            Decision stop = new Decision(decision.participantId(), ControlAction.stop(), ID, decision.priority(),
-                    DecisionKind.ELECTRICAL_LIMIT, "deferred by the electrical limit: " + reason);
-            admitted.add(new Admission(stop, decision, "deferring a running setpoint consumer stops it"));
+        pass.standIn(decision, state, floor.get(), reason, "the reduction does not fit, so the floor is sent");
+    }
+
+    /** Sends a running participant whose decision was deferred to its floor. */
+    private void floor(Pass pass, Decision decision, ParticipantState state, String reason) {
+        if (decision.action() instanceof ControlAction.Switch onOff && !onOff.on()
+                || decision.action() instanceof ControlAction.Stop) {
             return;
         }
-        if (!state.isReportedOn()) {
-            return;
-        }
-        Optional<String> held = EngineProhibitions.protectionHolding(state, context);
+        Optional<String> held = EngineProhibitions.protectionHolding(state, pass.context);
         if (held.isPresent()) {
             // a protection outranks the deferral: the load keeps running and its draw stays booked
-            ledger.commit(Math.max(0, estimator.currentLoadWatts(state)), state);
+            pass.ledger.commit(Math.max(0, estimator.currentLoadWatts(state)), state);
             logger.debug("Not switching {} off to resolve the overload: {}", decision.participantId(), held.get());
             return;
         }
-        // the load is being switched off, so the headroom it was pre-booked for is available to
-        // what follows
-        ledger.release(state);
-        Decision off = new Decision(decision.participantId(), ControlAction.off(), ID, decision.priority(),
-                DecisionKind.ELECTRICAL_LIMIT, "deferred by the electrical limit: " + reason);
-        admitted.add(new Admission(off, decision, "deferring a running load switches it off"));
+        Optional<ControlAction> floor = floorAction(state, pass.context);
+        if (floor.isPresent()) {
+            pass.standIn(decision, state, floor.get(), reason, "deferring a running participant sends it to its floor");
+        }
+    }
+
+    /**
+     * Returns the lowest draw a running participant may be sent to by the floor, or empty when it
+     * is not running, is already there, or a protection holds it.
+     */
+    private Optional<ControlAction> floorAction(ParticipantState state, EnergyContext context) {
+        if (!estimator.isRunning(state) || state.consumer().isEmpty()) {
+            return Optional.empty();
+        }
+        return switch (state.consumer().get().profile()) {
+            case SimpleProfile simple ->
+                EngineProhibitions.protectionHolding(state, context).isPresent() ? Optional.empty()
+                        : Optional.of(ControlAction.off());
+            case ControllableProfile controllable -> minimumOf(state, controllable);
+            case ModeControllableProfile modes -> {
+                ControlAction restricted = ControlAction.mode(modes.mostRestricted());
+                String reported = state.reportedState();
+                yield reported != null && EngineAcknowledgementTracker.reportsExactly(restricted, reported)
+                        ? Optional.empty()
+                        : Optional.of(restricted);
+            }
+            default -> Optional.empty();
+        };
+    }
+
+    private Optional<ControlAction> minimumOf(ParticipantState state, ControllableProfile profile) {
+        if (profile.stopsBelowMinimum()) {
+            return Optional.of(ControlAction.stop());
+        }
+        boolean currentBased = profile.isCurrentBased();
+        OptionalDouble min = EngineUnits.convert(profile.min(), currentBased ? Units.AMPERE : Units.WATT);
+        if (min.isEmpty()) {
+            return Optional.empty();
+        }
+        OptionalDouble reported = EngineProhibitions.reportedSetpoint(state, profile);
+        if (reported.isPresent() && reported.getAsDouble() <= min.getAsDouble() + ROUNDING_TOLERANCE) {
+            return Optional.empty();
+        }
+        return Optional
+                .of(currentBased ? ControlAction.amperes(min.getAsDouble()) : ControlAction.watts(min.getAsDouble()));
     }
 
     private String exemptionReason(ParticipantState state) {
@@ -191,26 +242,24 @@ public class ElectricalLimitFloor {
 
     /**
      * Returns what the floor books for an action: the larger of the participant's declared figure
-     * and its live measurement while it is running, and the declared figure while it is not.
+     * and its live measurement. A device follows a command with a lag, so a reduction frees no
+     * headroom before the measurement shows it.
      */
     private OptionalDouble bookedWatts(ParticipantState state, ControlAction action) {
         OptionalDouble declared = estimator.loadWatts(state, action);
-        if (declared.isEmpty() || !state.isReportedOn() || !state.hasMeasurement()) {
+        if (declared.isEmpty() || state.provider().isPresent() || !state.hasMeasurement()) {
             return declared;
         }
         double measured = estimator.currentLoadWatts(state);
         return measured > declared.getAsDouble() ? OptionalDouble.of(measured) : declared;
     }
 
-    private boolean increasesLoad(ParticipantState state, OptionalDouble estimate) {
-        return estimate.isEmpty() || estimate.getAsDouble() > estimator.currentLoadWatts(state);
-    }
-
+    /** Trims a setpoint to the headroom, never above the setpoint that was decided. */
     private Optional<ControlAction> trim(ParticipantState state, ControlAction action, double allowedWatts) {
         if (allowedWatts <= 0) {
             return Optional.empty();
         }
-        return switch (action) {
+        Optional<ControlAction> trimmed = switch (action) {
             case ControlAction.SetPower power -> trimPower(state, allowedWatts);
             case ControlAction.SetCurrent current -> trimCurrent(state, allowedWatts);
             case ControlAction.Switch onOff -> Optional.empty();
@@ -218,6 +267,14 @@ public class ElectricalLimitFloor {
             case ControlAction.Stop stop -> Optional.empty();
             case ControlAction.Hold hold -> Optional.empty();
         };
+        if (trimmed.isEmpty()) {
+            return trimmed;
+        }
+        OptionalDouble trimmedWatts = estimator.loadWatts(state, trimmed.get());
+        OptionalDouble ownWatts = estimator.loadWatts(state, action);
+        return trimmedWatts.isPresent() && ownWatts.isPresent() && trimmedWatts.getAsDouble() > ownWatts.getAsDouble()
+                ? Optional.of(action)
+                : trimmed;
     }
 
     private Optional<ControlAction> trimPower(ParticipantState state, double allowedWatts) {
@@ -261,53 +318,158 @@ public class ElectricalLimitFloor {
     }
 
     /**
+     * Tells whether a decision will reach its device, so that only what is sent claims or frees
+     * headroom.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    @FunctionalInterface
+    public interface Dispatch {
+
+        /**
+         * Tells whether this decision will be sent; a decision the floor made in place of another is
+         * given the one it replaces as well.
+         */
+        boolean willSend(Decision decision, @Nullable Decision replaced);
+    }
+
+    /**
+     * What one application of the floor has admitted and rejected so far.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    private final class Pass {
+
+        private final EnergyContext context;
+        private final Ledger ledger;
+        private final Dispatch dispatch;
+        private final List<Admission> admitted = new ArrayList<>();
+        private final List<DecisionOutcome> rejected = new ArrayList<>();
+
+        private Pass(EnergyContext context, Ledger ledger, Dispatch dispatch) {
+            this.context = context;
+            this.ledger = ledger;
+            this.dispatch = dispatch;
+        }
+
+        /**
+         * Admits a decision. One that will not be sent never frees headroom, but still claims what
+         * it would draw, so a shadow cycle reports what a live one would do.
+         */
+        private void admit(Decision decision, @Nullable Decision original, String detail, double watts,
+                ParticipantState state) {
+            if (dispatch.willSend(decision, original) || watts > ledger.bookedFor(state)) {
+                ledger.commit(watts, state);
+            }
+            admitted.add(new Admission(decision, original, detail));
+        }
+
+        /** Admits a decision the floor makes in place of another. */
+        private void standIn(Decision replaced, ParticipantState state, ControlAction action, String reason,
+                String detail) {
+            Decision standIn = new Decision(replaced.participantId(), action, ID, replaced.priority(),
+                    DecisionKind.ELECTRICAL_LIMIT, "deferred by the electrical limit: " + reason);
+            // a switch-off or stop the floor sends frees what the participant was booked for
+            boolean off = action instanceof ControlAction.Stop
+                    || action instanceof ControlAction.Switch onOff && !onOff.on();
+            admit(standIn, replaced, detail, off ? 0 : bookedWatts(state, action).orElse(0), state);
+        }
+    }
+
+    /**
+     * What the ledger holds for one participant: its share of the total and of each phase.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    private record Booking(double total, Map<Integer, Double> phases) {
+    }
+
+    /**
      * The running budget of one cycle: how much of the total and of each phase has been claimed so
-     * far. Every running consumer is booked here, before the first decision is looked at.
+     * far.
      *
      * @author Stamate Viorel - Initial contribution
      */
     private final class Ledger {
 
         private final ElectricalLimits limits;
+        private final Set<Integer> budgeted;
         private final Map<Integer, Double> phaseUsed = new HashMap<>();
         private final List<String> exempt = new ArrayList<>();
-        private final Map<String, Double> prebooked = new HashMap<>();
+        private final Map<String, Booking> booked = new HashMap<>();
         private double totalUsed;
         private double exemptWatts;
 
         private Ledger(EnergyContext context) {
             limits = context.limits();
+            budgeted = limits.phaseBudgets().keySet();
             totalUsed = context.uncontrolledLoadWatts();
-            for (Integer phase : limits.phaseBudgets().keySet()) {
+            for (Integer phase : budgeted) {
                 phaseUsed.put(phase, context.uncontrolledPhaseWatts(phase));
             }
             for (ParticipantState state : context.consumers()) {
                 if (EngineProhibitions.isExemptFromShedding(state)) {
-                    double booked = Math.max(0, Math.max(estimator.currentLoadWatts(state),
+                    double draw = Math.max(0, Math.max(estimator.currentLoadWatts(state),
                             state.isReportedOn() ? estimator.ratedLoadWatts(state).orElse(0) : 0));
                     exempt.add(state.id());
-                    exemptWatts += booked;
-                    book(booked, state);
+                    exemptWatts += draw;
+                    prebook(state, draw);
                     continue;
                 }
-                if (!state.isReportedOn()) {
-                    continue;
-                }
-                double running = Math.max(0, estimator.currentLoadWatts(state));
-                if (running > 0) {
-                    prebooked.put(state.id(), running);
-                    book(running, state);
+                prebook(state, inFlight(state));
+            }
+            for (ParticipantState state : context.providers()) {
+                if (state.provider().filter(provider -> provider.role() == ProviderRole.BATTERY).isPresent()
+                        && state.measuredWatts() > 0) {
+                    // the site load leaves a battery's charging out, and the phase readings have it
+                    // in already
+                    place(state, new Booking(state.measuredWatts(), Map.of()));
                 }
             }
         }
 
         /**
-         * Drops a participant's pre-booking, which is what switching it off does to the site load.
+         * Returns what a consumer draws or is about to: its measurement or the command still in
+         * flight to it, whichever is larger.
          */
+        private double inFlight(ParticipantState state) {
+            double draw = Math.max(0, estimator.currentLoadWatts(state));
+            ControlAction pending = state.pendingCommand();
+            return pending == null ? draw : Math.max(draw, estimator.loadWatts(state, pending).orElse(0));
+        }
+
+        /**
+         * Books a consumer before the first decision: its measured draw where the snapshot
+         * subtracted it, phase by phase as it was subtracted, and anything above that as a load of
+         * its own.
+         */
+        private void prebook(ParticipantState state, double watts) {
+            double subtracted = state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : 0;
+            double total = Math.max(watts, subtracted);
+            if (total <= 0) {
+                return;
+            }
+            Map<Integer, Double> phases = new TreeMap<>();
+            for (Integer phase : state.phases()) {
+                phases.put(phase, subtracted / state.phases().size());
+            }
+            estimator.phaseShares(total - subtracted, state, budgeted)
+                    .forEach((phase, share) -> phases.merge(phase, share, Double::sum));
+            place(state, new Booking(total, phases));
+        }
+
+        /** Returns what a participant is booked for so far. */
+        private double bookedFor(ParticipantState state) {
+            Booking booking = booked.get(state.id());
+            return booking == null ? 0 : booking.total();
+        }
+
+        /** Drops a participant's booking, which is what switching it off does to the site load. */
         private void release(ParticipantState state) {
-            Double booked = prebooked.remove(state.id());
-            if (booked != null) {
-                book(-booked, state);
+            Booking booking = booked.remove(state.id());
+            if (booking != null) {
+                totalUsed -= booking.total();
+                booking.phases().forEach((phase, watts) -> phaseUsed.merge(phase, -watts, Double::sum));
             }
         }
 
@@ -322,44 +484,37 @@ public class ElectricalLimitFloor {
         }
 
         /**
-         * Returns the largest total load this participant may still be given, its own pre-booking
+         * Returns the largest total load this participant may still be given, its own booking
          * included: a command to a running device replaces what it draws rather than adding to it.
          */
         private double headroomFor(ParticipantState state) {
             double allowed = Double.POSITIVE_INFINITY;
-            double own = prebooked.getOrDefault(state.id(), 0.0);
+            Booking own = booked.getOrDefault(state.id(), new Booking(0, Map.of()));
             OptionalDouble total = limits.totalBudgetWatts();
             if (total.isPresent()) {
-                allowed = total.getAsDouble() - totalUsed + own;
+                allowed = total.getAsDouble() - totalUsed + own.total();
             }
-            int phases = estimator.phaseCount(state);
-            double ownPerPhase = estimator.perPhaseWatts(own, state);
-            for (Integer phase : state.phases()) {
-                OptionalDouble budget = limits.phaseBudgetWatts(phase);
+            for (Map.Entry<Integer, Double> share : estimator.phaseShares(1, state, budgeted).entrySet()) {
+                OptionalDouble budget = limits.phaseBudgetWatts(share.getKey());
                 if (budget.isPresent()) {
-                    double used = phaseUsed.getOrDefault(phase, 0.0) - ownPerPhase;
-                    allowed = Math.min(allowed, phases * (budget.getAsDouble() - used));
+                    double used = phaseUsed.getOrDefault(share.getKey(), 0.0)
+                            - own.phases().getOrDefault(share.getKey(), 0.0);
+                    allowed = Math.min(allowed, (budget.getAsDouble() - used) / share.getValue());
                 }
             }
             return allowed;
         }
 
-        /**
-         * Books what a decision will draw, releasing whatever the participant was pre-booked for
-         * first.
-         */
+        /** Books what a decision will draw, in place of whatever the participant was booked for. */
         private void commit(double watts, ParticipantState state) {
             release(state);
-            book(watts, state);
+            place(state, new Booking(watts, estimator.phaseShares(watts, state, budgeted)));
         }
 
-        /** Adds a load to the total and to every phase the participant declares. */
-        private void book(double watts, ParticipantState state) {
-            totalUsed += watts;
-            double perPhase = estimator.perPhaseWatts(watts, state);
-            for (Integer phase : state.phases()) {
-                phaseUsed.merge(phase, perPhase, Double::sum);
-            }
+        private void place(ParticipantState state, Booking booking) {
+            booked.put(state.id(), booking);
+            totalUsed += booking.total();
+            booking.phases().forEach((phase, watts) -> phaseUsed.merge(phase, watts, Double::sum));
         }
     }
 

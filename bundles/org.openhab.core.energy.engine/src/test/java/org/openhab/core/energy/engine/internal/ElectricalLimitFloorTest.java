@@ -317,7 +317,8 @@ public class ElectricalLimitFloorTest {
         EnergyConsumer heating = simple("heating", 1, 4000);
         EnergyConsumer wallbox = wallbox("wallbox", 2, 6, 32);
         EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(6000)).uncontrolledWatts(0)
-                .participant(ParticipantState.of(heating)).participant(ParticipantState.of(wallbox)).build();
+                .participant(ParticipantState.of(heating))
+                .participant(ParticipantState.of(wallbox).withPhases(Set.of(1))).build();
 
         ElectricalLimitFloor.Result result = floor().apply(context,
                 List.of(Decision.of("heating", ControlAction.on(), TEST_ALGORITHM, 1),
@@ -602,14 +603,17 @@ public class ElectricalLimitFloorTest {
     }
 
     @Test
-    public void deferringAWallboxDeclaredToHoldOrNotRunningStopsNothing() {
+    public void deferringAWallboxDeclaredToHoldSendsItsMinimumAndOneNotRunningGetsNothing() {
         ParticipantState holding = ParticipantState.of(holdingWallbox("wallbox", 1, 6, 32)).withPhases(Set.of(1, 2, 3))
                 .withReportedState("16 A");
         ParticipantState stopped = ParticipantState.of(wallbox("wallbox", 1, 6, 32)).withPhases(Set.of(1, 2, 3))
                 .withReportedState("0 A");
         List<Decision> sixteenAmps = List.of(Decision.of("wallbox", ControlAction.amperes(16), TEST_ALGORITHM, 1));
 
-        assertThat(floor().apply(overloaded(holding), sixteenAmps).admitted(), is(empty()));
+        List<ElectricalLimitFloor.Admission> held = floor().apply(overloaded(holding), sixteenAmps).admitted();
+        assertThat(held, hasSize(1));
+        assertThat(held.get(0).decision().action(), is(ControlAction.amperes(6)));
+        assertThat(held.get(0).decision().kind(), is(DecisionKind.ELECTRICAL_LIMIT));
         assertThat(floor().apply(overloaded(stopped), sixteenAmps).admitted(), is(empty()));
     }
 
