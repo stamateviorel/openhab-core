@@ -244,6 +244,11 @@
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.history/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.publish/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.actuation/${project.version}</bundle>
+	</feature>
+
+	<feature name="openhab-core-io-rest-energy" version="${project.version}">
+		<feature>openhab-core-base</feature>
+		<feature>openhab-core-energy</feature>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.io.rest.energy/${project.version}</bundle>
 	</feature>
 
