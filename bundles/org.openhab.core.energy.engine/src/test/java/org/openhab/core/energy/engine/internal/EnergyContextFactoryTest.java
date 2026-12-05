@@ -1,0 +1,157 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.internal;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.ElectricalLimits;
+import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.types.UnDefType;
+
+/**
+ * What the snapshot reads for the electrical-limit floor: the uncontrolled load per phase, and what
+ * it does with a reading that is missing, stale or in an unknown unit.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public class EnergyContextFactoryTest {
+
+    private static final ElectricalLimits PHASES = ElectricalLimits.ofWatts(30000).withPhaseWatts(1, 5750)
+            .withPhaseWatts(2, 5750).withPhaseWatts(3, 5750);
+
+    private final MutableClock clock = new MutableClock(T0);
+    private final MapItemStateReader reader = new MapItemStateReader();
+    private final EnergyContextFactory factory = new EnergyContextFactory(reader, clock);
+
+    private final EnergyProvider grid = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
+    private final EnergyProvider phasedGrid = grid.withPhaseItems(Map.of(1, "Grid_L1", 2, "Grid_L2", 3, "Grid_L3"));
+    private final EnergyConsumer ev = wallbox("ev", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("EV_Power");
+
+    private EnergyContext snapshot(ElectricalLimits limits, @Nullable Duration staleAfter,
+            EnergyParticipant... participants) {
+        return factory.createSnapshot(List.of(participants), EnergyLevel.NORMAL,
+                new EnergyContextFactory.SnapshotRequest(limits, Set.of(), staleAfter));
+    }
+
+    @Test
+    public void thePhaseLoadIsTheImportOnThePhaseLessTheMeasuredConsumersShare() {
+        reader.putWatts("Grid_Power", -9900).putWatts("Grid_L1", -5300).putWatts("Grid_L2", -2300)
+                .putWatts("Grid_L3", -2300).putWatts("EV_Power", 6900);
+
+        EnergyContext context = snapshot(PHASES, null, phasedGrid, ev);
+
+        assertThat(context.uncontrolledPhaseWatts(1), is(3000.0));
+        assertThat(context.uncontrolledPhaseWatts(2), is(0.0));
+        assertThat(context.uncontrolledLoadWatts(), is(3000.0));
+    }
+
+    @Test
+    public void withoutAPhaseReadingTheWholeUncontrolledLoadIsAssumedOnEveryPhase() {
+        reader.putWatts("Grid_Power", -4000).putWatts("EV_Power", 0);
+
+        EnergyContext context = snapshot(PHASES, null, grid, ev);
+
+        assertThat(context.uncontrolledPhaseWatts(1), is(4000.0));
+        assertThat(context.uncontrolledPhaseWatts(3), is(4000.0));
+        assertThat(factory.readingGaps().get("grid"), containsString("phase 1"));
+        assertThat(context.measurementsStale(), is(false));
+    }
+
+    @Test
+    public void aPhaseReadingThatCannotBeReadPutsTheSiteInItsSafeState() {
+        reader.putWatts("Grid_Power", -4000).putWatts("Grid_L1", -1000).put("Grid_L2", UnDefType.UNDEF)
+                .putWatts("Grid_L3", -1000).putWatts("EV_Power", 0);
+
+        assertThat(snapshot(PHASES, null, phasedGrid, ev).measurementsStale(), is(true));
+    }
+
+    @Test
+    public void limitsWithoutAGridProviderRefuseEveryIncrease() {
+        reader.putWatts("EV_Power", 0);
+
+        EnergyContext context = snapshot(ElectricalLimits.ofWatts(10000), null, ev);
+
+        assertThat(context.measurementsStale(), is(true));
+        assertThat(factory.readingGaps().get(ElectricalLimitFloor.ID), containsString("no grid provider"));
+        // without limits there is nothing to protect, so nothing to refuse
+        assertThat(snapshot(ElectricalLimits.unlimited(), null, ev).measurementsStale(), is(false));
+    }
+
+    @Test
+    public void aPlainNumberIsReadAsWattsAndReported() {
+        reader.put("Grid_Power", new DecimalType(-3.5)).putWatts("EV_Power", 0);
+
+        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, grid, ev);
+
+        assertThat(Objects.requireNonNull(context.gridPower()).doubleValue(), is(-3.5));
+        assertThat(factory.readingGaps().get("grid"), containsString("Number:Power"));
+    }
+
+    @Test
+    public void aFlakyConsumerMeterOnlyLosesThatConsumerItsMeasurement() {
+        reader.putWatts("Grid_Power", -9000).put("EV_Power", UnDefType.UNDEF);
+
+        EnergyContext context = snapshot(ElectricalLimits.ofWatts(20000), null, grid, ev);
+
+        assertThat(context.measurementsStale(), is(false));
+        assertThat(context.participant("ev").orElseThrow().hasMeasurement(), is(false));
+        // its draw stays in the uncontrolled load, which the grid reading still carries
+        assertThat(context.uncontrolledLoadWatts(), is(9000.0));
+        assertThat(factory.readingGaps().get("ev"), containsString("EV_Power"));
+    }
+
+    @Test
+    public void aStaleConsumerMeterIsNotSubtracted() {
+        reader.putWatts("Grid_Power", -2000).putWatts("EV_Power", 7000).putLastUpdate("Grid_Power", T0)
+                .putLastUpdate("EV_Power", T0.minus(Duration.ofMinutes(30)));
+
+        EnergyContext context = snapshot(ElectricalLimits.ofWatts(20000), Duration.ofMinutes(5), grid, ev);
+
+        assertThat(context.measurementsStale(), is(false));
+        assertThat(context.uncontrolledLoadWatts(), is(2000.0));
+    }
+
+    @Test
+    public void aGridReadingIsCheckedForAgeEvenWhenNoAgeIsConfigured() {
+        EnergyProvider pv = EnergyProvider.of("pv", "PV_Power", ProviderRole.PV);
+        reader.putWatts("Grid_Power", 0).putWatts("PV_Power", 0).putLastUpdate("PV_Power",
+                T0.minus(Duration.ofHours(3)));
+
+        reader.putLastUpdate("Grid_Power", T0.minus(Duration.ofMinutes(4)));
+        assertThat("a PV reading that does not change at night is not stale by default",
+                snapshot(ElectricalLimits.unlimited(), null, grid, pv).measurementsStale(), is(false));
+
+        reader.putLastUpdate("Grid_Power", T0.minus(Duration.ofMinutes(6)));
+        assertThat(snapshot(ElectricalLimits.unlimited(), null, grid, pv).measurementsStale(), is(true));
+        assertThat("zero turns the check off",
+                snapshot(ElectricalLimits.unlimited(), Duration.ZERO, grid, pv).measurementsStale(), is(false));
+    }
+}

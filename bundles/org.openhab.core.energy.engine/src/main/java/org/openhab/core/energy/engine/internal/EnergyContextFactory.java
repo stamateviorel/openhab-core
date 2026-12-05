@@ -17,10 +17,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -32,6 +34,7 @@ import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SignConvention;
+import org.openhab.core.energy.engine.BatteryDischarge;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.ProtectionHistory;
@@ -46,6 +49,15 @@ import org.slf4j.LoggerFactory;
 /**
  * Takes the one snapshot a cycle reasons about. Everything the engine will look at this cycle is
  * read here, once, and frozen into an immutable {@link EnergyContext}.
+ *
+ * <p>
+ * The uncontrolled load is the site load less the measured draw of the steered consumers, and per
+ * budgeted phase the grid import on that phase less each measured consumer's draw split evenly over
+ * its declared phases. A phase with no reading is assumed to carry the whole uncontrolled load. A
+ * grid or phase reading that is missing or older than its age puts the site in its safe state, and
+ * so does a site with limits and no grid provider. A consumer meter that is missing or stale only
+ * loses that consumer its measurement: its draw then stays in the uncontrolled load, which still
+ * comes from the grid reading, so no limit is judged on it.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -63,6 +75,8 @@ public class EnergyContextFactory {
      */
     private final Map<String, Instant> firstObserved = new ConcurrentHashMap<>();
 
+    private volatile Map<String, String> lastGaps = Map.of();
+
     /** Creates the factory. */
     public EnergyContextFactory(ItemStateReader reader, Clock clock) {
         this.reader = reader;
@@ -76,6 +90,14 @@ public class EnergyContextFactory {
     }
 
     /**
+     * Returns what the last snapshot found wrong with the readings it took, by participant id; a
+     * site-wide condition is filed under {@link ElectricalLimitFloor#ID}.
+     */
+    public Map<String, String> readingGaps() {
+        return lastGaps;
+    }
+
+    /**
      * Reads everything one cycle needs and freezes it, resolving the site level from the very
      * readings it took.
      */
@@ -83,6 +105,8 @@ public class EnergyContextFactory {
             SnapshotRequest request) {
         Instant now = clock.instant();
         List<ParticipantState> states = new ArrayList<>();
+        Map<String, List<String>> gaps = new TreeMap<>();
+        Set<Integer> budgeted = request.limits().phaseBudgets().keySet();
 
         double pvWatts = 0;
         double batteryWatts = 0;
@@ -90,20 +114,22 @@ public class EnergyContextFactory {
         boolean gridKnown = false;
         boolean pvKnown = false;
         boolean batteryKnown = false;
-        boolean gridDeclared = false;
         boolean stale = false;
         double steeredWatts = 0;
+        Map<Integer, Double> steeredPhaseWatts = new HashMap<>();
+        List<EnergyProvider> grids = new ArrayList<>();
 
         for (EnergyParticipant participant : participants) {
             Set<Integer> phases = phasesOf(participant);
             boolean pending = request.pendingParticipants().contains(participant.id());
             switch (participant) {
                 case EnergyProvider provider -> {
-                    OptionalDouble reading = normalise(readWatts(provider.itemName()), provider.invert());
-                    stale |= isUnreadable(provider.itemName(), reading)
-                            || isStale(provider.itemName(), now, maxAgeOf(provider, request));
+                    OptionalDouble reading = normalise(readWatts(provider.id(), provider.itemName(), gaps),
+                            provider.invert());
+                    stale |= isUnreadable(provider.itemName(), reading) || isStale(provider.itemName(), now,
+                            maxAgeOf(provider, request, provider.role() == ProviderRole.GRID));
                     if (provider.role() == ProviderRole.GRID) {
-                        gridDeclared = true;
+                        grids.add(provider);
                     }
                     if (reading.isPresent()) {
                         switch (provider.role()) {
@@ -125,13 +151,22 @@ public class EnergyContextFactory {
                 }
                 case EnergyConsumer consumer -> {
                     String measureItem = consumer.measureItemName();
-                    OptionalDouble measured = measureItem == null ? OptionalDouble.empty() : readWatts(measureItem);
+                    OptionalDouble measured = OptionalDouble.empty();
                     if (measureItem != null) {
-                        stale |= isUnreadable(measureItem, measured)
-                                || isStale(measureItem, now, maxAgeOf(consumer, request));
+                        measured = readWatts(consumer.id(), measureItem, gaps);
+                        if (isUnreadable(measureItem, measured)
+                                || isStale(measureItem, now, maxAgeOf(consumer, request, false))) {
+                            gap(gaps, consumer.id(), "its measurement " + measureItem + " has no current reading, "
+                                    + "so its draw is counted in the uncontrolled load instead");
+                            measured = OptionalDouble.empty();
+                        }
                     }
                     if (measured.isPresent()) {
-                        steeredWatts += measured.getAsDouble();
+                        double draw = Math.max(0, measured.getAsDouble());
+                        steeredWatts += draw;
+                        for (Integer phase : phases) {
+                            steeredPhaseWatts.merge(phase, draw / phases.size(), Double::sum);
+                        }
                     }
                     states.add(consumerState(consumer, measured, phases, pending, now));
                 }
@@ -143,18 +178,23 @@ public class EnergyContextFactory {
         // This is the same site-wide figure EnergyContext.surplusWatts() reports; it has to be
         // computed here as well because the level is resolved while the snapshot is still being
         // assembled.
-        double reclaimableCharge = batteryKnown ? Math.max(0, batteryWatts) : 0;
-        OptionalDouble surplus = gridKnown ? OptionalDouble.of(Math.max(0, gridWatts + reclaimableCharge))
+        double battery = batteryKnown ? batteryWatts : 0;
+        double counted = battery > 0 || request.batteryDischarge() == BatteryDischarge.SUBTRACT ? battery : 0;
+        OptionalDouble surplus = gridKnown ? OptionalDouble.of(Math.max(0, gridWatts + counted))
                 : OptionalDouble.empty();
-        EnergyContext.Builder builder = EnergyContext.builder(now, level.resolve(now, surplus))
-                .limits(request.limits());
+        EnergyContext.Builder builder = EnergyContext.builder(now, level.resolve(now, surplus)).limits(request.limits())
+                .batteryDischarge(request.batteryDischarge());
         states.forEach(builder::participant);
 
         if (gridKnown) {
             builder.gridWatts(gridWatts);
-        } else if (gridDeclared) {
+        } else if (!grids.isEmpty()) {
             stale = true;
             logger.debug("No usable grid reading in this cycle; the engine degrades to a safe state");
+        } else if (!request.limits().isUnlimited()) {
+            stale = true;
+            gap(gaps, ElectricalLimitFloor.ID, "electrical limits are configured but no grid provider is declared, "
+                    + "so the site load is unknown and every load increase is refused");
         }
         if (pvKnown) {
             builder.pvWatts(pvWatts);
@@ -162,11 +202,74 @@ public class EnergyContextFactory {
         if (batteryKnown) {
             builder.batteryWatts(batteryWatts);
         }
+        double uncontrolled = 0;
         if (gridKnown) {
             double siteLoad = SignConvention.siteLoadWatts(pvWatts, batteryWatts, gridWatts);
-            builder.uncontrolledWatts(Math.max(0, siteLoad - steeredWatts));
+            uncontrolled = Math.max(0, siteLoad - steeredWatts);
+            builder.uncontrolledWatts(uncontrolled);
         }
+        for (Integer phase : budgeted) {
+            PhaseReading reading = phaseImport(grids, phase, now, request, gaps);
+            stale |= reading.stale();
+            double phaseLoad = reading.watts().isPresent()
+                    ? Math.max(0, reading.watts().getAsDouble() - steeredPhaseWatts.getOrDefault(phase, 0.0))
+                    : uncontrolled;
+            builder.uncontrolledPhaseWatts(phase, phaseLoad);
+        }
+        Map<String, String> joined = new TreeMap<>();
+        gaps.forEach((id, found) -> joined.put(id, String.join("; ", found)));
+        lastGaps = Map.copyOf(joined);
         return builder.measurementsStale(stale).build();
+    }
+
+    /**
+     * Reads the grid import on one phase, positive while importing. Without a reading for the phase
+     * the import is unknown and the caller assumes the worst.
+     */
+    private PhaseReading phaseImport(List<EnergyProvider> grids, int phase, Instant now, SnapshotRequest request,
+            Map<String, List<String>> gaps) {
+        double imported = 0;
+        boolean read = false;
+        boolean stale = false;
+        for (EnergyProvider grid : grids) {
+            String item = grid.phaseItemName(phase).orElse(null);
+            if (item == null) {
+                continue;
+            }
+            OptionalDouble reading = normalise(readWatts(grid.id(), item, gaps), grid.invert());
+            if (isUnreadable(item, reading) || isStale(item, now, maxAgeOf(grid, request, true))) {
+                stale = true;
+                continue;
+            }
+            imported -= reading.getAsDouble();
+            read = true;
+        }
+        if (!read && !stale) {
+            gap(gaps, grids.isEmpty() ? ElectricalLimitFloor.ID : grids.getFirst().id(),
+                    "a budget is set for phase " + phase
+                            + " but no grid reading of that phase is declared, so the whole uncontrolled load is "
+                            + "assumed on it");
+        }
+        return new PhaseReading(read ? OptionalDouble.of(Math.max(0, imported)) : OptionalDouble.empty(), stale);
+    }
+
+    private static void gap(Map<String, List<String>> gaps, String id, String text) {
+        List<String> found = gaps.get(id);
+        if (found == null) {
+            found = new ArrayList<>();
+            gaps.put(id, found);
+        }
+        if (!found.contains(text)) {
+            found.add(text);
+        }
+    }
+
+    /**
+     * The grid import on one phase, empty when no reading of it is declared or usable.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    private record PhaseReading(OptionalDouble watts, boolean stale) {
     }
 
     /**
@@ -248,10 +351,19 @@ public class EnergyContextFactory {
         return OnOffType.ON.equals(state);
     }
 
-    private OptionalDouble readWatts(String itemName) {
+    /**
+     * Reads a power. A plain number is read as watts, and reported, since a reading in kilowatts
+     * would then be taken a thousand times too small.
+     */
+    private OptionalDouble readWatts(String participantId, String itemName, Map<String, List<String>> gaps) {
         State state = reader.readState(itemName);
         if (state == null) {
             return OptionalDouble.empty();
+        }
+        String type = reader.itemType(itemName);
+        if (state instanceof DecimalType || "Number".equals(type)) {
+            gap(gaps, participantId, itemName + " is a plain Number, so its value is read as watts; make it a "
+                    + "Number:Power Item so that a reading in kW is not taken for W");
         }
         if (state instanceof QuantityType<?> quantity) {
             return EngineUnits.watts(quantity);
@@ -294,11 +406,20 @@ public class EnergyContextFactory {
 
     /**
      * Returns the age at which this participant's reading counts as stale: its own declared maximum
-     * where it states one, the engine-wide setting where it does not.
+     * where it states one, the engine-wide setting where one is set, and for a safety input the
+     * safe default otherwise. A setting of zero turns the check off.
      */
-    private static @Nullable Duration maxAgeOf(EnergyParticipant participant, SnapshotRequest request) {
+    private static @Nullable Duration maxAgeOf(EnergyParticipant participant, SnapshotRequest request,
+            boolean safetyInput) {
         Duration declared = participant.maxReadingAge();
-        return declared != null ? declared : request.staleAfter();
+        if (declared != null) {
+            return declared;
+        }
+        Duration configured = request.staleAfter();
+        if (configured != null) {
+            return configured.isZero() ? null : configured;
+        }
+        return safetyInput ? EnergyEngineConfiguration.DEFAULT_SAFETY_STALE_AFTER : null;
     }
 
     private boolean isStale(String itemName, Instant now, @Nullable Duration staleAfter) {
@@ -318,11 +439,18 @@ public class EnergyContextFactory {
     }
 
     /**
-     * The parameters of a snapshot that do not come from Items.
+     * The parameters of a snapshot that do not come from Items. A {@code staleAfter} of zero turns
+     * the age check off; {@code null} checks the grid readings alone, at the safe default.
      *
      * @author Stamate Viorel - Initial contribution
      */
     public record SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,
-            @Nullable Duration staleAfter) {
+            @Nullable Duration staleAfter, BatteryDischarge batteryDischarge) {
+
+        /** Creates a request that leaves a battery discharge out of the surplus. */
+        public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,
+                @Nullable Duration staleAfter) {
+            this(limits, pendingParticipants, staleAfter, BatteryDischarge.IGNORE);
+        }
     }
 }

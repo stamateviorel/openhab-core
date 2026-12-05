@@ -83,7 +83,8 @@ public class EnergyEngineConfigurationTest {
     public void zeroIsHonouredWhereTheParameterAllowsIt() {
         assertThat(read(Map.of("triggerDebounce", 0)).triggerDebounce(), is(Duration.ZERO));
         assertThat(read(Map.of()).triggerDebounce(), is(EnergyEngineConfiguration.DEFAULT_TRIGGER_DEBOUNCE));
-        assertThat(read(Map.of("staleAfter", 0)).staleAfter(), is(nullValue()));
+        assertThat(read(Map.of("staleAfter", 0)).staleAfter(), is(Duration.ZERO));
+        assertThat(read(Map.of()).staleAfter(), is(nullValue()));
         assertThat(read(Map.of("staleAfter", 30)).staleAfter(), is(Duration.ofSeconds(30)));
 
         // but not where a zero would be nonsense: a cycle every no time at all is not a cadence
@@ -102,6 +103,21 @@ public class EnergyEngineConfigurationTest {
 
         // an unreadable value falls back rather than taking the engine's safety floor down with it
         assertThat(read(Map.of("nominalVoltage", "quite a lot")).nominalVoltage(),
+                is(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
+    }
+
+    @Test
+    public void aNominalVoltageOutsideTheSaneRangeFallsBackToTheDefault() {
+        List<String> rejected = new ArrayList<>();
+
+        assertThat(
+                EnergyEngineConfiguration.fromProperties(Map.of("nominalVoltage", 0), rejected::add).nominalVoltage(),
+                is(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
+        assertThat(EnergyEngineConfiguration.fromProperties(Map.of("nominalVoltage", 23000), rejected::add)
+                .nominalVoltage(), is(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
+        assertThat(rejected, hasSize(2));
+        assertThat(EnergyEngineConfiguration.fromProperties(Map.of("nominalVoltage", 120)).nominalVoltage(), is(120.0));
+        assertThat(SteeringSettings.fromProperties(Map.of("nominalVoltage", -230)).nominalVoltage(),
                 is(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
     }
 }

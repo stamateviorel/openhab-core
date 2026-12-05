@@ -14,6 +14,7 @@ package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -22,6 +23,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.ElectricalLimits;
+import org.openhab.core.energy.engine.BatteryDischarge;
 
 /**
  * Everything about the engine that is a choice rather than a rule, read once from the component
@@ -34,7 +36,8 @@ import org.openhab.core.energy.ElectricalLimits;
 public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duration cycleInterval,
         Duration triggerDebounce, Duration ackWindow, boolean ackSuppressChangedCommands, String ackHandlingId,
         String actuationSinkId, Set<String> shadowedAlgorithms, Set<String> shadowedParticipants,
-        ElectricalLimits limits, double nominalVoltage, @Nullable Duration staleAfter) {
+        ElectricalLimits limits, double nominalVoltage, @Nullable Duration staleAfter,
+        BatteryDischarge batteryDischarge) {
 
     /** The cadence the engine falls back to. */
     public static final Duration DEFAULT_CYCLE_INTERVAL = Duration.ofMinutes(1);
@@ -47,6 +50,16 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
 
     /** The nominal phase voltage used when none is configured. */
     public static final double DEFAULT_NOMINAL_VOLTAGE = 230;
+
+    /** The lowest and highest nominal phase voltage accepted. */
+    static final double MIN_NOMINAL_VOLTAGE = 50;
+    static final double MAX_NOMINAL_VOLTAGE = 500;
+
+    /**
+     * How old a grid reading may be when the site sets no {@code staleAfter}: long enough for a
+     * meter that reports every few minutes, short enough that a dead one does not steer for long.
+     */
+    public static final Duration DEFAULT_SAFETY_STALE_AFTER = Duration.ofMinutes(5);
 
     static final String CONFIG_SHADOW = "shadow";
     static final String CONFIG_STOPPED = "stopped";
@@ -62,6 +75,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final String CONFIG_PHASE_BUDGETS = "phaseBudgets";
     static final String CONFIG_NOMINAL_VOLTAGE = "nominalVoltage";
     static final String CONFIG_STALE_AFTER = "staleAfter";
+    static final String CONFIG_BATTERY_DISCHARGE = "batteryDischarge";
 
     /**
      * Every parameter this record reads, so that the configuration description and the code can be
@@ -70,7 +84,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_SHADOW, CONFIG_STOPPED, CONFIG_CYCLE_INTERVAL,
             CONFIG_TRIGGER_DEBOUNCE, CONFIG_ACK_HANDLING, CONFIG_ACK_WINDOW, CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS,
             CONFIG_ACTUATION_SINK, CONFIG_SHADOWED_ALGORITHMS, CONFIG_SHADOWED_PARTICIPANTS, CONFIG_BUDGET,
-            CONFIG_PHASE_BUDGETS, CONFIG_NOMINAL_VOLTAGE, CONFIG_STALE_AFTER);
+            CONFIG_PHASE_BUDGETS, CONFIG_NOMINAL_VOLTAGE, CONFIG_STALE_AFTER, CONFIG_BATTERY_DISCHARGE);
 
     /** Takes immutable copies of the collection-valued parameters. */
     public EnergyEngineConfiguration {
@@ -103,7 +117,8 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
                 rejected).entrySet()) {
             limits = limits.withPhaseWatts(entry.getKey(), entry.getValue());
         }
-        Duration staleAfter = duration(properties, CONFIG_STALE_AFTER, Duration.ZERO, true);
+        Duration staleAfter = properties.get(CONFIG_STALE_AFTER) == null ? null
+                : duration(properties, CONFIG_STALE_AFTER, DEFAULT_SAFETY_STALE_AFTER, true);
         return new EnergyEngineConfiguration(booleanValue(properties, CONFIG_SHADOW, true),
                 booleanValue(properties, CONFIG_STOPPED, false),
                 duration(properties, CONFIG_CYCLE_INTERVAL, DEFAULT_CYCLE_INTERVAL, false),
@@ -114,8 +129,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
                 stringValue(properties, CONFIG_ACTUATION_SINK, ""),
                 ConfigLists.toSet(properties.get(CONFIG_SHADOWED_ALGORITHMS)),
                 ConfigLists.toSet(properties.get(CONFIG_SHADOWED_PARTICIPANTS)), limits,
-                doubleValue(properties, CONFIG_NOMINAL_VOLTAGE, DEFAULT_NOMINAL_VOLTAGE),
-                staleAfter.isZero() ? null : staleAfter);
+                nominalVoltage(properties, rejected), staleAfter, batteryDischarge(properties, rejected));
     }
 
     /**
@@ -125,14 +139,37 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     public EnergyEngineConfiguration withShadow(boolean newShadow) {
         return new EnergyEngineConfiguration(newShadow, stopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
-                limits, nominalVoltage, staleAfter);
+                limits, nominalVoltage, staleAfter, batteryDischarge);
     }
 
     /** Returns a copy of this configuration with a different master-stop flag. */
     public EnergyEngineConfiguration withStopped(boolean newStopped) {
         return new EnergyEngineConfiguration(shadow, newStopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
-                limits, nominalVoltage, staleAfter);
+                limits, nominalVoltage, staleAfter, batteryDischarge);
+    }
+
+    private static BatteryDischarge batteryDischarge(Map<String, Object> properties, Consumer<String> rejected) {
+        String value = stringValue(properties, CONFIG_BATTERY_DISCHARGE, BatteryDischarge.IGNORE.key());
+        Optional<BatteryDischarge> choice = BatteryDischarge.parse(value);
+        if (choice.isPresent()) {
+            return choice.get();
+        }
+        rejected.accept("ignoring '" + value + "' in the '" + CONFIG_BATTERY_DISCHARGE
+                + "' configuration: expected ignore, subtract or priority");
+        return BatteryDischarge.IGNORE;
+    }
+
+    /** Reads the nominal phase voltage, falling back to the default outside the accepted range. */
+    static double nominalVoltage(Map<String, Object> properties, Consumer<String> rejected) {
+        double volts = doubleValue(properties, CONFIG_NOMINAL_VOLTAGE, DEFAULT_NOMINAL_VOLTAGE);
+        if (Double.isFinite(volts) && volts >= MIN_NOMINAL_VOLTAGE && volts <= MAX_NOMINAL_VOLTAGE) {
+            return volts;
+        }
+        rejected.accept("ignoring '" + properties.get(CONFIG_NOMINAL_VOLTAGE) + "' in the '" + CONFIG_NOMINAL_VOLTAGE
+                + "' configuration: expected a phase voltage between " + (int) MIN_NOMINAL_VOLTAGE + " and "
+                + (int) MAX_NOMINAL_VOLTAGE + " V, using " + (int) DEFAULT_NOMINAL_VOLTAGE + " V");
+        return DEFAULT_NOMINAL_VOLTAGE;
     }
 
     private static boolean booleanValue(Map<String, Object> properties, String key, boolean fallback) {
