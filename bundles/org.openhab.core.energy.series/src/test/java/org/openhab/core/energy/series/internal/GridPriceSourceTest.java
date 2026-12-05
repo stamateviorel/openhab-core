@@ -498,6 +498,19 @@ public class GridPriceSourceTest {
         assertThat(provider.describe(), not(containsString("VAT")));
     }
 
+    @Test
+    public void onlyTheTwoNamedDenominationsAreAccepted() {
+        List<String> warnings = new ArrayList<>();
+        GridPriceSource.GridPriceConfiguration parsed = GridPriceSource.GridPriceConfiguration.fromProperties(
+                Map.of(GridPriceSource.CONFIG_PIPELINE,
+                        List.of("denomination=1", "denomination=1000", "denomination=7", "denomination")),
+                warnings::add);
+
+        assertThat(parsed.adjustments(), hasSize(2));
+        assertThat(warnings, hasSize(2));
+        assertThat(warnings.get(0), containsString("denomination=7"));
+    }
+
     /**
      * An unknown pipeline step is dropped with a warning too, rather than silently doing nothing.
      */

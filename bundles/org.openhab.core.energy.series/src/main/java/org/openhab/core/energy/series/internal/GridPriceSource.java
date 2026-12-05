@@ -570,6 +570,11 @@ public class GridPriceSource implements EnergyPriceSource {
                         continue;
                     }
                 }
+                if (STEP_DENOMINATION.equals(name) && argument != 1 && argument != 1000) {
+                    onWarning.accept(
+                            "Ignoring pipeline step '" + entry + "': denomination takes 1 (per kWh) or 1000 (per MWh)");
+                    continue;
+                }
                 steps.add(new Step(name, argument));
             }
             return List.copyOf(steps);

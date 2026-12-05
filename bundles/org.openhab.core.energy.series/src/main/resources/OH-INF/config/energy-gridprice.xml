@@ -120,16 +120,20 @@
 		<parameter name="pipeline" type="text" multiple="true" groupName="adjustments">
 			<label>Adjustment Order</label>
 			<description>The adjustments to apply, in the order your own bill applies them, one step per entry: vat=24 (percent),
-				fee=0.0279 (an amount per raw energy unit), scale=0.9 (a plain multiplier), denomination=1000 (convert to the
+				fee=0.0279 (an amount per raw energy unit), scale=0.9 (a plain multiplier), denomination=1 (convert to the
 				target
-				unit: 1000 gives per megawatt hour, anything else per kilowatt hour) and tariff (add the time-of-use
+				unit per kilowatt hour) or denomination=1000 (per megawatt hour), any other value is ignored with a warning and
+				tariff (add the time-of-use
 				tariff periods).
-				When set, this replaces the separate adjustment settings above, and the order matters:
+				When set, this replaces the separate adjustment settings above, and the
+				order matters:
 				value-added tax on a price
-				that already includes a transfer fee gives a different number than a fee added
+				that already includes a transfer fee gives a different number than a fee
+				added
 				afterwards. Left empty, the
 				adjustments that have a value are applied in the order scale, denomination,
-				tariff, vat, fee.</description>
+				tariff,
+				vat, fee.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="tariffPeriods" type="text" multiple="true" groupName="tariff">
