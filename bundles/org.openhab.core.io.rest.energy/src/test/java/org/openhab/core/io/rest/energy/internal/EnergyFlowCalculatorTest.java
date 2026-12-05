@@ -184,6 +184,20 @@ public class EnergyFlowCalculatorTest {
     }
 
     @Test
+    public void aConsumerWithOnlyAMeterHasNoWattsAndIsNotStale() {
+        EnergyConsumer meterOnly = EnergyConsumer
+                .of("sauna", "sauna_switch", SimpleProfile.plain(), EnergyConsumer.DEFAULT_PRIORITY)
+                .withMeter("sauna_energy");
+        Map<String, State> states = Map.of("sauna_energy", new DecimalType(1234));
+
+        ParticipantFlowDTO flow = compute(states, meterOnly).participants.get(0);
+
+        assertThat(flow.watts, is(nullValue()));
+        assertThat(flow.stale, is(false));
+        assertThat(flow.itemName, is(nullValue()));
+    }
+
+    @Test
     public void flowsCarryTheLabelAndTheBatteryStateOfCharge() {
         EnergyProvider battery = EnergyProvider.controllable("bat", "bat", ProviderRole.BATTERY, "bat_ctl", -5000, 5000,
                 "soc");
