@@ -128,8 +128,8 @@ public class EnergyOSGiTest extends JavaOSGiTest {
     @Test
     public void everyEnergyBundleResolvesAndStarts() {
         for (String symbolicName : ENERGY_BUNDLES) {
-            Bundle bundle = findBundle(symbolicName);
-            assertThat("bundle missing from the runtime: " + symbolicName, bundle, is(notNullValue()));
+            Bundle bundle = requireNonNull(findBundle(symbolicName),
+                    "bundle missing from the runtime: " + symbolicName);
             assertThat(symbolicName + " did not reach ACTIVE", bundle.getState(), is(Bundle.ACTIVE));
         }
     }
@@ -263,8 +263,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
      */
     @Test
     public void theEngineStartsInShadowMode() {
-        EnergyEngineStatus status = getService(EnergyEngineStatus.class);
-        assertThat(status, is(notNullValue()));
+        EnergyEngineStatus status = requireNonNull(getService(EnergyEngineStatus.class));
         assertThat(status.isShadow(), is(true));
         assertThat(status.isStopped(), is(false));
     }
@@ -280,8 +279,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
     }
 
     private boolean wiredToItemEvents(String symbolicName) {
-        Bundle bundle = findBundle(symbolicName);
-        assertThat("bundle missing from the runtime: " + symbolicName, bundle, is(notNullValue()));
+        Bundle bundle = requireNonNull(findBundle(symbolicName), "bundle missing from the runtime: " + symbolicName);
         BundleWiring wiring = bundle.adapt(BundleWiring.class);
         for (BundleWire wire : wiring.getRequiredWires(PackageNamespace.PACKAGE_NAMESPACE)) {
             if ("org.openhab.core.items.events"

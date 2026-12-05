@@ -178,12 +178,14 @@
 		<parameter name="batteryDischarge" type="text" groupName="steering">
 			<label>Home Battery Discharge</label>
 			<description>Whether power the home battery delivers counts as surplus for the devices the energy manager switches on
-				with surplus.</description>
+				with surplus. Counted (default): a device may run on what the battery delivers. Never counted: surplus is only what
+				the panels deliver. Counted for higher-priority devices: only a device with a better priority than the battery may
+				run on what the battery delivers.</description>
 			<default>ignore</default>
 			<options>
-				<option value="ignore">Counts as surplus for every device</option>
-				<option value="subtract">Never counts: surplus is only what the panels deliver</option>
-				<option value="priority">Counts only for devices with a better priority than the battery</option>
+				<option value="ignore">Counted (default)</option>
+				<option value="subtract">Never counted</option>
+				<option value="priority">Counted for higher-priority devices</option>
 			</options>
 			<advanced>true</advanced>
 		</parameter>

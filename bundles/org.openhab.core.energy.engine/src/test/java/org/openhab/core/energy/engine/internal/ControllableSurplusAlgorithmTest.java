@@ -393,6 +393,14 @@ public class ControllableSurplusAlgorithmTest {
     }
 
     @Test
+    public void theStopReasonNamesTheStopDelayWhenTheShortfallRanLonger() {
+        assertThat(SurplusWalk.stopReason("6 A", Duration.ofSeconds(60), Duration.ofSeconds(30)),
+                is("the surplus has stayed below its minimum of 6 A for 1 min (stop delay 30 s)"));
+        assertThat(SurplusWalk.stopReason("6 A", Duration.ofMinutes(5), Duration.ofMinutes(5)),
+                is("the surplus has stayed below its minimum of 6 A for 5 min"));
+    }
+
+    @Test
     public void aCloudShorterThanTheStopDelayDoesNotStopTheWallbox() {
         EnergyConsumer ev = stoppingWallbox();
 

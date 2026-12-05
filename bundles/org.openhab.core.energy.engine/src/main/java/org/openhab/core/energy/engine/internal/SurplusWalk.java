@@ -336,8 +336,7 @@ final class SurplusWalk {
                 if (shortFor.compareTo(settings.setpointStopDelay()) >= 0) {
                     decisions.add(new Decision(consumer.id(), ControlAction.stop(), ControllableSurplusAlgorithm.ID,
                             consumer.priority(), DecisionKind.OPTIMIZATION,
-                            "the surplus has stayed below its minimum of " + profile.min() + " for "
-                                    + Durations.describe(shortFor)));
+                            stopReason(profile.min(), shortFor, settings.setpointStopDelay())));
                     return 0;
                 }
                 reason += ", below its minimum of " + profile.min() + " for " + Durations.describe(shortFor);
@@ -365,6 +364,17 @@ final class SurplusWalk {
                     DecisionKind.OPTIMIZATION, reason));
         }
         return target * claim.wattsPerUnit();
+    }
+
+    /**
+     * The reason of a stop: the shortfall is only checked on a cycle, so it can have lasted longer than the stop delay,
+     * and the delay is named when the two read differently.
+     */
+    static String stopReason(Object minimum, Duration shortFor, Duration stopDelay) {
+        String observed = Durations.describe(shortFor);
+        String delay = Durations.describe(stopDelay);
+        String reason = "the surplus has stayed below its minimum of " + minimum + " for " + observed;
+        return observed.equals(delay) ? reason : reason + " (stop delay " + delay + ")";
     }
 
     private boolean tooSoon(EnergyContext context, ParticipantState state) {
