@@ -80,6 +80,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
     private final Map<String, Instant> readySince = new ConcurrentHashMap<>();
     private final Set<String> ranThisReadiness = ConcurrentHashMap.newKeySet();
     private final Map<String, Instant> servedDeadline = new ConcurrentHashMap<>();
+    private final Map<String, Instant> runDeadline = new ConcurrentHashMap<>();
 
     private volatile SteeringSettings settings;
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
@@ -163,10 +164,14 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         if (state.isReportedOn()) {
             ranThisReadiness.add(consumer.id());
             if (deadline != null) {
-                servedDeadline.put(consumer.id(), deadline);
+                // the deadline a run serves is the one in force when it started, not the next one
+                // it resolves to once the run overruns it
+                Instant started = runDeadline.putIfAbsent(consumer.id(), deadline);
+                servedDeadline.put(consumer.id(), started == null ? deadline : started);
             }
             return Optional.empty();
         }
+        runDeadline.remove(consumer.id());
         Instant anchor;
         if (consumer.hasReadinessInterlock()) {
             if (!state.ready()) {
@@ -182,7 +187,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
             anchor = readyChanged != null ? readyChanged : since == null ? now : since;
         } else {
             if (deadline != null && (deadline.equals(servedDeadline.get(consumer.id()))
-                    || ranForDailyDeadline(state, demand, deadline))) {
+                    || ranForDeadline(state, demand, profile, deadline, now))) {
                 return Optional.empty();
             }
             Optional<Duration> sinceOff = state.protectionElapsed(now);
@@ -207,12 +212,24 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         return changed != null && ready != null && changed.isAfter(ready);
     }
 
-    private boolean ranForDailyDeadline(ParticipantState state, @Nullable Demand demand, Instant deadline) {
-        Instant changed = state.lastChangedAt();
-        if (changed == null || demand == null || !(demand.deadline() instanceof Deadline.Daily)) {
+    /**
+     * Tells whether the program already ran for this deadline as far as its Items show, which is
+     * what keeps a restart from running it twice. The last change of a program that is off is the
+     * end of its run, so the run started a runtime before it and served the daily deadline that
+     * was next at that moment. A one-off deadline that has passed is not run for any more: it can
+     * no longer be met, and after a restart nothing tells whether it was.
+     */
+    private boolean ranForDeadline(ParticipantState state, @Nullable Demand demand, BatchProfile profile,
+            Instant deadline, Instant now) {
+        if (demand == null) {
             return false;
         }
-        return changed.isAfter(deadline.atZone(zone.get()).minusDays(1).toInstant());
+        if (demand.deadline() instanceof Deadline.Daily daily) {
+            Instant changed = state.lastChangedAt();
+            return changed != null
+                    && !daily.resolve(changed.minus(profile.runtime()).atZone(zone.get())).isBefore(deadline);
+        }
+        return !now.isBefore(deadline);
     }
 
     @Override
@@ -220,6 +237,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         readySince.keySet().retainAll(ids);
         ranThisReadiness.retainAll(ids);
         servedDeadline.keySet().retainAll(ids);
+        runDeadline.keySet().retainAll(ids);
     }
 
     private Optional<String> startReason(Instant now, BatchProfile profile, @Nullable Instant deadline, Instant anchor,

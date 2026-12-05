@@ -59,7 +59,7 @@ public class BatchWindowAlgorithmTest {
     private static final Instant DEADLINE = T0.plus(Duration.ofHours(8));
 
     private final BatchWindowAlgorithm algorithm = new BatchWindowAlgorithm(SteeringSettings.defaults(),
-            () -> ZoneOffset.UTC, new SurplusAllocation(SteeringSettings.defaults()));
+            () -> ZoneOffset.UTC, new SurplusAllocation(instantSwitching()));
     private @Nullable SlotSeries ranking;
     private @Nullable SlotSeries solar;
 
@@ -161,7 +161,7 @@ public class BatchWindowAlgorithmTest {
 
     @Test
     public void theProgramIsOfferedOnlyWhatTheBetterPrioritySurplusConsumersLeave() {
-        SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+        SurplusAllocation shared = new SurplusAllocation(instantSwitching());
         new ControllableSurplusAlgorithm(shared);
         BatchWindowAlgorithm sharing = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
                 shared);
@@ -209,7 +209,7 @@ public class BatchWindowAlgorithmTest {
     public void theLongestWaitIsConfigurable() {
         BatchWindowAlgorithm impatient = new BatchWindowAlgorithm(
                 SteeringSettings.fromProperties(Map.<String, Object> of("batchMaxWait", 1)), () -> ZoneOffset.UTC,
-                new SurplusAllocation(SteeringSettings.defaults()));
+                new SurplusAllocation(instantSwitching()));
         ParticipantState state = ParticipantState.of(dishwasher(null)).withReportedState("OFF")
                 .withLastChangedAt(T0.minus(Duration.ofMinutes(90)));
 
@@ -292,7 +292,7 @@ public class BatchWindowAlgorithmTest {
 
     @Test
     public void aProgramThatStartsIsBookedSoAWorsePriorityConsumerIsNotOfferedTheSameWatts() {
-        SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+        SurplusAllocation shared = new SurplusAllocation(instantSwitching());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
         BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
                 shared);
@@ -308,7 +308,7 @@ public class BatchWindowAlgorithmTest {
 
     @Test
     public void aStartingProgramIsBookedAtTheFirstSampleOfItsLoadCurve() {
-        SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+        SurplusAllocation shared = new SurplusAllocation(instantSwitching());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
         BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
                 shared);
@@ -327,7 +327,7 @@ public class BatchWindowAlgorithmTest {
     @Test
     public void aProgramKeptInShadowIsNotBooked() {
         SurplusAllocation shared = new SurplusAllocation(
-                Map.<String, Object> of("shadowedAlgorithms", BatchWindowAlgorithm.ID));
+                Map.<String, Object> of("shadowedAlgorithms", BatchWindowAlgorithm.ID, "switchOnDelay", 0));
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
         BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
                 shared);
@@ -353,7 +353,7 @@ public class BatchWindowAlgorithmTest {
 
     private static BatchWindowAlgorithm restarted() {
         return new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
-                new SurplusAllocation(SteeringSettings.defaults()));
+                new SurplusAllocation(instantSwitching()));
     }
 
     @Test
@@ -422,5 +422,38 @@ public class BatchWindowAlgorithmTest {
         reader.putLastChange("Dish_Ready", T0.minus(Duration.ofMinutes(10)));
         engine.runCycleNow();
         assertThat(sink.dispatched(), hasSize(1));
+    }
+
+    @Test
+    public void aDailyProgramFinishingAfterItsDeadlineStillRunsTheNextDay() {
+        EnergyConsumer consumer = dishwasher(Deadline.daily(LocalTime.of(7, 0)));
+        Instant day = Instant.parse("2026-07-01T00:00:00Z");
+        Instant started = day.plus(Duration.ofMinutes(5 * 60 + 30));
+        Instant finished = day.plus(Duration.ofMinutes(7 * 60 + 30));
+        ParticipantState running = ParticipantState.of(consumer).withReportedState("ON").withLastChangedAt(started);
+
+        // it started at 05:30 for 07:00 and runs on past it until 07:30
+        evaluate(started.plus(Duration.ofMinutes(5)), 0, running);
+        evaluate(day.plus(Duration.ofMinutes(7 * 60 + 10)), 0, running);
+        ParticipantState done = ParticipantState.of(consumer).withReportedState("OFF").withLastChangedAt(finished);
+        evaluate(day.plus(Duration.ofMinutes(7 * 60 + 40)), 0, done);
+
+        // the next day it has to start by 05:00 again
+        List<Decision> nextDay = evaluate(day.plus(Duration.ofHours(29)), 0, done);
+        assertThat(nextDay, hasSize(1));
+        assertThat(nextDay.get(0).action(), is(ControlAction.on()));
+        assertThat("after a restart as well", restarted().evaluate(EnergyContext
+                .builder(day.plus(Duration.ofHours(29)), EnergyLevel.NORMAL).gridWatts(0).participant(done).build()),
+                hasSize(1));
+    }
+
+    @Test
+    public void afterARestartAOneOffDeadlineThatHasPassedDoesNotStartTheProgramAgain() {
+        EnergyConsumer consumer = dishwasher(Deadline.at(T0.plus(Duration.ofHours(1))));
+        ParticipantState ran = ParticipantState.of(consumer).withReportedState("OFF")
+                .withLastChangedAt(T0.plus(Duration.ofMinutes(50)));
+
+        assertThat(restarted().evaluate(EnergyContext.builder(T0.plus(Duration.ofHours(3)), EnergyLevel.NORMAL)
+                .gridWatts(0).participant(ran).build()), is(empty()));
     }
 }
