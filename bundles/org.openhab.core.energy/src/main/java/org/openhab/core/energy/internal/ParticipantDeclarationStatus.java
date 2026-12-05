@@ -13,8 +13,11 @@
 package org.openhab.core.energy.internal;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -33,8 +36,8 @@ import org.osgi.service.component.annotations.Component;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = { ConfigStatusProvider.class, ParticipantDeclarationStatus.class })
-public class ParticipantDeclarationStatus implements ConfigStatusProvider {
+@Component(immediate = true, service = { ConfigStatusProvider.class, DeclarationStatusReporter.class })
+public class ParticipantDeclarationStatus implements ConfigStatusProvider, DeclarationStatusReporter {
 
     /** The message key suffix of a declaration the parser refused. */
     public static final String KEY_MALFORMED_DECLARATION = "malformed-declaration";
@@ -46,6 +49,9 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider {
     private static final String DECLARATION_WARNINGS = "2:";
 
     private final Map<String, ConfigStatusMessage> messages = new ConcurrentSkipListMap<>();
+
+    /** The reason last reported per item, because a message does not expose its arguments to compare. */
+    private final Map<String, String> rejectionReasons = new ConcurrentHashMap<>();
 
     private volatile @Nullable ConfigStatusCallback callback;
 
@@ -64,31 +70,44 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider {
         callback = configStatusCallback;
     }
 
-    /** Records that a declaration was refused whole, replacing anything previously reported about that item. */
-    public void declarationRejected(String itemName, String reason) {
-        boolean changed = forget(itemName);
-        changed |= messages.put(ERRORS + itemName, ConfigStatusMessage.Builder.error(itemName)
-                .withMessageKeySuffix(KEY_MALFORMED_DECLARATION).withArguments(itemName, reason).build()) == null;
+    /**
+     * Records that a declaration was refused whole, replacing anything previously reported about that item. Nothing is
+     * announced when the same reason is reported again.
+     */
+    @Override
+    public synchronized void declarationRejected(String itemName, String reason) {
+        boolean changed = messages.keySet().removeIf(key -> key.startsWith(DECLARATION_WARNINGS + itemName + ":"));
+        changed |= !reason.equals(rejectionReasons.put(itemName, reason));
+        messages.put(ERRORS + itemName, ConfigStatusMessage.Builder.error(itemName)
+                .withMessageKeySuffix(KEY_MALFORMED_DECLARATION).withArguments(itemName, reason).build());
         announce(changed);
     }
 
     /** Records that a declaration was accepted, with whatever was redundant in it. */
-    public void declarationAccepted(String itemName, List<String> warnings) {
-        boolean changed = forget(itemName);
+    @Override
+    public synchronized void declarationAccepted(String itemName, List<String> warnings) {
+        boolean changed = rejectionReasons.remove(itemName) != null;
+        changed |= messages.remove(ERRORS + itemName) != null;
+        Set<String> current = new HashSet<>();
         for (String warning : warnings) {
-            changed |= messages.put(DECLARATION_WARNINGS + itemName + ":" + warning,
-                    ConfigStatusMessage.Builder.warning(itemName).withMessageKeySuffix(KEY_DECLARATION_WARNING)
-                            .withArguments(itemName, warning).build()) == null;
+            String key = DECLARATION_WARNINGS + itemName + ":" + warning;
+            current.add(key);
+            changed |= messages.put(key, ConfigStatusMessage.Builder.warning(itemName)
+                    .withMessageKeySuffix(KEY_DECLARATION_WARNING).withArguments(itemName, warning).build()) == null;
         }
+        changed |= messages.keySet()
+                .removeIf(key -> key.startsWith(DECLARATION_WARNINGS + itemName + ":") && !current.contains(key));
         announce(changed);
     }
 
     /** Forgets everything reported about one item, which is what deleting its declaration means. */
-    public void declarationWithdrawn(String itemName) {
+    @Override
+    public synchronized void declarationWithdrawn(String itemName) {
         announce(forget(itemName));
     }
 
     private boolean forget(String itemName) {
+        rejectionReasons.remove(itemName);
         return messages.keySet().removeIf(
                 key -> key.equals(ERRORS + itemName) || key.startsWith(DECLARATION_WARNINGS + itemName + ":"));
     }

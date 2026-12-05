@@ -404,4 +404,57 @@ public class MetadataParticipantSourceTest {
         assertThat(removed, hasSize(1));
         verify(metadataRegistryMock).removeRegistryChangeListener(source);
     }
+
+    @Test
+    public void aBlockNamesTheItemThatCarriesTheBrokenDeclaration() {
+        MetadataParticipantSource source = start(
+                energy("Boiler_Switch", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
+
+        assertThat(source.getBlockedItems(), is(Map.of("boiler", "Boiler_Switch")));
+    }
+
+    /**
+     * Correcting a declaration declares first and lifts the block after, so no listener ever sees the identity
+     * unblocked while the corrected declaration is still missing.
+     */
+    @Test
+    public void aCorrectedDeclarationIsDeclaredBeforeItsBlockLifts() {
+        MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
+        List<Boolean> blockedWhenAdded = new ArrayList<>();
+        source.addProviderChangeListener(new ProviderChangeListener<>() {
+            @Override
+            public void added(Provider<ParticipantDeclaration> provider, ParticipantDeclaration element) {
+                blockedWhenAdded.add(source.getBlockedParticipants().contains(element.participantId()));
+            }
+
+            @Override
+            public void removed(Provider<ParticipantDeclaration> provider, ParticipantDeclaration element) {
+            }
+
+            @Override
+            public void updated(Provider<ParticipantDeclaration> provider, ParticipantDeclaration oldElement,
+                    ParticipantDeclaration element) {
+            }
+        });
+
+        source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
+                energy("Boiler_Switch", "consumer", Map.of("profile", "simple")));
+
+        assertThat(blockedWhenAdded, contains(true));
+        assertThat(source.getBlockedParticipants(), is(empty()));
+    }
+
+    @Test
+    public void whenTwoItemsShareAnIdTheOtherTakesOverWhenOneIsDeleted() {
+        Metadata first = energy("Boiler_A", "consumer", Map.of("id", "boiler", "profile", "simple"));
+        Metadata second = energy("Boiler_B", "consumer", Map.of("id", "boiler", "profile", "simple", "priority", 2));
+        when(metadataRegistryMock.get(second.getUID())).thenReturn(second);
+        MetadataParticipantSource source = start(first, second);
+        assertThat(participantIds(source), contains("boiler"));
+
+        source.removed(first);
+
+        assertThat(participantIds(source), contains("boiler"));
+        assertThat(((EnergyConsumer) source.getAll().iterator().next().participant()).itemName(), is("Boiler_B"));
+    }
 }

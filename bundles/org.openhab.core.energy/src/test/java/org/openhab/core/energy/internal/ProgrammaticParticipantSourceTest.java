@@ -219,4 +219,21 @@ public class ProgrammaticParticipantSourceTest {
         assertThrows(IllegalArgumentException.class, () -> source.declare(" ", POOL_PUMP));
         assertThrows(IllegalArgumentException.class, () -> source.withdrawAll(""));
     }
+
+    @Test
+    public void concurrentDeclareAndWithdrawNeverLeaveAnOrphanedDeclaration() throws Exception {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            for (int round = 0; round < 200; round++) {
+                java.util.concurrent.Future<?> declaring = pool.submit(() -> source.declare(SCRIPT, POOL_PUMP));
+                java.util.concurrent.Future<?> withdrawing = pool.submit(() -> source.withdraw(SCRIPT, "pool"));
+                declaring.get();
+                withdrawing.get();
+                source.withdraw(SCRIPT, "pool");
+                assertThat("round " + round, source.getAll(), is(empty()));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

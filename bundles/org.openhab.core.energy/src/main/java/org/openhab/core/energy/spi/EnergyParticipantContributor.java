@@ -19,6 +19,9 @@ import org.openhab.core.energy.EnergyParticipant;
 
 /**
  * The programmatic declaration mechanism: describe a participant in code instead of in item metadata.
+ * <p>
+ * When several contributors make a statement about the same participant id, the one whose contributor id sorts first
+ * (natural {@link String} order) is the effective one; the others are kept and take over when it withdraws.
  *
  * @author Stamate Viorel - Initial contribution
  */

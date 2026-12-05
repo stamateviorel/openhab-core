@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 import javax.measure.quantity.Energy;
 import javax.measure.quantity.Power;
@@ -257,7 +258,8 @@ public final class EnergyMetadataParser {
     }
 
     /** Reads the hands-off flag, which every profile class carries. */
-    private static boolean handsOff(Map<String, Object> configuration, List<String> warnings) {
+    private static boolean handsOff(Map<String, Object> configuration, List<String> warnings)
+            throws EnergyMetadataParseException {
         if (flag(configuration, KEY_HANDS_OFF)) {
             return true;
         }
@@ -282,6 +284,9 @@ public final class EnergyMetadataParser {
                 if (value != Math.rint(value)) {
                     throw new EnergyMetadataParseException(
                             KEY_PHASES + " must be whole numbers, not '" + trimmed + "'");
+                }
+                if (Math.abs(value) > Integer.MAX_VALUE) {
+                    throw new EnergyMetadataParseException(KEY_PHASES + " is out of range: '" + trimmed + "'");
                 }
                 indices.add((int) Math.rint(value));
             }
@@ -526,7 +531,7 @@ public final class EnergyMetadataParser {
             throws EnergyMetadataParseException {
         Object raw = configuration.get(key);
         if (raw instanceof Number number) {
-            return number.doubleValue();
+            return finite(number.doubleValue(), key);
         }
         String text = text(configuration, key);
         return text == null ? null : toDouble(text, key);
@@ -541,24 +546,53 @@ public final class EnergyMetadataParser {
         if (value != Math.rint(value)) {
             throw new EnergyMetadataParseException(key + " must be a whole number, not " + value);
         }
+        if (Math.abs(value) > Integer.MAX_VALUE) {
+            throw new EnergyMetadataParseException(key + " is out of range: " + value);
+        }
         return (int) Math.rint(value);
     }
 
-    private static boolean flag(Map<String, Object> configuration, String key) {
+    /** Reads a flag; only {@code true} and {@code false} (any case) are accepted, so a typo is not read as false. */
+    private static boolean flag(Map<String, Object> configuration, String key) throws EnergyMetadataParseException {
         Object raw = configuration.get(key);
         if (raw instanceof Boolean value) {
             return value;
         }
         String text = text(configuration, key);
-        return text != null && Boolean.parseBoolean(text);
+        if (text == null) {
+            return false;
+        }
+        if ("true".equalsIgnoreCase(text)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return false;
+        }
+        throw new EnergyMetadataParseException(key + " must be true or false, not '" + text + "'");
     }
 
+    /** Plain decimal notation with an optional exponent: no NaN, Infinity, hex floats or type suffixes. */
+    private static final Pattern PLAIN_NUMBER = Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?");
+
     private static double toDouble(String text, String key) throws EnergyMetadataParseException {
-        try {
-            return Double.parseDouble(text);
-        } catch (NumberFormatException e) {
-            throw new EnergyMetadataParseException(key + " must be a number, not '" + text + "'");
+        if (text.indexOf(',') >= 0) {
+            throw new EnergyMetadataParseException(
+                    key + " must be a number with a dot as decimal separator, not '" + text + "'");
         }
+        if (PLAIN_NUMBER.matcher(text).matches()) {
+            double value = Double.parseDouble(text);
+            if (Double.isFinite(value)) {
+                return value;
+            }
+        }
+        throw new EnergyMetadataParseException(key + " must be a number, not '" + text + "'");
+    }
+
+    private static double finite(double value, String key) throws EnergyMetadataParseException {
+        if (!Double.isFinite(value)) {
+            throw new EnergyMetadataParseException(key + " must be a finite number");
+        }
+        return value;
     }
 
     private static @Nullable QuantityType<Power> power(Map<String, Object> configuration, String key)
@@ -598,7 +632,7 @@ public final class EnergyMetadataParser {
             throws EnergyMetadataParseException {
         Object raw = configuration.get(key);
         if (raw instanceof Number number) {
-            return new QuantityType<>(number.doubleValue(), Units.WATT);
+            return new QuantityType<>(finite(number.doubleValue(), key), Units.WATT);
         }
         String text = text(configuration, key);
         return text == null ? null : toQuantity(text, key);
@@ -606,12 +640,18 @@ public final class EnergyMetadataParser {
 
     /** Reads one declared quantity, given as a bare number or as a value with its own unit. */
     private static QuantityType<?> toQuantity(String text, String key) throws EnergyMetadataParseException {
-        try {
-            return new QuantityType<>(Double.parseDouble(text), Units.WATT);
-        } catch (NumberFormatException notABareNumber) {
+        if (PLAIN_NUMBER.matcher(text).matches()) {
+            return new QuantityType<>(toDouble(text, key), Units.WATT);
+        }
+        // QuantityType reads with an English locale, where a comma groups digits: "2,4 kW" would become 24 kW.
+        String numberPart = text.split("\\s+", 2)[0];
+        if (numberPart.indexOf(',') >= 0) {
+            throw new EnergyMetadataParseException(key + " has a comma in the number, use a dot as decimal separator: "
+                    + "2.4 kW, not '" + text + "'");
         }
         try {
-            return new QuantityType<>(text);
+            QuantityType<?> quantity = new QuantityType<>(text);
+            return new QuantityType<>(finite(quantity.doubleValue(), key), quantity.getUnit());
         } catch (IllegalArgumentException e) {
             throw new EnergyMetadataParseException(key + " must be watts or a current like '6 A', not '" + text + "'");
         }

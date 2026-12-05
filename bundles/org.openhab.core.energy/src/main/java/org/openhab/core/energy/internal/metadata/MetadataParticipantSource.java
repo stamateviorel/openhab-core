@@ -19,13 +19,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.common.registry.RegistryChangeListener;
-import org.openhab.core.energy.internal.ParticipantDeclarationStatus;
+import org.openhab.core.energy.internal.DeclarationStatusReporter;
 import org.openhab.core.energy.internal.metadata.EnergyMetadataParser.ParsedDeclaration;
 import org.openhab.core.energy.spi.AbstractEnergyParticipantSource;
 import org.openhab.core.energy.spi.DeclarationOrigin;
 import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.items.Metadata;
+import org.openhab.core.items.MetadataKey;
 import org.openhab.core.items.MetadataPredicates;
 import org.openhab.core.items.MetadataRegistry;
 import org.osgi.service.component.annotations.Activate;
@@ -48,7 +49,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     private final Logger logger = LoggerFactory.getLogger(MetadataParticipantSource.class);
 
     private final MetadataRegistry metadataRegistry;
-    private final ParticipantDeclarationStatus configStatus;
+    private final DeclarationStatusReporter configStatus;
 
     /**
      * Maps an item name to the participant id its declaration produced, so that a declaration whose {@code id} key
@@ -56,29 +57,33 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
      */
     private final Map<String, String> participantIdsByItemName = new ConcurrentHashMap<>();
 
+    /** What was last said about each item's declaration, so an unchanged one is not said again. */
+    private final Map<String, String> reportedByItemName = new ConcurrentHashMap<>();
+
     /**
      * Maps an item name to the identities its unreadable declaration is blocking, so that correcting the declaration -
      * or deleting it - lifts exactly those blocks and no others.
      */
-    /** What was last said about each item's declaration, so an unchanged one is not said again. */
-    private final Map<String, String> reportedByItemName = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> blockedIdsByItemName = new ConcurrentHashMap<>();
 
     /** Creates the source. */
     @Activate
     public MetadataParticipantSource(final @Reference MetadataRegistry metadataRegistry,
-            final @Reference ParticipantDeclarationStatus configStatus) {
+            final @Reference DeclarationStatusReporter configStatus) {
         super(EnergyDeclarations.METADATA_SOURCE_ID, DeclarationOrigin.EXPLICIT);
         this.metadataRegistry = metadataRegistry;
         this.configStatus = configStatus;
     }
 
-    /** Reads every declaration that already exists and starts following further changes. */
+    /**
+     * Starts following changes, then reads every declaration that already exists, so one made in between is not
+     * missed. Applying a declaration twice is harmless.
+     */
     @Activate
     protected void activate() {
+        metadataRegistry.addRegistryChangeListener(this);
         metadataRegistry.stream().filter(MetadataPredicates.hasNamespace(EnergyMetadataParser.NAMESPACE))
                 .forEach(this::apply);
-        metadataRegistry.addRegistryChangeListener(this);
     }
 
     /** Stops following changes and withdraws every declaration of this source. */
@@ -109,7 +114,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         }
     }
 
-    private void apply(Metadata metadata) {
+    private synchronized void apply(Metadata metadata) {
         if (!EnergyMetadataParser.NAMESPACE.equals(metadata.getUID().getNamespace())) {
             return;
         }
@@ -132,13 +137,19 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         }
         configStatus.declarationAccepted(itemName, parsed.warnings());
 
-        liftBlocks(itemName);
         String participantId = parsed.participant().id();
+        participantIdsByItemName.entrySet().stream()
+                .filter(entry -> entry.getValue().equals(participantId) && !entry.getKey().equals(itemName)).findFirst()
+                .ifPresent(other -> logger.warn(
+                        "Energy declaration on item '{}' uses id '{}', which item '{}' declares too; the later one wins",
+                        itemName, participantId, other.getKey()));
         String previousId = participantIdsByItemName.put(itemName, participantId);
         if (previousId != null && !previousId.equals(participantId)) {
             withdraw(previousId);
         }
+        // Declare before lifting the block: lifting first would let a lower-ranked statement win in between.
         declare(parsed.participant());
+        liftBlocks(itemName);
         logger.debug("Item '{}' declares energy participant '{}'", itemName, participantId);
     }
 
@@ -153,7 +164,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         Set<String> lifted = blockedIdsByItemName.getOrDefault(itemName, Set.of());
         lifted.stream().filter(id -> !identities.contains(id)).forEach(this::unblock);
         blockedIdsByItemName.put(itemName, identities);
-        identities.forEach(this::block);
+        identities.forEach(id -> block(id, itemName));
         return identities;
     }
 
@@ -163,13 +174,22 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         blockedIdsByItemName.remove(itemName);
     }
 
-    private void withdrawItem(String itemName) {
+    private synchronized void withdrawItem(String itemName) {
         configStatus.declarationWithdrawn(itemName);
         reportedByItemName.remove(itemName);
         liftBlocks(itemName);
         String participantId = participantIdsByItemName.remove(itemName);
         if (participantId != null) {
             withdraw(participantId);
+            // An item that shared the id takes the participant over again.
+            participantIdsByItemName.entrySet().stream().filter(entry -> entry.getValue().equals(participantId))
+                    .map(Map.Entry::getKey).findFirst().ifPresent(other -> {
+                        Metadata metadata = metadataRegistry
+                                .get(new MetadataKey(EnergyMetadataParser.NAMESPACE, other));
+                        if (metadata != null) {
+                            apply(metadata);
+                        }
+                    });
         }
     }
 }

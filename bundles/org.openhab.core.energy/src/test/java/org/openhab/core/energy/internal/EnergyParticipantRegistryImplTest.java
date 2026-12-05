@@ -268,7 +268,7 @@ public class EnergyParticipantRegistryImplTest {
 
         assertThat(idsOf(registry.getParticipants()), contains("heating"));
         assertThat(registry.getParticipant("grid"), is(nullValue()));
-        assertThat(registry.getAll(), hasSize(2));
+        assertThat(registry.getAll(), hasSize(1));
     }
 
     /**
@@ -441,5 +441,52 @@ public class EnergyParticipantRegistryImplTest {
         assertThrows(IllegalStateException.class,
                 () -> registry.add(new ParticipantDeclaration("manual", HEATING, DeclarationOrigin.EXPLICIT)));
         assertThrows(IllegalStateException.class, () -> registry.remove("manual::heating"));
+    }
+
+    @Test
+    public void changingTheEnabledSourcesTellsListenersAndFiltersEveryView() {
+        explicitSource.declare(HEATING);
+        contributedSource.declare(GRID);
+        registry.addProvider(explicitSource);
+        registry.addProvider(contributedSource);
+        added.clear();
+
+        registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "metadata"));
+
+        assertThat(removed.stream().map(ParticipantDeclaration::participantId).toList(), contains("grid"));
+        assertThat(idsOf(registry.getParticipants()), contains("heating"));
+        assertThat(registry.getAll(), hasSize(1));
+        assertThat(registry.getDeclarations("grid"), is(empty()));
+        assertThat(registry.getParticipant("grid"), is(nullValue()));
+
+        registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, ""));
+
+        assertThat(added.stream().map(ParticipantDeclaration::participantId).toList(), contains("grid"));
+        assertThat(idsOf(registry.getParticipants()), contains("grid", "heating"));
+    }
+
+    @Test
+    public void aBlockTakesEffectOnTheNextReadEvenThoughNoDeclarationChanged() {
+        contributedSource.declare(HEATING_AS_CONTRIBUTED);
+        registry.addProvider(contributedSource);
+        registry.addProvider(explicitSource);
+        assertThat(registry.getParticipant("heating"), is(HEATING_AS_CONTRIBUTED));
+
+        explicitSource.block("heating");
+        assertThat(registry.getParticipant("heating"), is(nullValue()));
+
+        explicitSource.unblock("heating");
+        assertThat(registry.getParticipant("heating"), is(HEATING_AS_CONTRIBUTED));
+    }
+
+    @Test
+    public void participantsComeBackInIdOrder() {
+        explicitSource.declare(HEATING);
+        explicitSource.declare(BOILER);
+        contributedSource.declare(GRID);
+        registry.addProvider(contributedSource);
+        registry.addProvider(explicitSource);
+
+        assertThat(idsOf(registry.getParticipants()), contains("boiler", "grid", "heating"));
     }
 }

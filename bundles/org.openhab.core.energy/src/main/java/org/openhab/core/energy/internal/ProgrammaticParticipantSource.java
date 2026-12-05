@@ -54,6 +54,9 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
      */
     private final Map<String, NavigableMap<String, EnergyParticipant>> statementsByParticipantId = new ConcurrentHashMap<>();
 
+    /** Serializes contributions, so the effective statement published always matches the recorded ones. */
+    private final Object statementsLock = new Object();
+
     /** Creates the source. */
     public ProgrammaticParticipantSource() {
         super(SOURCE_ID, DeclarationOrigin.CONTRIBUTED);
@@ -62,35 +65,39 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
     /** Withdraws every contribution, so that stopping the framework does not leave participants behind. */
     @Deactivate
     protected void deactivate() {
-        withdrawAll();
-        statementsByParticipantId.clear();
+        synchronized (statementsLock) {
+            withdrawAll();
+            statementsByParticipantId.clear();
+        }
     }
 
     @Override
     public boolean declare(String contributorId, EnergyParticipant participant) {
         String contributor = requireContributorId(contributorId);
-        NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.computeIfAbsent(participant.id(),
-                id -> new ConcurrentSkipListMap<>());
-        if (statements != null) {
-            statements.put(contributor, participant);
+        synchronized (statementsLock) {
+            statementsByParticipantId.computeIfAbsent(participant.id(), id -> new ConcurrentSkipListMap<>())
+                    .put(contributor, participant);
+            logger.debug("Contributor '{}' declares energy participant '{}'", contributor, participant.id());
+            return publishEffective(participant.id()).filter(contributor::equals).isPresent();
         }
-        logger.debug("Contributor '{}' declares energy participant '{}'", contributor, participant.id());
-        return publishEffective(participant.id()).filter(contributor::equals).isPresent();
     }
 
     @Override
     public boolean withdraw(String contributorId, String participantId) {
         String contributor = requireContributorId(contributorId);
-        NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
-        if (statements == null || statements.remove(contributor) == null) {
-            return false;
+        synchronized (statementsLock) {
+            NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
+            if (statements == null || statements.remove(contributor) == null) {
+                return false;
+            }
+            if (statements.isEmpty()) {
+                statementsByParticipantId.remove(participantId);
+                withdraw(participantId);
+            } else {
+                publishEffective(participantId);
+            }
+            return true;
         }
-        if (statements.isEmpty()) {
-            statementsByParticipantId.remove(participantId);
-            return withdraw(participantId);
-        }
-        publishEffective(participantId);
-        return true;
     }
 
     @Override

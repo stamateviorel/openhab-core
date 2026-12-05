@@ -37,8 +37,11 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     private final int serviceRanking;
     private final Map<String, ParticipantDeclaration> declarations = new ConcurrentHashMap<>();
 
-    /** The identities this source has a declaration for that it cannot read. */
-    private final Set<String> blocked = ConcurrentHashMap.newKeySet();
+    /** The identities this source has a declaration for that it cannot read, with the Item carrying each. */
+    private final Map<String, String> blocked = new ConcurrentHashMap<>();
+
+    /** Serializes changes, so a reader never sees a block and a declaration of one identity half-applied. */
+    private final Object lock = new Object();
 
     /**
      * Creates a source registering at the OSGi default {@code service.ranking} of zero.
@@ -87,7 +90,12 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
 
     @Override
     public Set<String> getBlockedParticipants() {
-        return Set.copyOf(blocked);
+        return Set.copyOf(blocked.keySet());
+    }
+
+    @Override
+    public Map<String, String> getBlockedItems() {
+        return Map.copyOf(blocked);
     }
 
     @Override
@@ -112,11 +120,13 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      */
     protected ParticipantDeclaration declare(EnergyParticipant participant) {
         ParticipantDeclaration declaration = new ParticipantDeclaration(sourceId, participant, origin, serviceRanking);
-        ParticipantDeclaration previous = declarations.put(participant.id(), declaration);
-        if (previous == null) {
-            notifyListenersAboutAddedElement(declaration);
-        } else if (!previous.equals(declaration)) {
-            notifyListenersAboutUpdatedElement(previous, declaration);
+        synchronized (lock) {
+            ParticipantDeclaration previous = declarations.put(participant.id(), declaration);
+            if (previous == null) {
+                notifyListenersAboutAddedElement(declaration);
+            } else if (!previous.equals(declaration)) {
+                notifyListenersAboutUpdatedElement(previous, declaration);
+            }
         }
         return declaration;
     }
@@ -128,12 +138,14 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * @return {@code true} if a declaration was withdrawn, {@code false} if this source did not declare it
      */
     protected boolean withdraw(String participantId) {
-        ParticipantDeclaration removed = declarations.remove(participantId);
-        if (removed == null) {
-            return false;
+        synchronized (lock) {
+            ParticipantDeclaration removed = declarations.remove(participantId);
+            if (removed == null) {
+                return false;
+            }
+            notifyListenersAboutRemovedElement(removed);
+            return true;
         }
-        notifyListenersAboutRemovedElement(removed);
-        return true;
     }
 
     /**
@@ -144,18 +156,44 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * @return {@code true} if this source was not already blocking it
      */
     protected boolean block(String participantId) {
-        withdraw(participantId);
-        return blocked.add(participantId);
+        return block(participantId, participantId);
     }
 
     /**
-     * Lifts a block, which is what correcting a declaration means.
+     * Blocks a participant this source has a declaration for but cannot read, withdrawing whatever this source last
+     * declared about it. The block is in place before the declaration goes, so no lower-ranked statement is promoted
+     * in between.
+     *
+     * @param participantId the identity the unreadable declaration claims
+     * @param itemName the name of the Item carrying the unreadable declaration
+     * @return {@code true} if this source was not already blocking it
+     */
+    protected boolean block(String participantId, String itemName) {
+        synchronized (lock) {
+            boolean added = blocked.put(participantId, itemName) == null;
+            withdraw(participantId);
+            return added;
+        }
+    }
+
+    /**
+     * Lifts a block, which is what correcting a declaration means. Listeners hear of it as an update of this source's
+     * own declaration of the identity, if there is one, since the block was what hid it.
      *
      * @param participantId the identity to stop blocking
      * @return {@code true} if this source was blocking it
      */
     protected boolean unblock(String participantId) {
-        return blocked.remove(participantId);
+        synchronized (lock) {
+            if (blocked.remove(participantId) == null) {
+                return false;
+            }
+            ParticipantDeclaration own = declarations.get(participantId);
+            if (own != null) {
+                notifyListenersAboutUpdatedElement(own, own);
+            }
+            return true;
+        }
     }
 
     /**
@@ -164,13 +202,15 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * @return the number of withdrawn declarations
      */
     protected int withdrawAll() {
-        blocked.clear();
-        int count = 0;
-        for (String participantId : List.copyOf(declarations.keySet())) {
-            if (withdraw(participantId)) {
-                count++;
+        synchronized (lock) {
+            blocked.clear();
+            int count = 0;
+            for (String participantId : List.copyOf(declarations.keySet())) {
+                if (withdraw(participantId)) {
+                    count++;
+                }
             }
+            return count;
         }
-        return count;
     }
 }

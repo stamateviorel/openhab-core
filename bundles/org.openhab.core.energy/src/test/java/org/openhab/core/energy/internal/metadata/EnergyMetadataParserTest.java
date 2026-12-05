@@ -751,4 +751,39 @@ public class EnergyMetadataParserTest {
         assertThrows(EnergyMetadataParseException.class,
                 () -> parse("Fridge_Switch", "consumer", Map.of("profile", "simple", "minOn", "2 h", "maxOn", "10 m")));
     }
+
+    @Test
+    public void aCommaInAQuantityIsRefusedInsteadOfBeingReadAsGrouping() throws EnergyMetadataParseException {
+        for (String text : new String[] { "2,4 kW", "1,000 W", "2,4", "6,5 A" }) {
+            EnergyMetadataParseException e = assertThrows(EnergyMetadataParseException.class,
+                    () -> parse("Heater_Power", "consumer",
+                            Map.of("profile", "controllable", "min", text, "max", "3000")));
+            assertThat(text, e.getMessage(), containsString("dot"));
+        }
+        EnergyConsumer ok = consumer("Heater_Power", Map.of("profile", "controllable", "min", "2.4 kW", "max", "3 kW"));
+        assertThat(((ControllableProfile) ok.profile()).min().doubleValue(), is(2400.0));
+    }
+
+    @Test
+    public void nonFiniteAndHexNumbersAreRefused() {
+        for (String text : new String[] { "NaN", "Infinity", "-Infinity", "0x1p3", "1e999", "5d" }) {
+            assertThrows(EnergyMetadataParseException.class, () -> parse("Dishwasher", "consumer",
+                    Map.of("profile", "batch", "ratedPower", "2000", "runtimeHours", text)), text);
+        }
+        assertThrows(EnergyMetadataParseException.class, () -> parse("Dishwasher", "consumer",
+                Map.of("profile", "batch", "ratedPower", "2000", "runtimeHours", Double.NaN)));
+        assertThrows(EnergyMetadataParseException.class,
+                () -> parse("Heater_Power", "consumer", Map.of("profile", "simple", "priority", "99999999999")));
+    }
+
+    @Test
+    public void aFlagThatIsNeitherTrueNorFalseIsAParseError() throws EnergyMetadataParseException {
+        assertThat(consumer("Boiler", Map.of("profile", "simple", "handsOff", "TRUE")).handsOff(), is(true));
+        assertThat(consumer("Boiler", Map.of("profile", "simple", "handsOff", false)).handsOff(), is(false));
+        EnergyMetadataParseException e = assertThrows(EnergyMetadataParseException.class,
+                () -> consumer("Boiler", Map.of("profile", "simple", "handsOff", "yes")));
+        assertThat(e.getMessage(), allOf(containsString("handsOff"), containsString("true or false")));
+        assertThrows(EnergyMetadataParseException.class,
+                () -> provider("Grid", Map.of("role", "grid", "invert", "ture")));
+    }
 }

@@ -13,12 +13,15 @@
 package org.openhab.core.energy.internal;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -81,6 +84,19 @@ public class EnergyParticipantRegistryImpl extends
 
     private volatile List<String> enabledSources = List.of();
 
+    /** Bumped on every change to the declarations or the enabled sources, which is what invalidates the resolution. */
+    private final AtomicLong generation = new AtomicLong();
+
+    private volatile @Nullable Resolution resolution;
+
+    /**
+     * The effective declaration per participant id in id order, valid for one generation of the declarations and one
+     * state of the blocks, which sources change without a declaration change.
+     */
+    private record Resolution(long generation, Map<String, Set<String>> blocks,
+            Map<String, ParticipantDeclaration> effective) {
+    }
+
     /** Creates the registry. */
     @Activate
     public EnergyParticipantRegistryImpl(Map<String, @Nullable Object> configuration) {
@@ -100,10 +116,60 @@ public class EnergyParticipantRegistryImpl extends
         super.deactivate();
     }
 
-    /** Applies a changed configuration; the next read of the registry uses it. */
+    /**
+     * Applies a changed configuration. Listeners are told about every declaration that the changed list of enabled
+     * sources makes visible or hides.
+     */
     @Modified
     protected void modified(Map<String, @Nullable Object> configuration) {
+        List<String> before = enabledSources;
+        Collection<ParticipantDeclaration> visibleBefore = getAll();
         applyConfiguration(configuration);
+        if (before.equals(enabledSources)) {
+            return;
+        }
+        Map<String, ParticipantDeclaration> visibleAfter = new TreeMap<>();
+        getAll().forEach(declaration -> visibleAfter.put(declaration.getUID(), declaration));
+        for (ParticipantDeclaration declaration : visibleBefore) {
+            if (visibleAfter.remove(declaration.getUID()) == null) {
+                notifyListenersAboutRemovedElement(declaration);
+            }
+        }
+        visibleAfter.values().forEach(this::notifyListenersAboutAddedElement);
+    }
+
+    /**
+     * Returns the declarations of the enabled sources. A source the site turned off in the configuration is not part of
+     * the registry, so its declarations are neither listed nor resolved.
+     */
+    @Override
+    public Collection<ParticipantDeclaration> getAll() {
+        return super.getAll().stream().filter(declaration -> isEnabled(declaration.sourceId()))
+                .sorted(Comparator.comparing(ParticipantDeclaration::getUID)).toList();
+    }
+
+    @Override
+    public Stream<ParticipantDeclaration> stream() {
+        return getAll().stream();
+    }
+
+    @Override
+    protected void notifyListenersAboutAddedElement(ParticipantDeclaration element) {
+        generation.incrementAndGet();
+        super.notifyListenersAboutAddedElement(element);
+    }
+
+    @Override
+    protected void notifyListenersAboutRemovedElement(ParticipantDeclaration element) {
+        generation.incrementAndGet();
+        super.notifyListenersAboutRemovedElement(element);
+    }
+
+    @Override
+    protected void notifyListenersAboutUpdatedElement(ParticipantDeclaration oldElement,
+            ParticipantDeclaration element) {
+        generation.incrementAndGet();
+        super.notifyListenersAboutUpdatedElement(oldElement, element);
     }
 
     @Override
@@ -113,7 +179,7 @@ public class EnergyParticipantRegistryImpl extends
 
     @Override
     public @Nullable EnergyParticipant getParticipant(String participantId) {
-        ParticipantDeclaration declaration = getEffectiveDeclaration(participantId);
+        ParticipantDeclaration declaration = resolve().get(participantId);
         return declaration == null ? null : declaration.participant();
     }
 
@@ -144,6 +210,7 @@ public class EnergyParticipantRegistryImpl extends
     protected void addProvider(Provider<ParticipantDeclaration> provider) {
         if (provider instanceof EnergyParticipantSource source) {
             sources.add(source);
+            generation.incrementAndGet();
         }
         super.addProvider(provider);
     }
@@ -152,17 +219,40 @@ public class EnergyParticipantRegistryImpl extends
     protected void removeProvider(Provider<ParticipantDeclaration> provider) {
         if (provider instanceof EnergyParticipantSource source) {
             sources.remove(source);
+            generation.incrementAndGet();
         }
         super.removeProvider(provider);
     }
 
-    /** Resolves the declarations into at most one per participant id. */
+    /** Returns the effective declarations by participant id, resolving only when something changed. */
     private Map<String, ParticipantDeclaration> resolve() {
-        Map<String, ParticipantDeclaration> effective = new LinkedHashMap<>();
-        for (ParticipantDeclaration declaration : getAll()) {
-            if (!isEnabled(declaration.sourceId())) {
-                continue;
+        long current = generation.get();
+        Map<String, Set<String>> blocks = currentBlocks();
+        Resolution cached = resolution;
+        if (cached != null && cached.generation() == current && cached.blocks().equals(blocks)) {
+            return cached.effective();
+        }
+        Resolution fresh = new Resolution(current, blocks, resolveNow());
+        resolution = fresh;
+        return fresh.effective();
+    }
+
+    /** The blocks every enabled source holds right now, by source id. */
+    private Map<String, Set<String>> currentBlocks() {
+        Map<String, Set<String>> blocks = new TreeMap<>();
+        for (EnergyParticipantSource source : sources) {
+            Set<String> blocked = source.getBlockedParticipants();
+            if (isEnabled(source.getSourceId()) && !blocked.isEmpty()) {
+                blocks.put(source.getSourceId(), blocked);
             }
+        }
+        return blocks;
+    }
+
+    /** Resolves the declarations into at most one per participant id. */
+    private Map<String, ParticipantDeclaration> resolveNow() {
+        Map<String, ParticipantDeclaration> effective = new TreeMap<>();
+        for (ParticipantDeclaration declaration : getAll()) {
             ParticipantDeclaration incumbent = effective.get(declaration.participantId());
             if (incumbent == null) {
                 effective.put(declaration.participantId(), declaration);
@@ -176,7 +266,7 @@ public class EnergyParticipantRegistryImpl extends
             }
         }
         applyBlocks(effective);
-        return effective;
+        return Collections.unmodifiableMap(effective);
     }
 
     /**
@@ -217,6 +307,7 @@ public class EnergyParticipantRegistryImpl extends
 
     private void applyConfiguration(Map<String, @Nullable Object> configuration) {
         enabledSources = ConfigLists.toList(configuration.get(CONFIG_SOURCES));
+        generation.incrementAndGet();
         logger.debug("Energy declaration sources: {}", enabledSources.isEmpty() ? "all" : enabledSources);
     }
 }
