@@ -23,31 +23,9 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The effective price as a sum of components - {@code price-data} <em>Price component composition</em>.
- * <p>
- * The real consumer price is not one number from one place: it is a spot price from a market, a transfer tariff from
- * a grid operator, an energy tax and whatever a supplier adds, each of which may come from a different binding and
- * any of which a given site may already have inside another. This class is the sum, the rules under which the sum is
- * defined, and the refusals where it is not.
- * <p>
- * <strong>Four rules, three of which are refusals.</strong>
- * <ol>
- * <li><strong>The first included component is the base.</strong> Its currency, its unit of energy and its market zone
- * are the composition's. This is what gives a composed series a delivery day at all: a sum has no zone of its own,
- * and the corpus fixes the zone on <em>a</em> series without saying what a sum of two carries.</li>
- * <li><strong>A different currency is refused.</strong> Core does ship an exchange service, and the change's own
- * non-goal defers currency exchange; a rate silently applied inside a figure a user is about to act on is worse than
- * a message telling them their components disagree.</li>
- * <li><strong>A different market zone is refused.</strong> Two zones give two candidate delivery days and there is no
- * rule to pick one.</li>
- * <li><strong>A different unit of energy is converted</strong>, not refused - that one is arithmetic on the
- * denominator and cannot fail.</li>
- * </ol>
- * <p>
- * <strong>The sum is signed and unclamped.</strong> A spot component more negative than the fixed components are
- * positive leaves a negative effective price, and it is carried through exactly as it is (owner decision D17, row
- * EL-13). Nothing here treats zero as a floor, because {@code Number:EnergyPrice} is a signed quantity and the
- * markets this plane serves produce negative prices routinely.
+ * Composes the effective price as the sum of price components. The first included component is the base: its
+ * currency, energy unit and market zone are the composition's. Differing currency, market zone or direction is refused;
+ * a differing energy unit is converted. The sum is signed and not clamped, so negative prices are carried through.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -58,11 +36,11 @@ public final class PriceComposition {
     }
 
     /**
-     * Composes the effective price from the included components, under the default alignment.
+     * Composes the effective price under the default alignment.
      *
-     * @param components the components, in the user's own order
+     * @param components the components, in the user's order
      * @return the effective price series
-     * @throws PriceCompositionException if nothing is included, or the components cannot be summed
+     * @throws PriceCompositionException if nothing is included or the components cannot be summed
      */
     public static EnergyPriceSeries compose(List<PriceComponent> components) throws PriceCompositionException {
         return compose(components, SeriesAlignment.unionOfBoundaries());
@@ -71,10 +49,10 @@ public final class PriceComposition {
     /**
      * Composes the effective price from the included components.
      *
-     * @param components the components, in the user's own order
+     * @param components the components, in the user's order
      * @param alignment how components of differing geometry are brought onto one set of slots
      * @return the effective price series
-     * @throws PriceCompositionException if nothing is included, or the components cannot be summed
+     * @throws PriceCompositionException if nothing is included or the components cannot be summed
      */
     public static EnergyPriceSeries compose(List<PriceComponent> components, SeriesAlignment alignment)
             throws PriceCompositionException {
@@ -121,13 +99,6 @@ public final class PriceComposition {
         return base.withValues(sum(aligned, base.direction().sense()));
     }
 
-    /**
-     * Sums aligned series slot by slot.
-     *
-     * @param aligned series that already share their slots
-     * @param sense the sense the sum carries
-     * @return the summed series
-     */
     private static SlotSeries sum(List<SlotSeries> aligned, org.openhab.core.energy.window.SeriesSense sense) {
         SlotSeries reference = aligned.getFirst();
         List<Slot> summed = new ArrayList<>(reference.size());

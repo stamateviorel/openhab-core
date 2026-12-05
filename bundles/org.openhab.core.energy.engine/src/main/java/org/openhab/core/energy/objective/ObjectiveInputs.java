@@ -20,21 +20,11 @@ import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * Everything an objective is allowed to rank on: the series resolved for this planning run, and the export share the
- * carbon objective's credit term turns on.
- * <p>
- * It is the planning-side twin of the engine's cycle snapshot, and it exists for the same reason: two objectives
- * compared in one run have to be compared against the same data rather than against whatever each of them happened
- * to fetch. Nothing here is fetched lazily and nothing here can change after construction, so an objective is a pure
- * function of this object.
- * <p>
- * The three market and forecast series arrive as plain {@link SlotSeries} - numbers, geometry and sense - because
- * that is the whole of what a ranking function needs from them, and it keeps this record independent of how the
- * price and forecast planes choose to type their own series. Carbon arrives as a {@link CarbonSeries} because the
- * export-credit rule needs to know whether it is an intensity or a share, which is a question about the unit.
+ * The series an objective ranks on for one planning run, plus the export share used by the carbon export credit.
+ * Immutable.
  *
- * @param consumptionPrice what a kilowatt-hour costs per slot, or {@code null} when nothing publishes it
- * @param feedInPrice what a kilowatt-hour earns per slot, or {@code null} when nothing publishes it
+ * @param consumptionPrice the price per slot, or {@code null} when nothing publishes it
+ * @param feedInPrice the feed-in price per slot, or {@code null} when nothing publishes it
  * @param carbon the carbon content per slot, or {@code null} when nothing publishes it
  * @param surplusForecast the expected surplus in watts per slot, or {@code null} when nothing forecasts it
  * @param exportShare how much of a load's energy would otherwise have been exported, per slot
@@ -46,7 +36,7 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
         @Nullable CarbonSeries carbon, @Nullable SlotSeries surplusForecast, ExportShare exportShare) {
 
     /**
-     * Returns inputs with nothing in them - what an installation that has installed no source has.
+     * Returns inputs with no series.
      *
      * @return the empty inputs
      */
@@ -55,7 +45,7 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
     }
 
     /**
-     * Returns inputs carrying a consumption price alone, which is what a site with a price feed and nothing else has.
+     * Returns inputs carrying a consumption price alone.
      *
      * @param prices the consumption price series
      * @return the inputs
@@ -65,12 +55,7 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
     }
 
     /**
-     * Returns inputs carrying the price plane's own answers.
-     * <p>
-     * This is where the two planes meet, and it is deliberately one line: the price plane composes, converts and
-     * aligns its components and answers with a series; an objective ranks numbers and does not care how they were
-     * arrived at. Only the numbers and their sense cross the boundary, which is why an objective needs no dependency
-     * on currencies, tariff calendars or market zones.
+     * Returns inputs built from the effective price series.
      *
      * @param consumption the effective consumption price series
      * @param feedIn the effective feed-in price series, or {@code null} when the site has none
@@ -184,10 +169,6 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
 
     /**
      * Returns these inputs with the export share derived from the forecast surplus for one load.
-     * <p>
-     * This is the ranking-time evaluation point of the export-credit rule, and it is available only to a site that
-     * forecasts its surplus. Without a forecast the share stays unknown and the rule is inert over a plan, which the
-     * objective reports rather than hides.
      *
      * @param loadWatts the load's own draw in watts
      * @return the inputs carrying the derived share, unchanged when nothing forecasts the surplus

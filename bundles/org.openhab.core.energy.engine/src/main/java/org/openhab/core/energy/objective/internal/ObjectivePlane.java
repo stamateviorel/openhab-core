@@ -49,25 +49,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Which objective is in force, what it ranks on, and what had to be said about getting there.
- * <p>
- * It is the objective-side twin of the level plane: a component that owns a configuration, aggregates whatever
- * contributors are installed, and answers questions with pure values. It reads no clock, touches no Item, queries no
- * persistence, publishes nothing and starts no thread. A ranking is a value; whoever wants one published publishes it
- * in a bundle that is allowed to.
- * <p>
- * Three jobs, and they are deliberately separable:
- * <ol>
- * <li><strong>Resolve the carbon data.</strong> One series, taken from the installed carbon sources - the site's
- * preferred source if it named one, otherwise the highest {@code service.ranking}, ties broken by source id so that
- * the answer never depends on start order. The price and forecast series are handed in by their own planes rather
- * than resolved here, because an objective must not become the place where every data plane is wired together.</li>
- * <li><strong>Resolve the objective.</strong> The configured one if it is registered and its data plane is there;
- * and if it is not, whichever of the three framed behaviours the site selected. That question is open in the corpus,
- * so all three are implemented and nothing here prefers one.</li>
- * <li><strong>Report.</strong> Every degradation reaches the site's configuration status, which is what a settings
- * page renders and the only publication surface a bundle that may not write Items has.</li>
- * </ol>
+ * Resolves which optimization objective is in force and what it ranks, and reports degradations to the
+ * configuration status. Also serves as the {@link ObjectiveRegistry}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -83,11 +66,7 @@ public class ObjectivePlane implements ObjectiveRegistry {
     private final Map<String, OptimizationObjective> objectives = new ConcurrentHashMap<>();
     private final List<CarbonSeriesSource> carbonSources = new ArrayList<>();
 
-    /**
-     * Ids a second objective tried to take and was refused. Kept rather than reported once, because a refusal is a
-     * standing condition of the installation and not an event: the objective that lost is still installed and still
-     * not reachable.
-     */
+    /** Ids a second objective tried to take and was refused; a standing condition, not an event. */
     private final Set<String> refusedDuplicates = ConcurrentHashMap.newKeySet();
 
     private volatile ObjectivePlaneConfiguration configuration = ObjectivePlaneConfiguration.defaults();
@@ -114,12 +93,7 @@ public class ObjectivePlane implements ObjectiveRegistry {
     }
 
     /**
-     * Registers an objective, first registration winning.
-     * <p>
-     * A second registration under a taken id is refused whether or not it is the same object: an id that is already
-     * in use is already in use, and making an exception for "the same instance again" would be a second rule for a
-     * case nothing in the framework produces - a service binds once, and a script that wants to re-register withdraws
-     * first.
+     * Registers an objective, first registration winning; a taken id is refused even for the same instance.
      *
      * @param objective the objective
      * @return {@code true} if it was registered, {@code false} if the id was taken
@@ -169,14 +143,11 @@ public class ObjectivePlane implements ObjectiveRegistry {
     }
 
     /**
-     * Returns the objectives a site may choose between.
-     * <p>
-     * Every registered one, unless the site selected the policy that hides an objective whose data plane is absent -
-     * in which case the hiding happens here and nowhere else, so that a hidden objective is still resolvable if it
-     * was selected before its source was uninstalled.
+     * Returns the objectives a site may choose between: every registered one, minus those whose data is absent when
+     * the hide policy is selected. A hidden objective still resolves if it is selected.
      *
      * @param inputs the series available this run
-     * @return the objectives to offer, in an order that does not depend on registration order
+     * @return the objectives to offer, in registry order
      */
     public List<OptimizationObjective> offeredObjectives(ObjectiveInputs inputs) {
         if (configuration.absentDataPlane() != AbsentDataPlanePolicy.HIDE_UNAVAILABLE) {
@@ -259,12 +230,8 @@ public class ObjectivePlane implements ObjectiveRegistry {
     }
 
     /**
-     * Returns the series the level bands are to be cut out of.
-     * <p>
-     * <strong>Open question, and a seam rather than an answer.</strong> Whether the four-level signal follows the
-     * active objective or stays price-based is undecided in the corpus, and every production system behind the corpus
-     * only ever ran price-based levels. The shipped value is therefore the consumption price - the behaviour that
-     * already exists - and a site that wants carbon-shaped levels selects that instead. Nothing here prefers either.
+     * Returns the series the level bands are cut out of: the objective's ranking if configured so, otherwise the
+     * consumption price.
      *
      * @param inputs the series available this run
      * @param resolution the objective resolution of the same run
@@ -275,7 +242,7 @@ public class ObjectivePlane implements ObjectiveRegistry {
     }
 
     /**
-     * Returns whether the site has selected an objective at all, as opposed to running on the incumbent.
+     * Returns whether the site has selected an objective other than the default.
      *
      * @return {@code true} if an objective is configured
      */
@@ -293,7 +260,7 @@ public class ObjectivePlane implements ObjectiveRegistry {
     }
 
     /**
-     * Returns the inputs an objective needs and does not have, which is what a report names.
+     * Returns the inputs an objective needs and does not have.
      *
      * @param objective the objective
      * @param inputs the series available this run
@@ -310,7 +277,7 @@ public class ObjectivePlane implements ObjectiveRegistry {
     }
 
     /**
-     * Binds an objective contributed as an OSGi service - an add-on's, or one of core's own three.
+     * Binds an objective contributed as an OSGi service.
      *
      * @param objective the objective
      */
@@ -354,7 +321,7 @@ public class ObjectivePlane implements ObjectiveRegistry {
     }
 
     /**
-     * Binds the configuration status, which is where every degradation is reported.
+     * Binds the configuration status that degradations are reported to.
      *
      * @param status the status provider
      */
@@ -421,14 +388,7 @@ public class ObjectivePlane implements ObjectiveRegistry {
     }
 
     /**
-     * Returns whether a condition is something a site can read rather than something it should fix.
-     * <p>
-     * Optimizing for cost because nothing else was selected is not a fault, and neither is a rule that is present but
-     * inert because the quantity it turns on is not forecast anywhere. Presenting either as a warning would make a
-     * correctly configured site look broken.
-     *
-     * @param condition the condition
-     * @return {@code true} if it needs nothing done
+     * Returns whether a condition is informational and needs no action from the site.
      */
     private static boolean isNote(ObjectiveCondition condition) {
         return condition == ObjectiveCondition.OBJECTIVE_UNCONFIGURED

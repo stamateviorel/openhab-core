@@ -23,18 +23,9 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.library.types.QuantityType;
 
 /**
- * The live half of the <em>Planned schedule vs. current level</em> requirement: reads the plan for a given moment and
- * applies the surplus escalation on top of it.
- * <p>
- * The plan is never modified. {@link #plannedAt(Instant)} and {@link #currentAt(Instant, QuantityType)} can and do
- * disagree, which is the whole point of the requirement - "the current-level Item reads overcapacity while the stored
- * plan stays intact". Both are <em>reports</em> of what was computed; neither is an input to the computation.
- * <p>
- * <strong>Time is an argument, and that is not a convenience.</strong> This type has no clock, no scheduler and no
- * state, so the moment it answers for is always the moment its caller asked about - the instant of the engine's own
- * snapshot. A resolver with a clock could answer for a different slot than the readings the cycle acts on came from,
- * which is exactly the disagreement the corpus forbids. As a side effect a test can walk a whole day through this in
- * microseconds.
+ * Reads the plan for a given moment and applies surplus escalation on top of it. The plan is never modified, so
+ * {@link #plannedAt(Instant)} and {@link #currentAt(Instant, QuantityType)} may differ. Has no clock; time is always
+ * an argument.
  *
  * @param plan the planned level schedule
  * @param escalation the policy applied to the planned level of the current slot
@@ -55,12 +46,8 @@ public record CurrentLevelResolver(PlannedLevelSchedule plan, SurplusEscalationP
     }
 
     /**
-     * Returns the level to publish for the given moment, escalated by the live surplus.
-     * <p>
-     * The result is empty when the plan does not cover the moment - before the first prices arrive, after the plan
-     * runs out, or inside a gap. That is deliberately <em>not</em> a level: the decided answer is normal with the
-     * absence of the plan reported separately, and reporting is not this type's job. Emptiness is how the two halves
-     * stay distinguishable, so a missing price feed cannot look like a genuinely normal hour.
+     * Returns the level for the given moment, escalated by the live surplus. Empty when the plan does not cover the
+     * moment, which is not the same as {@code NORMAL}.
      *
      * @param moment the moment to look up
      * @param surplus the live surplus, or {@code null} when it is unknown

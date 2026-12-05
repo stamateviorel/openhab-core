@@ -18,23 +18,9 @@ import java.time.Instant;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * One slot of a series: a half-open time interval {@code [start, end)} and the one number that applies inside it.
- * <p>
- * The slot carries its own {@code end} rather than a shared slot width, because the requirement demands every
- * calculation work "independent of the market time resolution (60- or 15-minute slots)" - and a real series can mix
- * widths across a daylight-saving change, when a firm 15-minute near term is stitched to a coarse hourly far term, or
- * when two providers are joined. No code in this package ever assumes a fixed slot width.
- * <p>
- * <strong>The value is a plain {@code double} and deliberately carries no unit or meaning.</strong> The calculations
- * over it need only a total order and a way to integrate it over time, and they are used by more than prices: a
- * carbon-intensity series, a photovoltaic forecast and a day-ahead price all rank and integrate identically. What the
- * number means, in what unit, and whether more of it is better, belongs to the typed series that wraps this one -
- * {@code org.openhab.core.energy.price.EnergyPriceSeries} for a price - together with
- * {@link SlotSeries#sense()}.
- * <p>
- * This type was called {@code PriceSlot} while the level plane was the only caller. The rename is deliberate: a class
- * named for prices carrying carbon intensity is exactly the user-facing modelling inconsistency openHAB's reviewers
- * weight first.
+ * One slot of a series: a half-open time interval {@code [start, end)} and the value that applies inside it.
+ * Slots carry their own end, so a series may mix slot widths. The value has no unit of its own; the typed series
+ * wrapping it defines unit and meaning, together with {@link SlotSeries#sense()}.
  *
  * @param start the inclusive start of the slot
  * @param end the exclusive end of the slot
@@ -81,8 +67,7 @@ public record Slot(Instant start, Instant end, double value) {
     }
 
     /**
-     * Tests whether this slot ends exactly where the given slot starts, which is what makes two slots eligible to sit
-     * in the same uninterrupted window.
+     * Tests whether this slot ends exactly where the given slot starts.
      *
      * @param next the slot that would follow this one
      * @return {@code true} if the two slots touch without a gap

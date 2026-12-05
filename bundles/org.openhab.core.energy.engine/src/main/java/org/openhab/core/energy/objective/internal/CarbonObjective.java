@@ -37,44 +37,9 @@ import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Modified;
 
 /**
- * Lowest carbon: rank slots by the carbon content of the electricity they would be run on.
- * <p>
- * <strong>The ranking is the carbon series, used exactly as the cost objective uses the price series.</strong> A
- * source may publish a CO&#8322; intensity, where a low number is the good one, or a renewable share, where a high
- * one is - the requirement accepts both, so the polarity travels on the series and the shared calculation is told
- * which end is good rather than assuming.
- * <p>
- * <strong>One term is added on top of the series, and it is a decision rather than arithmetic.</strong> Running a
- * deferrable load in a slot consumes energy that would partly have been exported. Exported energy displaces grid
- * generation and so earns a carbon credit which running the load forgoes, and that credit is what makes a carbon
- * objective indifferent between exporting and self-consuming. The shipped rule withdraws the credit while the feed-in
- * price is negative, because a negative price is the market refusing the power, so the displacement never happens.
- * Per unit of energy in slot <em>t</em>, with <em>c</em> the carbon value, <em>s</em> the share that would have been
- * exported and <em>k</em> the credit factor:
- *
- * <pre>
- * score(t) = c(t) &times; (1 &minus; s(t)) + k(f(t)) &times; c(t) &times; s(t)
- *          = c(t) &times; (1 &minus; s(t) &times; (1 &minus; k(f(t))))
- * </pre>
- *
- * With the credit applying (<em>k</em> = 1) the term multiplies out and the score is the carbon series itself, which
- * is why the requirement can say the rule alters nothing but the negative-price case. With the credit withdrawn
- * (<em>k</em> = 0) the score falls to <em>c</em> &times; (1 &minus; <em>s</em>), so local consumption wins in that
- * slot on carbon as it already does on cost.
- * <p>
- * <strong>Three things about that term are honest limitations rather than implementation detail, and each is
- * reported through {@link #conditionsFor(ObjectiveInputs)} rather than hidden:</strong>
- * <ul>
- * <li><em>s</em> is not defined anywhere in the corpus for a future slot. Without a forecast surplus the share is
- * zero, the term multiplies out, and the objective ranks on the plain carbon series - the rule is present and inert,
- * and says so.</li>
- * <li>The term needs a scale on which zero means no emissions, because it scales the value by a fraction. A renewable
- * share is not such a scale, and converting one back to an intensity needs an upper bound nothing states, so on a
- * share series the term is dropped and the condition is reported.</li>
- * <li>The rule's other evaluation point is dispatch time, where the live figures are the right ones. It is reachable
- * through {@link #dispatchCreditFactor(double)} and is <em>not</em> reachable from the engine's cycle snapshot, which
- * carries no price of any kind. That gap is the framework's, not this objective's.</li>
- * </ul>
+ * Lowest carbon: ranks slots by the carbon series. For an emission intensity with a known export share, the value is
+ * scaled by {@code 1 - s * (1 - k)}, with {@code s} the share of the load's energy that would have been exported and
+ * {@code k} the export-credit factor of the slot.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -83,9 +48,7 @@ import org.osgi.service.component.annotations.Modified;
         + ":Integer=-2")
 public class CarbonObjective implements OptimizationObjective {
 
-    /**
-     * The id this objective is selected by.
-     */
+    /** The id this objective is selected by. */
     public static final String ID = "carbon";
 
     private volatile ExportCarbonCredit exportCredit;
@@ -107,8 +70,8 @@ public class CarbonObjective implements OptimizationObjective {
     }
 
     /**
-     * Creates the objective as OSGi activates it, reading the objective plane's own configuration so that the
-     * export-credit rule is selected in one place for the whole plane.
+     * Creates the objective as OSGi activates it, reading the export-credit rule from the objective plane
+     * configuration.
      *
      * @param properties the component configuration
      */
@@ -167,13 +130,7 @@ public class CarbonObjective implements OptimizationObjective {
     }
 
     /**
-     * Returns the export-credit factor for one moment, from the feed-in price in force at that moment.
-     * <p>
-     * This is the rule's dispatch-time evaluation point: the answer for "right now" rather than for a slot of a plan.
-     * It takes the price as an argument because the engine's cycle snapshot does not carry one - prices are a later
-     * capability there, and the snapshot's own contract says so - which means the objective cannot reach this point
-     * on its own and a caller has to supply the figure. That is a gap in the snapshot, and it is exactly why the rule
-     * cannot simply be evaluated once at dispatch and left out of the ranking.
+     * Returns the export-credit factor for the feed-in price in force now.
      *
      * @param feedInPriceNow the effective feed-in price in force now
      * @return the credit factor, {@code 1} for the full credit and {@code 0} for none
@@ -208,12 +165,8 @@ public class CarbonObjective implements OptimizationObjective {
     }
 
     /**
-     * Returns the credit factor for one carbon slot, read off the feed-in series by time rather than by index: the
-     * two series are separately published and need not share a slot geometry.
-     *
-     * @param feedIn the feed-in price series
-     * @param slot the carbon slot being scored
-     * @return the credit factor, the full credit where the feed-in series does not reach
+     * Returns the credit factor for a carbon slot, looked up by time because the series need not share a geometry;
+     * the full credit where the feed-in series does not reach.
      */
     private double creditFactorAt(SlotSeries feedIn, Slot slot) {
         OptionalInt index = feedIn.indexAt(slot.start());

@@ -23,10 +23,7 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * Turns a per-slot level assignment back into a {@link PlannedLevelSchedule}, keeping the series' own slot
- * boundaries.
- * <p>
- * Package-private on purpose: both derivations share it and nothing outside needs it.
+ * Turns a per-slot level assignment into a {@link PlannedLevelSchedule} on the series' own slot boundaries.
  *
  * @author Stamate Viorel - Initial contribution
  */

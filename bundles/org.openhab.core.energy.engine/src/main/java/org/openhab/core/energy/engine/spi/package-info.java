@@ -11,10 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * The engine's extension points for contributing measured series, ranking competing sources, and supplying
- * participant snapshots.
- * <p>
- * The declaration side of the SPI, which says <em>who</em> takes part, stays in {@code org.openhab.core.energy.spi}.
+ * The engine's extension points: series sources, source ranking and participant snapshots.
  *
  * @author Stamate Viorel - Initial contribution
  */

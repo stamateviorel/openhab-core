@@ -38,29 +38,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Turns the energy framework's events into the two Items this bundle owns.
- * <p>
- * <strong>THIS CLASS WRITES ITEMS, ON PURPOSE.</strong> It is the half of A8 that the framework bundle is forbidden
- * to do: {@code org.openhab.core.energy} may never write an Item and proves it with four tests, so the summarising
- * status Item and the published current level live here instead. Do not copy this class back over there, and do not
- * read its existence as a precedent for relaxing the invariant next door - the whole point of D23 (owner decision,
- * 2026-08-03, {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}) is that the two rules are different because the two
- * bundles are.
- * <p>
- * What it writes is bounded, and the bound is worth stating, because "may write Items" is a licence that grows if
- * nobody writes it down:
- * <ul>
- * <li>it writes <strong>two</strong> Items, both of which {@link EnergyItemProvider} supplies, so it can never
- * scribble on something a user declared;</li>
- * <li>it writes <strong>state updates</strong> and never commands, so nothing it does moves a device;</li>
- * <li>it writes <strong>on change</strong>, mirroring the framework's own deduplication, so an unchanged site
- * produces no bus traffic.</li>
- * </ul>
- * <p>
- * The status line is assembled from the cycle event, which carries the level, the outcome counts and the
- * participant conditions, and from the most recent decision event, which is what tells an operator that the engine
- * is deciding rather than merely running. Both arrive on the bus: this component holds no reference to the engine at
- * all, which is what lets it be installed, removed and restarted independently of it.
+ * Turns the energy framework's cycle and decision events into the two status Items. It posts state updates only,
+ * and only when the text changes.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -83,11 +62,6 @@ public class EnergyStatusPublisher implements EventSubscriber {
     private String publishedStatus = "";
     private String publishedLevel = "";
 
-    /**
-     * Creates the publisher.
-     *
-     * @param eventPublisher the bus this component listens on and writes its two Items through
-     */
     @Activate
     public EnergyStatusPublisher(final @Reference EventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
@@ -118,14 +92,9 @@ public class EnergyStatusPublisher implements EventSubscriber {
         }
     }
 
-    /**
-     * Writes whatever changed. The caller holds {@link #lock}, and nothing called from here calls back into this
-     * component.
-     */
     private void publish() {
         EnergyCycleDTO cycle = lastCycle;
         if (cycle == null) {
-            // a decision arrived before any cycle summary did, so there is nothing to say about the site yet
             return;
         }
         String level = cycle.stopped ? EnergyItems.UNKNOWN_WHILE_STOPPED : cycle.level;
@@ -141,10 +110,8 @@ public class EnergyStatusPublisher implements EventSubscriber {
     }
 
     /**
-     * Posts a state update for one Item.
-     * <p>
-     * A failure here is a reporting problem and is logged as one: the site is being steered by the framework next
-     * door, which does not know this component exists and carries on whatever happens to it.
+     * Posts a state update for one Item; a failure is logged and swallowed.
+     *
      *
      * @param itemName the Item to update
      * @param value what it should say
@@ -159,10 +126,6 @@ public class EnergyStatusPublisher implements EventSubscriber {
 
     /**
      * Renders one cycle as the sentence the status Item carries.
-     * <p>
-     * The order of the clauses is fixed rather than incidental: an operator reading this at a glance wants the
-     * verdict first, the caveats next and the evidence last, and a test that pins the string needs the line to be a
-     * function of the cycle alone.
      *
      * @param cycle the cycle summary as it came off the bus
      * @return the status line

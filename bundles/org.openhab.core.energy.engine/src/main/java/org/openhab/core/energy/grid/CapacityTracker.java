@@ -19,20 +19,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 
 /**
- * Follows the meter through its own intervals: integrates the slot in progress, projects where it will close, and
- * commits the metered average to the period's fee model at each boundary.
- * <p>
- * <strong>The projection is the part a planner acts on, and it is deliberately not the number that gets
- * billed.</strong>
- * Four minutes into a quarter the meter has not decided anything yet, but a planner that waits for the boundary finds
- * out it blew the month's peak after it has been set. So the slot in progress is extrapolated to its end at the
- * current draw and acted on now, and then thrown away: every cycle recomputes it from the meter rather than carrying
- * an estimate forward. Only the closed slot's metered average is ever committed, so no estimate can become a billed
- * quantity.
- * <p>
- * The head of a slot before the first reading is treated as having been drawn at that first reading's value, which is
- * the same assumption the projection makes about the tail. Assuming anything else - zero, most obviously - would make
- * the first projection of every slot read low exactly when a load has just started.
+ * Integrates the metering slot in progress, projects where it will close, and commits each closed slot's average to
+ * the fee model. Only closed slots are committed; the projection is recomputed on every call. Not thread-safe.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -57,8 +45,7 @@ public class CapacityTracker {
      * Takes one grid reading.
      *
      * @param at when it was read
-     * @param importW the import at that moment. The sign is discarded: a bill is not signed, and the signed grid
-     *            convention is a statement about a measurement rather than about money.
+     * @param importW the import at that moment in watts; the sign is discarded
      */
     public void observe(Instant at, double importW) {
         if (!Double.isFinite(importW)) {
@@ -79,8 +66,7 @@ public class CapacityTracker {
             return;
         }
         if (!slots.sameSlot(at, start)) {
-            // close the slot that just ended at the value that held through its tail, commit the metered average,
-            // and start again from this reading - intervening whole slots we have no readings for are not invented
+            // slots skipped entirely between readings are not invented
             Instant end = start.plus(slots.slotLength());
             accumulatedWattSeconds += lastW * secondsBetween(previous, end);
             fee.commit(accumulatedWattSeconds / slots.slotLength().toSeconds());
@@ -93,7 +79,7 @@ public class CapacityTracker {
     }
 
     /**
-     * Where the slot in progress will close if the current draw holds, as an unsigned magnitude in watts.
+     * Returns where the slot in progress will close if the current draw holds, in watts.
      *
      * @return the projection, or the last reading itself when no slot has begun
      */
@@ -108,12 +94,12 @@ public class CapacityTracker {
         return (accumulatedWattSeconds + lastW * remaining) / slots.slotLength().toSeconds();
     }
 
-    /** The fee model this tracker commits closed slots to. */
+    /** Returns the fee model this tracker commits closed slots to. */
     public PeakFeeModel fee() {
         return fee;
     }
 
-    /** The start of the metering interval currently being integrated, or null before the first reading. */
+    /** Returns the start of the slot being integrated, or null before the first reading. */
     public @Nullable Instant slotStart() {
         return slotStart;
     }

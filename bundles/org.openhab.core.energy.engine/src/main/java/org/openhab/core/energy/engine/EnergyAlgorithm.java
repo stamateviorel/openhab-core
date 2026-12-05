@@ -17,21 +17,11 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * The replaceable part of the engine: a pure function from one cycle's {@link EnergyContext} to the decisions it
- * proposes.
+ * A pure function from one cycle's {@link EnergyContext} to the decisions it proposes. Conflict resolution, limit
+ * checks, shadow gating and the master stop stay with the engine and apply to every algorithm.
  * <p>
- * Everything <em>around</em> this function stays engine-owned - the snapshot, conflict resolution, the
- * electrical-limit floor, shadow gating, the master stop and the acknowledgement window - so a user-supplied
- * algorithm runs under exactly the same guardrails as the built-in one.
- * <p>
- * The interface is deliberately <strong>functional</strong> and free of OSGi types, wildcards and openHAB type
- * hierarchies: {@link #evaluate} is the single abstract method, its argument is one immutable value and its result
- * is a plain {@code List}. A rule script can implement it with a lambda and hand it to the engine's
- * {@code registerAlgorithm(id, priority, algorithm)} entry point; an add-on implements it as a class and publishes
- * it as an OSGi service. Both paths end up in the same evaluation pass.
- * <p>
- * Implementations must not block, must not write to Items, and must tolerate being called with an empty snapshot.
- * An implementation that throws is skipped for that cycle and logged; the rest of the cycle continues.
+ * Implementations must not block, must not write to Items, and must tolerate an empty snapshot. An implementation
+ * that throws is skipped for that cycle and logged.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -39,26 +29,21 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public interface EnergyAlgorithm {
 
-    /**
-     * The priority an algorithm gets when it declares none.
-     */
+    /** The priority an algorithm gets when it declares none. */
     int DEFAULT_PRIORITY = 100;
 
     /**
      * Proposes what should happen this cycle.
      *
-     * @param context the one immutable snapshot of the cycle, shared with every other algorithm
+     * @param context the immutable snapshot of the cycle, shared with every other algorithm
      * @return the proposed decisions, possibly empty, never {@code null}
      */
     List<Decision> evaluate(EnergyContext context);
 
     /**
-     * Returns the stable id of this algorithm, used to order algorithms deterministically, to tag every decision it
-     * proposes, and to address it in the per-algorithm shadow configuration.
-     * <p>
-     * The default is the implementation's simple class name, which is meaningless for a lambda - a script should
-     * register through the engine's {@code registerAlgorithm(id, priority, algorithm)} overload, which supplies the
-     * identity separately.
+     * Returns the stable id of this algorithm. It orders algorithms, tags their decisions and addresses the
+     * per-algorithm shadow configuration. The default is the simple class name, which is meaningless for a lambda;
+     * register lambdas through {@link EnergyAlgorithmRegistry#registerAlgorithm(String, int, EnergyAlgorithm)}.
      *
      * @return the algorithm id
      */
@@ -67,10 +52,9 @@ public interface EnergyAlgorithm {
     }
 
     /**
-     * Returns the priority this algorithm's decisions carry when they do not state one themselves. A numerically
-     * lower value is stronger.
+     * Returns the priority of decisions that do not state one. A numerically lower value is stronger.
      *
-     * @return the default priority of this algorithm's decisions
+     * @return the default priority
      */
     default int getPriority() {
         return DEFAULT_PRIORITY;

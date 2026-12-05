@@ -20,11 +20,8 @@ import java.util.TreeSet;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * A set of chosen slot indices into a {@link SlotSeries} - the result of a {@link SelectionStrategy}, and the
- * shape the acceptance fixtures for the heating and boiler schedules compare against.
- * <p>
- * The indices are always distinct and stored in ascending order, so two selections holding the same slots are equal
- * regardless of the order in which they were found.
+ * A set of chosen slot indices into a {@link SlotSeries}, as returned by a {@link SelectionStrategy}. The indices are
+ * distinct and ascending.
  *
  * @param indices the chosen slot indices, ascending and distinct
  *
@@ -113,8 +110,7 @@ public record SlotSelection(List<Integer> indices) {
     }
 
     /**
-     * Renders this selection as one flag per slot of a series of the given length - the ON/OFF shape the control
-     * fixtures use.
+     * Renders this selection as one flag per slot of a series of the given length.
      *
      * @param slotCount the number of slots in the series the selection refers to
      * @return {@code slotCount} flags, {@code true} where the slot is chosen

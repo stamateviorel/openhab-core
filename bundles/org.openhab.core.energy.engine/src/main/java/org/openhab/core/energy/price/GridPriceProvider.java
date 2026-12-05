@@ -17,26 +17,11 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * The generic configurable grid-price provider's arithmetic: a raw series in, an effective series out, through an
- * ordered pipeline of {@link PriceAdjustment}s.
- * <p>
- * This is Kai's own {@code GridEnergyProvider} suggestion - "the system SHALL ship one generic, configurable
- * grid-price provider ... so common cases need no custom binding". It exists so that a site whose supplier publishes
- * raw ENTSO-E prices does not need anybody to write a binding for its country's VAT rate.
- * <p>
- * <strong>Where the Item is.</strong> The requirement says the provider "reads a future price series from an Item".
- * Reading it is a persistence query, which this bundle may not make and is structurally unable to make; so the half
- * that reads lives in the companion {@code org.openhab.core.energy.series} bundle and hands the raw series here as a
- * value. What is here is everything that is arithmetic - which is everything that is worth unit-testing, and all of
- * the behaviour a reviewer would want to check against a bill.
- * <p>
- * <strong>Core ships this and it is still not privileged.</strong> The component that wraps it registers at
- * {@code service.ranking = -2}, the number {@code DefaultStateDescriptionFragmentProvider} already uses for a
- * core-shipped default, so any add-on that publishes a better series for the same role wins without the user
- * configuring anything.
+ * A configurable grid-price provider: turns a raw price series into an effective one through an ordered pipeline of
+ * {@link PriceAdjustment}s.
  *
  * @param id the provider's stable id
- * @param adjustments the pipeline, in the order the site's own bill applies it
+ * @param adjustments the pipeline, in the order the bill applies it
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -44,7 +29,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 public record GridPriceProvider(String id, List<PriceAdjustment> adjustments) {
 
     /**
-     * Validates the provider and takes a defensive immutable copy.
+     * Validates the provider and takes an immutable copy of the pipeline.
      *
      * @throws IllegalArgumentException if the id is blank
      */
@@ -67,14 +52,11 @@ public record GridPriceProvider(String id, List<PriceAdjustment> adjustments) {
     }
 
     /**
-     * Runs the pipeline.
-     * <p>
-     * An empty pipeline is a legitimate configuration and returns the raw series unchanged: a site whose source
-     * already publishes a consumer price wants the provider for the series' identity, not for its arithmetic.
+     * Runs the pipeline; an empty pipeline returns the raw series unchanged.
      *
      * @param raw the series as the source published it
      * @return the effective series
-     * @throws PriceCompositionException if a step cannot be carried out, with the reason a user has to act on
+     * @throws PriceCompositionException if a step cannot be carried out
      */
     public EnergyPriceSeries apply(EnergyPriceSeries raw) throws PriceCompositionException {
         EnergyPriceSeries effective = raw;
@@ -85,8 +67,7 @@ public record GridPriceProvider(String id, List<PriceAdjustment> adjustments) {
     }
 
     /**
-     * Returns the pipeline written out in order, which is what a status page shows a user who wants to know where
-     * their effective price came from.
+     * Returns the pipeline written out in order for display.
      *
      * @return the description, for example {@code entsoe: per kWh, VAT 24.0%, +0.0279/kWh}
      */

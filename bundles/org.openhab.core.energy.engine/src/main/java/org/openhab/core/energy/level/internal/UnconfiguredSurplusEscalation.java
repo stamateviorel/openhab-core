@@ -21,13 +21,8 @@ import org.openhab.core.energy.level.SurplusEscalationPolicy;
 import org.openhab.core.library.types.QuantityType;
 
 /**
- * What a site that has declared no {@code encouragedFrom} threshold gets: the current level stays at its planned
- * value whatever the surplus is.
- * <p>
- * This is deliberately not "the policy that never escalates" - it is <em>the absence of a threshold</em>, and it
- * exists as its own type rather than as a lambda so that it can answer {@link #isConfigured()} with {@code false}.
- * The corpus ships no default threshold and refuses to invent one, so the honest behaviour is to do nothing and to
- * be visible about why.
+ * The policy of a site with no {@code encouragedFrom} threshold: the level stays at its planned value, and
+ * {@link #isConfigured()} is {@code false}.
  *
  * @author Stamate Viorel - Initial contribution
  */

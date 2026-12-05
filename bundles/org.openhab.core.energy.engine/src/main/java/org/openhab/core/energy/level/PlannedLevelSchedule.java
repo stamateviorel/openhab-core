@@ -22,17 +22,8 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.window.SlotSelection;
 
 /**
- * The planned level schedule: which {@link EnergyLevel} each future slot is expected to carry.
- * <p>
- * This is the "planned" half of the <em>Planned schedule vs. current level</em> requirement, and it is deliberately
- * immutable and free of live inputs. The current level is computed on top of it by {@link CurrentLevelResolver},
- * which may escalate the plan without changing it - the requirement's "the stored plan stays intact".
- * <p>
- * Publishing this as a future-timestamped {@code TimeSeries} is a separate, outward step and belongs to whatever
- * component owns the site level Item; a pure classifier does not know Items exist, and this bundle cannot write to an
- * Item at all. How a re-plan relates to the schedule it replaces is answered on the publication side - re-derive over
- * the whole series and republish {@code [now, end)} with {@code Policy.REPLACE}, leaving elapsed entries alone - so
- * this type offers no merge operation: a re-plan is simply a new instance.
+ * The planned level schedule: which {@link EnergyLevel} each future slot is expected to carry. Immutable; a re-plan is
+ * a new instance.
  *
  * @param entries the planned levels, ordered by start and non-overlapping; may be empty
  *
@@ -53,8 +44,6 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
     public record PlannedLevel(Instant start, Instant end, EnergyLevel level) {
 
         /**
-         * Validates the planned slot.
-         *
          * @throws IllegalArgumentException if the slot does not end after it starts
          */
         public PlannedLevel {
@@ -75,7 +64,7 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
     }
 
     /**
-     * Validates the schedule and takes a defensive immutable copy.
+     * Validates the schedule and takes an immutable copy.
      *
      * @throws IllegalArgumentException if two entries overlap or are out of order
      */
@@ -92,7 +81,7 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
     }
 
     /**
-     * Returns the empty schedule, which is what "no plan yet" looks like.
+     * Returns the schedule holding no entry.
      *
      * @return a schedule holding no entry
      */
@@ -125,8 +114,7 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
     }
 
     /**
-     * Returns the numeric level codes of every entry, in chronological order - the shape
-     * {@code fixtures/expected-planned-levels.csv} encodes.
+     * Returns the numeric level codes of every entry, in chronological order.
      *
      * @return one code per entry, 0 (blocked) through 3 (overcapacity)
      */
@@ -139,8 +127,7 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
     }
 
     /**
-     * Returns the slot indices carrying the given level, which is how a schedule feeds back into a
-     * {@link org.openhab.core.energy.window.SelectionStrategy} result comparison.
+     * Returns the indices of the entries carrying the given level.
      *
      * @param level the level to look for
      * @return the indices of the entries carrying that level

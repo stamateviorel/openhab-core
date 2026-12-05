@@ -18,16 +18,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.EnergyParticipant;
 
 /**
- * Where the engine gets the participants of a cycle from - and nothing more than that.
- * <p>
- * <strong>This is the seam that keeps THE wave-1 open question open.</strong> Whether a participant is declared
- * through {@code energy:} Item metadata, through a description-provider SPI, through a new add-on type or through
- * a script is a maintainer decision ({@code define-participant-model} / {@code define-extension-points}
- * {@code design.md} §1). The engine spine deliberately knows none of it: it asks for the current set of
- * participants once per cycle and is told nothing about where they came from.
- * <p>
- * Consequently the engine also survives having no source at all - it then evaluates an empty site, which is what a
- * fresh installation looks like before anything is declared.
+ * Where the engine gets the participants of a cycle from, whatever way they were declared. Without a source the
+ * engine evaluates an empty site.
  *
  * @author Stamate Viorel - Initial contribution
  */

@@ -23,18 +23,9 @@ import java.util.OptionalInt;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * An ordered, non-overlapping series of {@link Slot}s - the input to every derivation and selection in this
- * package, and the numeric core of every typed series in the energy framework.
- * <p>
- * Gaps between slots are allowed on purpose. A series is not required to be contiguous, uniform, aligned to the hour
- * or a whole day long; the only invariants are that slots are ordered and do not overlap. Anything that needs
- * contiguity (an uninterrupted window) asks for it explicitly through {@link #isContiguous(int, int)}.
- * <p>
- * <strong>The series carries its own {@link SeriesSense}</strong>, which is what makes one ranking serve a price
- * (cheaper is better) and a photovoltaic forecast or a green-share series (more is better) without a caller having to
- * remember which is which. {@link #rankedIndices()} always answers best first, whatever the sense, and
- * {@link #worstRankedIndices()} always answers worst first. A series built without stating a sense is
- * {@link SeriesSense#LOWER_IS_BETTER}, which is what a price is.
+ * An ordered, non-overlapping series of {@link Slot}s. Gaps between slots are allowed; use
+ * {@link #isContiguous(int, int)} where contiguity matters. The series carries its {@link SeriesSense}, which defaults
+ * to {@link SeriesSense#LOWER_IS_BETTER}.
  *
  * @param slots the slots, ordered by start and non-overlapping
  * @param sense whether a lower or a higher value is the better one
@@ -158,16 +149,8 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     }
 
     /**
-     * Returns the slot indices ordered best first, "best" being read through this series' {@link #sense()}.
-     * <p>
-     * This is the single place where the tie-break lives: <strong>equal values are ordered by the earlier slot
-     * start</strong>. That is the decided rule (owner decision D21), and it is the one every derivation and selection
-     * in this package uses, so a repeated value never makes a result depend on iteration order. Ties are common -
-     * flat and day/night tariffs produce them constantly - and the earlier slot wins because it biases towards acting
-     * sooner, which leaves a deadline-driven load its margin.
-     * <p>
-     * The tie-break points the same way under both senses and under {@link #worstRankedIndices()}: it is a statement
-     * about <em>when</em> to act rather than about the value, so reversing the value order must not reverse it.
+     * Returns the slot indices ordered best first according to {@link #sense()}. Equal values are ordered by the
+     * earlier slot start.
      *
      * @return every slot index exactly once, best first
      */
@@ -176,11 +159,8 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     }
 
     /**
-     * Returns the slot indices ordered worst first - the most expensive slots of a price series, and the dirtiest
-     * hours of a carbon-intensity one.
-     * <p>
-     * This is deliberately not {@link #rankedIndices()} reversed: reversing that list would resolve a tie to the
-     * later slot, which is a different rule from the decided one.
+     * Returns the slot indices ordered worst first. Equal values are still ordered by the earlier slot start, so this
+     * is not {@link #rankedIndices()} reversed.
      *
      * @return every slot index exactly once, worst first
      */
@@ -201,8 +181,7 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     }
 
     /**
-     * Tests whether the slots in the given inclusive index range touch each other without a gap, which is the
-     * condition for them to form an uninterrupted window.
+     * Tests whether the slots in the given inclusive index range touch each other without a gap.
      *
      * @param fromIndex the first slot index of the range
      * @param toIndexInclusive the last slot index of the range

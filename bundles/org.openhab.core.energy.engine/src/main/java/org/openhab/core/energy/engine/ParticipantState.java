@@ -30,48 +30,25 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * One participant as it was observed at the start of a cycle: the declaration plus everything the engine read about
- * it, frozen.
+ * One participant as observed at the start of a cycle: the declaration plus what the engine read about it, frozen.
  * <p>
- * {@code reportedState} is the steered Item's state rendered as a string rather than as an openHAB
- * {@code State}, on purpose: it keeps the algorithm-facing API free of core type hierarchies and therefore usable
- * from a script. The engine compares it against the last command it sent when it decides whether that command has
- * been acknowledged - devices whose reported state lags the command (an {@code autoupdate="false"} OCPP charger is
- * the canonical case) are recognised by this lag, not by a binding-specific callback.
- * <p>
- * {@code phases} carries what the participant's own declaration says it draws on, copied here so that the floor
- * reasons about one frozen object. An empty set means "not declared", and such a participant is counted against the
- * site total only - never attributed to all three phases nor to a guessed one.
- * <p>
- * <strong>Where a protection's elapsed time comes from, and what happens when there is none.</strong>
- * {@code lastChangedAt} is the steered Item's own last state change, which is where every protection duration
- * ({@code minOn}, {@code maxOn}, {@code minOff}, {@code maxOff}) is measured from: the engine keeps no protection
- * timers, so a compressor's cooldown survives a restart wherever the Item is persisted, and an uncommanded
- * OFF&rarr;ON transition starts a minimum runtime exactly as an engine-initiated start would. When the Item has no
- * readable history the clock starts at {@code firstObservedAt}, the first cycle that saw the participant, and
- * {@link #protectionHistoryUnknown()} says so - a degraded guarantee that is reported rather than assumed.
- * {@code protectionHistory} says <strong>which</strong> degraded condition it is, because "nothing is keeping this
- * Item's history" and "the history is kept and holds no change yet" have opposite remedies and only one of them is a
- * fault - see {@link ProtectionHistory} and owner decision D28.
- * <p>
- * The two are deliberately one field pair read through one accessor, {@link #protectionElapsed(Instant)}. Every
- * enforcement point - the algorithm that proposes protections, the electrical-limit floor and the safe state - has
- * to answer "how long has this been in this state" the same way, or a site that does not persist an Item would find
- * its fridge protected by one of them and shed by another.
+ * Protection durations ({@code minOn}, {@code maxOn}, {@code minOff}, {@code maxOff}) are measured from
+ * {@code lastChangedAt}. When the Item has no readable history the clock starts at {@code firstObservedAt} and
+ * {@link #protectionHistoryUnknown()} is {@code true}; use {@link #protectionElapsed(Instant)} to read either.
  *
  * @param participant the declaration this state belongs to
  * @param measuredPower the measured draw, or {@code null} when the participant declares no measurement or the
  *            measurement is unavailable; positive means consumption for a consumer, and follows the provider sign
  *            convention for a provider
- * @param reportedState the steered Item's state as reported, or {@code null} when unknown
+ * @param reportedState the steered Item's state as a string, or {@code null} when unknown
  * @param ready whether the readiness interlock permits an engine-initiated start
  * @param commandPending whether a command sent in an earlier cycle is still unacknowledged
- * @param phases the phase numbers this participant draws on, empty when not declared
+ * @param phases the phase numbers this participant draws on; empty when not declared, in which case it counts
+ *            against the site total only
  * @param lastChangedAt when the steered Item last changed state, or {@code null} when the site does not persist it
- * @param firstObservedAt the first cycle that observed this participant, used as the protection clock only while
- *            {@code lastChangedAt} is {@code null}; {@code null} when it has never had to be
- * @param protectionHistory where the protection clock comes from, and which condition applies when it is not the
- *            device's own history
+ * @param firstObservedAt the first cycle that observed this participant, the protection clock while
+ *            {@code lastChangedAt} is {@code null}; {@code null} when never needed
+ * @param protectionHistory where the protection clock comes from
  * @param readyChangedAt when the readiness Item last changed state, or {@code null} when the participant declares
  *            none or the site does not persist it
  *
@@ -102,8 +79,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
     }
 
     /**
-     * Creates the state of a participant about which nothing has been read yet: no measurement, no reported state,
-     * ready, nothing pending, no phases declared.
+     * Creates the state of a participant about which nothing has been read yet: ready, nothing pending.
      *
      * @param participant the declaration
      * @return the state
@@ -191,8 +167,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
     }
 
     /**
-     * Returns a copy carrying the moment this participant was first observed - the fallback protection clock for an
-     * Item whose state history cannot be read.
+     * Returns a copy carrying the moment this participant was first observed.
      *
      * @param observedAt the moment of the first cycle that saw it
      * @return the copy
@@ -203,11 +178,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
     }
 
     /**
-     * Returns a copy carrying which of the two conditions produced an unreadable state history.
-     * <p>
-     * It is a separate step from {@link #withFirstObservedAt(Instant)} because the fallback clock and the reason for
-     * it come from two different places: the clock is stamped by the snapshot builder, the reason is read from the
-     * site's persistence configuration. Source: owner decision D28.
+     * Returns a copy carrying where the protection clock comes from.
      *
      * @param condition where the protection clock is coming from
      * @return the copy
@@ -233,13 +204,8 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
     }
 
     /**
-     * Returns the elapsed time every device protection is measured against: the device's own history where it is
-     * readable, and otherwise the time since this participant was first observed.
-     * <p>
-     * This is the accessor an enforcement point uses. Reading {@link #timeInState(Instant)} directly would answer
-     * "unknown" for an Item the site does not persist, and an unknown that one enforcement point reads as "no
-     * protection" while another measures it from first observation is how a fridge gets shed by the floor in the same
-     * cycle the engine reports it as protected.
+     * Returns the elapsed time device protections are measured against: since the last state change where readable,
+     * otherwise since the participant was first observed.
      *
      * @param now the moment of the snapshot
      * @return the elapsed time, or empty when neither clock is available
@@ -257,11 +223,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
     }
 
     /**
-     * Tells whether the protections of this participant are running on the first-observation clock because its state
-     * history cannot be read - a degraded guarantee the engine reports rather than assumes away.
-     * <p>
-     * {@link #protectionHistory()} says which of the three degraded conditions it is, which is what a site needs in
-     * order to know whether there is anything to fix.
+     * Tells whether protections run on the first-observation clock because the state history cannot be read.
      *
      * @return {@code true} if the device's own history is unavailable
      */
@@ -270,7 +232,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
     }
 
     /**
-     * Returns the participant id, for convenience.
+     * Returns the participant id.
      *
      * @return the id
      */

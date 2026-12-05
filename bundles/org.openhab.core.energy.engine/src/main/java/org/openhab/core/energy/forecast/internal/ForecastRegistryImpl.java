@@ -48,24 +48,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Aggregates every registered {@link ForecastSeriesSource} and answers one series per role.
- * <p>
- * <strong>Resolution is deterministic and configurable, in that order.</strong> A site's own preference for a role
- * wins; otherwise the highest {@code service.ranking} wins; a tie between equal rankings is broken by the source id,
- * so two restarts that register the same sources in opposite orders answer identically. A named source that is not
- * installed does not silently become "no forecast": the plane falls through to the ranking and reports
- * {@link ForecastPlaneCondition#PREFERRED_SOURCE_ABSENT}, because an uninstalled add-on and a mistyped id look the
- * same from here and both need saying out loud.
- * <p>
- * <strong>Degradation is answered, not thrown.</strong> _Forecast source fails_ requires a site to keep planning when
- * a provider goes dark, and `extension-surface` _Graceful degradation on contributor loss_ requires the degraded
- * source to be reported. Both are the same mechanism here: sources are ranked, the best one that actually has a
- * series answers, and what had to be settled for is readable through {@link #getConditions(ForecastRole)}. A stored
- * baseline registered as a low-ranked source is therefore not a special case in the code - it is simply the source
- * that answers when nothing better does, which is exactly the shape the requirement describes.
- * <p>
- * <strong>This component reads and reports; it writes nothing.</strong> No Item, no persistence, no event: the
- * conditions are pulled by whoever renders them, in the same way the level plane's conditions are.
+ * Aggregates the registered {@link ForecastSeriesSource}s and answers one series per role. The site's preferred source
+ * wins, then the highest {@code service.ranking}, then the source id. A role's conditions are available through
+ * {@link #getConditions(ForecastRole)}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -75,14 +60,8 @@ import org.slf4j.LoggerFactory;
 @ConfigurableService(category = "energy", label = "Energy Forecasts", description_uri = ForecastRegistryImpl.CONFIG_URI)
 public class ForecastRegistryImpl implements ForecastRegistry {
 
-    /**
-     * The configuration pid of the forecast plane.
-     */
     public static final String CONFIGURATION_PID = "org.openhab.core.energy.forecast";
 
-    /**
-     * The configuration description uri of the forecast plane.
-     */
     public static final String CONFIG_URI = "system:energy-forecast";
 
     private final Logger logger = LoggerFactory.getLogger(ForecastRegistryImpl.class);
@@ -96,20 +75,15 @@ public class ForecastRegistryImpl implements ForecastRegistry {
 
     private volatile ForecastConfiguration configuration = ForecastConfiguration.defaults();
 
-    /**
-     * Creates the registry as the framework does.
-     *
-     * @param properties the component properties
-     */
     @Activate
     public ForecastRegistryImpl(Map<String, Object> properties) {
         this(Clock.systemUTC(), properties);
     }
 
     /**
-     * Creates the registry with a clock of the caller's choosing, which is what makes staleness testable.
+     * Creates the registry with the given clock for measuring run age.
      *
-     * @param clock the clock the plane measures a run's age against
+     * @param clock the clock
      * @param properties the component properties
      */
     public ForecastRegistryImpl(Clock clock, Map<String, Object> properties) {
@@ -117,11 +91,6 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         modified(properties);
     }
 
-    /**
-     * Re-reads the configuration.
-     *
-     * @param properties the component properties
-     */
     @Modified
     public void modified(Map<String, Object> properties) {
         configuration = ForecastConfiguration.fromProperties(properties,
@@ -129,32 +98,16 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         conditions.clear();
     }
 
-    /**
-     * Binds the report a user reads, so that what the plane settled for is visible on the settings page rather than
-     * only in a log line. Optional on purpose: the plane answers the same either way.
-     *
-     * @param status the configuration-status report
-     */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setEnergyConfigStatus(EnergyConfigStatus status) {
         configStatus = status;
         report();
     }
 
-    /**
-     * Unbinds the report.
-     *
-     * @param status the configuration-status report
-     */
     public void unsetEnergyConfigStatus(EnergyConfigStatus status) {
         configStatus = null;
     }
 
-    /**
-     * Adds a source.
-     *
-     * @param source the source that appeared
-     */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     public void addForecastSeriesSource(ForecastSeriesSource source) {
         @Nullable
@@ -166,11 +119,6 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         logger.debug("Forecast source '{}' registered for role {}", source.getSourceId(), source.getRole().id());
     }
 
-    /**
-     * Removes a source.
-     *
-     * @param source the source that went away
-     */
     public void removeForecastSeriesSource(ForecastSeriesSource source) {
         sources.remove(source.getSourceId(), source);
         logger.debug("Forecast source '{}' for role {} went away", source.getSourceId(), source.getRole().id());
@@ -233,12 +181,6 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         return Set.copyOf(all);
     }
 
-    /**
-     * Hands the current conditions to the report a user reads, one line per role.
-     * <p>
-     * Only what a role actually has to say is reported, and only when the set changes, so a site with nothing to say
-     * produces nothing and a plane answering every few seconds does not flood the surface.
-     */
     private void report() {
         @Nullable
         EnergyConfigStatus status = configStatus;
@@ -254,13 +196,6 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         status.forecastConditions(reported);
     }
 
-    /**
-     * Returns every source that could answer for a role, best first.
-     *
-     * @param role the role
-     * @param reported receives anything the resolution itself has to report
-     * @return the candidate sources, in resolution order
-     */
     private List<ForecastSeriesSource> ranked(ForecastRole role, Set<ForecastPlaneCondition> reported) {
         List<ForecastSeriesSource> candidates = new ArrayList<>();
         for (ForecastSeriesSource source : sources.values()) {
@@ -300,11 +235,6 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         }
     }
 
-    /**
-     * Returns the roles that currently have a source at all, which is what a diagnostic view lists.
-     *
-     * @return the roles, in enumeration order
-     */
     Map<ForecastRole, Integer> registeredSourceCounts() {
         Map<ForecastRole, Integer> counts = new EnumMap<>(ForecastRole.class);
         for (ForecastSeriesSource source : sources.values()) {

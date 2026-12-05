@@ -11,17 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * The publishing component's machinery: a provider that supplies the two Items, and a subscriber that keeps them up
- * to date from the framework's events.
- * <p>
- * <strong>Unlike {@code org.openhab.core.energy.internal}, code in this package may - and does - write Items.</strong>
- * It writes exactly two, both of which it provides itself, and it writes them by posting a state update on the event
- * bus rather than by reaching into an Item. It commands nothing, so no device moves because of anything here: the
- * distinction between reporting a state and steering a device is the same one that lets the framework next door
- * publish events while remaining provably unable to touch hardware.
- * <p>
- * Null-safety follows the openhab-core convention: {@code @NonNullByDefault} sits on every type in this package
- * rather than on the package itself.
+ * The provider of the two status Items and the subscriber that keeps them up to date from the framework's events.
  *
  * @author Stamate Viorel - Initial contribution
  */

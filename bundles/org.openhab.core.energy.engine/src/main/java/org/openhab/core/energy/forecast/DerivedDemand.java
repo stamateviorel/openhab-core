@@ -18,16 +18,10 @@ import java.util.Set;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * What a derivation came to: the series, where one could be computed, and everything the plane has to report about
- * how it was computed.
- * <p>
- * The conditions travel with the answer rather than being logged inside the derivation, because a derivation is a
- * pure function and a pure function has no business owning a logger - and because "there is no series, and here is
- * why" is an answer a caller has to be able to act on. A site that has declared no heat-loss coefficient gets no
- * demand series and a named reason for it, never an empty series that looks like a building needing no heat.
+ * The result of a demand derivation: the series, if one could be computed, and the conditions that explain why not.
  *
- * @param series the derived series, or empty where the inputs or the parameters did not allow one
- * @param conditions what the plane reports about this derivation
+ * @param series the derived series, or empty where the inputs or parameters did not allow one
+ * @param conditions what is reported about this derivation
  *
  * @author Stamate Viorel - Initial contribution
  */

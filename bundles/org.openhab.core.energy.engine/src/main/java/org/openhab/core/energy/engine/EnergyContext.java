@@ -36,19 +36,8 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * The immutable snapshot every decision of one cycle is judged against.
- * <p>
- * The engine builds exactly one of these per cycle and hands the same instance to every algorithm, so two consumers
- * evaluated in the same cycle are judged against the same surplus figure rather than against values read at
- * different moments. Nothing here is read lazily and nothing here can change after construction; algorithms are
- * pure functions of this object.
- * <p>
- * <strong>The content of the snapshot is an open question</strong>, not a settled contract:
- * {@code define-engine-contract/design.md} §4 asks for "a defined minimum: live powers, prices, forecasts, levels,
- * per-participant state" and says the core version should be decided together with the participant-model
- * mechanism. This record covers the wave-1 half of that list - timestamp, live powers, level, per-participant
- * state and the electrical limits. Prices and forecasts belong to capabilities that are not built yet
- * ({@code price-data}, {@code forecast-data}) and are deliberately absent rather than stubbed.
+ * The immutable snapshot every decision of one cycle is judged against. All algorithms of a cycle receive the same
+ * instance.
  *
  * @param timestamp the moment the snapshot was taken; every decision of the cycle is stamped with it
  * @param level the current site energy level
@@ -119,8 +108,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     }
 
     /**
-     * Returns the consumers of this cycle in the canonical allocation order: better priority first, ties broken on
-     * the participant id.
+     * Returns the consumers of this cycle, better priority first, ties broken on the participant id.
      *
      * @return the consumer states, never {@code null}
      */
@@ -142,33 +130,8 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     }
 
     /**
-     * Returns the site surplus in watts: grid export plus every watt of battery charging the engine could reclaim.
-     * <p>
-     * This is the site-wide figure, the one the level plane's escalation thresholds apply to. It counts <em>all</em>
-     * battery charging, because a battery is only ever outranked from above: any charge is reclaimable by some
-     * consumer whose priority number is better than the battery's. What a <em>particular</em> consumer may claim is
-     * narrower and is answered by {@link #surplusWattsFor(int)}.
-     * <p>
-     * Both terms are read under the one central sign convention (grid + = export, battery + = charging), so a device
-     * that reports the opposite sign has already been normalised at the edge and is not special-cased here.
-     * <p>
-     * <strong>The composition is {@code max(0, grid + reclaimable)}</strong>: the <em>signed</em> grid reading plus
-     * the reclaimable charge, netted against any import before the clamp at zero. That amends the sum of two
-     * non-negative terms the decision was first worded as. A site importing 1 kW while 3 kW goes into the battery has
-     * 2 kW to hand out, not 3 kW - stopping the battery frees only what is left after the import is covered - and a
-     * consumer started on the larger figure would put the site straight back into import, which is the opposite of
-     * what a surplus figure is for. The clamp keeps the result a magnitude, so the thresholds it feeds stay
-     * comparable; a deficit is read from the grid figure that carries it. A discharging battery still contributes no
-     * reclaimable charge, because there is nothing there to reclaim.
-     * <p>
-     * Source: owner decision D27 ({@code openhab-ems-spec/docs/OWNER_DECISIONS.md}), amending D10 as literally
-     * worded. The alternatives are preserved there: the literal sum, and publishing an export figure and a
-     * reclaimable figure separately.
-     * <p>
-     * Two sub-questions the owner left open with the decision are deliberately not answered here: whether the figure
-     * should be instantaneous, averaged or forecast - it is instantaneous, because that is all one cycle's snapshot
-     * holds - and whether an already-running managed consumer's own draw counts towards it, which each algorithm
-     * still decides for itself.
+     * Returns the site surplus in watts: {@code max(0, grid + reclaimable battery charging)}. The grid reading is
+     * signed, so an import is netted against battery charging before the clamp at zero.
      *
      * @return the surplus in watts, or empty when no grid reading is available
      */
@@ -177,16 +140,8 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     }
 
     /**
-     * Returns the surplus in watts one consumer may claim: grid export plus the battery charging it outranks.
-     * <p>
-     * Battery charging is a decision the engine itself made rather than a fixed load, so it is available to a
-     * consumer with a better priority - a strictly lower priority number (a tie does not outrank). A battery
-     * charging at 3 kW is therefore surplus to a solar-first EV on priority 40 and is not surplus to a trickle load
-     * on priority 140, which is what stops the battery absorbing everything while a better-priority consumer idles.
-     * <p>
-     * The composition is the same {@code max(0, grid + reclaimable)} {@link #surplusWatts()} uses, over the narrower
-     * reclaimable term: a consumer that may not reclaim the battery sees an importing site as having nothing to hand
-     * out, exactly as it would with no battery at all.
+     * Returns the surplus in watts one consumer may claim: grid export plus the battery charging it outranks. A
+     * battery outranks a consumer when its priority number is strictly lower; a tie does not.
      *
      * @param consumerPriority the claiming consumer's priority, lower being better
      * @return the surplus that consumer may claim in watts, or empty when no grid reading is available
@@ -196,13 +151,8 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     }
 
     /**
-     * Returns what {@link #surplusWattsFor(int)} reports before the clamp at zero: negative while the site imports
-     * more than the battery charging the consumer outranks could cover.
-     * <p>
-     * The clamp keeps a surplus a magnitude, which is right for deciding whether to start something and wrong for
-     * deciding whether to keep something running: a running load's own draw is added back to the surplus, and
-     * adding it to a clamped zero hides an import of any size below that draw's worth of headroom, so the load is
-     * never shed however much the site imports.
+     * Returns what {@link #surplusWattsFor(int)} reports before the clamp at zero, negative while the site imports
+     * more than the claimable battery charging covers. Use it to decide whether to keep a running load.
      *
      * @param consumerPriority the claiming consumer's priority, lower being better
      * @return the signed surplus in watts, or empty when no grid reading is available
@@ -221,7 +171,6 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         if (grid == null) {
             return OptionalDouble.empty();
         }
-        // D27: net the reclaimable charge against any import first, then clamp - not two non-negative terms added
         double signedGrid = ModelChecks.toDouble(grid, Units.WATT, "gridPower");
         return OptionalDouble.of(signedGrid + reclaimableBatteryWatts);
     }
@@ -260,7 +209,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     }
 
     /**
-     * A fluent builder for {@link EnergyContext}, kept simple enough to be driven from a script or a test.
+     * A fluent builder for {@link EnergyContext}.
      *
      * @author Stamate Viorel - Initial contribution
      */

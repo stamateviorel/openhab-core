@@ -17,25 +17,15 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.events.AbstractEvent;
 
 /**
- * Notifies subscribers what one cycle decided about one participant, and what became of that decision.
- * <p>
- * This is the framework's half of A8's observability: every decision carries an outcome from a closed vocabulary and
- * a free-text reason, and both leave the engine as an event rather than as a log line. It is published <em>once</em>
- * per change - an engine that keeps reaching the same conclusion about an unchanged device re-emits nothing - so a
- * week of shadow decisions can be compared against a week of an existing automation.
- * <p>
- * <strong>An event is not an Item write.</strong> Nothing here commands a device or updates a state; a subscriber
- * that wants either has to do it itself. That is the whole reason this can live in a bundle whose invariant is that
- * it cannot steer anything.
+ * Notifies subscribers what one cycle decided about one participant and what became of it. It is published once per
+ * change. The event does not command a device or update an Item.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class EnergyDecisionEvent extends AbstractEvent {
 
-    /**
-     * The event type, as the event bus and its factory know it.
-     */
+    /** The event type. */
     public static final String TYPE = EnergyDecisionEvent.class.getSimpleName();
 
     private final EnergyDecisionDTO decision;
@@ -77,7 +67,7 @@ public class EnergyDecisionEvent extends AbstractEvent {
     }
 
     /**
-     * Returns what became of the decision - one of the engine's closed outcome vocabulary.
+     * Returns what became of the decision.
      *
      * @return the outcome name
      */

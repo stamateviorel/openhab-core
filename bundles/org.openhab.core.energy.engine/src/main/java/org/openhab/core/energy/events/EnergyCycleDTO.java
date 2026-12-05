@@ -16,66 +16,39 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The payload of an {@link EnergyCycleEvent}: what one evaluation cycle saw and what it concluded, without the
- * decisions themselves - those travel one per {@link EnergyDecisionEvent}.
- * <p>
- * This is the summary a status Item is made of, and it is also how the current level leaves the engine. The engine
- * computes the level from the same one-cycle snapshot it reasons about and publishes it here; whoever wants that
- * level <em>as an Item</em> subscribes and writes one, which is exactly what the separate
- * {@code org.openhab.core.energy.publish} bundle does.
- * <p>
- * A DTO in the openHAB sense - public mutable fields, a no-argument constructor, no {@code @NonNullByDefault} (the
- * review checklist exempts DTOs) - because it is serialized to and from JSON by the event bus.
+ * The payload of an {@link EnergyCycleEvent}: what one evaluation cycle saw and concluded, without its decisions.
  *
  * @author Stamate Viorel - Initial contribution
  */
 public class EnergyCycleDTO {
 
-    /**
-     * The instant the cycle's snapshot was taken at, ISO-8601.
-     */
+    /** The instant the cycle's snapshot was taken at, ISO-8601. */
     public String timestamp;
 
-    /**
-     * The energy level in force for the cycle, derived from that same snapshot.
-     */
+    /** The energy level in force for the cycle. */
     public String level;
 
-    /**
-     * Whether decisions were only logged rather than dispatched.
-     */
+    /** Whether decisions were only logged rather than dispatched. */
     public boolean shadow;
 
-    /**
-     * Whether the master stop was engaged, in which case nothing was read, evaluated or enforced.
-     */
+    /** Whether the master stop was engaged, in which case nothing was read, evaluated or enforced. */
     public boolean stopped;
 
-    /**
-     * Whether a safety input was too old to reason on, which freezes the site rather than optimizing blind.
-     */
+    /** Whether a safety input was too old to reason on. */
     public boolean measurementsStale;
 
-    /**
-     * How many participants the cycle knew about.
-     */
+    /** How many participants the cycle knew about. */
     public int participants;
 
-    /**
-     * How many decisions ended in each outcome, keyed by outcome name. Outcomes nothing reached are absent.
-     */
+    /** How many decisions ended in each outcome, keyed by outcome name. */
     public Map<String, Integer> outcomes;
 
     /**
-     * The participants the engine is steering with a gap in their declaration, keyed by participant id, each with the
-     * gap in words. The same set the engine's configuration-status report carries, so a reader of either surface sees
-     * the same conditions in the same vocabulary.
+     * The participants steered with a gap in their declaration, keyed by participant id, each with the gap in words.
      */
     public Map<String, String> participantGaps;
 
-    /**
-     * Creates an empty DTO, as the JSON deserializer needs.
-     */
+    /** Creates an empty DTO. */
     public EnergyCycleDTO() {
         timestamp = "";
         level = "";

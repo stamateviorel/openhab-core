@@ -22,23 +22,15 @@ import java.util.Set;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * One condition of a conditional grid tariff: "winter, Monday to Saturday, 07:00 to 22:00, this much per kilowatt
- * hour".
- * <p>
- * That sentence is the requirement's own example, and masipila's Caruna seasonal tariff is the production case behind
- * it. The three conditions are independent and any of them may be left open - an empty month set means every month,
- * an empty day set means every day, and a period may run from midnight to midnight.
- * <p>
- * <strong>A period that wraps midnight is a period, not two.</strong> {@code 22:00} to {@code 07:00} is a night
- * tariff, and writing it as two periods would make a user state their own tariff twice and keep the two in step by
- * hand.
+ * One condition of a conditional grid tariff, for example winter, Monday to Saturday, 07:00 to 22:00. An empty month or
+ * day set means every month or day; a period may wrap midnight.
  *
- * @param id the period's stable id, which is what a log line names
+ * @param id the period's stable id
  * @param months the months the period applies in, empty meaning every month
  * @param days the days of the week the period applies on, empty meaning every day
  * @param from the local time the period starts at, inclusive
  * @param to the local time the period ends at, exclusive; equal to {@code from} meaning the whole day
- * @param amount what this period adds per unit of energy, in the series' own currency and unit
+ * @param amount what this period adds per unit of energy, in the series' currency and unit
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -47,9 +39,9 @@ public record TariffPeriod(String id, Set<Month> months, Set<DayOfWeek> days, Lo
         double amount) {
 
     /**
-     * Validates the period and takes defensive immutable copies.
+     * Validates the period and takes immutable copies.
      *
-     * @throws IllegalArgumentException if the id is blank or the amount is not a finite number
+     * @throws IllegalArgumentException if the id is blank or the amount is not finite
      */
     public TariffPeriod {
         if (id.isBlank()) {
@@ -63,7 +55,7 @@ public record TariffPeriod(String id, Set<Month> months, Set<DayOfWeek> days, Lo
     }
 
     /**
-     * Creates a period that applies at every hour of every day it is in season.
+     * Creates a period that applies at every hour of the months it is in season.
      *
      * @param id the period's stable id
      * @param months the months, empty meaning every month
@@ -75,10 +67,10 @@ public record TariffPeriod(String id, Set<Month> months, Set<DayOfWeek> days, Lo
     }
 
     /**
-     * Tells whether this period is in force at a moment, read in the calendar's own zone.
+     * Tells whether this period is in force at a moment.
      *
-     * @param moment the moment, already in the tariff calendar's zone
-     * @return {@code true} if all three conditions hold
+     * @param moment the moment, in the tariff calendar's zone
+     * @return {@code true} if month, day and time all match
      */
     public boolean applies(ZonedDateTime moment) {
         if (!months.isEmpty() && !months.contains(moment.getMonth())) {

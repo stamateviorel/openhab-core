@@ -32,32 +32,15 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.types.TimeSeries;
 
 /**
- * A future-timestamped series of energy prices - the shape {@code price-data} <em>Prices as future-timestamped
- * series</em> requires, "not as per-slot channels".
- * <p>
- * <strong>What is typed here and what is not.</strong> The geometry and the numbers are a plain
- * {@link SlotSeries}, which is what the shared window calculations rank and integrate and what every other plane
- * uses too. What this record adds is everything that makes those numbers a <em>price</em>: the currency, the unit of
- * energy they are per, the time zone of the market that produced them, and whether they value an imported or an
- * exported kilowatt-hour. Keeping the two apart is what lets one calculation serve prices, carbon intensity and a
- * photovoltaic forecast without any of them borrowing another's vocabulary.
- * <p>
- * <strong>Currency and energy unit are carried separately rather than as one {@code Unit<EnergyPrice>}.</strong>
- * {@link #priceUnit()} composes them on demand for anyone who wants the typed unit, but the pair is the stored form,
- * because it is the only one this plane can do arithmetic on without an exchange-rate service -
- * see {@link EnergyPriceUnits} for the two findings behind that.
- * <p>
- * <strong>Resolution-agnostic, by inheritance.</strong> Nothing here or below assumes a slot width. A day-ahead
- * market that switches to fifteen minutes changes the number of slots and nothing else, and mstormi's mixed series -
- * firm quarter-hours for tomorrow, hourly estimates for the rest of the week, in <em>one</em> series - is the same
- * type with slots of two widths. That is {@code price-data} <em>Time resolution</em>, and it needed no code: it is a
- * property of {@link Slot} carrying its own end.
+ * A future-timestamped series of energy prices. The {@link SlotSeries} carries geometry and numbers; this record adds
+ * the currency, the unit of energy the prices are per, the market's time zone and the direction. Slots may have
+ * differing widths.
  *
  * @param values the prices and their slots, in {@code currency} per {@code energyUnit}
  * @param currency the currency the prices are denominated in
  * @param energyUnit the unit of energy the prices are per
- * @param marketZone the time zone of the market that produced the series, which is what names its delivery day
- * @param direction whether these prices value an imported or an exported kilowatt-hour
+ * @param marketZone the time zone of the market that produced the series, which names its delivery day
+ * @param direction whether the prices value an imported or an exported kilowatt-hour
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -66,10 +49,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
         PriceDirection direction) {
 
     /**
-     * Builds a series of equally wide slots.
-     * <p>
-     * The sense follows the direction ({@link PriceDirection#sense()}), so the best slots of a consumption series are
-     * its cheapest and the best slots of a feed-in series are its most lucrative.
+     * Builds a series of equally wide slots; the sense follows the direction.
      *
      * @param firstStart the start of the first slot
      * @param width the width of every slot
@@ -87,7 +67,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns the typed unit these prices are in.
+     * Returns the typed price unit.
      *
      * @return the price unit, for example {@code EUR/kWh}
      */
@@ -98,7 +78,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     /**
      * Returns the number of slots.
      *
-     * @return the slot count, always at least one
+     * @return the slot count, at least one
      */
     public int size() {
         return values.size();
@@ -145,31 +125,21 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns the delivery day this series belongs to, named in the market's own zone.
-     * <p>
-     * <strong>Never inferred from the site's zone or from UTC.</strong> The corpus' own fixture is the evidence:
-     * {@code fixtures/dayahead-prices.csv} runs 2023-03-23T23:00Z to 2023-03-24T22:00Z, which is exactly the CET
-     * calendar day 2023-03-24 - neither the UTC day, which it straddles, nor the publisher's own EET day. A delivery
-     * day routinely spans two local dates and nothing but the market's zone says which one names it (owner decision
-     * D17, row EL-12c).
-     * <p>
-     * A site whose own zone differs reads its own seasons and its own clock from {@code TimeZoneProvider}; the two
-     * are deliberately not the same lookup.
+     * Returns the delivery day, the calendar date the series starts on in the market's zone (not the site's zone or
+     * UTC).
      *
-     * @return the market-zone calendar date the series starts on
+     * @return the market-zone calendar date
      */
     public LocalDate deliveryDay() {
         return start().atZone(marketZone).toLocalDate();
     }
 
     /**
-     * Tells whether this series covers exactly one whole delivery day in the market's zone.
-     * <p>
-     * Length is never assumed to be twenty-four hours. The day a market switches to summer time is twenty-three
-     * hours long and the day it switches back is twenty-five, and both are whole delivery days.
+     * Tells whether this series covers exactly one whole delivery day in the market's zone; the day may be 23 or 25
+     * hours
+     * long.
      *
-     * @return {@code true} if the series starts at the market-zone start of its delivery day and ends at the start of
-     *         the next one
+     * @return {@code true} if the series runs from the start of its delivery day to the start of the next
      */
     public boolean coversWholeDeliveryDay() {
         LocalDate day = deliveryDay();
@@ -179,10 +149,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns the same prices denominated per a different unit of energy.
-     * <p>
-     * This is the typed half of the requirement's "unit conversion such as EUR/MWh to ct/kWh": the currency is
-     * untouched and only the denominator moves, which is arithmetic that needs no exchange rate.
+     * Returns the same prices denominated per a different unit of energy. The currency is untouched.
      *
      * @param target the unit of energy the prices should be per
      * @return the converted series, or this one when the unit already matches
@@ -196,8 +163,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns this series with the prices multiplied by a factor, which is how a VAT multiplier, a scalar unit
-     * conversion and a cents-for-display convention are all applied.
+     * Returns this series with the prices multiplied by a factor.
      *
      * @param factor the multiplier
      * @return the scaled series
@@ -207,12 +173,9 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns this series with an amount added to every slot, which is how a fixed fee is applied.
-     * <p>
-     * The result is not clamped. A fee is not required to be positive and a spot price more negative than the fee is
-     * positive leaves an effective price below zero, which is carried through as it stands.
+     * Returns this series with an amount added to every slot. The result is not clamped and may be negative.
      *
-     * @param amount the amount to add, in this series' own currency per its own unit of energy
+     * @param amount the amount to add, in this series' currency per its unit of energy
      * @return the shifted series
      */
     public EnergyPriceSeries plus(double amount) {
@@ -224,8 +187,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns this series with the numbers of another one, which is how an arithmetic step keeps every property that
-     * is not arithmetic.
+     * Returns this series with other numbers and every other property kept.
      *
      * @param newValues the new numbers
      * @return the series
@@ -235,8 +197,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns this series relabelled as being per another unit of energy, <strong>without touching the numbers</strong>
-     * - which only a caller that has already scaled them should do.
+     * Returns this series relabelled as per another unit of energy, without touching the numbers.
      *
      * @param newEnergyUnit the unit of energy the prices are per
      * @return the relabelled series
@@ -246,7 +207,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns this series read as valuing the other direction, keeping the numbers.
+     * Returns this series read as valuing another direction, keeping the numbers.
      *
      * @param newDirection the direction
      * @return the series
@@ -257,24 +218,12 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns this series with a newer publication laid over it - the "a newly published value for a timestamp
-     * overwrites the older value" half of <em>Prices as future-timestamped series</em>.
-     * <p>
-     * <strong>The rule is stated in covered time, not in timestamps</strong>, because two publications need not share
-     * a geometry: tomorrow can arrive at fifteen minutes while the rest of the week is hourly. Every slot of
-     * {@code newer} is kept, and a slot of this series survives only if no slot of {@code newer} overlaps it. Where
-     * the two geometries agree - the ordinary case of a market republishing the same day - that is exactly
-     * "same timestamp, newer wins".
-     * <p>
-     * Nothing older is deleted beyond what the newer publication actually covers. That matters, and it is where a
-     * naive use of {@link TimeSeries.Policy#REPLACE} differs: {@code REPLACE} is scoped to the whole span between a
-     * series' first and last entry, so a <em>sparse</em> refresh published that way deletes everything between its own
-     * points, including days it says nothing about.
+     * Returns this series with a newer publication laid over it. Every slot of {@code newer} is kept; a slot of this
+     * series survives only if no slot of {@code newer} overlaps it.
      *
      * @param newer the newer publication
      * @return the merged series
-     * @throws IllegalArgumentException if the two series are not the same currency, unit of energy, market zone and
-     *             direction
+     * @throws IllegalArgumentException if the currency, energy unit, market zone or direction differ
      */
     public EnergyPriceSeries overwriteWith(EnergyPriceSeries newer) {
         if (!EnergyPriceUnits.isSameCurrency(currency, newer.currency) || !energyUnit.equals(newer.energyUnit)
@@ -300,18 +249,8 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Renders this series as an openHAB {@link TimeSeries} of {@code Number:EnergyPrice} states, one entry per slot
-     * start.
-     * <p>
-     * <strong>The policy is a required argument and has no default</strong>, deliberately.
-     * {@link TimeSeries.Policy#REPLACE} clears the whole span between the series' first and last entry before storing
-     * it, so it is right for republishing a contiguous day and wrong for a sparse refresh, which would silently take
-     * the untouched entries between its own points with it. Whoever publishes knows which of the two they are doing;
-     * a default here would guess.
-     * <p>
-     * This bundle cannot publish the result - an Item write is exactly what it may not do. The value is built here
-     * and written by the companion {@code org.openhab.core.energy.series} bundle, which is the same split decision
-     * D23 drew.
+     * Renders this series as a {@link TimeSeries} of {@code Number:EnergyPrice} states, one entry per slot start. The
+     * policy has no default: {@link TimeSeries.Policy#REPLACE} clears the whole span between the first and last entry.
      *
      * @param policy how a persistence service should treat the entries
      * @return the time series
@@ -326,7 +265,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns a short description of what this series is denominated in, for a message a user has to act on.
+     * Returns a short description of the denomination, for messages.
      *
      * @return the description, for example {@code EUR/kWh CONSUMPTION in Europe/Paris}
      */

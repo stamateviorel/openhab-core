@@ -24,25 +24,13 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The resampling alignment: put every component onto a regular grid as fine as the finest slot any of them has.
- * <p>
- * One of the three readings of {@code price-data} <em>Price component composition</em> that the corpus leaves open.
- * It answers with a uniform series, which some consumers prefer and some charts need, and it pays for that by
- * splitting a coarse component into slots it never published - a week of hourly far-term prices becomes a week of
- * quarter hours because tomorrow happens to be quarter-hourly. No value is changed; only the number of slots carrying
- * it is.
- * <p>
- * A grid finer than the span is refused implicitly: the finest slot of a real series is at least one slot wide, so
- * the number of steps is bounded by the span divided by that width.
+ * Resamples every component onto a regular grid as fine as the finest slot of any component.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class FinestComponentAlignment implements SeriesAlignment {
 
-    /**
-     * The id a configuration names this alignment by.
-     */
     public static final String ID = "finest";
 
     @Override

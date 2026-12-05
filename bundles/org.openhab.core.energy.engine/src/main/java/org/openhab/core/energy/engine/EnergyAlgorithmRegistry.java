@@ -17,27 +17,9 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * How something outside the engine's own bundle contributes an {@link EnergyAlgorithm} - and takes it away again.
- * <p>
- * An add-on does not need this: it publishes an {@link EnergyAlgorithm} as an OSGi service and the engine binds it
- * through the whiteboard. A <em>script</em> does, because a JSR-223 rule has no bundle of its own to register a
- * service from, and because {@code define-engine-contract}'s <em>Replaceable algorithm</em> requirement puts scripts
- * on the same footing as add-ons. This interface is the reachable half of that promise: it is exported, the engine
- * is registered under it, and a script can therefore look it up and hand over a lambda.
- * <p>
- * <strong>Deliberately narrow.</strong> Registration and de-registration are all this offers. Shadow mode and the
- * master stop are not on it, so no contributed code can release either - the only way out of shadow is a
- * configuration edit by the operator.
- * <p>
- * Two things the corpus does not settle, both reported rather than decided:
- * <ul>
- * <li>Ownership. {@link #registerAlgorithm(String, int, EnergyAlgorithm)} replaces silently under an id that is
- * already taken, because a reloaded script must be able to replace its own previous registration - but that also
- * lets one script take over another's id unnoticed. The declaration plane defines contributor ownership carefully;
- * the algorithm plane has no equivalent statement.</li>
- * <li>Lifecycle. Nothing in openHAB reliably tells a script it is being unloaded, so withdrawing a registration is
- * possible here, not automatic. An add-on gets that for free from OSGi.</li>
- * </ul>
+ * Lets code without its own OSGi bundle, such as a script, contribute an {@link EnergyAlgorithm} and withdraw it
+ * again. Add-ons publish an {@link EnergyAlgorithm} as an OSGi service instead. Shadow mode and the master stop
+ * cannot be changed through this interface.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -53,8 +35,7 @@ public interface EnergyAlgorithmRegistry {
     void registerAlgorithm(EnergyAlgorithm algorithm);
 
     /**
-     * Registers an algorithm under an explicit identity - the path a script lambda takes, since a lambda has no
-     * meaningful class name to derive an id from.
+     * Registers an algorithm under an explicit id, replacing any registration under the same id.
      *
      * @param id the id to register the algorithm under
      * @param priority the priority its decisions carry, lower is stronger
@@ -71,7 +52,7 @@ public interface EnergyAlgorithmRegistry {
     boolean unregisterAlgorithm(String id);
 
     /**
-     * Returns the algorithms of the next cycle, in the order they will be evaluated in.
+     * Returns the algorithms of the next cycle, in evaluation order.
      *
      * @return the algorithms, contributed and registered alike
      */

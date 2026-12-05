@@ -44,27 +44,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The derived heating demand, as a source of its own and - when a site asks for it - as a series published onto an
- * Item.
- * <p>
- * <strong>The derivation itself is not here.</strong> It is
- * {@link HeatingDemandDerivation}, a pure function in the framework bundle, where it can be tested against a
- * temperature series and a solar series with no OSGi, no Item and no persistence anywhere near it. What this component
- * adds is the three things that need a running framework: reading its inputs through the
- * {@link ForecastRegistry}, answering as a {@link ForecastSeriesSource} so that a consumer reads a derived demand
- * exactly as it reads a fetched one, and the optional publication.
- * <p>
- * <strong>THIS CLASS CAN WRITE AN ITEM, AND ONLY ONE.</strong> When - and only when - a site names an Item in
- * {@code demandItem}, the derived series is published to it as a time series, which is how openHAB carries a forecast
- * since 4.1 and what _Derived-demand forecasts_ means by "published as first-class series". The bound:
- * <ul>
- * <li>one Item, the one the site named, and nothing is published at all until it does;</li>
- * <li>a <strong>time series</strong>, never a command and never a state update, so nothing it does moves a device or
- * changes what the Item currently reads;</li>
- * <li>{@link TimeSeries.Policy#ADD}, deliberately: {@code REPLACE} would delete every stored entry between this
- * series' own first and last timestamps, including the baseline entries in any gap it happens to have - which is the
- * very series _Layered prediction series_ exists to protect.</li>
- * </ul>
+ * The derived heating demand as a {@link ForecastSeriesSource}, optionally published as a time series onto the Item
+ * named in {@code demandItem}. The derivation is {@link HeatingDemandDerivation}; the series is published with
+ * {@link TimeSeries.Policy#ADD} so that stored baseline entries are not deleted.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -74,24 +56,12 @@ import org.slf4j.LoggerFactory;
 @ConfigurableService(category = "energy", label = "Energy Heating Demand", description_uri = DerivedHeatingDemandSource.CONFIG_URI)
 public class DerivedHeatingDemandSource implements ForecastSeriesSource {
 
-    /**
-     * The configuration pid of the derived-demand component.
-     */
     public static final String CONFIGURATION_PID = "org.openhab.core.energy.demand";
 
-    /**
-     * The configuration description uri of the derived-demand component.
-     */
     public static final String CONFIG_URI = "system:energy-demand";
 
-    /**
-     * The parameter naming the Item the derived series is published to.
-     */
     public static final String CONFIG_DEMAND_ITEM = "demandItem";
 
-    /**
-     * The source id the derived series carries.
-     */
     public static final String SOURCE_ID = "derived-heating-demand";
 
     private static final String EVENT_SOURCE = DerivedHeatingDemandSource.class.getSimpleName();
@@ -105,12 +75,6 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
     private volatile @Nullable String demandItem;
     private volatile Set<ForecastPlaneCondition> conditions = Set.of();
 
-    /**
-     * Creates the component.
-     *
-     * @param eventPublisher the bus the derived series is published on, where a site asked for that
-     * @param properties the component properties
-     */
     @Activate
     public DerivedHeatingDemandSource(final @Reference EventPublisher eventPublisher, Map<String, Object> properties) {
         this.eventPublisher = eventPublisher;
@@ -119,7 +83,7 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
 
     /**
      * Binds the plane the temperature and solar series are read from. Optional and dynamic because the plane itself
-     * binds every source, this one included: a mandatory reference back to it is a circular reference.
+     * binds every source, this one included.
      *
      * @param registry the forecast plane
      */
@@ -129,17 +93,12 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
         refresh();
     }
 
-    /**
-     * Unbinds the plane.
-     *
-     * @param registry the forecast plane
-     */
     public void unsetForecastRegistry(ForecastRegistry registry) {
         this.registry = null;
     }
 
     /**
-     * Re-reads the configuration and republishes, because a changed building constant changes every future entry.
+     * Re-reads the configuration and republishes.
      *
      * @param properties the component properties
      */
@@ -173,7 +132,7 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
     }
 
     /**
-     * Returns what the last derivation had to report, which is where an unconfigured building becomes visible.
+     * Returns what the last derivation had to report.
      *
      * @return the conditions of the last derivation
      */

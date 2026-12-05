@@ -32,33 +32,14 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * One forecast: what it is about, who produced it, when it was produced, what unit it is in, and the future-
- * timestamped numbers themselves.
- * <p>
- * <strong>It wraps {@link SlotSeries} rather than re-implementing it.</strong> The slot geometry the level plane
- * already has - ordered, non-overlapping, gaps and mixed widths permitted, contiguity defined as abutting, ties
- * broken by the earlier slot - is exactly the geometry a photovoltaic forecast needs, and a second implementation
- * would be a second place for the tie-break to live. So the numbers stay in {@code SlotSeries} and this record adds
- * the four facts a forecast consumer needs on top of them. That is the corpus's own "same data shape as prices,
- * reusing the same storage capability" read literally.
- * <p>
- * <strong>{@code generatedAt} is not decoration.</strong> _Forecast source fails_ requires a site to keep planning on
- * a baseline when a provider has been dark "for any duration", and _Graceful degradation on contributor loss_
- * requires the degraded source to be reported. Neither is decidable from the values: a year-long baseline and a
- * forecast run refreshed a minute ago look identical once they are numbers. The run time is what tells them apart,
- * and it is carried here rather than inferred from the persistence layer, which stores when a value <em>applies</em>
- * and not when it was <em>computed</em>.
- * <p>
- * <strong>Signs are normalised at the edge.</strong> _Forecasts as future-timestamped series_ requires the same
- * single convention as the reading a forecast predicts, "with a source that disagrees normalised at the edge rather
- * than interpreted downstream". {@link #normalised(boolean)} is that edge, and it delegates to the framework's one
- * {@link SignConvention} rather than carrying a second copy of the rule.
+ * One forecast: the values of a {@link ForecastRole} in a unit, as produced by a source at a given time.
+ * Values are held in a {@link SlotSeries}, so slot geometry and ordering are those of that type.
  *
  * @param role what the series is about
- * @param sourceId the id of the source that produced it, as a site names it to prefer it
- * @param unit the unit every value in the series is in
+ * @param sourceId the id of the source that produced it
+ * @param unit the unit every value is in
  * @param generatedAt when the run that produced these values was made
- * @param values the numbers and their slot geometry
+ * @param values the values and their slots
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -119,7 +100,7 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
     }
 
     /**
-     * Returns whether more of this quantity is the better outcome.
+     * Returns the sense of the series.
      *
      * @return the sense the series carries
      */
@@ -150,7 +131,7 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
     }
 
     /**
-     * Returns one value as a typed quantity, which is what a consumer that has to display or convert it wants.
+     * Returns one value as a typed quantity.
      *
      * @param index the zero-based slot index
      * @return the value with its unit
@@ -161,11 +142,8 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
     }
 
     /**
-     * Returns how much energy this series accounts for in one slot, in kilowatt-hours.
-     * <p>
-     * A series in a power unit is integrated over the slot's own width - the same LEFT-Riemann rule the shared window
-     * cost uses, applied to a value that is constant across its slot by construction. A series already in an energy
-     * unit is returned as it stands. Any other unit has no energy reading and is refused rather than guessed at.
+     * Returns the energy of one slot in kilowatt-hours: a power value is integrated over the slot width, an energy
+     * value is converted.
      *
      * @param index the zero-based slot index
      * @return the energy in the slot, in kilowatt-hours
@@ -194,7 +172,7 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
     }
 
     /**
-     * Returns this series with its values normalised onto the site's sign convention.
+     * Returns this series normalised onto the site's {@link SignConvention}.
      *
      * @param invert whether the source counts the opposite way round
      * @return the normalised series, or this one when nothing has to change
@@ -218,7 +196,7 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
     }
 
     /**
-     * Returns this series with different numbers under the same identity.
+     * Returns this series with different values and the same identity.
      *
      * @param newValues the numbers to carry instead
      * @return the series carrying the given numbers
@@ -232,7 +210,7 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
      *
      * @param now the moment to measure from
      * @param maximumAge how old a run may be before it counts as stale
-     * @return {@code true} if the run that produced this series is older than the given age
+     * @return {@code true} if the run is older than the given age
      */
     public boolean isStale(Instant now, Duration maximumAge) {
         return generatedAt.plus(maximumAge).isBefore(now);

@@ -17,27 +17,14 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.events.AbstractEvent;
 
 /**
- * Notifies subscribers what one evaluation cycle saw and concluded: the level in force, whether the site was frozen
- * on stale measurements or halted by the master stop, how the cycle's decisions came out, and which participants are
- * being steered with a gap in their declaration.
- * <p>
- * Two things ride on this event that nothing else carries. The <strong>current level</strong> is computed by the
- * engine from the cycle's own snapshot and published here, which is how a level Item can exist without the engine
- * writing one. And the <strong>summary</strong> is what a status Item is made of - the same participant conditions
- * the engine's configuration-status report carries, in the same vocabulary, so the pull surface and the push surface
- * never disagree.
- * <p>
- * Like the decision event, this is published on change rather than on every tick: an unchanged site with an
- * unchanged verdict emits nothing.
+ * Notifies subscribers what one evaluation cycle saw and concluded. It is published on change, not on every tick.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class EnergyCycleEvent extends AbstractEvent {
 
-    /**
-     * The event type, as the event bus and its factory know it.
-     */
+    /** The event type. */
     public static final String TYPE = EnergyCycleEvent.class.getSimpleName();
 
     private final EnergyCycleDTO cycle;

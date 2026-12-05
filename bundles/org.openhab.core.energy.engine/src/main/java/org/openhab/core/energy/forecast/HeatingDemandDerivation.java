@@ -34,34 +34,11 @@ import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Heating need derived from an outdoor-temperature forecast, optionally reduced by passive solar gain and optionally
- * pulled forward ahead of a steep drop - _Derived-demand forecasts_ as a pure, testable function, which is what the
- * change's own prototype task 3.2 asks for.
- * <p>
- * <strong>What it computes.</strong> The corpus states the relation and not its constants: heating need is
- * "approximately linear" in outdoor temperature, passive solar gain offsets it and is "useful even without
- * photovoltaics on site", and demand rises ahead of a steep drop so the engine can pre-heat in the cheaper, warmer
- * hours. So, per slot, with everything the site declared and nothing it did not:
- * <ol>
- * <li>{@code need = heatLoss × max(0, baseTemperature − outdoorTemperature) × slotHours}, in kilowatt-hours - the
- * degree-hours of the slot against the building's own coefficient;</li>
- * <li>{@code need −= solarGainFactor × solarEnergyInSlot}, floored at zero, where a solar series is available. The
- * solar series may be a photovoltaic production forecast or an irradiance one: the factor carries whatever aperture
- * and efficiency turn the one into the other, which is what makes the proxy usable on a site with no array;</li>
- * <li>where the coldest slot inside the pre-heating horizon is at least the declared drop colder, a share of the
- * extra need it brings is pulled into the current slot, added or moved according to {@link PreheatModel}.</li>
- * </ol>
- * <p>
- * <strong>The result is in energy, per period.</strong> _Derived-demand forecasts_ is explicit that a demand series is
- * "in energy units (kWh per period, not a count of hours)", and the whole series is positive, meaning consumption -
- * the single sign convention, with the demand and the photovoltaic forecast both positive and meaning opposite
- * things, which is _A demand forecast is not sign-ambiguous_.
- * <p>
- * <strong>Two geometries, one rule.</strong> The temperature series decides the output's slots. A solar series with
- * different boundaries is read by holding each of its values from its own timestamp - the same left-hold every other
- * calculation in the framework uses - so nothing is interpolated and neither series has to be resampled onto the
- * other. Aligning by refining onto the union of both boundary sets is the alternative, and it is the same open
- * question the price plane meets when it composes two components of different geometry.
+ * Derives a heating-demand series, in kilowatt-hours per slot, from an outdoor-temperature forecast. Per slot the need
+ * is {@code heatLoss * max(0, baseTemperature - outdoor) * slotHours}, reduced by {@code solarGainFactor} times the
+ * solar energy in the slot where a solar series is given, and optionally increased ahead of a temperature drop
+ * according to {@link PreheatModel}. The temperature series defines the output slots; a solar series with different
+ * boundaries is read by holding each value from its own timestamp.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -76,7 +53,7 @@ public final class HeatingDemandDerivation {
      *
      * @param temperature the outdoor-temperature forecast
      * @param solar the solar forecast standing in for passive gain, or {@code null} when there is none
-     * @param parameters what the site declared about its building
+     * @param parameters the site's building parameters
      * @param sourceId the id the derived series is published under
      * @return the derived series, or the reasons there is none
      */
@@ -177,14 +154,6 @@ public final class HeatingDemandDerivation {
         }
     }
 
-    /**
-     * Returns how much energy a solar series carries over an interval of another series' geometry.
-     *
-     * @param solar the solar series
-     * @param from the start of the interval
-     * @param width how long the interval lasts
-     * @return the energy in kilowatt-hours, or zero where the solar series does not cover the interval's start
-     */
     private static double solarEnergy(ForecastSeries solar, Instant from, Duration width) {
         OptionalInt covering = solar.values().indexAt(from);
         if (covering.isEmpty()) {
@@ -198,7 +167,7 @@ public final class HeatingDemandDerivation {
         } else if (solar.unit().isCompatible(Units.WATT)) {
             perHour = solar.energyKilowattHoursAt(index) / hours(slot.duration());
         } else {
-            // an irradiance series stands in for production; the factor carries the aperture and the efficiency
+            // irradiance: the gain factor absorbs aperture and efficiency
             perHour = slot.value() / 1000;
         }
         return perHour * hours(width);

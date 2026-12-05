@@ -11,10 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * The components of the forecast storage bundle: the layered prediction store over a modifiable persistence service,
- * the Item-backed sources it registers, and the derived-demand component.
- * <p>
- * Nothing outside this bundle may depend on these types; the surface is
+ * Components of the forecast storage bundle; the public surface is
  * {@link org.openhab.core.energy.forecast.store.LayeredPredictionStore}.
  *
  * @author Stamate Viorel - Initial contribution

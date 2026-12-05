@@ -30,22 +30,8 @@ import org.openhab.core.types.State;
 import org.openhab.core.types.TimeSeries;
 
 /**
- * The bridge between core's own future-timestamped transport - {@link TimeSeries} - and the slot geometry every
- * calculation in this framework works on.
- * <p>
- * <strong>Why a conversion is needed at all, when both are "a series over time".</strong> A {@code TimeSeries} entry
- * is an <em>instant</em> and a state; a {@link Slot} is a half-open <em>interval</em> and a number. Turning the first
- * into the second means deciding how long each entry applies for, and core does not say: it stores when a value
- * starts, never when it stops. The rule taken here is the one the rest of the framework already uses - a value is
- * held from its own timestamp until the next one, which is the LEFT-Riemann convention D16 · A13 fixed for costing -
- * so no entry is ever interpolated and a sparse series stays sparse.
- * <p>
- * <strong>The last entry has no successor, and that is a genuine gap in the model.</strong> Nothing in a
- * {@code TimeSeries} says how long its final value applies for: a day-ahead price series published at 13:00 for the
- * next day ends with an entry at 23:00 that plainly means "until midnight", but the transport does not carry the
- * "until". This class asks the caller for that width rather than inventing one, and the convenience overload assumes
- * the final entry is as wide as the one before it - stated here, tested, and reported as a corpus gap rather than
- * hidden. A single-entry series therefore <em>has</em> to be given a width.
+ * Converts between core's {@link TimeSeries} and the {@link SlotSeries} used for calculations. A value is held from
+ * its own timestamp until the next entry's.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -62,7 +48,7 @@ public final class ForecastTimeSeries {
      * @param unit the unit the values are read in; a typed entry is converted into it, an untyped one is taken as
      *            already being in it
      * @param sense whether a lower or a higher value is the better one
-     * @param lastEntryWidth how long the final entry applies for, which the transport itself does not carry
+     * @param lastEntryWidth how long the final entry applies for
      * @return the slots
      * @throws IllegalArgumentException if the series is empty, an entry cannot be read as a number in the given unit,
      *             or the final width is not positive
@@ -109,16 +95,10 @@ public final class ForecastTimeSeries {
     /**
      * Converts a forecast into a core {@link TimeSeries} for transport or publication.
      * <p>
-     * Every slot contributes one entry at its own start, carrying a typed quantity, so a consumer that never heard of
-     * this framework still gets values it can render and convert. The end of a slot is <em>not</em> transported,
-     * because the transport has nowhere to put it; a round trip through
-     * {@link #toSlots(TimeSeries, Unit, SeriesSense, Duration)} therefore needs the final width again.
-     * <p>
-     * <strong>The policy is the caller's, and it matters more than it looks.</strong> {@link TimeSeries.Policy#ADD}
-     * updates the entries it carries and leaves everything else alone; {@link TimeSeries.Policy#REPLACE} first
-     * deletes everything stored between the series' own first and last timestamps. A sparse refresh published with
-     * {@code REPLACE} therefore erases the baseline entries in its own gaps - which is precisely the year-long
-     * baseline the layered-prediction requirement exists to protect.
+     * Each slot becomes one quantity entry at its start; slot ends are not transported, so a round trip through
+     * {@link #toSlots(TimeSeries, Unit, SeriesSense, Duration)} needs the final width again. With
+     * {@link TimeSeries.Policy#REPLACE} the receiver deletes everything between the first and last timestamp,
+     * including entries in gaps of a sparse series.
      *
      * @param forecast the forecast to transport
      * @param policy what the receiving side should do with entries it already has
@@ -148,7 +128,7 @@ public final class ForecastTimeSeries {
     }
 
     /**
-     * Reads a state as a number in a unit, for callers that hold single states rather than a whole series.
+     * Reads a single state as a number in a unit.
      *
      * @param state the state to read
      * @param unit the unit to read it in

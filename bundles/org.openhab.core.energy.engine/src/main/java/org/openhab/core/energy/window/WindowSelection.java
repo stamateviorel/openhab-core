@@ -19,24 +19,8 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * What a {@link SelectionStrategy} answered: the slots it chose, together with what it was asked for, how much of
- * that it could grant, and how that granted time is spread across the chosen slots.
- * <p>
- * <strong>A request that cannot be met in full is answered with the best partial selection, never with
- * silence.</strong>
- * A boiler that needs three hours and can get two gets two, and the answer says so - {@code request} carries the
- * three hours, {@code granted} the two. That rule is the same for both strategies: an uninterruptible load used to
- * get nothing where an interruptible one got a partial set, and that divergence is exactly what the corpus now
- * forbids.
- * <p>
- * <strong>Why the allocation is stated rather than derived.</strong> A selection can cover more time than it grants -
- * take three hourly slots for a two-and-a-half hour load and one of them is only half used - and <em>which</em> slot
- * is the part-used one is the strategy's decision, not a property of the slots. A consecutive run always trails off
- * in its last slot; a ranked, non-consecutive selection trails off in its <em>worst-ranked</em> slot, which may sit
- * anywhere in time. {@link WindowCost} used to re-derive the allocation by filling slots in time order, which costed
- * the ranked strategy's answers as if they had been chosen consecutively - by a factor of nearly two on a day with
- * one expensive hour. The corpus asks for one costing function under which "two conforming implementations cost the
- * same dishwasher identically"; that is only true if the answer says how the load is spread, so it does.
+ * What a {@link SelectionStrategy} answered: the slots it chose, what was asked for, how much of it was granted and
+ * how the granted time is spread over the slots. A request that cannot be met in full yields a partial answer.
  *
  * @param request what the caller asked for
  * @param slots the slots the strategy chose, ascending and distinct
@@ -88,13 +72,7 @@ public record WindowSelection(WindowRequest request, SlotSelection slots, Durati
     }
 
     /**
-     * Returns an answer whose granted time is spread over the chosen slots in time order, filling each one before
-     * moving to the next.
-     * <p>
-     * This is what a <em>consecutive</em> run does, and only what a consecutive run does: the load starts at the
-     * first slot's boundary and runs without interruption, so the slot it leaves part way through is necessarily the
-     * last one in time. A strategy that chooses slots by rank rather than by adjacency has to state its own
-     * allocation instead of reaching for this.
+     * Returns an answer whose granted time fills the chosen slots in time order, as an uninterrupted run does.
      *
      * @param request what the caller asked for
      * @param slots the chosen slots

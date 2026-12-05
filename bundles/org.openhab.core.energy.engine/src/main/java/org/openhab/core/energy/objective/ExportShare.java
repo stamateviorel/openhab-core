@@ -16,26 +16,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * How much of a load's energy in one slot would have been exported had the load not run - the quantity the carbon
- * objective's export-credit rule turns on, and the one quantity that rule needs which no requirement in the corpus
- * defines.
- * <p>
- * <strong>This is a seam standing on a hole, and it is meant to look like one.</strong> The export-credit rule says
- * an exported kilowatt-hour earns no carbon credit while the feed-in price is negative. To apply that when ranking
- * future slots, something has to say how much of the load's energy <em>would</em> have been exported in each of them.
- * The corpus defines surplus only as an instantaneous figure read from one cycle snapshot, so the ranking-time answer
- * does not exist yet. The three implementations here are the three honest positions:
- * <ul>
- * <li>{@link None} - nothing is known, the share is zero everywhere, and the credit rule is therefore inert while
- * still being present and testable. This is what an installation with no surplus forecast gets, and the plane reports
- * it rather than letting the objective look like it evaluated a rule it could not evaluate.</li>
- * <li>{@link FromSurplusForecast} - the share is derived from a forecast surplus series. That series is a named,
- * pluggable role, so an installation that has one gets the rule applied at ranking time.</li>
- * <li>{@link Live} - the share is derived from the live surplus of one cycle snapshot. This is the dispatch-time
- * evaluation point, where the figure the corpus <em>does</em> define is the right one.</li>
- * </ul>
- * The two evaluation points are deliberately both present, because the requirement is not evaluable at one of them
- * alone and picking one silently would hide that.
+ * How much of a load's energy in one slot would have been exported had the load not run. Used by the carbon
+ * objective to withhold the export credit.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -51,11 +33,7 @@ public sealed interface ExportShare {
     double exportedShareAt(int slotIndex);
 
     /**
-     * Returns whether this share was derived from data at all.
-     * <p>
-     * A share of zero is a legitimate answer from a forecast; it is also what "nobody told me" looks like. The two
-     * are the same number and a very different statement, so they are distinguished here rather than inferred from
-     * the value.
+     * Returns whether this share was derived from data at all, as opposed to being a zero placeholder.
      *
      * @return {@code true} if the share comes from data, {@code false} if it is the placeholder for an absent input
      */
@@ -71,7 +49,7 @@ public sealed interface ExportShare {
     }
 
     /**
-     * Nothing is known about how much of the load's energy would have been exported.
+     * No data: the share is zero everywhere.
      *
      * @author Stamate Viorel - Initial contribution
      */
@@ -125,8 +103,7 @@ public sealed interface ExportShare {
     }
 
     /**
-     * The share derived from the live surplus of one cycle snapshot - the dispatch-time evaluation point, where the
-     * figure the corpus defines is available and a forecast is not needed.
+     * The share derived from the live surplus of one cycle snapshot.
      *
      * @param surplusWatts the surplus the snapshot measured, in watts
      * @param loadWatts the load's own draw in watts
@@ -158,10 +135,7 @@ public sealed interface ExportShare {
     }
 
     /**
-     * Clamps a raw ratio into the 0..1 a share has to be in.
-     *
-     * @param raw the raw ratio
-     * @return the clamped share
+     * Clamps a raw ratio into 0..1; NaN becomes 0.
      */
     private static double clamp(double raw) {
         if (Double.isNaN(raw) || raw < 0) {

@@ -17,17 +17,7 @@ import java.time.Duration;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * What a caller asked a {@link SelectionStrategy} for.
- * <p>
- * <strong>A window request carries a {@link Duration}</strong>. That is the primary form, and it is what makes two
- * candidate windows comparable at all: every candidate covers the same running time, so the "total cost versus cost
- * per hour" question never arises, whatever slot widths the series happens to mix.
- * <p>
- * The slot-count form is retained for the "N cheapest slots" case, where the caller genuinely means slots rather
- * than time. Its candidates are compared on duration-weighted mean price, and its shortfall is counted in slots.
- * <p>
- * The request travels with the answer inside {@link WindowSelection}, so a partial answer can always say what it was
- * asked for as well as what it could grant.
+ * What a caller asked a {@link SelectionStrategy} for: either a running time or a number of slots.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -35,7 +25,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 public sealed interface WindowRequest {
 
     /**
-     * A request for a running time - the primary form.
+     * A request for a running time.
      *
      * @param runningTime how long the load needs to run
      *
@@ -56,7 +46,7 @@ public sealed interface WindowRequest {
     }
 
     /**
-     * A request for a number of slots - the retained "N cheapest slots" form.
+     * A request for a number of slots.
      *
      * @param slotCount how many slots the load needs
      *

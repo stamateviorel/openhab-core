@@ -27,39 +27,9 @@ import org.openhab.core.energy.window.WindowRequest;
 import org.openhab.core.energy.window.WindowSelection;
 
 /**
- * The consecutive window strategy: the best uninterrupted run, for loads that must not be interrupted.
- * <p>
- * <strong>"Best" is a function of two things</strong>: the series' own
- * {@link org.openhab.core.energy.window.SeriesSense}, and whether the caller asked for the best window or the worst
- * one. Combined they say whether a higher integral or a lower one wins, and that single derived flag is the only
- * difference between finding the cheapest three hours of a price day, the most expensive three hours of the same day,
- * and the sunniest three hours of a photovoltaic forecast.
- * <p>
- * Everything here is derived from the slot boundaries in the data, never from an assumed slot width. "Uninterrupted"
- * means each slot in the run ends exactly where the next begins, so a gap in the series or an excluded slot simply
- * ends a run - which is also what makes the 15-minute scenario work without a single special case: two uninterrupted
- * hours are whatever run of slots covers two hours.
- * <p>
- * <strong>A window starts on a slot boundary.</strong> Candidates are enumerated one per slot start; a load never
- * begins part way through a slot. That is a stated restriction of the corpus, not an approximation.
- * <p>
- * Candidates are ranked on three keys, in this order:
- * <ol>
- * <li><strong>How much of the request they grant.</strong> A run covering the whole request always beats a shorter
- * one, which is what makes the full-request case behave exactly as it always has.</li>
- * <li><strong>What they cost</strong>, through {@link LeftRiemannWindowCost} - the one shared calculation. By running
- * time every surviving candidate covers the same time, so total cost is the comparison; by slot count runs can differ
- * in total length on a series that mixes widths, so they are compared on duration-weighted mean price, which is the
- * only comparison that does not reward a window for being shorter.</li>
- * <li><strong>The earlier start</strong>, matching the tie-break used everywhere else in this package.</li>
- * </ol>
- * <p>
- * <strong>Shortfall is answered, never withheld.</strong> Where no run covers the whole request, the longest run that
- * does fit is returned, carrying what was asked beside what was granted. This class used to return nothing there,
- * which made an uninterruptible load degrade differently from an interruptible one; the corpus now requires the two
- * to behave identically. What is never traded away is contiguity: a partial answer is still one uninterrupted
- * stretch, so a caller that cannot use a short run reads {@link WindowSelection#isComplete()} and declines rather
- * than being handed a scattered set it must not run in.
+ * The consecutive window strategy: finds the best (or worst) uninterrupted run of slots. Candidates start on slot
+ * boundaries and are ranked by how much of the request they grant, then by cost, then by earlier start. When no run
+ * covers the request, the longest run that fits is returned.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -67,10 +37,7 @@ import org.openhab.core.energy.window.WindowSelection;
 public class ConsecutiveWindowSelection implements SelectionStrategy {
 
     /**
-     * How close two window figures must be to count as the same price, relative to their magnitude.
-     * <p>
-     * Sits far above the noise a different ordering of the same multiplications produces and far below any difference
-     * a real tariff expresses, so it separates arithmetic from money without a site having to think about either.
+     * Relative tolerance under which two window figures count as equal, to keep rounding noise from deciding.
      */
     private static final double TIE_TOLERANCE = 1e-9;
 
@@ -145,8 +112,6 @@ public class ConsecutiveWindowSelection implements SelectionStrategy {
             if (run.isEmpty()) {
                 continue;
             }
-            // a run is contiguous and starts on a boundary, so the slot the load leaves part way through is the last
-            // one in time - which is exactly what filling in time order means
             WindowSelection candidate = WindowSelection.fillingInTimeOrder(request, new SlotSelection(run),
                     request.runningTime().minus(remaining), series);
             if (isBetterByRunningTime(series, candidate, best, weights)) {
@@ -201,9 +166,7 @@ public class ConsecutiveWindowSelection implements SelectionStrategy {
     }
 
     /**
-     * Compares two figures under the direction this search is running in. Candidates are enumerated from the earliest
-     * slot start onwards and a dead heat is never taken, so the earlier window keeps a tie - the same tie-break the
-     * ranking uses.
+     * Compares two figures under the direction this search is running in. A tie keeps the earlier window.
      *
      * @param candidate the candidate's figure
      * @param incumbent the incumbent's figure
@@ -218,13 +181,7 @@ public class ConsecutiveWindowSelection implements SelectionStrategy {
     }
 
     /**
-     * Whether two window figures are the same price to any meaning the tariff has.
-     * <p>
-     * Owner decision D38. Window figures are computed doubles, and two windows equal on paper can differ in the last
-     * bits through a different ordering of the same multiplications; comparing those exactly lets a rounding artefact
-     * decide which hour a load runs in. The tolerance is relative, because a figure's magnitude depends on the
-     * currency, the energy unit and the length of the window. It is the framework's and not the site's: a site cannot
-     * be asked what floating-point noise it is willing to tolerate.
+     * Whether two window figures differ only by floating-point noise.
      *
      * @param first one figure
      * @param second the other

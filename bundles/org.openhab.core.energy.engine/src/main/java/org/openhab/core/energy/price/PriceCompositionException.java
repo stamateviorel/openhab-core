@@ -17,13 +17,8 @@ import java.io.Serial;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * A composition or an adjustment a site has configured that cannot be carried out, with the reason a user can act on.
- * <p>
- * Checked on purpose, per openHAB's own rule that custom exceptions extend {@link Exception}: every one of these is
- * an expected outcome of a configuration a user wrote - two components in different currencies, two market zones in
- * one sum, a tariff calendar covering a span it was never meant to. None of them is a bug, and none of them may be
- * met by falling back to a number nobody chose. The caller catches it, keeps the last good effective series and
- * reports the condition.
+ * A price composition or adjustment that cannot be carried out, with a reason the user can act on. Checked, because
+ * every instance is an expected outcome of a user's configuration.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -38,8 +33,8 @@ public class PriceCompositionException extends Exception {
     /**
      * Creates the exception.
      *
-     * @param condition the machine-readable condition this is an instance of
-     * @param message what a user has to do about it
+     * @param condition the machine-readable condition
+     * @param message what the user has to do about it
      */
     public PriceCompositionException(PricePlaneCondition condition, String message) {
         super(message);
@@ -48,9 +43,6 @@ public class PriceCompositionException extends Exception {
 
     /**
      * Returns the condition this exception reports.
-     * <p>
-     * A log line is not a report: whoever renders the site's status needs a value to key on, which is why the reason
-     * is an enum beside the message rather than only inside it.
      *
      * @return the condition
      */

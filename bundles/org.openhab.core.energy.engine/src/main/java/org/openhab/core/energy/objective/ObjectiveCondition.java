@@ -15,74 +15,34 @@ package org.openhab.core.energy.objective;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * Something the objective plane could not do as asked, and has to say so about rather than doing quietly.
- * <p>
- * The same discipline the level plane already follows: none of these is an error and none of them stops planning, and
- * every one of them exists because a requirement asks for an absence to be <em>visible</em>. They are machine
- * readable on purpose - a UI needs something to render as "degraded" and a test needs something to assert, and a log
- * line is neither.
+ * A condition the objective plane reports instead of failing silently. None is an error; planning continues.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public enum ObjectiveCondition {
 
-    /**
-     * No objective is configured, so the cost objective is in force.
-     * <p>
-     * This is the behaviour every planning requirement in the corpus already assumed before the objective became
-     * selectable, so leaving the parameter unset changes nothing about how a site behaves. It is reported anyway,
-     * because "you are optimizing for money" should be a statement a site can read rather than an assumption it has
-     * to know.
-     */
+    /** No objective is configured, so the cost objective is in force. */
     OBJECTIVE_UNCONFIGURED,
 
-    /**
-     * The configured objective id is not registered by anything installed.
-     */
+    /** The configured objective id is not registered. */
     OBJECTIVE_UNKNOWN,
 
-    /**
-     * The selected objective's data plane is not installed, or is installed and currently has nothing: the carbon
-     * objective with no carbon source, the self-consumption objective with no surplus forecast.
-     */
+    /** The selected objective's data is not installed or currently empty. */
     DATA_PLANE_ABSENT,
 
-    /**
-     * The selection was degraded to the cost objective, which is what the fall-back policy does with an objective
-     * that cannot rank.
-     */
+    /** The selection was degraded to the cost objective. */
     DEGRADED_TO_COST,
 
-    /**
-     * The selection was refused, which is what the refusing policy does with an objective that cannot rank. Nothing
-     * ranks, so no plan is derived, and the site runs on its level plane's own answer for an absent plan - normal
-     * everywhere, plus whatever surplus escalation is configured.
-     */
+    /** The selection was refused; nothing ranks and no plan is derived. */
     SELECTION_REFUSED,
 
-    /**
-     * The export-credit rule of the carbon objective could not be evaluated over future slots, because nothing said
-     * how much of a load's energy would have been exported in them.
-     * <p>
-     * The rule is still in force at the dispatch-time evaluation point; it is inert over the ranking, which means the
-     * ranking is the plain carbon series. Reported because a rule that is present but inert is otherwise
-     * indistinguishable from a rule that is doing something.
-     */
+    /** The carbon export-credit rule could not be evaluated over future slots, so the ranking is the plain series. */
     EXPORT_SHARE_UNKNOWN,
 
-    /**
-     * The carbon series is not a zero-anchored intensity - a renewable share, typically - so the export-credit rule
-     * cannot be applied to it: crediting proportionally needs a scale on which zero means "no emissions", and
-     * converting a share back to an intensity needs an upper bound nothing states.
-     * <p>
-     * Ranking is unaffected; only the credit term is dropped.
-     */
+    /** The carbon series is not an intensity, so the export-credit term is dropped. */
     CARBON_SERIES_NOT_INTENSITY,
 
-    /**
-     * A second objective tried to register under an id that was already taken, and was refused. The incumbent keeps
-     * the id.
-     */
+    /** A second objective tried to register under a taken id and was refused. */
     DUPLICATE_OBJECTIVE_REFUSED
 }

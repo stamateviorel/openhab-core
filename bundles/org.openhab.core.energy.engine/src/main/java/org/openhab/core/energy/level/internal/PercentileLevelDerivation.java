@@ -24,25 +24,15 @@ import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The percentile derivation: cut the price distribution at quantiles instead of at slot counts.
- * <p>
- * Thresholds use the nearest-rank method, and classification then compares <em>prices</em> against them. That is the
- * one behavioural difference from {@link FixedCountLevelDerivation}: slots sharing a price always share a level here,
- * so a band can come out wider than its nominal share. On a tie-free series - such as the acceptance fixture - the
- * two derivations produce identical schedules, which is worth knowing while the corpus decides whether it wants both
- * (change {@code define-energy-levels}, task 2.1).
- * <p>
- * As in the fixed-count derivation the cheap bands win over the blocked band where the two would overlap.
+ * The percentile derivation: thresholds are nearest-rank prices, so slots sharing a price share a level and a band
+ * can come out wider than its nominal share. Cheap bands win over the blocked band where they overlap.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class PercentileLevelDerivation implements LevelDerivation {
 
-    /**
-     * Guards the nearest-rank ceiling against a fraction that lands a hair above a whole rank through binary
-     * rounding, e.g. {@code 24 * (1.0 / 6)}.
-     */
+    /** Guards the nearest-rank ceiling against a fraction landing a hair above a whole rank through rounding. */
     private static final double RANK_EPSILON = 1e-9;
 
     private final LevelPercentiles percentiles;
@@ -86,13 +76,7 @@ public class PercentileLevelDerivation implements LevelDerivation {
         return LevelSchedules.build(series, levels);
     }
 
-    /**
-     * Returns the price at the given quantile counted from the cheap end.
-     *
-     * @param ascendingPrices every price of the series, cheapest first
-     * @param fraction the share of the distribution below the threshold
-     * @return the threshold price, or an empty result when the fraction is zero
-     */
+    /** Returns the price at the given quantile counted from the cheap end, or empty for a zero fraction. */
     private static OptionalDouble lowerThreshold(List<Double> ascendingPrices, double fraction) {
         if (fraction <= 0) {
             return OptionalDouble.empty();
@@ -101,13 +85,7 @@ public class PercentileLevelDerivation implements LevelDerivation {
         return OptionalDouble.of(ascendingPrices.get(rank - 1));
     }
 
-    /**
-     * Returns the price at the given quantile counted from the expensive end.
-     *
-     * @param ascendingPrices every price of the series, cheapest first
-     * @param fraction the share of the distribution above the threshold
-     * @return the threshold price, or an empty result when the fraction is zero
-     */
+    /** Returns the price at the given quantile counted from the expensive end, or empty for a zero fraction. */
     private static OptionalDouble upperThreshold(List<Double> ascendingPrices, double fraction) {
         if (fraction <= 0) {
             return OptionalDouble.empty();

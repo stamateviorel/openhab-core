@@ -17,10 +17,7 @@ import java.time.Instant;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * One entry of a layered prediction series: when it applies, what it says, and which layer put it there.
- * <p>
- * The layer travels with the entry only inside this framework. What reaches storage is the timestamp and the value;
- * see {@link SeriesLayer} for why that matters and what it costs.
+ * One entry of a layered prediction series. The layer is not stored with the value; see {@link SeriesLayer}.
  *
  * @param timestamp the instant the value applies from
  * @param value the predicted value, in the series' own unit

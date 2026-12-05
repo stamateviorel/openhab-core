@@ -15,55 +15,28 @@ package org.openhab.core.energy.price;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * What a price series is, which is how a site says "use the ENTSO-E binding for spot and my own calculator for the
- * grid tariff" without naming an implementation.
- * <p>
- * The roles are the vocabulary the thread already speaks: masipila composes a spot price from one binding with a
- * transfer tariff from another, jlaur's elements model separates spot, tariff and taxes, and Kai's
- * {@code GridEnergyProvider} is the generic thing that turns the first into the second. Feed-in is a role of its own
- * rather than a flag, because it is a separately signed series for the same hour.
+ * What a price series is, which lets a site pick sources without naming an implementation.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public enum PriceRole {
 
-    /**
-     * The wholesale or day-ahead market price, before anything a supplier or a grid operator adds.
-     */
+    /** The wholesale or day-ahead market price. */
     SPOT,
 
-    /**
-     * What the grid operator charges for transporting the energy, which is where seasonal and day/night conditions
-     * usually live.
-     */
+    /** What the grid operator charges for transporting the energy. */
     GRID_TARIFF,
 
-    /**
-     * Energy taxes, levies and fixed per-kilowatt-hour fees.
-     */
+    /** Energy taxes, levies and fixed per-kilowatt-hour fees. */
     TAXES_AND_FEES,
 
-    /**
-     * The price paid for energy delivered to the grid.
-     */
+    /** The price paid for energy delivered to the grid. */
     FEED_IN,
 
-    /**
-     * The complete price of an imported kilowatt-hour, with nothing to add to it: a flat rate, or an all-in supplier
-     * price.
-     * <p>
-     * It is not a component. The price plane uses it only when the site composes no components of its own, so a site
-     * that names a complete price has said what it pays, and a site that says nothing still gets no invented price.
-     */
+    /** The complete price of an imported kilowatt-hour. Not a component; used only when no components are composed. */
     CONSUMPTION,
 
-    /**
-     * A component a site has that none of the other roles describes.
-     * <p>
-     * Present so that an unusual national arrangement does not have to misuse a role that means something else. It is
-     * deliberately not a per-role selection key that anything can be resolved by on its own - two components of this
-     * role are told apart by their ids.
-     */
+    /** A component that no other role describes; told apart by its id. */
     OTHER
 }

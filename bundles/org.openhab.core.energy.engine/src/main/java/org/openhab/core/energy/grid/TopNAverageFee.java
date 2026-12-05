@@ -19,15 +19,8 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * A tiered fee on the average of the N highest slots of a period: the Norwegian top-three-hours archetype.
- * <p>
- * Where the bucket archetype is billed on one slot, this is billed on a mean, which changes what a planner can do
- * with it. A single expensive hour no longer sets the bill on its own, so one bad hour is cheaper here than there;
- * but it is also never free, because every hour above the current Nth-highest displaces that one and lifts the mean.
- * That is what the "avoiding a tier jump" trade is made against.
- * <p>
- * Until the period has recorded N slots there is no free budget above the tariff's floor, and the model says so
- * rather than inventing one: with fewer than N slots in hand, any further draw enters the mean.
+ * A fee on the average of the N highest slots of a period. Until N slots are recorded the allowance is only the
+ * minimum billable demand.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -39,7 +32,7 @@ public class TopNAverageFee implements PeakFeeModel {
     private final List<Double> highest = new ArrayList<>();
 
     /**
-     * @param slotsAveraged how many of the period's highest slots the fee averages. Norway bills on three.
+     * @param slotsAveraged how many of the period's highest slots the fee averages
      * @param minimumBillableDemandW the tariff's minimum billable demand as an unsigned magnitude in watts, or zero
      * @throws IllegalArgumentException if the count is not positive, or the floor is negative or not finite
      */
@@ -69,8 +62,6 @@ public class TopNAverageFee implements PeakFeeModel {
 
     @Override
     public double allowanceW() {
-        // Only once N slots are in hand is anything free: below the Nth-highest a slot displaces nothing, so the
-        // mean is unchanged. Before that every slot enters the mean, and the floor is all there is.
         if (highest.size() < slotsAveraged) {
             return minimumBillableDemandW;
         }
@@ -94,7 +85,7 @@ public class TopNAverageFee implements PeakFeeModel {
         highest.clear();
     }
 
-    /** The period's highest slots, largest first, at most as many as the fee averages. */
+    /** Returns the period's highest slots, largest first, at most as many as the fee averages. */
     public List<Double> recordedHighestW() {
         return List.copyOf(highest);
     }

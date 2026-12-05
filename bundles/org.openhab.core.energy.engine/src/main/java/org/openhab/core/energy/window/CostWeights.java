@@ -16,16 +16,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.LoadCurve;
 
 /**
- * The weights a window is costed under - the {@code weights} argument of the corpus' single
- * {@code cost(window, weights)} calculation.
- * <p>
- * <strong>Flat weights are the default</strong>, and they are what wave 1 has: a load drawing the same power
- * throughout its run. A declared load curve becomes the weights when one exists, which is a profile-side capability
- * (the curve belongs to the profile, is stored in relative time, and is integrated LEFT-Riemann). This interface is
- * the shape that capability plugs into; core ships only {@link #flat()} today.
- * <p>
- * Time is relative to the load's own run: {@code 0} is the moment it starts, {@code 1} the moment it finishes. That
- * is what lets one curve be costed at any candidate start without being re-anchored.
+ * The weights a window is costed under: the relative draw of a load over its own running time, where {@code 0} is
+ * the start of the run and {@code 1} its end.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -34,11 +26,8 @@ import org.openhab.core.energy.LoadCurve;
 public interface CostWeights {
 
     /**
-     * Returns the load's mean relative draw over a slice of its own running time.
-     * <p>
-     * The slice is half-open, {@code [fromFraction, toFraction)}. A value of {@code 1} means "the load's nominal
-     * draw", so flat weights answer {@code 1} everywhere and a curve answers the LEFT-Riemann mean of its samples
-     * over that slice.
+     * Returns the load's mean relative draw over a slice of its running time, where {@code 1} is the nominal draw.
+     * The slice is half-open.
      *
      * @param fromFraction the inclusive start of the slice, 0..1 of the running time
      * @param toFraction the exclusive end of the slice, 0..1 of the running time
@@ -56,17 +45,8 @@ public interface CostWeights {
     }
 
     /**
-     * Returns the weights of a declared {@link LoadCurve} - the bridge that turns the profile side's relative-time
-     * shape into the {@code weights} argument of the one costing calculation.
-     * <p>
-     * A curve's samples are evenly spaced across the load's own runtime and each one is the mean draw from its own
-     * timestamp to the next, so a slice of relative time falls across one or more whole samples and, at each end, a
-     * fraction of one. The mean over the slice is therefore the sample values weighted by how much of the slice each
-     * covers - which is the LEFT-Riemann rule the corpus names (owner decision D16, pack A13), applied at the
-     * resolution the curve actually has rather than at the resolution the slot boundaries happen to impose.
-     * <p>
-     * A single-sample curve is the flat case and answers that sample everywhere, so a rectangular program costs
-     * exactly {@code rated x runtime x price} as the requirement says it must.
+     * Returns the weights of a declared {@link LoadCurve}. Each sample covers an equal share of the running time and
+     * a slice's mean is the sample values weighted by their overlap with it.
      *
      * @param curve the load's declared shape over its own running time
      * @return weights reading that curve

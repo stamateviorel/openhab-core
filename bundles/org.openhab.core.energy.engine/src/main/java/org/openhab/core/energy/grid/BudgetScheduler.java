@@ -23,20 +23,8 @@ import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.WindowSelection;
 
 /**
- * Places consumers on the best slots a shared power budget allows, serialising the ones that cannot run together.
- * <p>
- * Two loads that each fit the budget alone but not together are the whole point: a 9 kW heater and a 3 kW boiler
- * under 10 kW can never share an hour, so the budget turns into mutual exclusion and someone has to go second.
- * Priority decides who - a lower number is the better rank, and ties break on participant id so the same inputs
- * always produce the same plan without the scheduler remembering anything between runs.
- * <p>
- * <strong>The exclusion is computed per load rather than once.</strong> A slot is closed to a load when what is
- * already booked there plus what this load draws would cross the budget, which means a small load can still slip
- * into a slot a large one could not. Excluding slots globally as soon as anything is booked would serialise loads
- * that genuinely fit together, and the budget would be doing the work of a mutex instead of a limit.
- * <p>
- * This is the planner's side of the corpus's split: it schedules ahead over a series. The runtime floor inside a
- * cycle is {@code define-engine-contract}'s, it only ever defers, and the deferral is terminal for that cycle.
+ * Places consumers on the best slots under a shared power budget. Loads are scheduled by priority (lower first), then
+ * participant id; a slot is closed to a load when it would push the booked power over the budget.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -45,7 +33,7 @@ public class BudgetScheduler {
 
     private final SelectionStrategy strategy;
 
-    /** A scheduler placing each load on its best consecutive window. */
+    /** Creates a scheduler placing each load on its best consecutive window. */
     public BudgetScheduler() {
         this(SelectionStrategy.consecutiveWindow());
     }

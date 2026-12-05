@@ -24,26 +24,13 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * The carbon content of grid electricity, per future slot: a CO<sub>2</sub> intensity, or the renewable share that
- * stands in for one.
- * <p>
- * <strong>It is the same shape a price and a forecast are, on purpose.</strong> The numbers and their slot geometry
- * live in {@link SlotSeries} - ordered, non-overlapping, gaps and mixed widths permitted, the tie-break in one place -
- * and this record adds the three facts that make a series identifiable: who published it, in what unit, and when. The
- * requirement that carbon data be "a first-class series through the same data plane as prices and forecasts" is
- * discharged by that reuse rather than by a parallel implementation.
- * <p>
- * <strong>The unit is load-bearing, not decoration.</strong> Core ships an {@code EmissionIntensity} dimension and
- * {@code g/kWh}, so "is this an intensity or a share?" is answerable from the unit rather than from a flag somebody
- * has to set correctly - {@link #isEmissionIntensity()}. That distinction decides one thing and one thing only: the
- * carbon objective's export-credit term scales a value by a fraction of the load's energy, which is meaningful on a
- * scale where zero means no emissions and meaningless on a share, and converting a share back to an intensity needs
- * an upper bound nothing in the corpus states. Ranking works on either.
+ * The carbon content of grid electricity per future slot: a CO<sub>2</sub> intensity, or a renewable share standing
+ * in for one.
  *
  * @param sourceId the source that published this series
- * @param unit the unit the values are in - {@code g/kWh} for an intensity, a percentage or a ratio for a share
- * @param generatedAt when the source produced these numbers, so staleness is answerable without a clock in here
- * @param values the numbers, their slot geometry and their sense
+ * @param unit the unit of the values, {@code g/kWh} for an intensity, a percentage or ratio for a share
+ * @param generatedAt when the source produced the values
+ * @param values the values with their slot geometry and sense
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -62,13 +49,12 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     }
 
     /**
-     * Creates an emission-intensity series in grams of CO<sub>2</sub> per kilowatt-hour, where a lower value is the
-     * better slot.
+     * Creates an emission-intensity series in g/kWh; lower is better.
      *
      * @param sourceId the source that published it
      * @param generatedAt when it was produced
-     * @param values the numbers and their slot geometry
-     * @return the series, read as lower-is-better whatever sense the slot series carried
+     * @param values the values and their slot geometry
+     * @return the series, read as lower-is-better
      */
     public static CarbonSeries intensity(String sourceId, Instant generatedAt, SlotSeries values) {
         return new CarbonSeries(sourceId, Units.GRAM_PER_KILOWATT_HOUR, generatedAt,
@@ -76,12 +62,12 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     }
 
     /**
-     * Creates a renewable-share series as a percentage, where a higher value is the better slot.
+     * Creates a renewable-share series as a percentage; higher is better.
      *
      * @param sourceId the source that published it
      * @param generatedAt when it was produced
-     * @param values the numbers and their slot geometry
-     * @return the series, read as higher-is-better whatever sense the slot series carried
+     * @param values the values and their slot geometry
+     * @return the series, read as higher-is-better
      */
     public static CarbonSeries renewableShare(String sourceId, Instant generatedAt, SlotSeries values) {
         return new CarbonSeries(sourceId, Units.PERCENT, generatedAt, values.withSense(SeriesSense.HIGHER_IS_BETTER));
@@ -89,11 +75,8 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
 
     /**
      * Returns whether this series is an emission intensity rather than a share.
-     * <p>
-     * Asked of the unit rather than of a flag, so that a source publishing {@code g/kWh} gets the full behaviour
-     * without having to know the question exists.
      *
-     * @return {@code true} if the values are an emission intensity
+     * @return {@code true} if the unit is compatible with {@code g/kWh}
      */
     public boolean isEmissionIntensity() {
         return unit.isCompatible(Units.GRAM_PER_KILOWATT_HOUR);
@@ -129,7 +112,7 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     }
 
     /**
-     * Returns one value, in this series' own unit.
+     * Returns one value in this series' unit.
      *
      * @param index the slot index
      * @return the value
@@ -140,8 +123,7 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     }
 
     /**
-     * Returns one value as a quantity, so a caller can convert or render it without knowing which unit the source
-     * chose.
+     * Returns one value as a quantity.
      *
      * @param index the slot index
      * @return the value with its unit
@@ -152,10 +134,9 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     }
 
     /**
-     * Returns the same series carrying different numbers - a ranking with the export credit applied, for instance -
-     * keeping its identity, its unit and its sense.
+     * Returns the same series carrying different values, keeping identity, unit and sense.
      *
-     * @param derived the derived numbers
+     * @param derived the derived values
      * @return the derived series
      * @throws IllegalArgumentException if the derived series has a different number of slots
      */

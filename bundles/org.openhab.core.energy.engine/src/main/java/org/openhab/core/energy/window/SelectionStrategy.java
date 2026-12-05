@@ -19,52 +19,10 @@ import org.openhab.core.energy.window.internal.ConsecutiveWindowSelection;
 import org.openhab.core.energy.window.internal.RankedSlotsSelection;
 
 /**
- * Picks the slots a load should run in - the <em>Window strategies</em> requirement, which demands both
- * non-consecutive selection ("the cheapest slots totalling that duration") and consecutive windows ("one
- * uninterrupted stretch covering it"), "independent of the market time resolution".
- * <p>
- * <strong>A request carries a {@link Duration}.</strong> {@link #select(SlotSeries, WindowRequest, SlotSelection)}
- * is the one method an implementation writes, and {@link WindowRequest} is what it is asked in: a running time in the
- * primary form, a slot count in the retained "N cheapest slots" form. The slot-returning methods below are
- * conveniences over it and nothing more.
- * <p>
- * <strong>Every strategy answers a request it cannot meet with the best partial selection, never with
- * silence</strong>, and the answer carries what was asked for beside what was granted - that is
- * {@link WindowSelection}. The two strategies used to diverge here, the interruptible one returning a short set and
- * the uninterruptible one returning nothing, and that divergence is exactly what the corpus forbids: shortfall has to
- * behave identically everywhere so a caller can compare answers from either.
- * <p>
- * <strong>Windows start on slot boundaries.</strong> Both strategies begin a candidate at the start of a slot and
- * never part way through one. It is a stated restriction rather than an oversight: letting a load start mid-slot
- * would be a continuous optimization, and no requirement asks for one.
- * <p>
- * Where a strategy has whole candidate windows to compare, it compares them through the one shared calculation,
- * {@link WindowCost} - the same arithmetic wherever a window is costed, so two conforming callers cost the same
- * dishwasher identically. The non-consecutive strategy has no windows to compare: its answer is the price ranking
- * itself, and the ranking's tie-break lives in {@link SlotSeries#rankedIndices()}.
- * <p>
- * <strong>The search is run under the caller's weights, not only the costing.</strong>
- * {@code price-data} <em>Shared window calculations</em> asks for the selections to be made "over one costing
- * function {@code cost(window, weights)} ... that takes a declared load curve as its weights when one exists", and
- * its first scenario has a rule ask for the cheapest window <em>costing the curve as weights</em>. So the weights are
- * a parameter of {@link #select(SlotSeries, WindowRequest, SlotSelection, CostWeights)} rather than something applied
- * to an answer already chosen flat: a load that draws almost everything in its last hour prefers a different window
- * from a rectangular one, and choosing flat and costing shaped would return the rectangular load's answer with the
- * shaped load's price on it. The three-argument overloads are the flat case and stay the common one.
- * <p>
- * The non-consecutive strategy is the exception, and deliberately: its answer <em>is</em> the ranking of individual
- * slots, and a slot's position within the run is not known until the set is chosen, so weighting it would be
- * circular. It takes the parameter and does not use it, which the corpus supports - the ranking-based answer is
- * defined on the slots rather than on a placement.
- * <p>
- * Independence from the market resolution is taken literally: no implementation in this package converts between
- * hours and slots, assumes slots are the same width, or assumes they touch. A window is uninterrupted when the slots
- * inside it actually abut, which is a property of the data rather than of a configured slot length.
- * <p>
- * Every method takes an {@code excluded} selection. That is what lets a second load be scheduled around a first one -
- * the boiler fixture is exactly "the next three best slots that do not overlap the heating schedule". It is a
- * mechanism, not a policy: which load gets scheduled first is the engine's priority ordering, and the shared power
- * budget behind it belongs to the (wave-3) {@code grid-constraints} capability.
+ * Picks the slots a load should run in, either the best slots wherever they are or one uninterrupted window.
+ * A request that cannot be met yields the best partial {@link WindowSelection}, never an empty answer. Windows start
+ * on slot boundaries, and no assumption is made about slot width. All methods take an {@code excluded} selection of
+ * slots that are not available.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -72,7 +30,8 @@ import org.openhab.core.energy.window.internal.RankedSlotsSelection;
 public interface SelectionStrategy {
 
     /**
-     * Picks the slots answering one window request, ranking candidates under the load's own shape.
+     * Picks the slots answering one window request, ranking candidates under the load's own shape. The
+     * non-consecutive strategies ignore the weights.
      *
      * @param series the series to pick from
      * @param request what the load needs - a running time, or a number of slots
@@ -132,10 +91,7 @@ public interface SelectionStrategy {
     }
 
     /**
-     * Picks enough slots to cover the given running time.
-     * <p>
-     * The last slot may be used only partially: a load needing 90 minutes on an hourly series occupies two slots, the
-     * second of them for half its width.
+     * Picks enough slots to cover the given running time. The last slot may be used only partially.
      *
      * @param series the series to pick from
      * @param runningTime how long the load needs to run
@@ -170,11 +126,8 @@ public interface SelectionStrategy {
     }
 
     /**
-     * Returns the non-consecutive strategy taking the <strong>best</strong> available slots, wherever they are.
-     * <p>
-     * Best is read through the series' own {@link SeriesSense}: the cheapest hours of a price series, the sunniest
-     * hours of a photovoltaic forecast. Ties fall back to the earlier slot, as everywhere in this package. A request
-     * for more than the series offers yields every available slot, as the best partial answer.
+     * Returns the non-consecutive strategy taking the best available slots according to the series'
+     * {@link SeriesSense}. Ties go to the earlier slot.
      *
      * @return the strategy
      */
@@ -183,11 +136,7 @@ public interface SelectionStrategy {
     }
 
     /**
-     * Returns the non-consecutive strategy taking the <strong>worst</strong> available slots - the most expensive
-     * hours of a price series, the dirtiest hours of a carbon series.
-     * <p>
-     * {@code price-data} <em>Shared window calculations</em> requires this alongside the cheapest selection. The
-     * tie-break does not flip with the direction: equal values still go to the earlier slot.
+     * Returns the non-consecutive strategy taking the worst available slots. Ties go to the earlier slot.
      *
      * @return the strategy
      */
@@ -196,13 +145,8 @@ public interface SelectionStrategy {
     }
 
     /**
-     * Returns the consecutive-window strategy: the <strong>best</strong> uninterrupted run of slots.
-     * <p>
-     * A window must be gap-free and free of excluded slots, and it starts on a slot boundary. Where no window covers
-     * the whole request, the longest gap-free run that does fit is returned as the best partial answer - the answer
-     * says how much it granted, and a caller that genuinely cannot use a short run reads
-     * {@link WindowSelection#isComplete()} and declines. Contiguity is never traded away for length: a partial answer
-     * is still one uninterrupted stretch.
+     * Returns the consecutive-window strategy for the best uninterrupted run of slots. A window is gap-free and free
+     * of excluded slots; when none covers the request, the longest gap-free run that fits is returned.
      *
      * @return the strategy
      */
@@ -211,8 +155,7 @@ public interface SelectionStrategy {
     }
 
     /**
-     * Returns the consecutive-window strategy looking for the <strong>worst</strong> uninterrupted run - the window a
-     * load should be kept out of.
+     * Returns the consecutive-window strategy for the worst uninterrupted run, the window to keep a load out of.
      *
      * @return the strategy
      */
@@ -222,13 +165,6 @@ public interface SelectionStrategy {
 
     /**
      * Returns {@link #bestSlots()} under its price-plane name.
-     * <p>
-     * The neutral names are the primary ones because the same calculation ranks carbon intensity and photovoltaic
-     * output; these two aliases exist because the level plane, the price plane and every rule written against them
-     * genuinely are talking about prices, and "cheapest" is the word a user of those planes reads. Keeping both is
-     * the corpus' own instruction (the objective-neutral naming pass, {@code define-optimization-objectives}
-     * design.md section 3): rename the calculation, keep the price plane's vocabulary where the subject really is a
-     * price.
      *
      * @return the strategy
      */

@@ -18,11 +18,6 @@ import org.openhab.core.energy.window.WindowRequest;
 
 /**
  * One consumer asking for time under a shared power budget.
- * <p>
- * The power figure is whatever the participant's class declares, and {@link PowerFigure} records whether it was
- * declared or borrowed. That distinction is carried rather than hidden because a borrowed figure makes the budget
- * arithmetic quietly wrong in one direction - an on-threshold is set with margin - and the requirement is explicit
- * that such a load is still scheduled and the borrowing reported, never rejected.
  *
  * @param participantId the participant this load belongs to, which is also the tie-break when priorities are equal
  * @param powerW what it draws while running, as an unsigned magnitude in watts
@@ -37,17 +32,14 @@ import org.openhab.core.energy.window.WindowRequest;
 public record BudgetedLoad(String participantId, double powerW, int priority, WindowRequest request,
         CostWeights weights, PowerFigure powerFigure) {
 
-    /** The rank a participant gets when it declares none, fixed by the corpus at 100. */
+    /** The rank a participant gets when it declares none. */
     public static final int DEFAULT_PRIORITY = 100;
 
-    /** Where a load's power figure came from, which decides whether the budget can trust it. */
+    /** Where a load's power figure came from. */
     public enum PowerFigure {
-        /** The participant declared it, so the budget books exactly what was promised. */
+        /** The participant declared it. */
         DECLARED,
-        /**
-         * No figure was declared and the on-threshold was used instead. Thresholds are set with margin, in either
-         * direction, so the booking is approximate and says so.
-         */
+        /** No figure was declared and the on-threshold was used, so the booking is approximate. */
         BORROWED_FROM_THRESHOLD
     }
 
@@ -62,18 +54,18 @@ public record BudgetedLoad(String participantId, double powerW, int priority, Wi
         }
     }
 
-    /** A rectangular load whose power figure its participant declared. */
+    /** Creates a rectangular load with a declared power figure. */
     public static BudgetedLoad declared(String participantId, double powerW, int priority, WindowRequest request) {
         return new BudgetedLoad(participantId, powerW, priority, request, CostWeights.flat(), PowerFigure.DECLARED);
     }
 
-    /** A rectangular load booked against an on-threshold because nothing better was declared. */
+    /** Creates a rectangular load booked at its on-threshold. */
     public static BudgetedLoad borrowed(String participantId, double thresholdW, int priority, WindowRequest request) {
         return new BudgetedLoad(participantId, thresholdW, priority, request, CostWeights.flat(),
                 PowerFigure.BORROWED_FROM_THRESHOLD);
     }
 
-    /** Whether this load's power figure was borrowed rather than declared. */
+    /** Returns whether the power figure was borrowed rather than declared. */
     public boolean isBorrowed() {
         return powerFigure == PowerFigure.BORROWED_FROM_THRESHOLD;
     }

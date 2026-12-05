@@ -19,9 +19,6 @@ import org.openhab.core.library.types.QuantityType;
 
 /**
  * Argument checks shared by the engine's records.
- * <p>
- * Package-private on purpose: the participant model keeps its own copy of the checks it needs, so neither bundle has
- * to publish them.
  *
  * @author Stamate Viorel - Initial contribution
  */

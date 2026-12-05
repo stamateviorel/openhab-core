@@ -45,26 +45,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reads the future price series an Item carries out of persistence.
- * <p>
- * <strong>This is the class the engine bundle may not contain.</strong> It calls
- * {@link QueryablePersistenceService#query}, and {@code .query(}, {@code FilterCriteria}, {@code HistoricItem} and
- * {@code PersistenceService} are all forbidden tokens there, pinned by
- * {@code ShadowModeDemonstrationTest#theOnlyPersistenceAccessInTheBundleIsReadingTheConfiguration}. That is not an
- * obstacle worked around: it is owner decision D23's split applied to the input side. The value is computed where
- * nothing can be written, and the touching of openHAB's own data surfaces happens where that is the point.
- *
- * <h2>Where the future comes from</h2>
- * openHAB 4.1 made future-timestamped series native: a binding publishes a {@code TimeSeries}, the {@code forecast}
- * persistence strategy stores its entries under their own future timestamps, and a query with a begin date in the
- * future returns them. So nothing here has to invent a transport - the capability the issue's step 1 asked for is
- * already in the framework, and this is a query against it.
- *
- * <h2>Slot geometry</h2>
- * Persistence stores instants, not intervals, so a slot's end is the next entry's start - the same reconstruction the
- * acceptance fixtures need, and the same one their own README describes. The <strong>last</strong> slot has no
- * successor to end it, so its width is taken from the entry before it. That is an inference and it is the only one
- * here; a series of one entry has no width to infer and is refused rather than guessed at.
+ * Reads the future price series an Item carries out of persistence. A slot ends where the next entry starts; the last
+ * slot takes the width of the entry before it, so a series of fewer than two entries is refused.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -74,17 +56,12 @@ public class ItemPriceSeriesReader {
     private final Logger logger = LoggerFactory.getLogger(ItemPriceSeriesReader.class);
     private final PersistenceServiceRegistry persistenceServices;
 
-    /**
-     * Creates the reader.
-     *
-     * @param persistenceServices the persistence services a site has installed
-     */
     public ItemPriceSeriesReader(PersistenceServiceRegistry persistenceServices) {
         this.persistenceServices = persistenceServices;
     }
 
     /**
-     * Reads whatever future prices an Item currently carries.
+     * Reads the future prices an Item currently carries.
      *
      * @param itemName the Item the source publishes its prices to
      * @param serviceId the persistence service to read from, or {@code null} for the site's default
@@ -93,7 +70,7 @@ public class ItemPriceSeriesReader {
      * @param energyUnit the unit of energy the prices are per
      * @param marketZone the market's time zone, which names the delivery day
      * @param direction whether these prices value an imported or an exported kilowatt-hour
-     * @param now the moment to read forward from, supplied by the caller so that nothing here consults a clock
+     * @param now the moment to read forward from
      * @return the series, or empty when the service cannot be queried or has fewer than two future entries
      */
     public Optional<EnergyPriceSeries> read(String itemName, @Nullable String serviceId, Duration horizon,
@@ -136,12 +113,6 @@ public class ItemPriceSeriesReader {
                 marketZone, direction));
     }
 
-    /**
-     * Returns the persistence service to read from, if it can be queried at all.
-     *
-     * @param serviceId the configured service id, or {@code null} for the site's default
-     * @return the service, or empty when it is missing or not queryable
-     */
     private Optional<QueryablePersistenceService> queryable(@Nullable String serviceId) {
         PersistenceService service = serviceId == null ? persistenceServices.getDefault()
                 : persistenceServices.get(serviceId);
@@ -159,20 +130,8 @@ public class ItemPriceSeriesReader {
     }
 
     /**
-     * Reads a number out of a persisted state, accepting both the typed and the bare form.
-     * <p>
-     * A {@code Number:EnergyPrice} state is what the requirement asks a source to publish, and it is what this reads
-     * first. A plain {@code DecimalType} is accepted too, because several price bindings already publish one and the
-     * proposal's own impact note says they become sources "without breaking changes" - the price unit is then the
-     * one the site configured rather than one the Item carried.
-     * <p>
-     * <strong>A typed state's own unit is authoritative and is never ignored.</strong> Where the state is denominated
-     * per a different unit of energy from the one configured - the ordinary case of an ENTSO-E binding publishing
-     * {@code EUR/MWh} onto a site whose page says {@code kWh} - the number is converted onto the configured
-     * denominator, which is arithmetic that needs no exchange rate. Where the currencies differ the whole series is
-     * refused rather than converted: crossing currencies needs a rate the user never saw, and the plane's own
-     * non-goal defers exchange. Reading the number and dropping the unit, which is what this used to do, is the one
-     * option that is wrong by a factor of a thousand in silence.
+     * Reads a number out of a persisted state. A typed state is converted onto the configured energy unit; a plain
+     * number is taken as already in the configured denomination. A different currency is refused, not converted.
      *
      * @param itemName the item being read, for the message
      * @param entry the persisted entry
@@ -186,7 +145,6 @@ public class ItemPriceSeriesReader {
         if (state instanceof QuantityType<?> quantity) {
             Unit<?> stateUnit = quantity.getUnit();
             if (Units.ONE.equals(stateUnit)) {
-                // a dimensionless quantity carries no denomination of its own, so the configured one stands
                 return Optional.of(quantity.doubleValue());
             }
             OptionalDouble factor = EnergyPriceUnits.denominatorFactorFrom(stateUnit, currency, energyUnit);

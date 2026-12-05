@@ -20,7 +20,7 @@ import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
 
 /**
- * A read-only view of the energy engine for whoever reports on it.
+ * A read-only view of the energy engine.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -34,8 +34,8 @@ public interface EnergyEngineStatus {
     boolean isStopped();
 
     /**
-     * Returns whether the engine is really switching devices through the site-wide command target. It is not when
-     * the master stop is engaged, shadow mode is on, or no command target that writes is selected and installed.
+     * Returns whether the engine is really switching devices, which it is not while stopped, in shadow mode or
+     * without an installed command target that writes.
      */
     boolean isActuating();
 

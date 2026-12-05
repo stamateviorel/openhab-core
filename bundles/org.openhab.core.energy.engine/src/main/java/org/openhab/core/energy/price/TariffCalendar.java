@@ -26,23 +26,8 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * A conditional tariff as a calendar - the "winter Mon-Sat 07-22 = higher tariff" half of {@code price-data}
- * <em>Generic grid-price provider</em>.
- * <p>
- * <strong>The zone is the site's, and it is carried here rather than inferred.</strong> This is the other half of
- * {@code price-data} <em>Delivery-day identity and the market zone</em>: a delivery day follows the market's zone,
- * carried on the price series, while a season boundary follows the site's, carried here - "and neither is inferred
- * from the other". A Belgian site buying on a Finnish market has both, and they differ.
- * <p>
- * <strong>First match wins.</strong> Periods are consulted in the order the site wrote them and the first one that
- * applies decides; anything no period covers gets {@link #defaultAmount()}. Overlapping periods are therefore
- * resolved by the user's own ordering rather than by a rule they cannot see, which is the same principle the
- * adjustment pipeline uses for its order of operations.
- * <p>
- * <strong>Rendered as a series, not applied per slot.</strong> {@link #toSeries} produces a series whose boundaries
- * are the moments the tariff actually changes, and the composition then aligns it against the spot series like any
- * other component. Evaluating the tariff at each price slot's start instead would be wrong for a coarse slot: a
- * week-out slot spanning several days would be charged the tariff in force at its first instant.
+ * A conditional tariff as a calendar. Periods are consulted in order and the first that applies decides; anything no
+ * period covers gets the default amount. Seasons and weekdays are read in the site's zone.
  *
  * @param zone the site's zone, in which seasons, weekdays and times of day are read
  * @param periods the conditions, in the order they are consulted
@@ -53,17 +38,13 @@ import org.openhab.core.energy.window.SlotSeries;
 @NonNullByDefault
 public record TariffCalendar(ZoneId zone, List<TariffPeriod> periods, double defaultAmount) {
 
-    /**
-     * The longest span a calendar will enumerate. A tariff series is asked for over a price series' own span, which
-     * is a day or a week in every case the corpus describes; a request for centuries is a bug in the caller, and
-     * answering it would build millions of slots.
-     */
+    /** The longest span a calendar will enumerate. */
     private static final Duration MAXIMUM_SPAN = Duration.ofDays(400);
 
     /**
-     * Validates the calendar and takes a defensive immutable copy.
+     * Validates the calendar and takes an immutable copy.
      *
-     * @throws IllegalArgumentException if the default amount is not a finite number
+     * @throws IllegalArgumentException if the default amount is not finite
      */
     public TariffCalendar {
         if (!Double.isFinite(defaultAmount)) {
@@ -76,7 +57,7 @@ public record TariffCalendar(ZoneId zone, List<TariffPeriod> periods, double def
      * Returns the amount in force at a moment.
      *
      * @param moment the moment
-     * @return the first applying period's amount, or {@link #defaultAmount()}
+     * @return the first applying period's amount, or the default amount
      */
     public double amountAt(Instant moment) {
         ZonedDateTime local = moment.atZone(zone);
@@ -89,11 +70,9 @@ public record TariffCalendar(ZoneId zone, List<TariffPeriod> periods, double def
     }
 
     /**
-     * Renders this calendar as a series over a span, with a boundary wherever the amount changes.
-     * <p>
-     * Adjacent stretches carrying the same amount are merged, so a calendar whose periods never fire over the span
-     * comes back as a single slot rather than as one slot per day - which is what makes a constant fee expressible as
-     * a calendar with no periods at all.
+     * Renders this calendar as a series over a span, with a boundary wherever the amount changes; adjacent equal
+     * amounts
+     * are merged.
      *
      * @param from the start of the span, inclusive
      * @param to the end of the span, exclusive
@@ -125,14 +104,6 @@ public record TariffCalendar(ZoneId zone, List<TariffPeriod> periods, double def
         return new SlotSeries(slots);
     }
 
-    /**
-     * Returns every instant inside the span at which the amount could change: each local midnight, which is where a
-     * month or a weekday turns over, and each period's own start and end on each local date.
-     *
-     * @param from the start of the span, inclusive
-     * @param to the end of the span, exclusive
-     * @return the candidate boundaries, ascending, always including both ends of the span
-     */
     private TreeSet<Instant> candidateBoundaries(Instant from, Instant to) {
         TreeSet<Instant> boundaries = new TreeSet<>();
         boundaries.add(from);

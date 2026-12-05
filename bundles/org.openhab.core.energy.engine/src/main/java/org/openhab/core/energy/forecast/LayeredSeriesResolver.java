@@ -27,15 +27,8 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The arithmetic of a layered prediction series: which entries a write should end up producing, and what the
- * effective series is once a constraint series is composed onto it.
- * <p>
- * Both halves are pure functions over timestamps and numbers. Neither touches an Item, a persistence service or an
- * event, which is what lets the whole of the layered-prediction <em>decision</em> live in the framework bundle while
- * only the write itself moves out.
- * <p>
- * <strong>The collision this class exists for is not resolved here.</strong> See {@link LayeredWritePolicy}: the site
- * chooses, and where it has chosen nothing the requirement's own words are applied and the erasure is reported.
+ * Pure arithmetic of a layered prediction series: the entries a write produces under a {@link LayeredWritePolicy},
+ * and the composition of a cap series onto a prediction. Performs no write.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -49,10 +42,10 @@ public final class LayeredSeriesResolver {
      * Works out what one write to a layered prediction series should do.
      *
      * @param stored the entries the framework believes the series currently holds, with the layer that wrote each
-     * @param incoming the entries being written now; they may mix layers, though a single writer normally does not
+     * @param incoming the entries being written now
      * @param policy how a collision between two layers resolves, or {@code null} where the site has chosen nothing
-     * @param precedence the rank of each layer, higher winning, used only by
-     *            {@link LayeredWritePolicy#WRITER_PRECEDENCE} and empty unless the site declared one
+     * @param precedence the rank of each layer, higher winning; used only by
+     *            {@link LayeredWritePolicy#WRITER_PRECEDENCE}
      * @return the plan: what to write, what to keep apart, what was refused, and what to report
      */
     public static LayeredWritePlan resolve(List<LayeredEntry> stored, List<LayeredEntry> incoming,
@@ -75,17 +68,8 @@ public final class LayeredSeriesResolver {
     }
 
     /**
-     * Composes a constraint series onto a prediction: where a cap covers a slot, the effective value is the smaller
-     * of the two.
-     * <p>
-     * <strong>The two series need not share a geometry, and how they are aligned is a decision the corpus does not
-     * make.</strong> The rule here is the one the rest of the framework already uses for a value that applies over an
-     * interval: a prediction slot is capped by whatever cap value covers its <em>start</em>, held from that cap
-     * entry's own timestamp. A prediction slot that starts inside a gap in the cap series is not capped at all. This
-     * keeps the prediction's own boundaries, so a caller's slot indices keep meaning what they meant, and it never
-     * invents a boundary neither series has. Refining to the union of both boundary sets is the alternative, and it
-     * is the same choice the price plane faces when it adds two components of different geometry - which is why it is
-     * reported rather than settled twice, differently.
+     * Composes a cap series onto a prediction: each prediction slot takes the smaller of its value and the cap value
+     * covering its start. A slot starting in a gap of the cap series is not capped.
      *
      * @param prediction the predicted series
      * @param cap the constraint series
@@ -134,7 +118,7 @@ public final class LayeredSeriesResolver {
         if (!collisions.isEmpty()) {
             conditions.add(ForecastPlaneCondition.CAP_OVERWRITTEN_BY_REFRESH);
         }
-        // the cap goes back on last, which is what "re-apply after any refresh" means
+        // caps go back on last
         entries.addAll(reapplied);
         return new LayeredWritePlan(entries, List.of(), List.of(), collisions, conditions);
     }

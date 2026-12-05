@@ -16,24 +16,9 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * How a price component, an add-on or a script hands the level plane a plan.
- * <p>
- * Deriving a planned schedule needs a price series, and price data is a wave-2 capability that does not exist yet.
- * Rather than stub a price source, wave 1 exposes the seam: whoever has prices either derives a schedule itself and
- * publishes it, or hands over the series and lets the configured {@link LevelDerivation} classify it.
- * <p>
- * <strong>Publication runs the other way and is not this interface.</strong> The plan as a future-timestamped
- * {@code TimeSeries}, and the current level as an Item state, are <em>reports</em> of what the engine computed. They
- * are never the path by which a level reaches the engine, so this interface exists precisely so that the
- * classifier-to-engine path stays in-process: whoever has prices hands over a schedule, and the engine calls
- * {@link CurrentLevelFunction} against it. A version of this that read the plan back off an Item would invert the
- * dependency the corpus fixed.
- * <p>
- * Still open: what a re-plan does to the schedule it replaces at the level of already-elapsed entries. The decided
- * answer for the published series is a re-derivation over the whole series republished as one {@code TimeSeries} with
- * {@code Policy.REPLACE}, leaving elapsed entries untouched - but that is a statement about publication, which this
- * bundle cannot perform. Here a re-plan is simply a whole new immutable schedule: no merge, no partial update, no
- * protection of a slot already acted on.
+ * Holds the planned level schedule in force: a price component, add-on or script either installs a schedule or hands
+ * over a price series to be classified by the configured {@link LevelDerivation}. A re-plan replaces the schedule
+ * wholesale.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -63,8 +48,7 @@ public interface PlannedLevelPublisher {
     PlannedLevelSchedule derivePlan(SlotSeries series);
 
     /**
-     * Replaces the derivation, which is how the seasonal variant - and any variant a maintainer adds later - is
-     * selected without this component having to invent a configuration grammar for it.
+     * Replaces the derivation used by {@link #derivePlan(SlotSeries)}.
      *
      * @param derivation the derivation future plans are derived with
      */

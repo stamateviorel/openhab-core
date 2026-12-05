@@ -30,13 +30,8 @@ import org.openhab.core.energy.forecast.LayeredWritePolicy;
 import org.openhab.core.energy.forecast.SeriesLayer;
 
 /**
- * What a site says about where its prediction series live and how their writers get on.
- * <p>
- * <strong>{@code writePolicy} defaults to {@link LayeredWritePolicy#CAP_COMPOSED_AT_READ_TIME}</strong> on owner
- * decision D32. The corpus asks what happens when a refresh lands on a capped entry and frames three options without
- * choosing; the four values here are those three plus the requirement's own literal words. Keeping caps in a series of
- * their own and composing them as the prediction is read is the only one of the four that survives a restart, because
- * nothing about it depends on remembering who wrote what.
+ * What a site says about where its prediction series live and how their writers get on. {@code writePolicy} defaults
+ * to {@link LayeredWritePolicy#CAP_COMPOSED_AT_READ_TIME}, which keeps caps in a series of their own.
  *
  * @param persistenceServiceId which persistence service holds the prediction series, or {@code null} for the default
  * @param seriesItems which Item carries which role's prediction series
@@ -57,26 +52,15 @@ record StoreConfiguration(@Nullable String persistenceServiceId, Map<ForecastRol
     static final String CONFIG_WRITE_POLICY = "writePolicy";
     static final String CONFIG_LAYER_PRECEDENCE = "layerPrecedence";
 
-    /**
-     * Every parameter this record reads, so the configuration description and the code can be held to each other.
-     */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_PERSISTENCE_SERVICE, CONFIG_SERIES, CONFIG_CAP_SERIES,
             CONFIG_WRITE_POLICY, CONFIG_LAYER_PRECEDENCE);
 
-    /**
-     * Takes defensive immutable copies.
-     */
     StoreConfiguration {
         seriesItems = Map.copyOf(seriesItems);
         capItems = Map.copyOf(capItems);
         layerPrecedence = Map.copyOf(layerPrecedence);
     }
 
-    /**
-     * Returns the configuration of a site that has declared nothing.
-     *
-     * @return the default configuration
-     */
     static StoreConfiguration defaults() {
         return new StoreConfiguration(null, Map.of(), Map.of(), LayeredWritePolicy.CAP_COMPOSED_AT_READ_TIME, Map.of());
     }

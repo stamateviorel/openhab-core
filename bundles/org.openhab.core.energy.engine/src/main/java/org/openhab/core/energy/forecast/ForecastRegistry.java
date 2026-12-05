@@ -19,17 +19,8 @@ import java.util.Set;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * The single place anything asks for a forecast.
- * <p>
- * A caller names a {@link ForecastRole} and gets a series, or nothing. It never names a source, never learns which
- * add-on produced the answer, and needs no change when the site swaps one forecast service for another - which is
- * _Source-agnostic consumption_ in one sentence.
- * <p>
- * <strong>What the registry adds over the sources themselves</strong> is the resolution and the reporting: which
- * source answers for a role (the site's own preference first, then {@code service.ranking}, then the source id as a
- * final tie-break so the outcome never depends on registration order), what happens when that source disappears
- * mid-day (the next one answers, and the degradation is reported), and how old a run may be before the site is told
- * it is planning on something stale.
+ * Resolves forecasts by {@link ForecastRole}, independent of which source produces them.
+ * Sources are ordered by the site's preferred source, then {@code service.ranking}, then source id.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -39,19 +30,16 @@ public interface ForecastRegistry {
     /**
      * Returns the forecast currently in force for a role.
      *
-     * @param role what the caller needs a forecast of
+     * @param role the role
      * @return the series, or empty when no registered source has one
      */
     Optional<ForecastSeries> getSeries(ForecastRole role);
 
     /**
-     * Returns the ids of every source registered for a role, best first.
-     * <p>
-     * This is the diagnostic view - "what could answer this, and in which order" - as opposed to
-     * {@link #getSeries(ForecastRole)}, which is the answer itself.
+     * Returns the ids of every source registered for a role, in resolution order.
      *
      * @param role the role
-     * @return the source ids, in resolution order, empty when nothing is registered for the role
+     * @return the source ids, empty when nothing is registered for the role
      */
     List<String> getSourceIds(ForecastRole role);
 
@@ -64,17 +52,17 @@ public interface ForecastRegistry {
     Optional<String> getAnsweringSourceId(ForecastRole role);
 
     /**
-     * Returns what the plane currently has to report about a role.
+     * Returns the conditions currently reported for a role.
      *
      * @param role the role
-     * @return the conditions, empty when there is nothing to say
+     * @return the conditions, possibly empty
      */
     Set<ForecastPlaneCondition> getConditions(ForecastRole role);
 
     /**
-     * Returns everything the plane currently has to report, across all roles.
+     * Returns the conditions currently reported across all roles.
      *
-     * @return the conditions, empty when there is nothing to say
+     * @return the conditions, possibly empty
      */
     Set<ForecastPlaneCondition> getConditions();
 }

@@ -21,30 +21,8 @@ import java.util.Optional;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * The rule that decides which of several sources for the same role answers, written once.
- * <p>
- * <strong>Why this is a class and not three comparators.</strong> The price, forecast and carbon planes each
- * hand-rolled this rule, and each expressed it differently - one as {@code max} over an ascending comparator, one as
- * a descending {@code sort} taking the first element, one as {@code min} over a reversed comparator. All three
- * happened to agree, which is the dangerous case: nothing made them agree, no test compared them, and the next edit
- * to any one of them would have changed which source answers in one plane only. A site would then see its named
- * forecast source honoured and its named price source ignored, with no error anywhere. That is a user-facing
- * inconsistency of exactly the kind openHAB review weights first, and it would have been found by a user rather than
- * by a build.
- * <p>
- * <strong>The rule.</strong> Highest {@code service.ranking} wins. Equal rankings are broken by the lowest source id
- * in natural order. The tie-break is not arbitrary decoration: without it the answer depends on OSGi registration
- * order, which varies between boots, so a site with two equally-ranked sources would silently change behaviour on
- * restart. Lowest-id is chosen over highest-id for no reason beyond needing to pick one; what matters is that it is
- * total, deterministic and identical in every plane.
- * <p>
- * <strong>An explicit choice is not a ranking.</strong> When a site names the source it wants, that name is an
- * override rather than a very high ranking, so {@link #named} answers it directly and reports nothing when the named
- * source is absent - the caller decides whether an absent named source falls through to the ranked order or is
- * itself the thing to report, because the two planes legitimately differ on that.
- * <p>
- * The series type is deliberately not a parameter of any method here: precedence is decided by identity and ranking
- * alone, so this rule is the same rule for a price, a forecast and a carbon series.
+ * Decides which of several sources for the same role answers: the highest {@code service.ranking} wins, ties are
+ * broken by the lowest source id so the result does not depend on registration order.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -90,7 +68,7 @@ public final class SourceRanking {
     }
 
     /**
-     * Returns the candidate a site named explicitly, if it is present among them.
+     * Returns the candidate a site named explicitly. An explicit name is an override, not a ranking.
      *
      * @param <T> the source type
      * @param candidates the sources for one role

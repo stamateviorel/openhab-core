@@ -25,22 +25,8 @@ import org.openhab.core.energy.window.WindowRequest;
 import org.openhab.core.energy.window.WindowSelection;
 
 /**
- * The non-consecutive window strategy: take the best available slots, wherever in the series they sit.
- * <p>
- * <strong>"Best" is read off the series and off one flag.</strong> The order comes from
- * {@link SlotSeries#rankedIndices()} or {@link SlotSeries#worstRankedIndices()}, both of which already answer through
- * the series' own {@link org.openhab.core.energy.window.SeriesSense}. So the cheapest hours of a price series, the
- * most expensive hours of the same series, the sunniest hours of a photovoltaic forecast and the dirtiest hours of a
- * carbon series are all this one class - which is what {@code price-data} <em>Shared window calculations</em> means
- * by "at minimum the cheapest and most expensive ... implemented once".
- * <p>
- * This reproduces the two control fixtures. {@code fixtures/expected-heating-control.csv} is the eight cheapest slots
- * of the fixture day; {@code fixtures/expected-boiler-control.csv} is the next three cheapest with those eight passed
- * in as excluded.
- * <p>
- * Asking for more than the series can offer yields everything available - the best partial answer - and the answer
- * says so: for an interruptible load, running in every cheap slot there is remains the best outcome, and the
- * shortfall is readable as the request against {@code granted} rather than left for the caller to work out.
+ * The non-consecutive window strategy: takes the best (or worst) available slots by rank, wherever they sit. A request
+ * for more than is available yields every available slot.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -61,11 +47,7 @@ public class RankedSlotsSelection implements SelectionStrategy {
     /**
      * {@inheritDoc}
      * <p>
-     * <strong>The weights are accepted and not used, on purpose.</strong> This strategy's answer is the ranking of
-     * individual slots, and a slot's position within the load's run is not known until the whole set has been chosen,
-     * so weighting the ranking by the run's shape would be circular. The corpus defines the non-consecutive answer on
-     * the slots rather than on a placement; where the shape does matter - which slot is only partly used - it is
-     * answered by the allocation this returns.
+     * The weights are not used: the answer is a ranking of individual slots.
      */
     @Override
     public WindowSelection select(SlotSeries series, WindowRequest request, SlotSelection excluded,
@@ -100,12 +82,8 @@ public class RankedSlotsSelection implements SelectionStrategy {
     }
 
     /**
-     * Takes slots in rank order until the requested running time is covered.
-     * <p>
-     * The slot the load leaves part way through is the <em>last one taken</em>, which is the worst-ranked of the
-     * chosen set and may sit anywhere in time. That is stated in the answer rather than left to be guessed at: a
-     * costing function that filled slots in time order would charge the shortfall to whichever slot happened to be
-     * latest, which on a day with one expensive hour is a different number entirely.
+     * Takes slots in rank order until the requested running time is covered. The slot used only partly is the last
+     * one taken, which may sit anywhere in time.
      *
      * @param series the series to choose from
      * @param request the requested running time

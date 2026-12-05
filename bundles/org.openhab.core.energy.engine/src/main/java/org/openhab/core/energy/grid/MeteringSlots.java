@@ -21,17 +21,9 @@ import java.time.temporal.ChronoUnit;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * The supplier's metering intervals, as wall-clock boundaries in the site's own zone.
- * <p>
- * A capacity tariff bills the average over a fixed interval that starts at a wall-clock boundary - :00, :15, :30 and
- * :45 for a quarter-hour tariff - so this aligns to the local clock and not to an offset from some epoch. The
- * distinction is not pedantic. A trailing window of the same width slides across those boundaries and averages across
- * two of the supplier's intervals at once, so it can report a peak the meter never recorded and miss one it did. No
- * rolling form is offered here, deliberately: a rolling average never matches a bill.
- * <p>
- * Alignment happens in local time rather than on the instant, which is what makes a daylight-saving change behave.
- * The clock still reads :00, :15, :30 and :45 through the transition, so the quarters keep landing where the meter
- * puts them, and the one quarter that is shorter or longer in absolute time is the one the meter also treats that way.
+ * The supplier's metering intervals as wall-clock boundaries in the site's zone, for example :00, :15, :30 and :45.
+ * Alignment is done in local time so daylight-saving changes keep the boundaries on the clock. There is no rolling
+ * form, because a rolling average never matches a bill.
  *
  * @param zone the site's zone, as core's {@code TimeZoneProvider} reports it
  * @param slotLength the supplier's metering interval
@@ -47,8 +39,7 @@ public record MeteringSlots(ZoneId zone, Duration slotLength) {
      * Validates the geometry.
      *
      * @throws IllegalArgumentException if the slot length is not a positive whole number of minutes that divides an
-     *             hour exactly. Anything else cannot land on a repeating wall-clock boundary, which is the only
-     *             alignment a meter uses.
+     *             hour exactly
      */
     public MeteringSlots {
         if (slotLength.isZero() || slotLength.isNegative()) {
@@ -63,24 +54,24 @@ public record MeteringSlots(ZoneId zone, Duration slotLength) {
         }
     }
 
-    /** The quarter-hour geometry of the Belgian capacity tariff, and of every other 15-minute metered market. */
+    /** Returns 15-minute slots in the given zone. */
     public static MeteringSlots quarterHourly(ZoneId zone) {
         return new MeteringSlots(zone, Duration.ofMinutes(15));
     }
 
-    /** The start of the metering interval containing {@code at}, inclusive. */
+    /** Returns the inclusive start of the metering interval containing {@code at}. */
     public Instant startOf(Instant at) {
         ZonedDateTime local = at.atZone(zone).truncatedTo(ChronoUnit.MINUTES);
         long minutes = slotLength.toMinutes();
         return local.withMinute((int) (local.getMinute() / minutes * minutes)).toInstant();
     }
 
-    /** The exclusive end of the metering interval containing {@code at}, which is the next interval's start. */
+    /** Returns the exclusive end of the metering interval containing {@code at}. */
     public Instant endOf(Instant at) {
         return startOf(at).plus(slotLength);
     }
 
-    /** Whether two instants fall in the same metering interval, which is what a rollover check asks. */
+    /** Returns whether two instants fall in the same metering interval. */
     public boolean sameSlot(Instant a, Instant b) {
         return startOf(a).equals(startOf(b));
     }

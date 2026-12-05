@@ -22,12 +22,8 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Unit handling shared by the surplus escalation policies.
- * <p>
- * Configuration is validated eagerly and loudly - a threshold in the wrong dimension is a user mistake worth an
- * exception at construction time. A live reading is treated leniently: a surplus that cannot be read as a power is
- * "unknown", and an unknown surplus never escalates. A classifier that threw on a bad reading would take the site
- * down for a sensor glitch.
+ * Unit handling shared by the escalation policies. Configuration is validated eagerly; an unreadable live surplus is
+ * treated as unknown.
  *
  * @author Stamate Viorel - Initial contribution
  */

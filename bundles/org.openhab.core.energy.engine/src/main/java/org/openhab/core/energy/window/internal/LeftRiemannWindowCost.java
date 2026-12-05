@@ -22,19 +22,8 @@ import org.openhab.core.energy.window.WindowCost;
 import org.openhab.core.energy.window.WindowSelection;
 
 /**
- * The shared window calculation: walk the window's slots in time order, charge each one for the time the selection
- * says the load spends in it, and weight that time by the load's own shape over the slice of its run the slot covers.
- * <p>
- * The integration is LEFT-Riemann over the slices the slot boundaries cut the run into, which is the corpus' stated
- * rule and the reason two implementations cost the same load identically. Under flat weights every factor is one and
- * the result collapses to price times time - the arithmetic wave 1 has always used, unchanged bit for bit.
- * <p>
- * <strong>The per-slot time comes from {@link WindowSelection#allocation()} and is never re-derived here.</strong>
- * This class used to fill slots in time order until the granted time ran out, which silently assumed that the slot a
- * load leaves part way through is the last one in time. That holds for a consecutive run and is false for a ranked,
- * non-consecutive one, whose part-used slot is its worst-ranked slot and can sit anywhere: on hourly prices
- * {@code [1, 100, 2]} a two-and-a-half hour interruptible request was costed at 367 200 against a plan that actually
- * costs 190 800. Which slot is short-changed is the strategy's decision and only the strategy knows it.
+ * Costs a window by charging each slot for the time {@link WindowSelection#allocation()} assigns to it, weighted by
+ * the load's draw over that slice of its run, integrated LEFT-Riemann.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -63,14 +52,11 @@ public class LeftRiemannWindowCost implements WindowCost {
     }
 
     /**
-     * Returns the duration-weighted mean value of a window, which is how candidates of a slot-count request are
-     * compared: a window is judged on what it costs per unit of time rather than on how much time it happens to
-     * span.
+     * Returns the duration-weighted mean value of a window.
      *
      * @param series the series the window's slot indices refer to
      * @param window the chosen window
-     * @return the duration-weighted mean value, or {@link Double#NaN} for a window covering no time - which no caller
-     *         ever passes, because a candidate covering no time is never enumerated
+     * @return the duration-weighted mean value, or {@link Double#NaN} for a window covering no time
      */
     public double meanValue(SlotSeries series, WindowSelection window) {
         return meanValue(series, window, CostWeights.flat());

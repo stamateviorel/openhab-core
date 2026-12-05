@@ -35,14 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Registers one {@link ItemForecastSource} per Item a site named, and takes them away again when it stops naming
- * them.
- * <p>
- * The sources have to be registered rather than injected because how many there are is configuration: a site with a
- * stored photovoltaic baseline and a stored temperature series has two, a site with none has none. Registering them
- * as ordinary services is also what makes them indistinguishable from a contributed add-on's source, which is the
- * point of _Core-shipped defaults without privilege_ - they compete on ranking like everything else, and core's own
- * default sits at {@code service.ranking = -2} so that any contribution outranks it untouched.
+ * Registers one {@link ItemForecastSource} per Item the site named and removes them when it stops naming them.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -56,13 +49,6 @@ public class ItemForecastSourceRegistrar {
     private final PersistenceLayeredStore store;
     private final List<ServiceRegistration<ForecastSeriesSource>> registrations = new ArrayList<>();
 
-    /**
-     * Creates the registrar and registers whatever the site has named.
-     *
-     * @param bundleContext the context the sources are registered in
-     * @param store the store the sources read through
-     * @param properties the component properties
-     */
     @Activate
     public ItemForecastSourceRegistrar(BundleContext bundleContext, final @Reference PersistenceLayeredStore store,
             Map<String, Object> properties) {
@@ -71,20 +57,12 @@ public class ItemForecastSourceRegistrar {
         register();
     }
 
-    /**
-     * Re-registers the sources after a configuration change.
-     *
-     * @param properties the component properties
-     */
     @Modified
     public void modified(Map<String, Object> properties) {
         unregister();
         register();
     }
 
-    /**
-     * Takes every source away, which is what uninstalling this component has to mean.
-     */
     @Deactivate
     public void deactivate() {
         unregister();

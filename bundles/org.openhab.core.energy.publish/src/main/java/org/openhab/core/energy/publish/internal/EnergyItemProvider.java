@@ -25,21 +25,7 @@ import org.openhab.core.library.types.StringType;
 import org.osgi.service.component.annotations.Component;
 
 /**
- * Supplies the two Items this bundle publishes on, so that installing the component is the whole of the setup.
- * <p>
- * They are provided rather than managed: the user does not create them, cannot delete them, and gets them back
- * exactly as they were if the bundle is reinstalled. Removing the bundle removes them, which is the honest
- * behaviour - an energy status Item with no energy framework behind it is a stale number somebody will read.
- * <p>
- * Both are {@link StringItem}s. The status is a sentence, and the level is one of a small closed vocabulary that a
- * rule compares by name; a numeric Item would force the level's ordinal on every reader, and the ordinal is an
- * implementation detail of the framework's own enum.
- * <p>
- * Both are handed over already carrying {@link EnergyItems#AWAITING_FIRST_CYCLE}, set on the Item rather than posted
- * as an event. The framework's events are deduplicated, so a component that starts after the engine hears nothing
- * until something changes; an Item that said {@code NULL} in the meantime would be indistinguishable from a broken
- * one. Setting it here also avoids the race a state event posted at activation would have with the registry picking
- * this provider up.
+ * Supplies the two status Items, each carrying {@link EnergyItems#AWAITING_FIRST_CYCLE} until a cycle is reported.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -54,12 +40,6 @@ public class EnergyItemProvider extends AbstractProvider<Item> implements ItemPr
         return items;
     }
 
-    /**
-     * Creates one of the two Items, already saying that nothing has been reported yet.
-     *
-     * @param name the Item name
-     * @return the Item
-     */
     private static StringItem awaiting(String name) {
         StringItem item = new StringItem(name);
         item.setState(new StringType(EnergyItems.AWAITING_FIRST_CYCLE));

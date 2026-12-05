@@ -15,20 +15,8 @@ package org.openhab.core.energy.price;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * What a kilowatt-hour is worth, in one expression that serves both directions - {@code price-data} <em>Feed-in
- * pricing</em>, scenario "One arithmetic, both directions".
- * <p>
- * The whole of it is {@code cost = direction.costSign() * price * energy}. An imported kilowatt-hour costs its
- * consumption price; an exported one costs the negative of its feed-in price, which is to say it earns it. A
- * <em>negative</em> feed-in price therefore comes out as a positive cost, which is the Danish net-tariff case jlaur
- * raised and the reason the requirement exists at all.
- * <p>
- * <strong>Why that makes both objectives agree without a special case.</strong> Self-consuming a kilowatt-hour
- * replaces one import and one export with neither, so it is worth
- * {@code consumptionPrice - feedInPrice} - {@link #selfConsumptionBenefit}. Under a positive consumption price and a
- * negative feed-in price that difference is larger than either term, so the cost objective prefers local consumption
- * for the same reason the self-consumption objective does. Neither objective needs to know that export is special:
- * the sign already says it.
+ * Values energy in both directions with one expression: {@code cost = direction.costSign() * price * energy}. An
+ * export costs the negative of its feed-in price, so a negative feed-in price yields a positive cost.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -43,8 +31,8 @@ public final class EnergyValuation {
      *
      * @param direction whether the energy is imported or exported
      * @param price the price per unit of energy
-     * @param energy the amount of energy, in the same unit the price is per
-     * @return the cost: positive is money leaving, negative is money arriving
+     * @param energy the amount of energy, in the unit the price is per
+     * @return the cost; positive is money leaving, negative is money arriving
      */
     public static double cost(PriceDirection direction, double price, double energy) {
         return direction.costSign() * price * energy;
@@ -53,9 +41,9 @@ public final class EnergyValuation {
     /**
      * Returns the cost of moving energy through one slot of a series.
      *
-     * @param series the price series, whose own direction decides the sign
+     * @param series the price series, whose direction decides the sign
      * @param slotIndex the slot
-     * @param energy the amount of energy, in the series' own unit of energy
+     * @param energy the amount of energy, in the series' energy unit
      * @return the cost
      * @throws IndexOutOfBoundsException if the slot index is out of range
      */
@@ -64,15 +52,12 @@ public final class EnergyValuation {
     }
 
     /**
-     * Returns what consuming a kilowatt-hour locally is worth compared with importing it and exporting an equal one.
-     * <p>
-     * Derived from {@link #cost} rather than written out, so the two can never disagree: it is the cost of the import
-     * plus the cost of the export that self-consumption avoids.
+     * Returns what consuming energy locally is worth compared with importing it and exporting an equal amount.
      *
      * @param consumptionPrice the consumption price for the slot
      * @param feedInPrice the feed-in price for the same slot
      * @param energy the amount of energy
-     * @return the benefit: positive when local consumption is worth more than exporting
+     * @return the benefit; positive when local consumption is worth more than exporting
      */
     public static double selfConsumptionBenefit(double consumptionPrice, double feedInPrice, double energy) {
         return cost(PriceDirection.CONSUMPTION, consumptionPrice, energy)
@@ -80,14 +65,15 @@ public final class EnergyValuation {
     }
 
     /**
-     * Returns what consuming energy locally is worth in one slot of a matched pair of series.
+     * Returns the self-consumption benefit in one slot of a matched pair of series.
      *
      * @param consumption the consumption price series
      * @param feedIn the feed-in price series, sharing the consumption series' geometry
      * @param slotIndex the slot
      * @param energy the amount of energy
      * @return the benefit
-     * @throws IllegalArgumentException if the two series are not the same direction pair, or do not share the slot
+     * @throws IllegalArgumentException if the series are not a consumption and a feed-in series, or do not share the
+     *             slot
      * @throws IndexOutOfBoundsException if the slot index is out of range
      */
     public static double selfConsumptionBenefit(EnergyPriceSeries consumption, EnergyPriceSeries feedIn, int slotIndex,

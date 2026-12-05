@@ -24,16 +24,7 @@ import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Component;
 
 /**
- * Lowest cost: rank slots by what a kilowatt-hour drawn in them costs.
- * <p>
- * This is the objective every planning requirement in the corpus assumed before the objective became selectable, and
- * it is the one every production system behind those requirements actually runs. Making it explicit changes nothing
- * about a site that never selects an objective; what it changes is that "cheapest" is now one answer among several
- * rather than the meaning of the word "best".
- * <p>
- * It is also the fall-back the plane degrades to when a selected objective's data plane is absent, which is why it
- * carries no opinion of its own about the instantaneous snapshot: it has nothing to say that is not already in the
- * price series.
+ * Lowest cost: ranks slots by the price of a kilowatt-hour drawn from the grid. Also the fall-back objective.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -41,9 +32,7 @@ import org.osgi.service.component.annotations.Component;
 @Component(service = OptimizationObjective.class, property = Constants.SERVICE_RANKING + ":Integer=-2")
 public class CostObjective implements OptimizationObjective {
 
-    /**
-     * The id this objective is selected by, and the id the plane falls back to.
-     */
+    /** The id this objective is selected by. */
     public static final String ID = "cost";
 
     @Override

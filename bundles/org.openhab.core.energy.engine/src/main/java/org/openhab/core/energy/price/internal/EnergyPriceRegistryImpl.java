@@ -47,37 +47,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Resolves one {@link EnergyPriceSource} per {@link PriceRole} and composes the effective consumption price out of
- * the roles the site has switched on.
- *
- * <h2>Selection</h2>
- * A site may name the source it wants for a role; where it has not, the highest {@code service.ranking} wins, and a
- * tie between equal rankings is broken on the source id so that the answer never depends on the order in which
- * bundles started. This is core's own ranked-aggregator pattern, the same one {@code StateDescriptionServiceImpl}
- * uses and the same one wave 1 applied to participant declarations.
- *
- * <h2>Nothing is invented</h2>
- * Core ships <strong>no default composition</strong>. A fresh installation composes nothing and says so through
- * {@link PricePlaneCondition#COMPOSITION_UNCONFIGURED}, following owner decision D22's precedent: ship the shape,
- * ship no number, report unconfigured. The alternative - defaulting to "spot alone" - would silently present a
- * wholesale price as a consumer price, and every window a site optimised on it would be optimised on a number that
- * is not what it pays.
- *
- * <h2>Configuration ({@value #CONFIGURATION_PID})</h2>
- * <dl>
- * <dt>{@value #CONFIG_COMPONENTS}</dt>
- * <dd>Which roles make up the effective consumption price, in the order they are summed, for example
- * {@code spot,gridTariff,taxesAndFees}. Empty means the price plane composes nothing.</dd>
- * <dt>(no components, a complete price)</dt>
- * <dd>A site that pays one rate has no components to name: a source publishing {@link PriceRole#CONSUMPTION} is the
- * effective consumption price as it stands. This applies only while {@value #CONFIG_COMPONENTS} is empty.</dd>
- * <dt>{@value #CONFIG_PREFERRED_SOURCES}</dt>
- * <dd>Which source to prefer for a role, written {@code role:sourceId}, for example {@code spot:entsoe}. Empty
- * prefers the highest ranked source of each role.</dd>
- * <dt>{@value #CONFIG_ALIGNMENT}</dt>
- * <dd>How components whose slots do not line up are brought onto one geometry: {@code union} (the default),
- * {@code finest} or {@code strict}. The corpus does not decide this; all three readings are implemented.</dd>
- * </dl>
+ * Resolves one {@link EnergyPriceSource} per {@link PriceRole} and composes the effective consumption price from the
+ * configured roles. A preferred source wins for its role, otherwise the highest {@code service.ranking}, with ties
+ * broken on the source id. With no components configured, a {@link PriceRole#CONSUMPTION} source is used as is;
+ * otherwise nothing is composed and {@link PricePlaneCondition#COMPOSITION_UNCONFIGURED} is reported.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -87,34 +60,16 @@ import org.slf4j.LoggerFactory;
 @ConfigurableService(category = "energy", label = "Energy Prices", description_uri = EnergyPriceRegistryImpl.CONFIG_URI)
 public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
 
-    /**
-     * The configuration PID under which the price plane reads its parameters.
-     */
     public static final String CONFIGURATION_PID = "org.openhab.core.energy.price";
 
-    /**
-     * The URI of the configuration description that renders the price parameters in the UI.
-     */
     public static final String CONFIG_URI = "system:energy-price";
 
-    /**
-     * The {@code components} configuration key.
-     */
     public static final String CONFIG_COMPONENTS = "components";
 
-    /**
-     * The {@code preferredSources} configuration key.
-     */
     public static final String CONFIG_PREFERRED_SOURCES = "preferredSources";
 
-    /**
-     * The {@code alignment} configuration key.
-     */
     public static final String CONFIG_ALIGNMENT = "alignment";
 
-    /**
-     * Every configuration key this component reads, which the configuration description is held to.
-     */
     public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_COMPONENTS, CONFIG_PREFERRED_SOURCES, CONFIG_ALIGNMENT);
 
     private final Logger logger = LoggerFactory.getLogger(EnergyPriceRegistryImpl.class);
@@ -125,31 +80,16 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
     private volatile Map<PriceRole, String> preferred = Map.of();
     private volatile SeriesAlignment alignment = SeriesAlignment.unionOfBoundaries();
 
-    /**
-     * Creates the registry as OSGi activates it.
-     *
-     * @param properties the component configuration
-     */
     @Activate
     public EnergyPriceRegistryImpl(Map<String, Object> properties) {
         applyConfiguration(properties);
     }
 
-    /**
-     * Re-reads the configuration.
-     *
-     * @param properties the new component configuration
-     */
     @Modified
     public void modified(Map<String, Object> properties) {
         applyConfiguration(properties);
     }
 
-    /**
-     * Adds a source as its bundle starts.
-     *
-     * @param source the source
-     */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     public void addSource(EnergyPriceSource source) {
         sources.add(source);
@@ -158,11 +98,6 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
         warnAboutUncomposedSources();
     }
 
-    /**
-     * Removes a source as its bundle stops.
-     *
-     * @param source the source
-     */
     public void removeSource(EnergyPriceSource source) {
         sources.remove(source);
         logger.debug("Price source '{}' publishing {} left", source.getSourceId(), source.getRole());
@@ -235,8 +170,7 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
             } catch (PriceCompositionException e) {
                 conditions.add(e.getCondition());
             } catch (RuntimeException e) {
-                // a contributed source is arbitrary code; the surface that exists to report configuration problems
-                // must not be the one that throws
+                // a contributed source is arbitrary code; reporting must not throw
                 logger.warn("A price source failed while the price plane was reporting its conditions", e);
                 conditions.add(PricePlaneCondition.NO_SOURCE);
             }
@@ -249,8 +183,6 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
         for (String entry : split(properties.get(CONFIG_COMPONENTS))) {
             role(entry).ifPresentOrElse(role -> {
                 if (role == PriceRole.FEED_IN) {
-                    // the feed-in price is answered by feedInPrice(), not summed into the consumption price: the two
-                    // value opposite kilowatt-hours, so a composition holding both ranks its slots backwards
                     logger.warn(
                             "Ignoring price component '{}': the feed-in price is modelled separately and is read "
                                     + "through the feed-in accessor rather than summed into the consumption price",
@@ -290,14 +222,6 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
         }
     }
 
-    /**
-     * Names the price sources that publish a part of the price while nothing composes them.
-     * <p>
-     * A price Item with no role is a market price, and with no components nothing is summed, so a user who only set
-     * the price source gets no consumption price and no other hint than "unconfigured".
-     *
-     * @return a sentence to append to the unconfigured report, empty when there is nothing to point at
-     */
     private String componentHint() {
         List<String> parts = new ArrayList<>();
         for (EnergyPriceSource source : sources) {
@@ -346,13 +270,6 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
         }
     }
 
-    /**
-     * Reads a role from a configuration entry, accepting both the enum name and the camel-case spelling a
-     * configuration page shows.
-     *
-     * @param name the configured name
-     * @return the role, or empty when nothing matches
-     */
     private static Optional<PriceRole> role(String name) {
         String normalised = name.replace("_", "").toLowerCase(Locale.ROOT);
         for (PriceRole role : PriceRole.values()) {

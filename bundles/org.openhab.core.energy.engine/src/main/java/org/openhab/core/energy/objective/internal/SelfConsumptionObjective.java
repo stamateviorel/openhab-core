@@ -26,24 +26,7 @@ import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Component;
 
 /**
- * Maximum self-consumption: put the load where the site's own generation is, rather than where the grid is cheap.
- * <p>
- * <strong>This objective answers at both evaluation points, and only one of them rests on something the corpus
- * defines.</strong>
- * <ul>
- * <li>{@link #availableWattsFor(EnergyContext, int)} is the instantaneous answer, and it is the corpus's own
- * definition of surplus, unchanged: grid export plus the battery charge this consumer outranks, netted against any
- * import and never negative. It is read straight off the cycle snapshot, so the two scenarios about a charging
- * battery - place the load now against 3 kW of reclaimable charge, and offer it only 2 kW when the site is importing
- * 1 kW - are answered by the framework's existing figure rather than by anything recomputed here.</li>
- * <li>{@link #rank(ObjectiveInputs)} is the planning answer, and it needs a <em>forecast</em> surplus: placing a
- * deferrable load "into the surplus" is a statement about future slots, and the defined surplus figure is a fact
- * about the present. No requirement in the corpus defines a forecast surplus series. It is therefore a named input
- * that an installation either has or does not, and an installation that does not gets an objective that reports its
- * data plane absent rather than one that quietly ranks on nothing.</li>
- * </ul>
- * The gap between the two is the single most consequential ambiguity found while building this capability, and it is
- * left visible on purpose.
+ * Maximum self-consumption: ranks on the forecast surplus, and offers a consumer the surplus of the cycle snapshot.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -51,9 +34,7 @@ import org.osgi.service.component.annotations.Component;
 @Component(service = OptimizationObjective.class, property = Constants.SERVICE_RANKING + ":Integer=-2")
 public class SelfConsumptionObjective implements OptimizationObjective {
 
-    /**
-     * The id this objective is selected by.
-     */
+    /** The id this objective is selected by. */
     public static final String ID = "self-consumption";
 
     @Override

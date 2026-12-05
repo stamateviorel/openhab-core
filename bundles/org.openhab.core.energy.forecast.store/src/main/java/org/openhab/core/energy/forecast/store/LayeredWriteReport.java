@@ -20,12 +20,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 
 /**
- * What one layered write actually did.
- * <p>
- * A writer gets an answer rather than a silence: how many entries landed in the prediction, how many went to a
- * separate constraint series, how many were refused, where a cap and a refresh met, and what the plane has to report
- * about it. The corpus's headline hazard - a refresh erasing a cap - is a value in {@link #collisions()} rather than
- * something a site finds out from a chart three days later.
+ * What one layered write did. A cap overwritten by a refresh shows up in {@link #collisions()}.
  *
  * @param written how many entries were stored into the prediction series
  * @param constrained how many entries were stored into the separate constraint series
@@ -39,9 +34,6 @@ import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 public record LayeredWriteReport(int written, int constrained, int refused, List<Instant> collisions,
         Set<ForecastPlaneCondition> conditions) {
 
-    /**
-     * Takes defensive immutable copies.
-     */
     public LayeredWriteReport {
         collisions = List.copyOf(collisions);
         conditions = Set.copyOf(conditions);

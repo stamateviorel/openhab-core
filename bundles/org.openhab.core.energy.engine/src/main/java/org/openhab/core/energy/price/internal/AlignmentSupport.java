@@ -24,12 +24,7 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * What the two producing alignments share: the overlap they may work in, and the projection of a component onto a set
- * of boundaries.
- * <p>
- * Both steps are the same for the union alignment and the resampling one; only the boundaries differ. Keeping them
- * here means the rules a reviewer cares about - a value is held from its own start, a slot survives only where every
- * component has one - are written once and cannot drift apart between two implementations.
+ * Shared steps of the producing alignments: the overlap they work in and the projection onto boundaries.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -40,7 +35,7 @@ final class AlignmentSupport {
     }
 
     /**
-     * Returns the span every component covers, which is the only span a sum can be defined over.
+     * Returns the span every component covers.
      *
      * @param components the components
      * @return the shared span, start inclusive and end exclusive
@@ -62,7 +57,7 @@ final class AlignmentSupport {
     }
 
     /**
-     * Projects every component onto the given boundaries, dropping the slots any component does not cover.
+     * Projects every component onto the boundaries, dropping slots any component does not cover.
      *
      * @param components the components
      * @param boundaries the shared boundaries, ascending, at least two
@@ -107,10 +102,6 @@ final class AlignmentSupport {
 
     /**
      * Returns the value a component holds at an instant.
-     * <p>
-     * A component's value is held from its own slot start until that slot ends, which is the LEFT rule the corpus
-     * names for integration applied to reading. Inside a gap there is no value, and that is an answer rather than a
-     * zero.
      *
      * @param component the component
      * @param instant the instant

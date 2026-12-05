@@ -11,12 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * The forecast plane's OSGi components: the registry that resolves one source per role, and the configuration it
- * reads.
- * <p>
- * Nothing outside this bundle may depend on these types; the surface is
- * {@link org.openhab.core.energy.forecast.ForecastRegistry} and
- * {@link org.openhab.core.energy.forecast.ForecastSeriesSource}.
+ * The forecast registry component and its configuration.
  *
  * @author Stamate Viorel - Initial contribution
  */

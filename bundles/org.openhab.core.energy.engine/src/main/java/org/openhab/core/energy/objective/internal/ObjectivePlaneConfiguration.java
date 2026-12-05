@@ -22,25 +22,11 @@ import org.openhab.core.energy.objective.AbsentDataPlanePolicy;
 import org.openhab.core.energy.objective.ExportCarbonCredit;
 
 /**
- * Everything about the objective plane that is a choice rather than a rule, read out of the component properties once
- * and kept as an immutable snapshot.
- * <p>
- * The twin of the engine's and the level plane's own configuration records, and it exists for the same two reasons:
- * a component should read its configuration once rather than on every use, and the defaults the code falls back to
- * should be named values a test can hold the configuration description to.
- * <p>
- * <strong>Every parameter here is a seam over an open question, and none of them is a number.</strong> The corpus
- * decided no parameters at all for this capability, so nothing here invents a threshold, a horizon or a cadence.
- * What it does carry is which of several framed behaviours is in force, in three places where the corpus frames
- * options and records no decision - what to do when a selected objective's data plane is absent, what an exported
- * kilowatt-hour is worth to the carbon objective, and whether the level bands follow the objective or stay on price.
- * The shipped values keep a site behaving exactly as it did before the objective became selectable.
- * <p>
- * Nothing here rejects a configuration. An unreadable value falls back to the default and is reported, so that a typo
- * in one parameter cannot stop the plane from coming up.
+ * Immutable snapshot of the objective plane configuration. An unreadable value falls back to its default and is
+ * reported; nothing is rejected.
  *
  * @param objectiveId the objective the site selected
- * @param absentDataPlane what happens when that objective's data plane is not there
+ * @param absentDataPlane what happens when that objective's data is not there
  * @param exportCarbonCreditId which export-credit rule the carbon objective applies
  * @param levelInput which series the level bands are cut out of
  * @param preferredCarbonSource the carbon source to prefer, overriding the service ranking, empty for none
@@ -51,42 +37,22 @@ import org.openhab.core.energy.objective.ExportCarbonCredit;
 record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy absentDataPlane,
         String exportCarbonCreditId, String levelInput, String preferredCarbonSource) {
 
-    /**
-     * The configuration PID the objective plane reads its parameters under.
-     */
+    /** The configuration PID the objective plane reads its parameters under. */
     static final String CONFIGURATION_PID = "org.openhab.core.energy.objective";
 
-    /**
-     * The URI of the configuration description that renders these parameters in the UI.
-     */
+    /** The URI of the configuration description for these parameters. */
     static final String CONFIG_URI = "system:energy-objective";
 
-    /**
-     * The objective in force when a site selects none.
-     * <p>
-     * It is the cost objective because that is what every planning requirement in the corpus assumed before the
-     * objective became selectable - naming the incumbent, not preferring it. Choosing a different one is explicitly a
-     * product decision the corpus leaves open.
-     */
+    /** The objective in force when a site selects none. */
     static final String DEFAULT_OBJECTIVE = CostObjective.ID;
 
-    /**
-     * The export-credit rule in force when a site selects none: the shipped rule withdraws the carbon credit while
-     * the feed-in price is negative. See {@link NegativeFeedInCarbonCredit} for why this is the most overturnable
-     * default in the framework and how to overturn it.
-     */
+    /** The export-credit rule in force when a site selects none. */
     static final String DEFAULT_EXPORT_CREDIT = NegativeFeedInCarbonCredit.ID;
 
-    /**
-     * The {@code levelInput} value that cuts the level bands out of the consumption price, which is what every
-     * production system behind the corpus has ever run.
-     */
+    /** The {@code levelInput} value that cuts the level bands out of the consumption price. */
     static final String LEVEL_INPUT_PRICE = "price";
 
-    /**
-     * The {@code levelInput} value that cuts the level bands out of the active objective's own ranking, so that a
-     * site on the carbon objective gets carbon-shaped levels.
-     */
+    /** The {@code levelInput} value that cuts the level bands out of the active objective's ranking. */
     static final String LEVEL_INPUT_OBJECTIVE = "objective";
 
     static final String CONFIG_OBJECTIVE = "objective";
@@ -95,10 +61,7 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
     static final String CONFIG_LEVEL_INPUT = "levelInput";
     static final String CONFIG_CARBON_SOURCE = "carbonSource";
 
-    /**
-     * Every parameter this record reads, so that the configuration description and the code can be held to each
-     * other instead of drifting apart.
-     */
+    /** Every parameter this record reads. */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_OBJECTIVE, CONFIG_ABSENT_DATA_PLANE,
             CONFIG_EXPORT_CARBON_CREDIT, CONFIG_LEVEL_INPUT, CONFIG_CARBON_SOURCE);
 
@@ -137,9 +100,6 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
 
     /**
      * Returns the export-credit rule this configuration selects.
-     * <p>
-     * The two rules are the decided one and the preserved alternative, and this method is the whole of the switch
-     * between them.
      *
      * @return the rule
      */
@@ -149,8 +109,7 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
     }
 
     /**
-     * Returns whether the level bands are to be cut out of the active objective's ranking rather than out of the
-     * price series.
+     * Returns whether the level bands are cut out of the active objective's ranking rather than the price series.
      *
      * @return {@code true} if the levels follow the objective
      */

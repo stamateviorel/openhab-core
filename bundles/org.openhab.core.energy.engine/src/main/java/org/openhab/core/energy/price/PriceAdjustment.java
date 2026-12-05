@@ -21,17 +21,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * One step of the generic grid-price provider's pipeline: a function from a price series to a price series.
- * <p>
- * <strong>The order of operations is the user's ordered list, and that is a deliberate answer to a hole in the
- * requirement.</strong> {@code price-data} <em>Generic grid-price provider</em> names four adjustments - "VAT
- * multiplier, unit conversion such as EUR/MWh to ct/kWh, fixed fees, simple conditional tariffs" - and never says in
- * which order they apply. It matters: VAT on a price that already includes a transfer fee is a different number from
- * a fee added after VAT, and masipila's own Caruna case has a transfer fee that carries its own VAT. Rather than
- * fixing an order here and being wrong for half the markets in Europe, the pipeline has <em>no</em> order of its own:
- * a site lists the steps it wants in the order its own bill applies them, and
- * {@link GridPriceProvider#apply(EnergyPriceSeries)} walks that list. The requirement should say so; the report says
- * it does not.
+ * One step of the grid-price provider's pipeline: a function from a price series to a price series. A site lists the
+ * steps in the order its bill applies them.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -48,19 +39,14 @@ public sealed interface PriceAdjustment {
     EnergyPriceSeries apply(EnergyPriceSeries series) throws PriceCompositionException;
 
     /**
-     * Returns a short description of this step, for explaining a composed price back to the user who configured it.
+     * Returns a short description of this step.
      *
      * @return the description
      */
     String describe();
 
     /**
-     * Multiplies every price by a factor - the untyped half of "unit conversion", and the escape hatch for a source
-     * that publishes a bare number in a unit nothing can name.
-     * <p>
-     * This is also the only way to render prices in cents, because cents are not a currency core can construct; see
-     * {@link EnergyPriceUnits}. Doing so leaves the series' declared unit saying something the numbers no longer
-     * mean, which is why it is a step a site chooses rather than something this plane does on its own.
+     * Multiplies every price by a factor.
      *
      * @param factor the multiplier
      *
@@ -71,7 +57,7 @@ public sealed interface PriceAdjustment {
         /**
          * Validates the step.
          *
-         * @throws IllegalArgumentException if the factor is not a finite number
+         * @throws IllegalArgumentException if the factor is not finite
          */
         public Scale {
             if (!Double.isFinite(factor)) {
@@ -91,11 +77,7 @@ public sealed interface PriceAdjustment {
     }
 
     /**
-     * Adds value-added tax at a percentage - "the user configures x VAT" from the requirement's own scenario.
-     * <p>
-     * Expressed as the percentage a user reads off their bill rather than as the multiplier, because 24 is what a
-     * Finnish bill says and 1.24 is what an implementation wants; asking the user for the second is how a site ends
-     * up with a 24-fold price.
+     * Adds value-added tax at a percentage, as read off a bill (24 for 24 %).
      *
      * @param percent the tax rate in percent
      *
@@ -106,7 +88,7 @@ public sealed interface PriceAdjustment {
         /**
          * Validates the step.
          *
-         * @throws IllegalArgumentException if the rate is not a finite number, or is below -100 percent
+         * @throws IllegalArgumentException if the rate is not finite or is at or below -100 percent
          */
         public Vat {
             if (!Double.isFinite(percent) || percent <= -100) {
@@ -127,10 +109,7 @@ public sealed interface PriceAdjustment {
     }
 
     /**
-     * Adds a fixed amount to every slot - a per-kilowatt-hour levy, a supplier's margin, an energy tax.
-     * <p>
-     * The amount is stated per a unit of energy of its own and converted to the series', so a fee a user knows in
-     * EUR/MWh does not have to be divided by hand before it is typed in.
+     * Adds a fixed amount to every slot. The amount is stated per its own unit of energy and converted to the series'.
      *
      * @param amount the amount to add
      * @param per the unit of energy the amount is per
@@ -142,7 +121,7 @@ public sealed interface PriceAdjustment {
         /**
          * Validates the step.
          *
-         * @throws IllegalArgumentException if the amount is not a finite number
+         * @throws IllegalArgumentException if the amount is not finite
          */
         public FixedFee {
             if (!Double.isFinite(amount)) {
@@ -162,8 +141,7 @@ public sealed interface PriceAdjustment {
     }
 
     /**
-     * Restates the prices per a different unit of energy - EUR/MWh to EUR/kWh, the typed half of the requirement's
-     * "unit conversion".
+     * Restates the prices per a different unit of energy.
      *
      * @param target the unit of energy the prices should be per
      *
@@ -183,11 +161,7 @@ public sealed interface PriceAdjustment {
     }
 
     /**
-     * Composes a conditional tariff onto the series - the seasonal and day/night half of the requirement.
-     * <p>
-     * The tariff is rendered as its own series over the price series' span and summed through the ordinary
-     * composition, so a tariff step that falls inside a price slot cuts that slot in two rather than being rounded to
-     * its start.
+     * Adds a conditional tariff to the series. A tariff change inside a price slot splits that slot.
      *
      * @param calendar the tariff calendar
      * @param alignment how the tariff's boundaries and the prices' are brought together

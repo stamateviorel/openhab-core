@@ -11,14 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * The objective plane's own components: the three built-in objectives, the two export-credit rules, the whiteboard
- * that resolves which objective is in force, and the configuration it reads.
- * <p>
- * The built-ins are ordinary contributions. They register through the same SPI a script or an add-on registers
- * through, at {@code service.ranking = -2}, so a contributed objective displaces one of them with no configuration
- * at all - which is what the extension surface means by core defaults having no privilege.
- * <p>
- * Nothing in this package writes to an Item, queries persistence or creates a thread.
+ * Built-in optimization objectives, the export-credit rules and the objective plane configuration.
  *
  * @author Stamate Viorel - Initial contribution
  */

@@ -23,16 +23,8 @@ import org.openhab.core.energy.level.SurplusEscalationPolicy;
 import org.openhab.core.library.types.QuantityType;
 
 /**
- * Graded escalation, the one shape core ships: a moderate surplus lifts the site to {@code ENCOURAGED}, a large one
- * to {@code OVERCAPACITY}.
- * <p>
- * Both thresholds come from the site. Neither is guessed here and neither has a shipped default; a site that
- * declares only {@code encouragedFrom} gets {@code overcapacityFrom} at twice that, which is the one relation the
- * corpus fixes. The surplus the thresholds are compared against is grid export plus reclaimable battery charging,
- * computed by the engine and handed in - this class never derives it.
- * <p>
- * The escalated level never drops below the planned one, so a cheap hour stays cheap even when the sun is only
- * half out.
+ * Graded escalation: a surplus at or above {@code encouragedFrom} lifts the level to {@code ENCOURAGED}, at or above
+ * {@code overcapacityFrom} to {@code OVERCAPACITY}. The level never drops below the planned one.
  *
  * @author Stamate Viorel - Initial contribution
  */

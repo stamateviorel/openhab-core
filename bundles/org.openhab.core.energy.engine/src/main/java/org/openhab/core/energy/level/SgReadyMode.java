@@ -19,45 +19,24 @@ import org.openhab.core.energy.EnergyLevel;
 
 /**
  * The Smart-Grid-ready operating modes of a heat pump, and their one-to-one correspondence with
- * {@link EnergyLevel}.
- * <p>
- * The four-level scale exists precisely so that this mapping needs no translation logic in user rules - that is the
- * <em>SG-ready mode mapping</em> requirement of the {@code energy-levels} capability.
- * <p>
- * <strong>The correspondence is named, one constant at a time, and never computed.</strong> Each mode carries the
- * level it answers to as its own field: blocked to mode 1, normal to mode 2, encouraged to mode 3, overcapacity to
- * mode 4. Levels are encoded 0-3 and SG-ready numbers its modes 1-4, so the two differ by exactly one everywhere -
- * and that is precisely why arithmetic on a level code is forbidden here. A reader that published a level code
- * straight onto an SG-ready channel would drive a heat pump to mode 3 when the site is at overcapacity, which is the
- * one failure the naming makes impossible.
- * <p>
- * What this type deliberately does <em>not</em> encode is SG-ready's own operational constraint that mode 1 may only
- * be commanded for a limited time per day. That is a device-side obligation and belongs to the actuation side, not to
- * a level scale.
+ * {@link EnergyLevel}. SG-ready modes are numbered 1-4 while level codes are 0-3, so the mapping is stated per
+ * constant and never computed.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public enum SgReadyMode {
 
-    /**
-     * Mode 1, the utility block signal, corresponding to {@link EnergyLevel#BLOCKED}.
-     */
+    /** Mode 1, the utility block signal. */
     BLOCKED_OPERATION(1, EnergyLevel.BLOCKED),
 
-    /**
-     * Mode 2, normal operation, corresponding to {@link EnergyLevel#NORMAL}.
-     */
+    /** Mode 2, normal operation. */
     NORMAL_OPERATION(2, EnergyLevel.NORMAL),
 
-    /**
-     * Mode 3, the switch-on recommendation, corresponding to {@link EnergyLevel#ENCOURAGED}.
-     */
+    /** Mode 3, the switch-on recommendation. */
     RECOMMENDED_ON(3, EnergyLevel.ENCOURAGED),
 
-    /**
-     * Mode 4, the forced start command, corresponding to {@link EnergyLevel#OVERCAPACITY}.
-     */
+    /** Mode 4, the forced start command. */
     FORCED_ON(4, EnergyLevel.OVERCAPACITY);
 
     private final int mode;
@@ -71,7 +50,7 @@ public enum SgReadyMode {
     /**
      * Returns the SG-ready mode number, 1 through 4.
      *
-     * @return the mode number as the industry model names it
+     * @return the mode number
      */
     public int mode() {
         return mode;
@@ -87,7 +66,7 @@ public enum SgReadyMode {
     }
 
     /**
-     * Maps an energy level onto the SG-ready mode a heat pump should be driven to.
+     * Maps an energy level onto its SG-ready mode.
      *
      * @param level the current or planned site level
      * @return the matching mode

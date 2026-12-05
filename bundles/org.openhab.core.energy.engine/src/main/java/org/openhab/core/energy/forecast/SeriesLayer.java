@@ -18,49 +18,25 @@ import java.util.Optional;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * Who wrote an entry of a layered prediction series.
- * <p>
- * The corpus names four writers - the baseline generator, the live forecast refresh, the cap writer, and later the
- * learning layer - and needs to tell them apart in exactly one place: when two of them land on the same timestamp.
- * <p>
- * <strong>There is deliberately no rank on this enum.</strong> Ordering the layers <em>is</em> the answer to the
- * corpus's open writer-precedence question, and the constant order of an enum is the easiest place in the world to
- * decide something by accident. The order, where one is used at all, is configuration -
- * {@link LayeredWritePolicy#WRITER_PRECEDENCE} reads it from the site and refuses to write without it.
- * <p>
- * <strong>A layer identity is the framework's own bookkeeping and does not survive in storage.</strong> A persisted
- * value is a number at a timestamp; nothing in persistence, and nothing in a published time series, records who put
- * it there. So a write-time rule can only be evaluated for writes that go through this framework's own layered
- * surface while it is running, and a restart forgets which layer wrote what. That is not an implementation shortcut
- * to be fixed later: it is the fact that makes {@link LayeredWritePolicy#CAP_COMPOSED_AT_READ_TIME} the only option
- * that keeps working across a restart, and it is why the alternatives are configuration rather than a decision made
- * here.
+ * Who wrote an entry of a layered prediction series. Layers carry no rank; precedence is configured through
+ * {@link LayeredWritePolicy#WRITER_PRECEDENCE}. Storage does not record the layer, so it is known only for writes made
+ * while the framework is running.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public enum SeriesLayer {
 
-    /**
-     * The long-range, coarse pre-fill - the corpus's photovoltaic year derived from daily sunshine duration.
-     */
+    /** The long-range, coarse pre-fill. */
     BASELINE("baseline"),
 
-    /**
-     * A live forecast run, refining the baseline for the days it covers.
-     */
+    /** A live forecast run, refining the baseline. */
     FORECAST("forecast"),
 
-    /**
-     * A known limit written onto the entries it applies to - an inverter's built-in generation limit, or a
-     * §14a dimming limit openHAB can neither read nor control.
-     */
+    /** A known limit written onto the entries it applies to. */
     CAP("cap"),
 
-    /**
-     * A value corrected from observed history. No writer produces it yet; the learning layer is a later wave, and the
-     * layer is named here because a precedence order that omits it would have to be re-decided the moment it lands.
-     */
+    /** A value corrected from observed history. */
     LEARNED("learned");
 
     private final String id;

@@ -11,15 +11,8 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * The Item and persistence edge of the energy data planes: the half of the framework that touches openHAB's own data
- * surfaces, kept out of the engine bundle so that the engine can go on being structurally incapable of it.
- * <p>
- * Everything here is internal. What the rest of the framework sees is an
- * {@code org.openhab.core.energy.price.EnergyPriceSource} registered as an OSGi service; how it got its numbers is
- * this bundle's business alone.
- * <p>
- * Null-safety follows the openhab-core convention: {@code @NonNullByDefault} sits on every type in this package
- * rather than on the package itself.
+ * Item- and persistence-backed energy price sources, registered as
+ * {@code org.openhab.core.energy.price.EnergyPriceSource} services.
  *
  * @author Stamate Viorel - Initial contribution
  */

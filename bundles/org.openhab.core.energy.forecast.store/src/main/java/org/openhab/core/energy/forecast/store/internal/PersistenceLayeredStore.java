@@ -67,58 +67,22 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The layered prediction series, on top of a {@link ModifiablePersistenceService}.
- * <p>
- * <strong>THIS CLASS WRITES ITEM HISTORY, ON PURPOSE.</strong> It is the half of _Layered prediction series_ that the
- * framework bundle is forbidden to do: {@code org.openhab.core.energy} may never write an Item and may not so much as
- * name {@code .store(}, {@code .query(} or {@code FilterCriteria}, and five tests hold it to that. What is decided
- * there is <em>what</em> a write should produce - {@link LayeredSeriesResolver} - and what happens here is only the
- * carrying out.
- * <p>
- * The bound on what it writes is worth stating as plainly as the publishing bundle states its own:
- * <ul>
- * <li>it writes <strong>only Items a site named</strong> in this component's own configuration, so it can never
- * scribble on something nobody pointed it at;</li>
- * <li>it writes <strong>history</strong>, through the persistence service - never a command, never a state update, so
- * nothing it does moves a device or changes what an Item currently reads;</li>
- * <li>it writes <strong>only what a caller handed it</strong>, one entry per timestamp, and reports every entry it
- * refused.</li>
- * </ul>
- * <p>
- * <strong>Why a modifiable service is required rather than nice to have.</strong> The requirement is a series
- * "updatable at any time over any of its entries - past, present or future". Appending is not that, and core's own
- * persistence manager already filters on {@code instanceof ModifiablePersistenceService} before storing any time
- * series at all, so a non-modifiable service would not even receive the future half. A site pointed at one is
- * therefore refused and told, rather than being given a surface that quietly only works forwards.
- * <p>
- * <strong>The layer ledger is in memory and does not survive a restart.</strong> Persistence stores a number at a
- * timestamp and nothing about who wrote it. The collision rules that need to know which layer holds an entry can
- * therefore only see writes that came through this surface since the framework started; after a restart, an entry's
- * layer is unknown and it takes part in no collision. That is a property of the storage model rather than of this
- * implementation, and it is the sharpest thing this prototype has to say about the corpus's open writer-precedence
- * question.
+ * The layered prediction series on top of a {@link ModifiablePersistenceService}. It writes history only, only to
+ * Items the site named, and only what a caller handed it. The layer ledger is held in memory, so after a restart an
+ * entry's layer is unknown and it takes part in no collision.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-// both types are published: contributors bind the interface, and the registrar in this bundle needs this component's
-// own configuration, which is deliberately not on the interface. Publishing only the interface left the registrar's
-// mandatory reference unsatisfiable and made the Karaf feature fail to resolve - a defect no unit test could see,
-// because it is a property of the generated component descriptors rather than of any code path.
+// both types are published: the registrar in this bundle needs this component, not only the interface
 @Component(immediate = true, service = { LayeredPredictionStore.class,
         PersistenceLayeredStore.class }, configurationPid = PersistenceLayeredStore.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
                 + "=" + PersistenceLayeredStore.CONFIGURATION_PID)
 @ConfigurableService(category = "energy", label = "Energy Forecast Storage", description_uri = PersistenceLayeredStore.CONFIG_URI)
 public class PersistenceLayeredStore implements LayeredPredictionStore {
 
-    /**
-     * The configuration pid of the forecast storage component.
-     */
     public static final String CONFIGURATION_PID = "org.openhab.core.energy.forecast.store";
 
-    /**
-     * The configuration description uri of the forecast storage component.
-     */
     public static final String CONFIG_URI = "system:energy-forecast-store";
 
     private static final int PAGE_SIZE = 100_000;
@@ -133,27 +97,12 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
 
     private volatile StoreConfiguration configuration = StoreConfiguration.defaults();
 
-    /**
-     * Creates the store.
-     *
-     * @param itemRegistry the registry the named Items are resolved through
-     * @param persistenceServiceRegistry the registry the configured persistence service is taken from
-     * @param properties the component properties
-     */
     @Activate
     public PersistenceLayeredStore(final @Reference ItemRegistry itemRegistry,
             final @Reference PersistenceServiceRegistry persistenceServiceRegistry, Map<String, Object> properties) {
         this(itemRegistry, persistenceServiceRegistry, Clock.systemUTC(), properties);
     }
 
-    /**
-     * Creates the store with a clock of the caller's choosing, which is what makes a run's age testable.
-     *
-     * @param itemRegistry the registry the named Items are resolved through
-     * @param persistenceServiceRegistry the registry the configured persistence service is taken from
-     * @param clock the clock a write is timed by
-     * @param properties the component properties
-     */
     public PersistenceLayeredStore(ItemRegistry itemRegistry, PersistenceServiceRegistry persistenceServiceRegistry,
             Clock clock, Map<String, Object> properties) {
         this.itemRegistry = itemRegistry;
@@ -162,11 +111,6 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         modified(properties);
     }
 
-    /**
-     * Re-reads the configuration.
-     *
-     * @param properties the component properties
-     */
     @Modified
     public void modified(Map<String, Object> properties) {
         configuration = StoreConfiguration.fromProperties(properties,
@@ -174,8 +118,7 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
     }
 
     /**
-     * Returns the site's configuration, which the components sharing this pid read through the store rather than
-     * reading the pid twice.
+     * Returns the site's configuration, shared with the components on the same pid.
      *
      * @return the configuration
      */
@@ -250,12 +193,6 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         return Optional.of(new ForecastSeries(role, itemName, role.canonicalUnit(), newestRun(itemName), values));
     }
 
-    /**
-     * Returns the entries this framework remembers writing to a series, which is all the collision rules can see.
-     *
-     * @param itemName the Item carrying the series
-     * @return the remembered entries
-     */
     private List<LayeredEntry> rememberedEntries(String itemName) {
         NavigableMap<Instant, LayeredEntry> remembered = ledger.get(itemName);
         return remembered == null ? List.of() : List.copyOf(remembered.values());
@@ -309,39 +246,17 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         return slots.isEmpty() ? Optional.empty() : Optional.of(new SlotSeries(slots, sense));
     }
 
-    /**
-     * Returns the end of the last stored entry, which storage does not carry: the width of the entry before it, or an
-     * hour where there is no entry before it.
-     *
-     * @param start the last entry's own timestamp
-     * @param sofar the slots built so far
-     * @return the end of the last slot
-     */
+    /** The last entry's end, which storage does not carry: the width of the entry before it, or an hour. */
     private static Instant end(Instant start, List<Slot> sofar) {
         Duration width = sofar.isEmpty() ? Duration.ofHours(1) : sofar.getLast().duration();
         return start.plus(width);
     }
 
-    /**
-     * Returns when this framework last wrote to a series, which is the closest thing storage offers to the moment a
-     * run was made: a stored entry carries when its value <em>applies</em> and never when it was computed. A series
-     * this framework has not written since it started is dated from the epoch, so it reads as old rather than as
-     * fresh.
-     *
-     * @param itemName the Item carrying the series
-     * @return when the series was last written through this surface
-     */
+    /** When this framework last wrote to a series; the epoch when it has not since startup. */
     private Instant newestRun(String itemName) {
         return lastWriteAt.getOrDefault(itemName, Instant.EPOCH);
     }
 
-    /**
-     * Returns a forecast's values as layered entries, one per slot start.
-     *
-     * @param series the forecast
-     * @param layer the writer
-     * @return the entries
-     */
     private static List<LayeredEntry> entriesOf(ForecastSeries series, SeriesLayer layer) {
         List<LayeredEntry> entries = new ArrayList<>(series.size());
         for (Slot slot : series.values().slots()) {

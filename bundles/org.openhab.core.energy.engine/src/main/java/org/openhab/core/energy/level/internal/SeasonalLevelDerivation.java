@@ -21,15 +21,7 @@ import org.openhab.core.energy.level.SeasonalParameters;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * Picks a derivation by the date of the series and delegates to it - the <em>Seasonal window defaults</em>
- * requirement, where "the configured winter hour-counts replace the summer ones without user action".
- * <p>
- * The season is decided by the local date of the <strong>first slot's start</strong> in the configured zone. A market
- * day nearly always straddles two local dates (the fixture day starts at 23:00 UTC the evening before), and the
- * corpus never says which date names a delivery day, so this class applies one derivation to the whole series rather
- * than switching part-way through it - switching mid-series would make the level counts of the two halves ambiguous.
- * The alternative reading, classifying each slot by its own date, is a spec decision and is deliberately not taken
- * here.
+ * Picks a derivation by the local date of the first slot's start and applies it to the whole series.
  *
  * @author Stamate Viorel - Initial contribution
  */

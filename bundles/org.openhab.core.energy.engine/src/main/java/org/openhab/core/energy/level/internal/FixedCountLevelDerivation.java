@@ -24,20 +24,9 @@ import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The fixed-count derivation: rank the slots by price, hand the cheapest ones to {@code OVERCAPACITY}, the next ones
- * to {@code ENCOURAGED}, the most expensive ones to {@code BLOCKED} and leave the rest {@code NORMAL}.
- * <p>
- * This is the algorithm the acceptance fixtures pin: {@code fixtures/dayahead-prices.csv} with counts 4/4/4 must
- * reproduce {@code fixtures/expected-planned-levels.csv} slot for slot.
- * <p>
- * Two behaviours the corpus does not specify and this class had to settle to be deterministic:
- * <ul>
- * <li><strong>Ties.</strong> Equal prices are ordered by the earlier slot, through
- * {@link SlotSeries#rankedIndices()}. The fixture data has no ties, but a real market day can.</li>
- * <li><strong>Counts that do not fit.</strong> When the three counts add up to more than the series has slots, the
- * cheap levels are filled first and {@code BLOCKED} takes only what is left, rather than overwriting a cheap slot or
- * throwing. A shorter-than-configured blocked band is the failure mode that keeps a demand schedulable.</li>
- * </ul>
+ * The fixed-count derivation: the cheapest slots become {@code OVERCAPACITY}, the next {@code ENCOURAGED}, the most
+ * expensive {@code BLOCKED}, the rest {@code NORMAL}. Ties are ordered by the earlier slot; if the counts exceed the
+ * series length, {@code BLOCKED} takes only what the cheaper levels leave.
  *
  * @author Stamate Viorel - Initial contribution
  */

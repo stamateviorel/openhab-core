@@ -11,10 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * The engine's own contracts: what an algorithm is given, what it answers, and where an answer is sent.
- * <p>
- * These types sit on top of the participant model in {@code org.openhab.core.energy}; the model does not know
- * about them.
+ * The energy engine's contracts: what an algorithm is given, what it answers, and where an answer is sent.
  *
  * @author Stamate Viorel - Initial contribution
  */

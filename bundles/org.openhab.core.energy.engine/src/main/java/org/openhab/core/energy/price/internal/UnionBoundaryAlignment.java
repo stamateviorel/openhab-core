@@ -24,25 +24,14 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The default alignment: refine to every boundary any component has, and read each component at the value in force at
- * the start of the refined slot.
- * <p>
- * Adding an hourly spot series to a day/night grid tariff that steps at 07:00 and 22:00 gives a series whose slots
- * are the hours, because the tariff's steps already fall on hour boundaries. Adding a quarter-hourly spot series to
- * the same tariff gives quarter hours. Adding an hourly spot series to a tariff stepping at 06:30 gives a day whose
- * 06:00 hour is cut in two - which is the honest answer, because the effective price really does change there.
- * <p>
- * Nothing is invented and nothing is averaged away: every input value appears in the output over exactly the time it
- * was in force.
+ * Refines to every boundary any component has, reading each component at the value in force at the start of the
+ * refined slot.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class UnionBoundaryAlignment implements SeriesAlignment {
 
-    /**
-     * The id a configuration names this alignment by.
-     */
     public static final String ID = "union";
 
     @Override

@@ -21,16 +21,8 @@ import java.util.Optional;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * The seasonal parameter sets of the <em>Seasonal window defaults</em> requirement: which derivation applies in which
- * part of the year, selected automatically by date.
- * <p>
- * The season boundaries are entirely user-supplied. The requirement gives "more encouraged hours in winter, fewer in
- * summer" as an example but never defines when winter starts, and meteorological, astronomical and heating-season
- * boundaries all differ - so nothing is hardcoded here.
- * <p>
- * A season is a <em>local</em>-date concept while a price series is a list of instants, so the zone is part of the
- * configuration. On the merge track this would come from core's {@code TimeZoneProvider}; a pure function takes it as
- * data instead.
+ * Seasonal parameter sets: which {@link LevelDerivation} applies in which part of the year. Season boundaries are
+ * entirely user-supplied.
  *
  * @param zone the zone whose local date decides the season
  * @param seasons the configured seasons, tried in order
@@ -42,10 +34,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 public record SeasonalParameters(ZoneId zone, List<Season> seasons, LevelDerivation fallback) {
 
     /**
-     * One season: a closed range of month-days and the derivation that applies inside it.
-     * <p>
-     * The range may wrap around the turn of the year, which is the normal case for winter: {@code from} November 1st
-     * {@code toInclusive} February 28th covers December and January as well.
+     * One season: a closed range of month-days, which may wrap around the turn of the year, and the derivation that
+     * applies inside it.
      *
      * @param name the season name, used in messages only
      * @param from the first month-day of the season, inclusive
@@ -57,8 +47,6 @@ public record SeasonalParameters(ZoneId zone, List<Season> seasons, LevelDerivat
     public record Season(String name, MonthDay from, MonthDay toInclusive, LevelDerivation derivation) {
 
         /**
-         * Validates the season.
-         *
          * @throws IllegalArgumentException if the name is blank
          */
         public Season {
@@ -84,7 +72,7 @@ public record SeasonalParameters(ZoneId zone, List<Season> seasons, LevelDerivat
     }
 
     /**
-     * Validates the parameters and takes a defensive immutable copy of the season list.
+     * Validates the parameters and takes an immutable copy of the season list.
      *
      * @throws IllegalArgumentException if no season is configured
      */
@@ -96,10 +84,7 @@ public record SeasonalParameters(ZoneId zone, List<Season> seasons, LevelDerivat
     }
 
     /**
-     * Returns the first configured season covering the given local date.
-     * <p>
-     * Overlapping seasons are resolved by declaration order rather than rejected, because the corpus says nothing
-     * about overlaps and refusing a configuration a user can express is the harsher of the two guesses.
+     * Returns the first configured season covering the given local date; overlaps resolve by declaration order.
      *
      * @param date the local date to look up
      * @return the covering season, or {@link Optional#empty()} if none covers it
@@ -114,7 +99,7 @@ public record SeasonalParameters(ZoneId zone, List<Season> seasons, LevelDerivat
     }
 
     /**
-     * Returns the derivation that applies on the given local date, falling back when no season covers it.
+     * Returns the derivation that applies on the given local date, or the fallback if no season covers it.
      *
      * @param date the local date to look up
      * @return the derivation to use

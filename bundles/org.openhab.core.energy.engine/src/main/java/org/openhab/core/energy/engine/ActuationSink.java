@@ -16,17 +16,6 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * Where an admitted decision goes once every guardrail has passed.
- * <p>
- * <strong>This prototype ships exactly one implementation, and it writes nothing.</strong> The shadow-only rule of
- * the prototype track is enforced structurally: the only sink in the bundle logs the decision. The interface exists
- * so that a real sink - one that resolves the participant's Item and sends a command - can be dropped in later
- * without touching the evaluation pass.
- * <p>
- * Whether actuation adapters are themselves a contributable extension point is an open question
- * ({@code define-extension-points/design.md} §3), as is whether the acknowledgement window belongs here or in the
- * engine ({@code define-engine-contract/design.md} §3). {@link #tracksAcknowledgements()} is the seam for the
- * second one: a sink that answers {@code true} tells the engine to stop policing repeats itself, because the
- * adapter behind the sink already does.
  *
  * @author Stamate Viorel - Initial contribution
  */

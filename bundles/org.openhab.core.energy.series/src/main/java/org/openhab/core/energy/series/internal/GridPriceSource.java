@@ -59,57 +59,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The generic configurable grid-price provider openHAB ships, wired up: it reads a future price series from an Item
- * and puts it through the adjustments a site configured.
+ * The generic configurable grid-price provider: reads a future price series from an Item and applies the adjustments
+ * a site configured. It is registered at {@code service.ranking = -2}, so any add-on publishing a series for the same
+ * role outranks it.
  * <p>
- * This is Kai's {@code GridEnergyProvider} - "so common cases need no custom binding". A site whose supplier
- * publishes raw ENTSO-E prices to an Item needs nobody to write a binding for its country's VAT rate; it names the
- * Item, the rate and the tariff windows and gets a consumer price.
- * <p>
- * <strong>Registered at {@code service.ranking = -2}</strong>, the number
- * {@code DefaultStateDescriptionFragmentProvider} uses for core's own shipped defaults. A core-shipped provider is a
- * floor, not a privilege: any add-on that publishes a better series for the same role outranks it without the user
- * configuring anything.
- * <p>
- * <strong>The arithmetic is not here.</strong> Every adjustment, the tariff calendar and the composition live in the
- * engine bundle where they are pure functions over values and can be tested against a bill. What is here is the
- * reading, the configuration and the OSGi lifecycle - and the reading is the whole reason this bundle exists.
- *
- * <h2>Configuration ({@value #CONFIGURATION_PID})</h2>
- * <dl>
- * <dt>{@value #CONFIG_ITEM}</dt>
- * <dd>The Item carrying the raw future price series. Nothing is read until this is set.</dd>
- * <dt>{@value #CONFIG_PERSISTENCE_SERVICE}</dt>
- * <dd>Which persistence service holds it; empty uses the site's default.</dd>
- * <dt>{@value #CONFIG_ROLE}</dt>
- * <dd>What the resulting series is - spot, grid tariff, taxes and fees, or feed-in.</dd>
- * <dt>{@value #CONFIG_CURRENCY} / {@value #CONFIG_ENERGY_UNIT} / {@value #CONFIG_MARKET_ZONE}</dt>
- * <dd>What the raw numbers mean, since an Item carrying a plain number says none of it. <strong>The currency and the
- * market zone have no shipped value and the provider stays inert until both are named</strong>, alongside the Item:
- * the zone because the requirement forbids inferring a delivery day from the site's zone or from UTC, the currency
- * because a guessed denomination is user-facing misinformation on a page somebody acts on.</dd>
- * <dt>{@value #CONFIG_HORIZON_HOURS}</dt>
- * <dd>How far ahead to read.</dd>
- * <dt>{@value #CONFIG_VAT_PERCENT} / {@value #CONFIG_FIXED_FEE} / {@value #CONFIG_SCALE} /
- * {@value #CONFIG_TARGET_ENERGY_UNIT}</dt>
- * <dd>The adjustments. <strong>They are applied in the order named in {@value #CONFIG_PIPELINE}</strong>, because the
- * requirement lists four adjustments and never says which order they apply in - and VAT on a price that already
- * carries a transfer fee is a different number from a fee added after VAT.</dd>
- * <dt>{@value #CONFIG_FIXED_PRICE}</dt>
- * <dd>A flat price, for a site with no price Item. It is read when {@value #CONFIG_ITEM} is empty, goes through the
- * same
- * adjustments, and needs no market zone because a flat price has no delivery day. Without a {@value #CONFIG_ROLE} it is
- * the complete import price.</dd>
- * <dt>{@value #CONFIG_FEED_IN_ITEM} / {@value #CONFIG_FEED_IN_FIXED_PRICE} / {@value #CONFIG_FEED_IN_VAT_PERCENT} /
- * {@value #CONFIG_FEED_IN_FIXED_FEE} / {@value #CONFIG_FEED_IN_SCALE}</dt>
- * <dd>The same for the price paid for energy delivered to the grid, which {@link GridFeedInPriceSource} publishes as a
- * second series from the same configuration. The persistence service, currency, energy unit, market zone and horizon
- * are shared with the import price.</dd>
- * <dt>{@value #CONFIG_TARIFF_PERIODS}</dt>
- * <dd>Conditional tariff windows, written {@code id;months;days;from;to;amount}, for example
- * {@code winter-day;DEC,JAN,FEB;MON,TUE,WED,THU,FRI,SAT;07:00;22:00;0.06}. Months and days may be left empty for
- * "any". The window times are read in the <em>site's</em> zone, which is not the market's.</dd>
- * </dl>
+ * The provider stays inert until the Item (or {@value #CONFIG_FIXED_PRICE}), the {@value #CONFIG_CURRENCY} and, for an
+ * Item, the {@value #CONFIG_MARKET_ZONE} are set; neither the currency nor the zone is inferred. Adjustments are
+ * applied in the order named in {@value #CONFIG_PIPELINE}. Tariff windows are written
+ * {@code id;months;days;from;to;amount}, for example
+ * {@code winter-day;DEC,JAN,FEB;MON,TUE,WED,THU,FRI,SAT;07:00;22:00;0.06},
+ * where empty months or days mean any, and are read in the site's zone. The feed-in price, published by
+ * {@link GridFeedInPriceSource}, uses the {@code feedIn} keys and shares the persistence service, currency, energy
+ * unit, market zone and horizon.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -119,86 +80,45 @@ import org.slf4j.LoggerFactory;
 @ConfigurableService(category = "energy", label = "Energy Price Source", description_uri = GridPriceSource.CONFIG_URI)
 public class GridPriceSource implements EnergyPriceSource {
 
-    /**
-     * The configuration PID under which the generic provider reads its parameters.
-     */
     public static final String CONFIGURATION_PID = "org.openhab.core.energy.gridprice";
 
-    /**
-     * The URI of the configuration description that renders the provider's parameters in the UI.
-     */
     public static final String CONFIG_URI = "system:energy-gridprice";
 
-    /**
-     * The ranking a core-shipped default registers at, so that any add-on outranks it.
-     */
     public static final int CORE_DEFAULT_RANKING = -2;
 
-    /** The {@code item} configuration key. */
     public static final String CONFIG_ITEM = "item";
-    /** The {@code persistenceService} configuration key. */
     public static final String CONFIG_PERSISTENCE_SERVICE = "persistenceService";
-    /** The {@code role} configuration key. */
     public static final String CONFIG_ROLE = "role";
-    /** The {@code currency} configuration key. */
     public static final String CONFIG_CURRENCY = "currency";
-    /** The {@code energyUnit} configuration key. */
     public static final String CONFIG_ENERGY_UNIT = "energyUnit";
-    /** The {@code marketZone} configuration key. */
     public static final String CONFIG_MARKET_ZONE = "marketZone";
-    /** The {@code horizonHours} configuration key. */
     public static final String CONFIG_HORIZON_HOURS = "horizonHours";
-    /** The {@code vatPercent} configuration key. */
     public static final String CONFIG_VAT_PERCENT = "vatPercent";
-    /** The {@code fixedFee} configuration key. */
     public static final String CONFIG_FIXED_FEE = "fixedFee";
-    /** The {@code scale} configuration key. */
     public static final String CONFIG_SCALE = "scale";
-    /** The {@code targetEnergyUnit} configuration key. */
     public static final String CONFIG_TARGET_ENERGY_UNIT = "targetEnergyUnit";
-    /** The {@code tariffPeriods} configuration key. */
     public static final String CONFIG_TARIFF_PERIODS = "tariffPeriods";
-    /** The {@code tariffDefault} configuration key. */
     public static final String CONFIG_TARIFF_DEFAULT = "tariffDefault";
-    /** The {@code fixedPrice} configuration key. */
     public static final String CONFIG_FIXED_PRICE = "fixedPrice";
-    /** The {@code feedInItem} configuration key. */
     public static final String CONFIG_FEED_IN_ITEM = "feedInItem";
-    /** The {@code feedInFixedPrice} configuration key. */
     public static final String CONFIG_FEED_IN_FIXED_PRICE = "feedInFixedPrice";
-    /** The {@code feedInVatPercent} configuration key. */
     public static final String CONFIG_FEED_IN_VAT_PERCENT = "feedInVatPercent";
-    /** The {@code feedInFixedFee} configuration key. */
     public static final String CONFIG_FEED_IN_FIXED_FEE = "feedInFixedFee";
-    /** The {@code feedInScale} configuration key. */
     public static final String CONFIG_FEED_IN_SCALE = "feedInScale";
-    /** The {@code pipeline} configuration key. */
     public static final String CONFIG_PIPELINE = "pipeline";
 
-    /**
-     * Every configuration key this component reads, which the configuration description is held to.
-     */
     public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_ITEM, CONFIG_PERSISTENCE_SERVICE, CONFIG_ROLE,
             CONFIG_CURRENCY, CONFIG_ENERGY_UNIT, CONFIG_MARKET_ZONE, CONFIG_HORIZON_HOURS, CONFIG_VAT_PERCENT,
             CONFIG_FIXED_FEE, CONFIG_SCALE, CONFIG_TARGET_ENERGY_UNIT, CONFIG_TARIFF_PERIODS, CONFIG_TARIFF_DEFAULT,
             CONFIG_PIPELINE, CONFIG_FIXED_PRICE, CONFIG_FEED_IN_ITEM, CONFIG_FEED_IN_FIXED_PRICE,
             CONFIG_FEED_IN_VAT_PERCENT, CONFIG_FEED_IN_FIXED_FEE, CONFIG_FEED_IN_SCALE);
 
-    /**
-     * How far back a flat price is held, which is as far as the energy history reaches.
-     */
     static final Duration FLAT_LOOKBACK = Duration.ofDays(400);
 
-    /**
-     * The configuration keys of the feed-in price and the import-price key each one stands in for.
-     */
     private static final Map<String, String> FEED_IN_KEYS = Map.of(CONFIG_FEED_IN_ITEM, CONFIG_ITEM,
             CONFIG_FEED_IN_FIXED_PRICE, CONFIG_FIXED_PRICE, CONFIG_FEED_IN_VAT_PERCENT, CONFIG_VAT_PERCENT,
             CONFIG_FEED_IN_FIXED_FEE, CONFIG_FIXED_FEE, CONFIG_FEED_IN_SCALE, CONFIG_SCALE);
 
-    /**
-     * What the feed-in price shares with the import price.
-     */
     private static final Set<String> SHARED_KEYS = Set.of(CONFIG_PERSISTENCE_SERVICE, CONFIG_CURRENCY,
             CONFIG_ENERGY_UNIT, CONFIG_MARKET_ZONE, CONFIG_HORIZON_HOURS);
 
@@ -210,41 +130,17 @@ public class GridPriceSource implements EnergyPriceSource {
 
     private volatile GridPriceConfiguration configuration = GridPriceConfiguration.unconfigured();
 
-    /**
-     * Creates the provider as OSGi activates it.
-     *
-     * @param persistenceServices the persistence services a site has installed
-     * @param timeZoneProvider the site's own zone, which is what a tariff calendar is read in
-     * @param properties the component configuration
-     */
     @Activate
     public GridPriceSource(@Reference PersistenceServiceRegistry persistenceServices,
             @Reference TimeZoneProvider timeZoneProvider, Map<String, Object> properties) {
         this(new ItemPriceSeriesReader(persistenceServices), timeZoneProvider, Clock.systemUTC(), properties);
     }
 
-    /**
-     * Creates the provider with its collaborators supplied, which is how it is tested without OSGi.
-     *
-     * @param reader the Item-backed reader
-     * @param timeZoneProvider the site's own zone
-     * @param clock the clock the horizon is measured from
-     * @param properties the component configuration
-     */
     public GridPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
             Map<String, Object> properties) {
         this(reader, timeZoneProvider, clock, properties, false);
     }
 
-    /**
-     * Creates the provider for either of the two prices one configuration holds.
-     *
-     * @param reader the Item-backed reader
-     * @param timeZoneProvider the site's own zone
-     * @param clock the clock the horizon is measured from
-     * @param properties the component configuration
-     * @param feedIn whether this is the price paid for energy delivered to the grid, read from the {@code feedIn} keys
-     */
     GridPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
             Map<String, Object> properties, boolean feedIn) {
         this.reader = reader;
@@ -254,11 +150,6 @@ public class GridPriceSource implements EnergyPriceSource {
         applyConfiguration(properties);
     }
 
-    /**
-     * Re-reads the configuration.
-     *
-     * @param properties the new component configuration
-     */
     @Modified
     public void modified(Map<String, Object> properties) {
         applyConfiguration(properties);
@@ -314,10 +205,7 @@ public class GridPriceSource implements EnergyPriceSource {
         }
     }
 
-    /**
-     * Builds a price that does not change: one slot from {@link #FLAT_LOOKBACK} ago to the end of the horizon, so that
-     * the energy history, which prices what already happened, finds it as well as a plan that looks ahead.
-     */
+    /** A flat price as one slot from {@link #FLAT_LOOKBACK} ago to the end of the horizon, so history finds it too. */
     private EnergyPriceSeries flat(double price, GridPriceConfiguration active, Unit<Currency> currency, Instant now) {
         PriceDirection direction = active.direction();
         Slot slot = new Slot(now.minus(FLAT_LOOKBACK), now.plus(active.horizon()), price);
@@ -326,7 +214,7 @@ public class GridPriceSource implements EnergyPriceSource {
     }
 
     /**
-     * Returns the pipeline as a user would read it back, which is what a status page shows.
+     * Returns the pipeline as a user would read it back.
      *
      * @return the description
      */
@@ -362,11 +250,7 @@ public class GridPriceSource implements EnergyPriceSource {
         }
     }
 
-    /**
-     * Reads the feed-in price out of a configuration that holds both prices: its own keys under the names the import
-     * price uses, and what the two share. Anything that only the import price has - the pipeline order, the tariff
-     * windows, the energy unit conversion - is left out, so a feed-in price cannot inherit it by accident.
-     */
+    /** Maps the feed-in keys onto the import-price names and drops what only the import price has. */
     private static Map<String, Object> feedInView(Map<String, Object> properties) {
         Map<String, Object> view = new java.util.HashMap<>();
         for (String key : SHARED_KEYS) {
@@ -386,17 +270,17 @@ public class GridPriceSource implements EnergyPriceSource {
     }
 
     /**
-     * What the generic provider was configured with, parsed once so that {@link #getSeries()} does no parsing.
+     * What the provider was configured with, parsed once so that {@link #getSeries()} does no parsing.
      *
-     * @param item the Item carrying the raw prices, or {@code null} while the provider is unconfigured
+     * @param item the Item carrying the raw prices, or {@code null} while unconfigured
      * @param persistenceService the persistence service to read from, or {@code null} for the site's default
      * @param fixedPrice a flat price to use when there is no Item, or {@code null}
      * @param role what the resulting series is
-     * @param currency the currency the numbers are in, or {@code null} while nobody has said
+     * @param currency the currency the numbers are in, or {@code null} while unset
      * @param energyUnit the unit of energy the raw numbers are per
-     * @param marketZone the market's zone, which names the delivery day, or {@code null} while nobody has said
+     * @param marketZone the market's zone, which names the delivery day, or {@code null} while unset
      * @param horizon how far ahead to read
-     * @param adjustments the pipeline, in the order the site named, parsed
+     * @param adjustments the pipeline, in the order the site named
      * @param tariffPeriods the conditional tariff windows
      * @param tariffDefault what applies where no window does
      */
@@ -413,11 +297,6 @@ public class GridPriceSource implements EnergyPriceSource {
 
         /**
          * One parsed pipeline entry.
-         * <p>
-         * Parsed when the configuration is read rather than when a series is asked for. A typo in the argument -
-         * {@code vat=24%} - used to reach {@code Double.parseDouble} on every single read, throwing a
-         * {@link NumberFormatException} out through the plane's own status surface. A configuration mistake is
-         * reported where the configuration is read, like every other one here.
          *
          * @param name the step's name, lower case
          * @param argument its argument, zero for a step that takes none
@@ -426,15 +305,7 @@ public class GridPriceSource implements EnergyPriceSource {
         }
 
         /**
-         * Returns the configuration of a provider nobody has set up.
-         * <p>
-         * <strong>Neither the currency nor the market zone has a shipped value.</strong> An Item carrying bare
-         * numbers says nothing about either, and both are claims about the site's own supply that this bundle cannot
-         * check. {@code price-data} <em>Delivery-day identity and the market zone</em> is explicit that a delivery day
-         * is "never inferred from the site's zone or from UTC", so defaulting the zone to UTC - which this used to do
-         * - names a CET market's delivery day one day early with nothing reported. The currency follows the same
-         * reasoning under D22's precedent: a guessed denomination reaches the user as {@code EUR/kWh} on a page they
-         * act on.
+         * Returns the configuration of a provider nobody has set up. Neither currency nor market zone has a default.
          *
          * @return the unconfigured state
          */
@@ -467,8 +338,6 @@ public class GridPriceSource implements EnergyPriceSource {
         }
 
         private PriceAdjustment build(Step step, ZoneId siteZone) {
-            // every step name was checked against the known set when the configuration was read, so the last branch
-            // is the tariff and not a catch-all for something unrecognised
             return switch (step.name()) {
                 case STEP_VAT -> new PriceAdjustment.Vat(step.argument());
                 case STEP_FEE -> new PriceAdjustment.FixedFee(step.argument(), energyUnit);
@@ -481,7 +350,7 @@ public class GridPriceSource implements EnergyPriceSource {
         }
 
         /**
-         * Parses the component configuration.
+         * Parses the component configuration, reporting each rejected entry to {@code onWarning}.
          *
          * @param properties the component configuration
          * @param onWarning where a rejected entry is reported
@@ -532,12 +401,7 @@ public class GridPriceSource implements EnergyPriceSource {
         }
 
         /**
-         * Reads the pipeline, parsing every argument here rather than on each read.
-         * <p>
-         * An unparseable argument or an unknown step name is warned about and dropped, which is the treatment already
-         * given to an unknown role, an unknown currency, an unknown zone and a malformed tariff period. Leaving it to
-         * be discovered on the next {@code getSeries()} put a {@link NumberFormatException} on a path with no
-         * exception handling for it.
+         * Reads the pipeline. An unparseable argument or an unknown step name is warned about and dropped.
          *
          * @param properties the component configuration
          * @param onWarning where a rejected entry is reported
@@ -547,8 +411,6 @@ public class GridPriceSource implements EnergyPriceSource {
                 java.util.function.Consumer<String> onWarning) {
             List<String> explicit = list(properties.get(CONFIG_PIPELINE));
             if (explicit.isEmpty()) {
-                // no order named: build one from whichever adjustments carry a value, and say so, because the order of
-                // a pipeline is exactly the thing the requirement does not decide
                 explicit = derived(properties, onWarning);
             }
             List<Step> steps = new ArrayList<>(explicit.size());
@@ -716,7 +578,7 @@ public class GridPriceSource implements EnergyPriceSource {
                     return price;
                 }
             } catch (NumberFormatException e) {
-                // reported below with the value as written
+                // reported below
             }
             onWarning.accept("Ignoring fixed price '" + configured + "': it is not a number");
             return null;

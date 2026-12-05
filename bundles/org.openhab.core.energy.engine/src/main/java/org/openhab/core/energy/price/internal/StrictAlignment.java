@@ -21,21 +21,13 @@ import org.openhab.core.energy.price.SeriesAlignment;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The refusing alignment: components must already share their slots exactly, or nothing is composed.
- * <p>
- * The third reading the corpus leaves open, and the only one that never produces a slot no source published. A site
- * whose components genuinely arrive on one geometry - a single provider publishing spot, tariff and fee together -
- * gets a guarantee from it: if the shapes ever diverge, the site hears about it instead of silently getting a
- * refined or resampled series.
+ * Refuses to compose components unless they already share their slots exactly.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class StrictAlignment implements SeriesAlignment {
 
-    /**
-     * The id a configuration names this alignment by.
-     */
     public static final String ID = "strict";
 
     @Override

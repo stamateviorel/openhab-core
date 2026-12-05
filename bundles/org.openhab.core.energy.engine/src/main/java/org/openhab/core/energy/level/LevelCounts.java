@@ -18,14 +18,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * How many slots each non-normal level gets, for the fixed-count derivation.
- * <p>
- * The requirement phrases this as a number of <em>hours</em> ("a user configuration of 4 overcapacity, 4 low-price and
- * 4 blocked hours"), which is only the same thing as a number of slots on an hourly market. On a 15-minute market
- * "4 overcapacity hours" could equally mean 4 slots or 16, and the corpus never says which. This type therefore
- * counts <strong>slots</strong>, and {@link #ofDurations(SlotSeries, Duration, Duration, Duration)} converts from
- * wall-clock durations against a concrete series when the caller wants the other reading - refusing to guess on a
- * series that mixes slot widths.
+ * How many slots each non-normal level gets, for the fixed-count derivation. Counts slots, not hours; see
+ * {@link #ofDurations(SlotSeries, Duration, Duration, Duration)} for the wall-clock reading.
  *
  * @param overcapacitySlots how many of the cheapest slots become {@code OVERCAPACITY}
  * @param encouragedSlots how many of the next-cheapest slots become {@code ENCOURAGED}
@@ -37,8 +31,6 @@ import org.openhab.core.energy.window.SlotSeries;
 public record LevelCounts(int overcapacitySlots, int encouragedSlots, int blockedSlots) {
 
     /**
-     * Validates the counts.
-     *
      * @throws IllegalArgumentException if any count is negative
      */
     public LevelCounts {
@@ -66,11 +58,7 @@ public record LevelCounts(int overcapacitySlots, int encouragedSlots, int blocke
     }
 
     /**
-     * Converts wall-clock durations into slot counts against a concrete series.
-     * <p>
-     * This is the "4 overcapacity <em>hours</em>" reading of the requirement. It only works on a series with a single
-     * slot width, and it refuses durations that are not a whole multiple of that width rather than inventing a
-     * rounding rule the corpus never states.
+     * Converts wall-clock durations into slot counts against a series with a single slot width.
      *
      * @param series the series the counts will be applied to
      * @param overcapacity how much of the cheapest time becomes {@code OVERCAPACITY}

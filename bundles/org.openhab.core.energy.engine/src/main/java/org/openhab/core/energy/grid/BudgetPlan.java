@@ -19,12 +19,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.window.WindowSelection;
 
 /**
- * What a budget scheduler decided, load by load.
- * <p>
- * A load that could not be placed in full carries a partial window rather than disappearing, because the window
- * calculation always answers with the best partial answer it has; a caller that needs "all or nothing" asks
- * {@link WindowSelection#isComplete()}. Loads whose power figure was borrowed are listed separately, so the
- * declaration gap is reportable without walking the assignments to look for it.
+ * What a budget scheduler decided, load by load. A load that could not be placed in full carries a partial window.
  *
  * @param assignments one entry per load offered, in the order they were scheduled
  * @param declarationGaps the participants whose power figure was borrowed from an on-threshold
@@ -48,13 +43,13 @@ public record BudgetPlan(List<Assignment> assignments, List<String> declarationG
         declarationGaps = List.copyOf(declarationGaps);
     }
 
-    /** The window a participant was given, if it was offered to this plan at all. */
+    /** Returns the window a participant was given, or empty if it was not offered to this plan. */
     public Optional<WindowSelection> windowFor(String participantId) {
         return assignments.stream().filter(a -> a.load().participantId().equals(participantId)).map(Assignment::window)
                 .findFirst();
     }
 
-    /** Whether every load was placed in full. */
+    /** Returns whether every load was placed in full. */
     public boolean isComplete() {
         return assignments.stream().allMatch(a -> a.window().isComplete());
     }
