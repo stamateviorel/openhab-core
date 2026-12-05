@@ -18,6 +18,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import javax.measure.quantity.Power;
@@ -483,6 +484,28 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted(), hasSize(1));
         assertThat(result.admitted().get(0).detail(), containsString("demand unknown"));
         assertThat(result.rejected(), is(empty()));
+    }
+
+    /**
+     * A mode the site declared a draw for books that draw, so a change to it that does not fit is deferred.
+     */
+    @Test
+    public void aModeWithADeclaredDrawIsBookedAgainstTheBudget() {
+        EnergyConsumer heatPump = EnergyConsumer.of("heatpump", "HeatPump_Mode",
+                ModeControllableProfile.of("blocked", "normal", "encouraged", "forced")
+                        .withModeDraws(Map.of("forced", new QuantityType<>(2400, Units.WATT))),
+                1);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(3000))
+                .uncontrolledWatts(1000).participant(ParticipantState.of(heatPump)).build();
+
+        ElectricalLimitFloor.Result fits = floor().apply(context,
+                List.of(Decision.of("heatpump", ControlAction.mode("normal"), TEST_ALGORITHM, 1)));
+        ElectricalLimitFloor.Result tooMuch = floor().apply(context,
+                List.of(Decision.of("heatpump", ControlAction.mode("forced"), TEST_ALGORITHM, 1)));
+
+        assertThat("a mode without a declared draw stays exempt", fits.admitted(), hasSize(1));
+        assertThat(tooMuch.admitted(), is(empty()));
+        assertThat(tooMuch.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
     }
 
     /**

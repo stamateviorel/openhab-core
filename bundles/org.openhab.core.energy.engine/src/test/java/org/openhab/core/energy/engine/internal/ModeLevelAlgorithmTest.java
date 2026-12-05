@@ -31,8 +31,11 @@ import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.StringType;
+import org.openhab.core.library.unit.Units;
 
 /**
  * @author Stamate Viorel - Initial contribution
@@ -185,5 +188,39 @@ public class ModeLevelAlgorithmTest {
 
         assertThat(sink.dispatched(), hasSize(1));
         assertThat(sink.dispatched().get(0).action(), is(ControlAction.mode("encouraged")));
+    }
+
+    @Test
+    public void aDeclaredModeDrawIsNotOfferedAgainToALowerPriorityConsumer() {
+        EnergyConsumer boiler = simple("boiler", 30, 1500);
+        EnergyConsumer declared = EnergyConsumer.of("hp", "HeatPump_Mode",
+                SG_READY.withModeDraws(Map.of("forced", new QuantityType<>(2400, Units.WATT))), 20);
+        SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+        shared.join(DefaultSurplusAlgorithm.ID);
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
+
+        EnergyContext without = context(EnergyLevel.OVERCAPACITY).gridWatts(3000)
+                .participant(settled(heatPump, "normal")).participant(ParticipantState.of(boiler)).build();
+        EnergyContext with = context(EnergyLevel.OVERCAPACITY).gridWatts(3000).participant(settled(declared, "normal"))
+                .participant(ParticipantState.of(boiler)).build();
+
+        assertThat("undeclared modes stay exempt", onOff.evaluate(without), hasSize(1));
+        assertThat("600 W are left once the heat pump has its 2400 W", onOff.evaluate(with), is(empty()));
+    }
+
+    @Test
+    public void aHeatPumpAlreadyDrawingItsModeBooksNothingMore() {
+        EnergyConsumer boiler = simple("boiler", 30, 1500);
+        EnergyConsumer declared = EnergyConsumer.of("hp", "HeatPump_Mode",
+                SG_READY.withModeDraws(Map.of("forced", new QuantityType<>(2400, Units.WATT))), 20);
+        SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+        shared.join(DefaultSurplusAlgorithm.ID);
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
+
+        EnergyContext context = context(EnergyLevel.OVERCAPACITY).gridWatts(3000)
+                .participant(settled(declared, "forced").withMeasuredWatts(2400))
+                .participant(ParticipantState.of(boiler)).build();
+
+        assertThat(onOff.evaluate(context), hasSize(1));
     }
 }

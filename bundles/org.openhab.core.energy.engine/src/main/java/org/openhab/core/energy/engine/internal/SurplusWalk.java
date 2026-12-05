@@ -34,6 +34,7 @@ import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.LoadCurve;
+import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.PowerProfile;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
@@ -116,6 +117,7 @@ final class SurplusWalk {
             Optional<Claim> claim = claimOf(context, state).filter(candidate -> switch (candidate.profile()) {
                 case SimpleProfile simple -> steerSimple;
                 case BatchProfile batch -> programs != null;
+                case ModeControllableProfile modes -> !settings.keepsInShadow(ModeLevelAlgorithm.ID);
                 default -> steerSetpoints;
             });
             if (claim.isPresent()) {
@@ -131,6 +133,10 @@ final class SurplusWalk {
                         : OptionalDouble.of(pool(context, claim, reclaimable) - granted);
                 double booked = program(context, claim, batch, programs, offered, decisions);
                 granted += bookPrograms ? booked : 0;
+            } else if (claim.profile() instanceof ModeControllableProfile) {
+                // no decision of its own, the mode algorithm makes it; what the next mode draws is simply not offered
+                // again to a consumer further down
+                granted += claim.draw();
             } else if (surplus.isPresent()) {
                 double available = pool(context, claim, reclaimable) - granted + claim.fixed();
                 double draw = claim.profile() instanceof SimpleProfile simple
@@ -196,6 +202,9 @@ final class SurplusWalk {
         if (consumer.profile() instanceof BatchProfile profile) {
             return Optional.of(new Claim(state, consumer, profile, state.isReportedOn(), 0, 0, 1, 1));
         }
+        if (consumer.profile() instanceof ModeControllableProfile profile) {
+            return modeClaim(context, state, consumer, profile);
+        }
         if (consumer.profile() instanceof ControllableProfile profile) {
             if (state.commandPending() || !state.ready()) {
                 return Optional.empty();
@@ -212,6 +221,37 @@ final class SurplusWalk {
                     currentBased ? settings.currentStep() : settings.powerStep()));
         }
         return Optional.empty();
+    }
+
+    /**
+     * Claims the extra draw of the mode the site level selects, when the site declared what that mode draws.
+     * <p>
+     * Only the rise over what the consumer draws now is booked: the current draw is already in the grid reading. A
+     * mode with no declared draw books nothing, and a mode that draws less releases nothing, because the figure is only
+     * what the site declared.
+     */
+    private Optional<Claim> modeClaim(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
+            ModeControllableProfile profile) {
+        if (state.commandPending() || !state.ready()) {
+            return Optional.empty();
+        }
+        OptionalDouble target = estimator.loadWatts(state,
+                ControlAction.mode(ModeLevelAlgorithm.modeFor(profile, context.level())));
+        if (target.isEmpty()) {
+            return Optional.empty();
+        }
+        String reported = String.valueOf(state.reportedState()).trim();
+        double current = state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : 0;
+        if (!state.hasMeasurement()) {
+            for (String mode : profile.modes()) {
+                if (mode.equalsIgnoreCase(reported)) {
+                    current = estimator.loadWatts(state, ControlAction.mode(mode)).orElse(0);
+                }
+            }
+        }
+        double rise = Math.max(0, target.getAsDouble() - current);
+        return rise > EPSILON ? Optional.of(new Claim(state, consumer, profile, true, rise, rise, 1, 1))
+                : Optional.empty();
     }
 
     private double simple(EnergyContext context, Claim claim, SimpleProfile profile, double available,

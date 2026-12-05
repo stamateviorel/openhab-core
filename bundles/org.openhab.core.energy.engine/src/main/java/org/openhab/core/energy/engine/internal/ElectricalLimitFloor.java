@@ -59,9 +59,10 @@ import org.slf4j.LoggerFactory;
  * <li><strong>refuse with a reason</strong> - when the remainder still does not fit, the deferral says so, naming the
  * load the floor was not allowed to shed rather than leaving an operator to work out why a budget was not met.</li>
  * </ul>
- * A ModeControllable load is exempt to the extent of the figure it declares, which is currently none: the model maps
- * no mode onto a draw, so a mode change is admitted and booked at zero and the gap is reported rather than turned
- * into a refusal. That replaces the prototype's {@code unknownDemandPolicy} parameter, which offered the same choice
+ * A ModeControllable load is exempt to the extent of the figure it declares: a mode the site declared a draw for
+ * is booked at that draw, and one without a declaration is admitted and booked at zero, the gap reported rather than
+ * turned into a refusal. That replaces the prototype's {@code unknownDemandPolicy} parameter, which offered the same
+ * choice
  * as configuration.
  * <p>
  * <strong>What the floor books against a participant is the larger of its declared figure and its live

@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.engine.internal;
 
+import java.util.Optional;
 import java.util.OptionalDouble;
 
 import javax.measure.quantity.Power;
@@ -45,10 +46,11 @@ import org.openhab.core.library.types.QuantityType;
  * declares none. That fallback is a declaration gap the model reports
  * ({@link SimpleProfile#ratingIsInferred()}); it is never a reason to reject the declaration, and it is no longer
  * this class's private assumption.</li>
- * <li><strong>A mode carries no figure and is exempt.</strong> {@link ModeControllableProfile} is an ordered list of
- * names, and an SG-ready mode 3 draws whatever the heat pump wants, so a declared number would be fiction. Such a
- * decision has no derivable demand and the floor admits it, books nothing and reports the gap - which is what the
- * prototype's {@code unknownDemandPolicy} parameter used to offer as a choice.</li>
+ * <li><strong>A mode books what the site declared for it, and is exempt without a declaration.</strong>
+ * {@link ModeControllableProfile} is an ordered list of names, and an SG-ready mode 3 draws whatever the heat pump
+ * wants. Where the site declared what a mode draws ({@code modeDraws}) that figure is the demand of switching to it;
+ * a mode without one has no derivable demand and the floor admits it, books nothing and reports the gap - which is
+ * what the prototype's {@code unknownDemandPolicy} parameter used to offer as a choice.</li>
  * </ul>
  *
  * @author Stamate Viorel - Initial contribution
@@ -93,7 +95,10 @@ public class PowerEstimator {
             case ControlAction.SetCurrent current -> state.participant() instanceof EnergyConsumer
                     ? scale(EngineUnits.amperes(current.current()), nominalVoltage * phaseCount(state))
                     : OptionalDouble.empty();
-            case ControlAction.SetMode mode -> OptionalDouble.empty();
+            case ControlAction.SetMode mode -> state.participant() instanceof EnergyConsumer consumer
+                    && consumer.profile() instanceof ModeControllableProfile modes
+                            ? modes.drawOf(mode.mode()).map(EngineUnits::watts).orElse(OptionalDouble.empty())
+                            : OptionalDouble.empty();
             case ControlAction.Stop stop -> OptionalDouble.of(0);
         };
     }
@@ -147,7 +152,9 @@ public class PowerEstimator {
             case BatchProfile batch -> EngineUnits.watts(batch.admissionPower());
             case ControllableProfile controllable -> controllable.isPowerBased() ? EngineUnits.watts(controllable.max())
                     : scale(EngineUnits.amperes(controllable.max()), nominalVoltage * phaseCount(state));
-            case ModeControllableProfile modes -> OptionalDouble.empty();
+            case ModeControllableProfile modes ->
+                modes.modes().stream().map(modes::drawOf).flatMap(Optional::stream).map(EngineUnits::watts)
+                        .filter(OptionalDouble::isPresent).mapToDouble(OptionalDouble::getAsDouble).max();
         };
     }
 
