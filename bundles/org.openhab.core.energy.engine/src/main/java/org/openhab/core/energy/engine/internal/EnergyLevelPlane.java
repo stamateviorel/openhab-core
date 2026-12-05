@@ -23,7 +23,6 @@ import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.level.CurrentLevelFunction;
 import org.openhab.core.energy.level.CurrentLevelResolver;
@@ -35,7 +34,6 @@ import org.openhab.core.energy.level.SurplusEscalationPolicy;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
-import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -51,16 +49,14 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(service = { CurrentLevelFunction.class,
-        PlannedLevelPublisher.class }, configurationPid = EnergyLevelPlane.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-                + "=org.openhab.core.energy.level")
-@ConfigurableService(category = "energy", label = "Energy Levels", description_uri = EnergyLevelPlane.CONFIG_URI)
+        PlannedLevelPublisher.class }, configurationPid = EnergyLevelPlane.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPublisher {
 
     /** The configuration PID under which the level plane reads its parameters. */
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.level";
+    public static final String CONFIGURATION_PID = "org.openhab.core.energy";
 
     /** The URI of the configuration description that renders the level parameters in the UI. */
-    public static final String CONFIG_URI = "system:energy-level";
+    public static final String CONFIG_URI = "system:energy";
 
     /**
      * The {@code derivation} value selecting the fixed-count derivation, the default.

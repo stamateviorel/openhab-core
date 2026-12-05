@@ -27,14 +27,12 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.AbstractRegistry;
 import org.openhab.core.common.registry.Provider;
-import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
-import org.osgi.framework.Constants;
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -50,20 +48,18 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = EnergyParticipantRegistry.class, configurationPid = EnergyParticipantRegistryImpl.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-        + "=org.openhab.core.energy.declaration")
-@ConfigurableService(category = "energy", label = "Energy Declarations", description_uri = EnergyParticipantRegistryImpl.CONFIG_URI)
+@Component(immediate = true, service = EnergyParticipantRegistry.class, configurationPid = EnergyParticipantRegistryImpl.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyParticipantRegistryImpl extends
         AbstractRegistry<ParticipantDeclaration, String, EnergyParticipantSource> implements EnergyParticipantRegistry {
 
     /** The configuration pid carrying the declaration-plane settings. */
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.declaration";
+    public static final String CONFIGURATION_PID = "org.openhab.core.energy";
 
     /** The URI of the configuration description that renders the declaration parameters in the UI. */
-    public static final String CONFIG_URI = "system:energy-declaration";
+    public static final String CONFIG_URI = "system:energy";
 
     /** The configuration key listing the source ids to use. */
-    public static final String CONFIG_SOURCES = "sources";
+    public static final String CONFIG_SOURCES = "declarationSources";
 
     private final Logger logger = LoggerFactory.getLogger(EnergyParticipantRegistryImpl.class);
 

@@ -399,7 +399,8 @@ public class EnergyPriceRegistryImplTest {
             if (node instanceof Element description && uri.equals(description.getAttribute("uri"))) {
                 NodeList declared = description.getElementsByTagName("parameter");
                 for (int parameter = 0; parameter < declared.getLength(); parameter++) {
-                    if (declared.item(parameter) instanceof Element element) {
+                    if (declared.item(parameter) instanceof Element element
+                            && "composition".equals(element.getAttribute("groupName"))) {
                         parameters.put(element.getAttribute("name"), element);
                     }
                 }
@@ -429,7 +430,8 @@ public class EnergyPriceRegistryImplTest {
                 NodeList parameters = description.getElementsByTagName("parameter");
                 for (int parameter = 0; parameter < parameters.getLength(); parameter++) {
                     Node candidate = parameters.item(parameter);
-                    if (candidate instanceof Element element) {
+                    if (candidate instanceof Element element
+                            && "composition".equals(element.getAttribute("groupName"))) {
                         names.add(element.getAttribute("name"));
                     }
                 }

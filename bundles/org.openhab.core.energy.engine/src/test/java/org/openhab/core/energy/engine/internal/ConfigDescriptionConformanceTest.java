@@ -65,19 +65,33 @@ import org.w3c.dom.NodeList;
 @NonNullByDefault
 public class ConfigDescriptionConformanceTest {
 
+    /** The groups whose parameters are read by components that have their own conformance tests. */
+    private static final Set<String> OTHER_COMPONENTS = Set.of("goal", "declarations", "status");
+
     private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config", "energy.xml");
 
     @Test
     public void theEngineParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
         Set<String> read = new TreeSet<>(EnergyEngineConfiguration.CONFIG_KEYS);
         read.addAll(SteeringSettings.CONFIG_KEYS);
-        assertThat(declaredParameters(EnergyEngine.CONFIG_URI).keySet(), is(read));
+        read.addAll(EnergyLevelConfiguration.CONFIG_KEYS);
+        read.addAll(EnergyPlanCoordinator.CONFIG_KEYS);
+        Set<String> declared = new TreeSet<>();
+        declaredParameters(EnergyEngine.CONFIG_URI).forEach((name, parameter) -> {
+            if (!OTHER_COMPONENTS.contains(parameter.getAttribute("groupName"))) {
+                declared.add(name);
+            }
+        });
+        assertThat(declared, is(read));
     }
 
     @Test
-    public void theLevelParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
-        assertThat(declaredParameters(EnergyLevelPlane.CONFIG_URI).keySet(),
-                is(new TreeSet<>(EnergyLevelConfiguration.CONFIG_KEYS)));
+    public void everyParameterBelongsToAGroupThatIsDeclared() throws Exception {
+        Set<String> groups = declaredGroups(EnergyEngine.CONFIG_URI);
+        declaredParameters(EnergyEngine.CONFIG_URI).forEach((name, parameter) -> {
+            assertThat("parameter " + name + " names no group", parameter.getAttribute("groupName"), is(not("")));
+            assertThat("group of " + name, groups, hasItem(parameter.getAttribute("groupName")));
+        });
     }
 
     @Test
@@ -102,9 +116,9 @@ public class ConfigDescriptionConformanceTest {
     public void theDeclaredLevelDefaultsAreTheDefaultsTheLevelPlaneFallsBackTo() throws Exception {
         EnergyLevelConfiguration unconfigured = EnergyLevelConfiguration.defaults();
 
-        assertThat(EnergyLevelConfiguration.fromProperties(declaredDefaults(EnergyLevelPlane.CONFIG_URI, false)),
+        assertThat(EnergyLevelConfiguration.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, false)),
                 is(unconfigured));
-        assertThat(EnergyLevelConfiguration.fromProperties(declaredDefaults(EnergyLevelPlane.CONFIG_URI, true)),
+        assertThat(EnergyLevelConfiguration.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)),
                 is(unconfigured));
     }
 
@@ -117,7 +131,7 @@ public class ConfigDescriptionConformanceTest {
     @Test
     public void theDeclaredFractionsClassifyTheFixtureLikeTheDeclaredCounts() throws Exception {
         SlotSeries prices = FixtureCsv.prices();
-        Map<String, Object> saved = declaredDefaults(EnergyLevelPlane.CONFIG_URI, true);
+        Map<String, Object> saved = declaredDefaults(EnergyEngine.CONFIG_URI, true);
 
         PlannedLevelSchedule byCounts = EnergyLevelConfiguration.fromProperties(saved).createDerivation()
                 .derive(prices);
@@ -145,9 +159,7 @@ public class ConfigDescriptionConformanceTest {
         Map<String, String> translations = translations();
 
         assertThat(translations, hasKey("service.system.energy.label"));
-        assertThat(translations, hasKey("service.system.energy-level.label"));
-
-        for (String uri : Set.of(EnergyEngine.CONFIG_URI, EnergyLevelPlane.CONFIG_URI)) {
+        for (String uri : Set.of(EnergyEngine.CONFIG_URI)) {
             // "system:energy" is rendered as "system.config.energy" in the properties bundle
             String prefix = uri.replace(":", ".config.");
             declaredParameters(uri).forEach((name, parameter) -> {
@@ -247,6 +259,21 @@ public class ConfigDescriptionConformanceTest {
         }
         assertThat("no parameters declared for " + uri, parameters.keySet(), is(not(empty())));
         return parameters;
+    }
+
+    private static Set<String> declaredGroups(String uri) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        Set<String> groups = new TreeSet<>();
+        try (var stream = Files.newInputStream(CONFIG_XML)) {
+            NodeList found = factory.newDocumentBuilder().parse(stream).getElementsByTagNameNS("*", "parameter-group");
+            for (int i = 0; i < found.getLength(); i++) {
+                groups.add(((Element) found.item(i)).getAttribute("name"));
+            }
+        }
+        return groups;
     }
 
     /**

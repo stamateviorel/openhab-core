@@ -38,10 +38,10 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
         String exportCarbonCreditId, String levelInput, String preferredCarbonSource) {
 
     /** The configuration PID the objective plane reads its parameters under. */
-    static final String CONFIGURATION_PID = "org.openhab.core.energy.objective";
+    static final String CONFIGURATION_PID = "org.openhab.core.energy";
 
     /** The URI of the configuration description for these parameters. */
-    static final String CONFIG_URI = "system:energy-objective";
+    static final String CONFIG_URI = "system:energy";
 
     /** The objective in force when a site selects none. */
     static final String DEFAULT_OBJECTIVE = CostObjective.ID;

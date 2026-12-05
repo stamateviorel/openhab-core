@@ -31,6 +31,35 @@
 			<description>How the built-in algorithms steer setpoint, mode and program devices.</description>
 		</parameter-group>
 
+		<parameter-group name="bands">
+			<label>Price Bands</label>
+			<description>How a day of prices is split into the four energy levels: overcapacity (cheapest), encouraged, normal
+				and blocked (dearest).</description>
+		</parameter-group>
+		<parameter-group name="surplus">
+			<label>Solar Surplus</label>
+			<description>Solar surplus at which the energy level is raised.</description>
+		</parameter-group>
+
+		<parameter-group name="planning">
+			<label>Planning</label>
+			<description>How and how often the energy level plan is worked out.</description>
+		</parameter-group>
+		<parameter-group name="goal">
+			<label>Optimization Goal</label>
+			<description>What the planner optimizes for and what it does when the data for it is missing.</description>
+		</parameter-group>
+
+		<parameter-group name="declarations">
+			<label>Device Declarations</label>
+			<description>Which ways of declaring devices to the energy manager are accepted.</description>
+		</parameter-group>
+
+		<parameter-group name="status">
+			<label>Status Items</label>
+			<description>Items that show what the energy manager is doing.</description>
+		</parameter-group>
+
 		<parameter name="shadow" type="boolean" groupName="operation">
 			<label>Shadow Mode</label>
 			<description>When on, the energy manager only logs what it would have done and never switches anything. It starts on,
@@ -203,19 +232,6 @@
 			<default>12</default>
 			<advanced>true</advanced>
 		</parameter>
-	</config-description>
-
-	<config-description uri="system:energy-level">
-		<parameter-group name="bands">
-			<label>Price Bands</label>
-			<description>How a day of prices is split into the four energy levels: overcapacity (cheapest), encouraged, normal
-				and blocked (dearest).</description>
-		</parameter-group>
-		<parameter-group name="surplus">
-			<label>Solar Surplus</label>
-			<description>Solar surplus at which the energy level is raised.</description>
-		</parameter-group>
-
 		<parameter name="derivation" type="text" groupName="bands">
 			<label>Level Derivation</label>
 			<description>How the price bands are cut out of a day of prices: by a fixed number of slots per band, or by a share
@@ -279,10 +295,23 @@
 			<description>Solar surplus in watts from which the current level is raised to overcapacity. Twice Encouraged From
 				when left empty.</description>
 		</parameter>
-	</config-description>
-
-	<config-description uri="system:energy-objective">
-		<parameter name="objective" type="text">
+		<parameter name="refreshInterval" type="integer" unit="s" min="1" groupName="planning">
+			<label>Plan Refresh Interval</label>
+			<description>How often in seconds to work out the energy level plan again from the current prices, forecasts and
+				goal. There is no default. Left empty, the plan is re-derived only when the configuration changes, so new day-ahead
+				prices from an already installed source are not picked up until something else changes. The system reports this when
+				it applies.</description>
+		</parameter>
+		<parameter name="surplusForecast" type="boolean" groupName="planning">
+			<label>Forecast Solar Surplus</label>
+			<description>Build a forecast of future solar surplus for the goals that rank on one, by subtracting the heating
+				demand forecast from the solar production forecast. Leave unset for automatic: the forecast is used when a heating
+				demand forecast is installed, and withheld when it would only repeat the solar production forecast. On forces it
+				on,
+				even as production alone; off disables it.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="objective" type="text" groupName="goal">
 			<label>Optimization Goal</label>
 			<description>What the planner optimizes for. Without a choice it optimizes for cost. An objective added by another
 				add-on is selected by its own ID, which is not in this list.</description>
@@ -293,7 +322,7 @@
 				<option value="carbon">Lowest carbon</option>
 			</options>
 		</parameter>
-		<parameter name="absentDataPlane" type="text">
+		<parameter name="absentDataPlane" type="text" groupName="goal">
 			<label>When Data Is Missing</label>
 			<description>What happens when the selected goal has no data to rank on, for example the lowest-carbon goal on a site
 				with no carbon data source installed. A goal that cannot be served is never silently replaced by a different one.</description>
@@ -306,7 +335,7 @@
 			<limitToOptions>true</limitToOptions>
 			<advanced>true</advanced>
 		</parameter>
-		<parameter name="exportCarbonCredit" type="text">
+		<parameter name="exportCarbonCredit" type="text" groupName="goal">
 			<label>Carbon Credit for Export</label>
 			<description>What a kilowatt-hour fed into the grid is worth to the lowest-carbon goal. By default the credit is
 				withdrawn while the feed-in price is negative, because a negative price means the market does not want the power, so
@@ -320,7 +349,7 @@
 			<limitToOptions>true</limitToOptions>
 			<advanced>true</advanced>
 		</parameter>
-		<parameter name="levelInput" type="text">
+		<parameter name="levelInput" type="text" groupName="goal">
 			<label>Energy Levels Follow</label>
 			<description>Which data the four energy levels are derived from: the consumption price, or the ranking of the active
 				goal. Price is how energy levels have always been derived.</description>
@@ -332,11 +361,25 @@
 			<limitToOptions>true</limitToOptions>
 			<advanced>true</advanced>
 		</parameter>
-		<parameter name="carbonSource" type="text">
+		<parameter name="carbonSource" type="text" groupName="goal">
 			<label>Carbon Data Source</label>
 			<description>ID of the carbon data source to read when more than one is installed. Leave empty to use the highest
 				ranked one.</description>
 			<advanced>true</advanced>
+		</parameter>
+		<parameter name="declarationSources" type="text" multiple="true" groupName="declarations">
+			<label>Declaration Sources</label>
+			<description>Which ways of declaring devices to the energy manager are allowed, by ID: metadata (the energy metadata
+				of your Items), programmatic (declared by code such as a rule) and the ID of any add-on that contributes
+				declarations. Leave empty to allow all of them. Naming one runs the site on that one alone. When two of them
+				describe the same device, the winner is fixed: your own item metadata beats a declaration contributed by an add-on,
+				which beats a discovered proposal.</description>
+		</parameter>
+		<parameter name="publishItems" type="boolean" groupName="status">
+			<label>Publish Status Items</label>
+			<description>Provide the Items EnergyEngineStatus and EnergyCurrentLevel and keep them up to date with the last cycle
+				of the energy engine. Off by default: the Items appear in your model only when you ask for them.</description>
+			<default>false</default>
 		</parameter>
 	</config-description>
 

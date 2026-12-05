@@ -33,7 +33,6 @@ import javax.measure.Unit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -58,7 +57,6 @@ import org.openhab.core.persistence.ModifiablePersistenceService;
 import org.openhab.core.persistence.PersistenceService;
 import org.openhab.core.persistence.PersistenceServiceRegistry;
 import org.openhab.core.types.State;
-import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -75,14 +73,12 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = LayeredPredictionStore.class, configurationPid = PersistenceLayeredStore.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-        + "=" + PersistenceLayeredStore.CONFIGURATION_PID)
-@ConfigurableService(category = "energy", label = "Energy Forecast Storage", description_uri = PersistenceLayeredStore.CONFIG_URI)
+@Component(immediate = true, service = LayeredPredictionStore.class, configurationPid = PersistenceLayeredStore.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class PersistenceLayeredStore implements LayeredPredictionStore {
 
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.forecast.store";
+    public static final String CONFIGURATION_PID = "org.openhab.core.energy.forecast";
 
-    public static final String CONFIG_URI = "system:energy-forecast-store";
+    public static final String CONFIG_URI = "system:energy-forecast";
 
     private static final int PAGE_SIZE = 100_000;
 

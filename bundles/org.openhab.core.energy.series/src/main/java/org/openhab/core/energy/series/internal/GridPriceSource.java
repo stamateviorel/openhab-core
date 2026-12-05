@@ -32,7 +32,6 @@ import javax.measure.quantity.Energy;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceSource;
 import org.openhab.core.energy.price.EnergyPriceUnits;
@@ -76,13 +75,12 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(immediate = true, service = EnergyPriceSource.class, configurationPid = GridPriceSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = {
-        Constants.SERVICE_PID + "=org.openhab.core.energy.gridprice", Constants.SERVICE_RANKING + ":Integer=-2" })
-@ConfigurableService(category = "energy", label = "Energy Price Source", description_uri = GridPriceSource.CONFIG_URI)
+        Constants.SERVICE_RANKING + ":Integer=-2" })
 public class GridPriceSource implements EnergyPriceSource {
 
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.gridprice";
+    public static final String CONFIGURATION_PID = "org.openhab.core.energy.price";
 
-    public static final String CONFIG_URI = "system:energy-gridprice";
+    public static final String CONFIG_URI = "system:energy-price";
 
     public static final int CORE_DEFAULT_RANKING = -2;
 

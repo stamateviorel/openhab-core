@@ -27,7 +27,6 @@ import java.util.concurrent.TimeUnit;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.ThreadPoolManager;
-import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -42,7 +41,6 @@ import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.PriceCompositionException;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
-import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -58,16 +56,14 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = EnergyPlanCoordinator.class, configurationPid = EnergyPlanCoordinator.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-        + "=" + EnergyPlanCoordinator.CONFIGURATION_PID)
-@ConfigurableService(category = "energy", label = "Energy Planning", description_uri = EnergyPlanCoordinator.CONFIG_URI)
+@Component(immediate = true, service = EnergyPlanCoordinator.class, configurationPid = EnergyPlanCoordinator.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyPlanCoordinator {
 
     /** The configuration PID under which the coordinator reads its parameters. */
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.plan";
+    public static final String CONFIGURATION_PID = "org.openhab.core.energy";
 
     /** The URI of the configuration description that renders these parameters in the UI. */
-    public static final String CONFIG_URI = "system:energy-plan";
+    public static final String CONFIG_URI = "system:energy";
 
     /** The {@code refreshInterval} configuration key, in seconds. */
     public static final String CONFIG_REFRESH_INTERVAL = "refreshInterval";

@@ -51,7 +51,7 @@ import org.w3c.dom.NodeList;
 public class ObjectiveConfigDescriptionTest {
 
     private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config", "energy.xml");
-    private static final String CONFIG_URI = "system:energy-objective";
+    private static final String CONFIG_URI = "system:energy";
 
     @Test
     public void everyDeclaredParameterIsOneThePlaneReadsAndTheOtherWayRound() throws Exception {
@@ -124,7 +124,6 @@ public class ObjectiveConfigDescriptionTest {
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
 
-        assertThat(translations, hasKey("service.system.energy-objective.label"));
         assertThat(translations, hasKey("config-status.warning.objective-condition"));
         assertThat(translations, hasKey("config-status.information.objective-note"));
 
@@ -205,7 +204,8 @@ public class ObjectiveConfigDescriptionTest {
             NodeList children = description.getChildNodes();
             for (int j = 0; j < children.getLength(); j++) {
                 Node child = children.item(j);
-                if (child instanceof Element element && "parameter".equals(element.getLocalName())) {
+                if (child instanceof Element element && "parameter".equals(element.getLocalName())
+                        && "goal".equals(element.getAttribute("groupName"))) {
                     parameters.put(element.getAttribute("name"), element);
                 }
             }

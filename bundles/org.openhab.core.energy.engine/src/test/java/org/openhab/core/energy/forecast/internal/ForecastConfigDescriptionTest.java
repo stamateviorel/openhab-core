@@ -151,7 +151,8 @@ public class ForecastConfigDescriptionTest {
             NodeList children = description.getChildNodes();
             for (int j = 0; j < children.getLength(); j++) {
                 Node child = children.item(j);
-                if (child instanceof Element element && "parameter".equals(element.getLocalName())) {
+                if (child instanceof Element element && "parameter".equals(element.getLocalName())
+                        && "sources".equals(element.getAttribute("groupName"))) {
                     parameters.put(element.getAttribute("name"), element);
                 }
             }

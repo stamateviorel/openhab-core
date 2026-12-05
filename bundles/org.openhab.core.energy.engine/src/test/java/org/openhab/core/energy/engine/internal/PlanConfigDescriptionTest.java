@@ -51,7 +51,7 @@ import org.w3c.dom.NodeList;
 @NonNullByDefault
 public class PlanConfigDescriptionTest {
 
-    private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config", "energy-plan.xml");
+    private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config", "energy.xml");
 
     /**
      * Every key the coordinator reads is declared, and nothing is declared that it does not read.
@@ -108,7 +108,6 @@ public class PlanConfigDescriptionTest {
     @Test
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
-        assertThat(translations, hasKey("service.system.energy-plan.label"));
 
         String prefix = EnergyPlanCoordinator.CONFIG_URI.replace(":", ".config.");
         declaredParameters().forEach((name, parameter) -> {
@@ -199,7 +198,8 @@ public class PlanConfigDescriptionTest {
             NodeList children = description.getChildNodes();
             for (int j = 0; j < children.getLength(); j++) {
                 Node child = children.item(j);
-                if (child instanceof Element element && "parameter".equals(element.getLocalName())) {
+                if (child instanceof Element element && "parameter".equals(element.getLocalName())
+                        && "planning".equals(element.getAttribute("groupName"))) {
                     parameters.put(element.getAttribute("name"), element);
                 }
             }

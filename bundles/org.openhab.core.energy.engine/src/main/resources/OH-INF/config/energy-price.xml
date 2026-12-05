@@ -6,7 +6,33 @@
 		https://openhab.org/schemas/config-description-1.0.0.xsd">
 
 	<config-description uri="system:energy-price">
-		<parameter name="components" type="text" multiple="true">
+		<parameter-group name="composition">
+			<label>Price Composition</label>
+			<description>What your consumption price is made of and how the parts are combined.</description>
+		</parameter-group>
+
+		<parameter-group name="source">
+			<label>Source</label>
+			<description>Where the import prices come from and what they are.</description>
+		</parameter-group>
+		<parameter-group name="feedin">
+			<label>Feed-in Price</label>
+			<description>What you are paid for energy you deliver to the grid. Leave everything here empty if you are not paid.</description>
+		</parameter-group>
+		<parameter-group name="market">
+			<label>Market</label>
+			<description>Currency, unit and time zone of the raw prices.</description>
+		</parameter-group>
+		<parameter-group name="adjustments">
+			<label>Adjustments</label>
+			<description>Taxes, fees and conversions applied to the raw prices.</description>
+		</parameter-group>
+		<parameter-group name="tariff">
+			<label>Time-of-Use Tariff</label>
+			<description>Tariffs that depend on the time of day, week or year.</description>
+		</parameter-group>
+
+		<parameter name="components" type="text" multiple="true" groupName="composition">
 			<label>Price Components</label>
 			<description>What your consumption price is made of, in the order it is added up, for example spot, gridTariff and
 				taxesAndFees. Left empty, no price is composed: there is no default, because a wholesale price shown as a consumer
@@ -21,13 +47,13 @@
 			</options>
 			<limitToOptions>true</limitToOptions>
 		</parameter>
-		<parameter name="preferredSources" type="text" multiple="true">
+		<parameter name="preferredSources" type="text" multiple="true" groupName="composition">
 			<label>Preferred Price Sources</label>
 			<description>Which source to prefer for a price component, written as role:sourceId, for example spot:entsoe. Left
 				empty, the highest ranked source of each role is used.</description>
 			<advanced>true</advanced>
 		</parameter>
-		<parameter name="alignment" type="text">
+		<parameter name="alignment" type="text" groupName="composition">
 			<label>Component Alignment</label>
 			<description>How price components whose time slots do not line up are brought onto one set of slots before they are
 				added up. Refining keeps every value for exactly the time it was in force. Resampling gives a regular series.
@@ -39,6 +65,150 @@
 				<option value="strict">Refuse anything not already aligned</option>
 			</options>
 			<limitToOptions>true</limitToOptions>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="item" type="text" groupName="source">
+			<context>item</context>
+			<label>Price Item</label>
+			<description>The item that carries the raw future price series, as a binding publishes it. Leave it empty if you pay
+				a flat price and fill in the fixed price instead. With no Price Role set, an item is a market price, which on its
+				own gives no price you pay: set the Price Role to Complete import price, or add the other components (grid tariff,
+				taxes and fees) to the price composition.</description>
+		</parameter>
+		<parameter name="fixedPrice" type="decimal" groupName="source">
+			<label>Fixed Import Price</label>
+			<description>A flat price per unit of energy, as on your bill, for a contract that does not change by the hour. It is
+				used when no price item is set, and it is the complete price you pay unless you choose another price role below.
+				Needs the currency.</description>
+		</parameter>
+		<parameter name="persistenceService" type="text" groupName="source">
+			<label>Persistence Service</label>
+			<description>Which persistence service holds the future series of the item. Leave empty to use the default one.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="role" type="text" groupName="source">
+			<label>Price Role</label>
+			<description>What the resulting series is, which tells the price calculation where to use it. Left empty, it is the
+				complete import price when you give a fixed price and no item, and a market price when you give an item. A market
+				price alone is not what you pay: choose Complete import price for an item that already is, or define the components
+				in the price composition.</description>
+			<options>
+				<option value="consumption">Complete import price</option>
+				<option value="spot">Market or day-ahead price</option>
+				<option value="gridTariff">Grid transport tariff</option>
+				<option value="taxesAndFees">Taxes, levies and fixed fees</option>
+				<option value="feedIn">Price paid for energy delivered to the grid</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="horizonHours" type="integer" unit="h" min="1" max="168" groupName="source">
+			<label>Horizon</label>
+			<description>How far ahead to read the series, in hours (1 to 168).</description>
+			<default>48</default>
+		</parameter>
+		<parameter name="historyDays" type="integer" unit="d" min="0" max="62" groupName="source">
+			<label>History</label>
+			<description>How many days back to read the series, so that the energy history can price a past period at the prices
+				of the day. Left at 0, only the price in force now and the future prices are read, and the cost of a past period is
+				left out of the history.</description>
+			<default>0</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="currency" type="text" groupName="market">
+			<label>Currency</label>
+			<description>The three-letter currency code of the raw numbers and of the fixed prices, for example EUR. Needed as
+				soon as a price item, a fixed price or a feed-in price is set; a warning is logged when it is missing. There is no
+				default: an item carries a number and says nothing about its currency, and a guessed one would show up as a wrong
+				price. Cents are not a currency; carry the price in whole units and scale it for display.</description>
+		</parameter>
+		<parameter name="energyUnit" type="text" groupName="market">
+			<label>Raw Energy Unit</label>
+			<description>The unit of energy the raw prices are per.</description>
+			<default>kWh</default>
+			<options>
+				<option value="kWh">Per kilowatt hour</option>
+				<option value="MWh">Per megawatt hour</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="marketZone" type="text" groupName="market">
+			<label>Market Time Zone</label>
+			<description>The time zone of the market that produced the prices, for example Europe/Brussels. It decides which day
+				a price belongs to. It is not your own time zone and is never guessed from it or from UTC, so there is no default
+				and an item is not read until you name one. A fixed price does not need it. A central-European day runs from 23:00
+				to 23:00 UTC, and reading it as a UTC day puts it a day early.</description>
+		</parameter>
+		<parameter name="vatPercent" type="decimal" unit="%" min="-100" groupName="adjustments">
+			<label>VAT</label>
+			<description>The tax rate to add, in percent, as stated on your bill.</description>
+		</parameter>
+		<parameter name="fixedFee" type="decimal" groupName="adjustments">
+			<label>Fixed Fee</label>
+			<description>An amount added to every slot, in the currency above and per the raw energy unit.</description>
+		</parameter>
+		<parameter name="scale" type="decimal" groupName="adjustments">
+			<label>Scale Factor</label>
+			<description>A plain multiplier, for a source that publishes a bare number in a unit that has no name.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="targetEnergyUnit" type="text" groupName="adjustments">
+			<label>Effective Energy Unit</label>
+			<description>The unit of energy the resulting prices should be per. Leave empty to keep the raw unit.</description>
+			<options>
+				<option value="kWh">Per kilowatt hour</option>
+				<option value="MWh">Per megawatt hour</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="pipeline" type="text" multiple="true" groupName="adjustments">
+			<label>Adjustment Order</label>
+			<description>The adjustments to apply, in the order your own bill applies them, one step per entry: vat=24 (percent),
+				fee=0.0279 (an amount per raw energy unit), scale=0.9 (a plain multiplier), denomination=1 (convert to the target
+				unit per kilowatt hour), denomination=1000 (per megawatt hour) or tariff (add the time-of-use tariff periods). Any
+				other entry is ignored with a warning. When set, this replaces the separate adjustment settings above, and the order
+				matters: value-added tax on a price that already includes a transfer fee gives a different number than a fee added
+				afterwards. Left empty, the adjustments that have a value are applied in the order scale, denomination, tariff, vat,
+				fee.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="tariffPeriods" type="text" multiple="true" groupName="tariff">
+			<label>Tariff Periods</label>
+			<description>Tariff windows that depend on the time, written as id;months;days;from;to;amount, for example
+				winter-day;DEC/JAN/FEB;MON/TUE/WED/THU/FRI/SAT;07:00;22:00;0.06. Separate several months or days with a slash (a
+				comma also works in the user interface, but breaks a services configuration file, which splits a list on commas).
+				Leave months or days empty for any. The times are read in your own time zone, not the market's.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="feedInItem" type="text" groupName="feedin">
+			<context>item</context>
+			<label>Feed-in Price Item</label>
+			<description>The item that carries the future price you are paid, as a binding publishes it. Leave it empty for a
+				flat feed-in price. Currency, unit, persistence service and market time zone are the ones above.</description>
+		</parameter>
+		<parameter name="feedInFixedPrice" type="decimal" groupName="feedin">
+			<label>Fixed Feed-in Price</label>
+			<description>A flat price you are paid per unit of energy delivered to the grid, in the currency above. It is used
+				when no feed-in item is set.</description>
+		</parameter>
+		<parameter name="feedInVatPercent" type="decimal" unit="%" min="-100" groupName="feedin">
+			<label>Feed-in VAT</label>
+			<description>The tax rate to add to the feed-in price, in percent. Leave empty if none applies.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="feedInFixedFee" type="decimal" groupName="feedin">
+			<label>Feed-in Fixed Fee</label>
+			<description>An amount added to every feed-in price, per the raw energy unit. Use a negative number for a deduction,
+				for example what your supplier keeps.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="feedInScale" type="decimal" groupName="feedin">
+			<label>Feed-in Scale Factor</label>
+			<description>A plain multiplier for the feed-in price, for example 0.9 if you are paid ninety percent of the item.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="tariffDefault" type="decimal" groupName="tariff">
+			<label>Tariff Outside Every Period</label>
+			<description>The amount the tariff adds where no period applies.</description>
 			<advanced>true</advanced>
 		</parameter>
 	</config-description>

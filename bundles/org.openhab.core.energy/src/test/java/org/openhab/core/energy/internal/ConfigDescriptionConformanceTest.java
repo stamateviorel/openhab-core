@@ -47,8 +47,8 @@ import org.w3c.dom.NodeList;
 @NonNullByDefault
 public class ConfigDescriptionConformanceTest {
 
-    private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config",
-            "energy-declaration.xml");
+    private static final Path CONFIG_XML = Path.of("..", "org.openhab.core.energy.engine", "src", "main", "resources",
+            "OH-INF", "config", "energy.xml");
 
     @Test
     public void theDeclarationParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
@@ -77,8 +77,6 @@ public class ConfigDescriptionConformanceTest {
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
 
-        assertThat(translations, hasKey("service.system.energy-declaration.label"));
-
         String prefix = EnergyParticipantRegistryImpl.CONFIG_URI.replace(":", ".config.");
         declaredParameters(EnergyParticipantRegistryImpl.CONFIG_URI).forEach((name, parameter) -> {
             assertThat(translations, hasEntry(prefix + "." + name + ".label", text(parameter, "label")));
@@ -102,11 +100,14 @@ public class ConfigDescriptionConformanceTest {
     }
 
     private static Map<String, String> translations() throws Exception {
-        Path bundle = Path.of("src", "main", "resources", "OH-INF", "i18n", "energy.properties");
-        assertThat("the default translations must be shipped", Files.isReadable(bundle), is(true));
         Properties properties = new Properties();
-        try (var reader = Files.newBufferedReader(bundle, StandardCharsets.UTF_8)) {
-            properties.load(reader);
+        for (Path bundle : new Path[] { Path.of("src", "main", "resources", "OH-INF", "i18n", "energy.properties"),
+                Path.of("..", "org.openhab.core.energy.engine", "src", "main", "resources", "OH-INF", "i18n",
+                        "energy.properties") }) {
+            assertThat("the default translations must be shipped", Files.isReadable(bundle), is(true));
+            try (var reader = Files.newBufferedReader(bundle, StandardCharsets.UTF_8)) {
+                properties.load(reader);
+            }
         }
         Map<String, String> translations = new TreeMap<>();
         properties.forEach((key, value) -> translations.put(String.valueOf(key), String.valueOf(value)));
@@ -145,7 +146,8 @@ public class ConfigDescriptionConformanceTest {
             NodeList children = description.getChildNodes();
             for (int j = 0; j < children.getLength(); j++) {
                 Node child = children.item(j);
-                if (child instanceof Element element && "parameter".equals(element.getLocalName())) {
+                if (child instanceof Element element && "parameter".equals(element.getLocalName())
+                        && "declarations".equals(element.getAttribute("groupName"))) {
                     parameters.put(element.getAttribute("name"), element);
                 }
             }

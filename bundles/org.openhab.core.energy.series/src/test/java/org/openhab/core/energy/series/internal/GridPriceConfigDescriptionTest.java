@@ -53,10 +53,10 @@ import org.w3c.dom.NodeList;
 @NonNullByDefault
 public class GridPriceConfigDescriptionTest {
 
-    private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config",
-            "energy-gridprice.xml");
-    private static final Path TRANSLATIONS = Path.of("src", "main", "resources", "OH-INF", "i18n",
-            "energy-gridprice.properties");
+    private static final Path CONFIG_XML = Path.of("..", "org.openhab.core.energy.engine", "src", "main", "resources",
+            "OH-INF", "config", "energy-price.xml");
+    private static final Path TRANSLATIONS = Path.of("..", "org.openhab.core.energy.engine", "src", "main", "resources",
+            "OH-INF", "i18n", "energy.properties");
 
     @Test
     public void theGridPriceParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
@@ -92,7 +92,6 @@ public class GridPriceConfigDescriptionTest {
     @Test
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
-        assertThat(translations, hasKey("service.system.energy-gridprice.label"));
 
         String prefix = GridPriceSource.CONFIG_URI.replace(":", ".config.");
         Map<String, Element> parameters = declaredParameters();
@@ -153,7 +152,8 @@ public class GridPriceConfigDescriptionTest {
             NodeList children = description.getChildNodes();
             for (int child = 0; child < children.getLength(); child++) {
                 Node node = children.item(child);
-                if (node instanceof Element element && "parameter".equals(element.getLocalName())) {
+                if (node instanceof Element element && "parameter".equals(element.getLocalName())
+                        && !"composition".equals(element.getAttribute("groupName"))) {
                     parameters.put(element.getAttribute("name"), element);
                 }
             }

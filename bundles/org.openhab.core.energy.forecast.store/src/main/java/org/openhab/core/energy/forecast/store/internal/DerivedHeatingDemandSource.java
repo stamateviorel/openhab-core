@@ -24,7 +24,6 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigParser;
-import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.forecast.DerivedDemand;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRegistry;
@@ -37,7 +36,6 @@ import org.openhab.core.energy.forecast.HeatingDemandParameters;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.items.events.ItemEventFactory;
 import org.openhab.core.types.TimeSeries;
-import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -57,14 +55,12 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = ForecastSeriesSource.class, configurationPid = DerivedHeatingDemandSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-        + "=" + DerivedHeatingDemandSource.CONFIGURATION_PID)
-@ConfigurableService(category = "energy", label = "Energy Heating Demand", description_uri = DerivedHeatingDemandSource.CONFIG_URI)
+@Component(immediate = true, service = ForecastSeriesSource.class, configurationPid = DerivedHeatingDemandSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class DerivedHeatingDemandSource implements ForecastSeriesSource {
 
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.demand";
+    public static final String CONFIGURATION_PID = "org.openhab.core.energy.forecast";
 
-    public static final String CONFIG_URI = "system:energy-demand";
+    public static final String CONFIG_URI = "system:energy-forecast";
 
     public static final String CONFIG_DEMAND_ITEM = "demandItem";
 

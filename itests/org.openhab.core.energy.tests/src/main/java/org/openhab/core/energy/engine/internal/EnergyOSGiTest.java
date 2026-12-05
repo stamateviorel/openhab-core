@@ -26,6 +26,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Dictionary;
 import java.util.Hashtable;
 import java.util.List;
@@ -58,6 +59,7 @@ import org.openhab.core.persistence.QueryablePersistenceService;
 import org.openhab.core.test.java.JavaOSGiTest;
 import org.openhab.core.types.State;
 import org.osgi.framework.Bundle;
+import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.framework.namespace.PackageNamespace;
 import org.osgi.framework.wiring.BundleWire;
@@ -84,9 +86,8 @@ public class EnergyOSGiTest extends JavaOSGiTest {
             "org.openhab.core.energy.series", "org.openhab.core.energy.forecast.store",
             "org.openhab.core.energy.publish", "org.openhab.core.energy.actuation" };
 
-    private static final String PRICE_REGISTRY_PID = "org.openhab.core.energy.price";
-    private static final String PUBLISH_PID = "org.openhab.core.energy.publish";
-    private static final String GRID_PRICE_PID = "org.openhab.core.energy.gridprice";
+    private static final String PRICE_PID = "org.openhab.core.energy.price";
+    private static final String MANAGEMENT_PID = "org.openhab.core.energy";
     private static final String PRICE_ITEM = "SpotPrice";
     private static final String STORE_ID = "itest-store";
 
@@ -232,7 +233,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
         ItemRegistry items = requireNonNull(getService(ItemRegistry.class));
         assertThat(items, is(notNullValue()));
 
-        update(PUBLISH_PID, "enabled", true);
+        update(MANAGEMENT_PID, "publishItems", true);
 
         waitForAssert(() -> {
             List<String> names = new ArrayList<>();
@@ -299,12 +300,12 @@ public class EnergyOSGiTest extends JavaOSGiTest {
     }
 
     private void composePriceFrom(String components) throws IOException {
-        update(PRICE_REGISTRY_PID, "components", components);
+        update(PRICE_PID, "components", components);
     }
 
     private void configureGridPriceSource() throws IOException {
-        Configuration configuration = configAdmin.getConfiguration(GRID_PRICE_PID, null);
-        Dictionary<String, Object> properties = new Hashtable<>();
+        Configuration configuration = configAdmin.getConfiguration(PRICE_PID, null);
+        Dictionary<String, Object> properties = current(configuration);
         properties.put("item", PRICE_ITEM);
         properties.put("persistenceService", STORE_ID);
         properties.put("currency", "EUR");
@@ -316,15 +317,27 @@ public class EnergyOSGiTest extends JavaOSGiTest {
 
     private void update(String pid, String key, Object value) throws IOException {
         Configuration configuration = configAdmin.getConfiguration(pid, null);
-        Dictionary<String, Object> properties = new Hashtable<>();
+        Dictionary<String, Object> properties = current(configuration);
         properties.put(key, value);
         configuration.update(properties);
     }
 
+    private static Dictionary<String, Object> current(Configuration configuration) {
+        Dictionary<String, Object> properties = new Hashtable<>();
+        Dictionary<String, Object> existing = configuration.getProperties();
+        if (existing != null) {
+            for (String key : Collections.list(existing.keys())) {
+                if (!Constants.SERVICE_PID.equals(key)) {
+                    properties.put(key, existing.get(key));
+                }
+            }
+        }
+        return properties;
+    }
+
     private void clearConfiguration() throws IOException {
-        configAdmin.getConfiguration(PRICE_REGISTRY_PID, null).delete();
-        configAdmin.getConfiguration(GRID_PRICE_PID, null).delete();
-        configAdmin.getConfiguration(PUBLISH_PID, null).delete();
+        configAdmin.getConfiguration(PRICE_PID, null).delete();
+        configAdmin.getConfiguration(MANAGEMENT_PID, null).delete();
     }
 
     private EnergyPriceSource spotSource(double... values) {

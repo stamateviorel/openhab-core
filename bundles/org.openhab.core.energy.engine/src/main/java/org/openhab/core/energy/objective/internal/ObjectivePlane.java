@@ -24,7 +24,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.engine.internal.EnergyConfigStatus;
 import org.openhab.core.energy.engine.spi.SourceRanking;
 import org.openhab.core.energy.objective.AbsentDataPlanePolicy;
@@ -37,7 +36,6 @@ import org.openhab.core.energy.objective.ObjectiveRegistry;
 import org.openhab.core.energy.objective.ObjectiveResolution;
 import org.openhab.core.energy.objective.OptimizationObjective;
 import org.openhab.core.energy.window.SlotSeries;
-import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -56,9 +54,7 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(service = { ObjectiveRegistry.class,
-        ObjectivePlane.class }, configurationPid = ObjectivePlaneConfiguration.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-                + "=org.openhab.core.energy.objective")
-@ConfigurableService(category = "energy", label = "Energy Optimization Goal", description_uri = ObjectivePlaneConfiguration.CONFIG_URI)
+        ObjectivePlane.class }, configurationPid = ObjectivePlaneConfiguration.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class ObjectivePlane implements ObjectiveRegistry {
 
     private final Logger logger = LoggerFactory.getLogger(ObjectivePlane.class);
