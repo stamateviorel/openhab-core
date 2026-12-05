@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config-description:config-descriptions
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:config-description="https://openhab.org/schemas/config-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/config-description/v1.0.0
+		https://openhab.org/schemas/config-description-1.0.0.xsd">
+
+	<config-description uri="system:energy-publish">
+		<parameter name="enabled" type="boolean">
+			<label>Publish Status Items</label>
+			<description>Provide the Items EnergyEngineStatus and EnergyCurrentLevel and keep them up to date with the last cycle
+				of the energy engine. Off by default: the Items appear in your model only when you ask for them.</description>
+			<default>false</default>
+		</parameter>
+	</config-description>
+
+</config-description:config-descriptions>

@@ -112,6 +112,23 @@ public class EnergyStatusPublisherTest {
     }
 
     @Test
+    public void nothingIsWrittenWhileTheItemsAreSwitchedOffAndTheLastCycleFollowsWhenTheyAreOn() {
+        RecordingBus quiet = new RecordingBus();
+        EnergyStatusPublisher off = new EnergyStatusPublisher(quiet, EnergyTexts.english(), Map.of());
+
+        off.receive(cycleEvent(cycle("NORMAL", 3, Map.of())));
+        assertThat(quiet.posted(), is(empty()));
+
+        off.modified(Map.of(EnergyItemProvider.CONFIG_ENABLED, true));
+        assertThat(quiet.posted(), hasSize(2));
+
+        quiet.clear();
+        off.modified(Map.of(EnergyItemProvider.CONFIG_ENABLED, false));
+        off.receive(cycleEvent(cycle("ENCOURAGED", 3, Map.of())));
+        assertThat(quiet.posted(), is(empty()));
+    }
+
+    @Test
     public void itSubscribesToExactlyTheFrameworksTwoEventTypes() {
         assertThat(publisher.getSubscribedEventTypes(),
                 containsInAnyOrder(EnergyCycleEvent.TYPE, EnergyDecisionEvent.TYPE));
