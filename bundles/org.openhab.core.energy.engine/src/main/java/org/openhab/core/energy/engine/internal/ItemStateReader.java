@@ -19,9 +19,9 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.types.State;
 
 /**
- * Keeping it this narrow means the snapshot builder can be unit-tested with a map, and it makes
- * visible exactly how little of openHAB the engine spine needs. {@link RegistryItemStateReader} is
- * the production implementation.
+ * The engine's whole view of the Item world: a state, optionally its age, and whether the site keeps
+ * the Item's history. Keeping it this narrow lets the snapshot builder be tested with a map.
+ * {@link RegistryItemStateReader} is the production implementation.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -31,6 +31,7 @@ public interface ItemStateReader {
     /**
      * @author Stamate Viorel - Initial contribution
      */
+    /** Whether the site keeps an Item's state history across a restart. */
     enum HistoryRetention {
 
         /**
@@ -39,6 +40,7 @@ public interface ItemStateReader {
          */
         KEPT,
 
+        /** No persistence service restores this Item on startup, so its history starts over on a restart. */
         NOT_KEPT,
 
         /** The persistence configuration cannot be seen, so neither answer can be given. */
@@ -68,6 +70,7 @@ public interface ItemStateReader {
         return null;
     }
 
+    /** Tells whether the site keeps the state history of an Item, as far as it can be seen. */
     default HistoryRetention retentionOf(String itemName) {
         return HistoryRetention.UNKNOWN;
     }

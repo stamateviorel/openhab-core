@@ -20,10 +20,10 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 
 /**
- * The other reading of "where does the acknowledgement window live": in the per-device adapter, not
- * in the engine. The engine then stays ignorant of Item names and write mechanics - it dispatches
- * every admitted decision and the adapter behind the {@link
- * org.openhab.core.energy.engine.ActuationSink} decides whether that turns into a write.
+ * Leaves acknowledgement tracking to the per-device adapter instead of the engine. The engine then
+ * knows nothing of Item names or write mechanics: it dispatches every admitted decision and the
+ * adapter behind the {@link org.openhab.core.energy.engine.ActuationSink} decides whether that turns
+ * into a write.
  *
  * @author Stamate Viorel - Initial contribution
  */

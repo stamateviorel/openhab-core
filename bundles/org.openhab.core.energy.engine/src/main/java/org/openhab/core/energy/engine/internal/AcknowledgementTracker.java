@@ -20,10 +20,10 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 
 /**
- * Keeps the engine from re-sending a command while the previous one is still unacknowledged. Both
- * readings ship: {@link EngineAcknowledgementTracker} polices repeats centrally by comparing the
- * participant's reported state against the last command; {@link AdapterAcknowledgementTracker}
- * steps aside and leaves it to the actuation adapter behind the sink.
+ * Keeps the engine from re-sending a command while the previous one is still unacknowledged.
+ * {@link EngineAcknowledgementTracker} polices repeats centrally by comparing the participant's
+ * reported state against the last command; {@link AdapterAcknowledgementTracker} steps aside and
+ * leaves it to the actuation adapter behind the sink.
  *
  * @author Stamate Viorel - Initial contribution
  */

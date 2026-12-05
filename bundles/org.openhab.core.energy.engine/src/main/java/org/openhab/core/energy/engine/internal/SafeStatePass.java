@@ -35,10 +35,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Freeze and floor: what the engine does while a reading it counts as a safety input is stale. Four
- * things happen at once, one per profile class, and each is a reduction, so nothing here can push
- * the site past a limit: Three things it must not do, and getting any of them wrong is a safety
- * bug.
+ * Freeze and floor: what the engine does while a reading it counts as a safety input is stale. Every
+ * action here is a reduction, so nothing can push the site past a limit. Increases are refused in
+ * {@link ElectricalLimitFloor}; this pass floors what is already running. A setpoint consumer running
+ * above its declared minimum drops to it, one at or below it is left alone, and one whose setpoint
+ * cannot be read is left alone. A mode consumer drops to its most restricted mode. A Simple load is
+ * switched off.
+ *
+ * <p>
+ * A Simple load inside its declared minimum runtime is held rather than shed. A program that is
+ * already running is never interrupted, and a consumer marked hands-off is never touched, though its
+ * draw still counts against the limits. A participant that already has a decision this cycle is left
+ * alone. Decisions made here carry {@link DecisionKind#ELECTRICAL_LIMIT}, the strongest rung.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -49,8 +57,8 @@ public class SafeStatePass {
     public static final String ID = "safe-state";
 
     /**
-     * The priority they carry - the strongest available, since nothing may outbid a degraded safety
-     * input.
+     * The priority of those decisions: the strongest available, since nothing may outbid a degraded
+     * safety input.
      */
     public static final int PRIORITY = 0;
 
@@ -90,8 +98,7 @@ public class SafeStatePass {
             case ControllableProfile controllable -> floorSetpoint(state, controllable);
             case ModeControllableProfile modes -> floorTo(state, ControlAction.mode(modes.mostRestricted()));
             case SimpleProfile simple -> switchOff(state, context);
-            // a Batch programme that has not started is simply not started: the floor refuses every
-            // increase
+            // a program that has not started is not started: the floor refuses every increase
             case BatchProfile batch -> Optional.empty();
         };
     }

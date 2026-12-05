@@ -64,7 +64,7 @@ final class EngineProhibitions {
                 + " and the gate is enforced for every algorithm");
     }
 
-    /** Tells whether this participant is a Batch programme that has already started. */
+    /** Tells whether this participant is a Batch program that has already started. */
     static boolean isRunningBatch(ParticipantState state) {
         return state.consumer().filter(consumer -> consumer.profile() instanceof BatchProfile).isPresent()
                 && state.isReportedOn();

@@ -500,6 +500,11 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         rebuildDerivedComponents();
     }
 
+    /**
+     * Takes one admitted decision to its fate: withheld by an engine-owned prohibition, then held
+     * back by shadow mode or the master stop, then suppressed while an earlier command is
+     * unacknowledged, and otherwise dispatched through the selected sink and recorded.
+     */
     private DecisionOutcome dispatch(ElectricalLimitFloor.Admission admission, EnergyContext context,
             ActuationGate activeGate, AcknowledgementTracker tracker) {
         Decision decision = admission.decision();

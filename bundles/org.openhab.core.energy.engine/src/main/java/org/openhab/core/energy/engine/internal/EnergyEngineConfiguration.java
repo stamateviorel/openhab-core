@@ -24,8 +24,9 @@ import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.ElectricalLimits;
 
 /**
- * Everything about the engine that is a choice rather than a rule. Five parameters are gone, and
- * their absence is the point.
+ * Everything about the engine that is a choice rather than a rule, read once from the component
+ * properties into an immutable value. Durations are configured in seconds, budgets in watts and the
+ * nominal voltage in volts.
  *
  * @author Stamate Viorel - Initial contribution
  */

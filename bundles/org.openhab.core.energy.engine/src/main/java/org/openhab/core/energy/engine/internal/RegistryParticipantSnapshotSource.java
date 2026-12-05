@@ -23,8 +23,8 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 
 /**
- * Feeds the engine from the participant registry - the whole coupling between the engine spine and
- * the declaration mechanism, in one delegating call. It exists as a separate component on purpose.
+ * Feeds the engine from the participant registry. It is the only coupling between the engine and the
+ * declaration mechanism, kept in its own component so the engine runs without it.
  *
  * @author Stamate Viorel - Initial contribution
  */

@@ -63,8 +63,7 @@ public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPubli
     public static final String CONFIG_URI = "system:energy-level";
 
     /**
-     * The {@code derivation} value selecting the fixed-count derivation the acceptance fixtures
-     * pin.
+     * The {@code derivation} value selecting the fixed-count derivation, the default.
      */
     public static final String DERIVATION_FIXED_COUNTS = "fixed-counts";
 

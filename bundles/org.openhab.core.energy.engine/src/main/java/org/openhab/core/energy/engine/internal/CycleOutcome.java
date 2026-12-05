@@ -21,8 +21,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 
 /**
  * Everything one evaluation cycle produced: the snapshot it ran against and the fate of every
- * proposal. The engine returns this from each cycle so that a test - or, later, a UI or a report -
- * can compare a shadow run against an existing automation without reading log lines.
+ * proposal. The engine returns it from each cycle so that a caller can compare a shadow run against
+ * an existing automation without reading log lines.
  *
  * @author Stamate Viorel - Initial contribution
  */

@@ -28,11 +28,20 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Runs every algorithm against the one snapshot of a cycle and resolves the conflicts between what
- * they propose. Determinism is the point of this class, so nothing in it depends on the order in
- * which algorithms happened to register or on the iteration order of a hash-based collection: An
- * algorithm that throws loses its proposals for that cycle and nothing else: the remaining
- * algorithms are still evaluated, which is the "graceful degradation on contributor loss" behaviour
- * applied to the compute plane.
+ * they propose. The result does not depend on registration order or on hash iteration order:
+ * algorithms run in (priority, id) order, proposals are grouped per participant, and each group is
+ * sorted by {@link ConstraintLadder#STRENGTH_ORDER}, a total order that no configuration or
+ * contribution can change. The strongest proposal wins and the rest are superseded.
+ *
+ * <p>
+ * An algorithm that throws loses its proposals for that cycle only; the others are still evaluated.
+ * A proposal naming a participant the cycle does not know is rejected with a reason.
+ *
+ * <p>
+ * A contributed algorithm cannot claim a rung above the level gate by labelling its decision. The
+ * claim is honoured only when the participant's own declaration corroborates it (see {@link
+ * DeclaredProtections#corroborate}); otherwise the decision is demoted to the level gate and carries
+ * the reason in {@link Decision#reason()}.
  *
  * @author Stamate Viorel - Initial contribution
  */

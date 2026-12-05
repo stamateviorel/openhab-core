@@ -155,8 +155,8 @@ class CycleEventReporter {
     }
 
     /**
-     * Renders a cycle summary to the string the deduplication compares, timestamp excluded for the
-     * same reason.
+     * Renders a cycle summary to the string the deduplication compares; the timestamp is left out
+     * because it changes every cycle.
      */
     private static String render(EnergyCycleDTO cycle) {
         return cycle.level + "|" + cycle.shadow + "|" + cycle.stopped + "|" + cycle.measurementsStale + "|"

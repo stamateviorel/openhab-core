@@ -21,10 +21,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * This is the structural half of the shadow-only rule. There is no code path anywhere in the engine
- * that sends a command to an Item, which is a property a reviewer can check by grepping the bundle
- * for {@code sendCommand} and {@code postUpdate} and finding nothing: the only Item access is
- * {@code getState()} in {@link RegistryItemStateReader}.
+ * The default actuation sink: it logs each decision and writes nothing. The engine itself never
+ * sends a command to an Item - the bundle contains no {@code sendCommand} or {@code postUpdate}, and
+ * its only Item access is {@code getState()} in {@link RegistryItemStateReader}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -46,8 +45,7 @@ public class LoggingActuationSink implements ActuationSink {
     /** Logs the decision. */
     @Override
     public void dispatch(Decision decision, EnergyContext context) {
-        // the reason is left out of the comparison: it may carry an elapsed time that grows every
-        // cycle
+        // the reason is left out of the comparison: it may carry an elapsed time that grows every cycle
         if (dispatchedLines.isNew(decision.participantId() + "\n" + decision.algorithmId(),
                 decision.participantId() + " " + decision.action().describe() + " " + decision.kind())) {
             logger.info("Energy decision dispatched at {}: {}", context.timestamp(), decision.describe());

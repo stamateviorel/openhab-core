@@ -32,7 +32,10 @@ import org.openhab.core.library.types.QuantityType;
 
 /**
  * Answers the one question the electrical-limit floor needs: how much site load would this action
- * cause? What each profile class contributes is fixed, one rule per class:
+ * cause, in watts. Load is positive under the site sign convention of {@link SignConvention}: a
+ * consumer's power and a charging battery are load, PV and grid supply are negative load. A current
+ * is converted as amperes times nominal voltage times phase count, one phase when none is declared.
+ * A mode books the draw the site declared for it and has no estimate when none was declared.
  *
  * @author Stamate Viorel - Initial contribution
  */

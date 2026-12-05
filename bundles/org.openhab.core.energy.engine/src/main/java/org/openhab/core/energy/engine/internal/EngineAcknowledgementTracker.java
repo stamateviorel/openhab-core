@@ -38,7 +38,10 @@ import org.slf4j.LoggerFactory;
  * and does not send it again until the participant reports the commanded value, or until the window
  * runs out. This is what keeps a device whose reported state lags its command - an OCPP charger
  * with {@code autoupdate="false"}, whose current-limit Item only changes once the charger has
- * confirmed the SetChargingProfile - from being commanded again on every cycle.
+ * confirmed the SetChargingProfile - from being commanded again on every cycle. A command still
+ * outstanding for a participant suppresses an identical decision; a different one is suppressed only
+ * when configured to. A command is acknowledged when the reported state matches it within the
+ * participant's tolerance, and lapses when its window passes. A hold is never recorded.
  *
  * @author Stamate Viorel - Initial contribution
  */

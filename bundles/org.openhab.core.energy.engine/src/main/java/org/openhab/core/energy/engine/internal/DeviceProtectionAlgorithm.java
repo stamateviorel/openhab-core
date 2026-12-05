@@ -38,12 +38,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Turns the Simple-consumer protection parameters into decisions, which is what makes the
- * duty-cycle guarantee and the cooldown observable behaviour rather than declared metadata. Four
- * rules, one per declared parameter, each the literal requirement wording: The last two produce a
- * decision only when the requirement is at risk: the algorithm proposes the state the device is
- * already in, and conflict resolution then lets that proposal outrank any optimizer proposal for
- * the same participant, by {@link ConstraintLadder} - the one fixed ladder.
+ * Turns the Simple-consumer protection parameters into decisions: a device off longer than {@code
+ * maxOff} is switched on, one on longer than {@code maxOn} is switched off, one on for less than
+ * {@code minOn} is kept on, and one off for less than {@code minOff} is kept off. The last two
+ * propose the state the device is already in, and conflict resolution lets that proposal outrank any
+ * optimizer proposal for the same participant by {@link ConstraintLadder}.
+ *
+ * <p>
+ * The elapsed time comes from {@link ParticipantState#protectionElapsed}: the Item's own last state
+ * change, or the first observation of the participant where that history cannot be read. Such a
+ * participant is reported as protection-unknown. The engine keeps no protection timers.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -106,6 +110,7 @@ public class DeviceProtectionAlgorithm implements EnergyAlgorithm, EngineOwnedAl
         return decisions;
     }
 
+    /** Returns the participants whose protections run on the first-observation fallback clock. */
     public Set<String> protectionUnknown() {
         return Set.copyOf(protectionUnknown);
     }

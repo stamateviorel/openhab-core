@@ -59,6 +59,7 @@ public class EngineEnforcedParticipantGuard {
         return Optional.empty();
     }
 
+    /** Tells whether this action would start a participant that is not running. */
     private boolean isStart(ControlAction action, ParticipantState state) {
         if (state.isReportedOn()) {
             return false;

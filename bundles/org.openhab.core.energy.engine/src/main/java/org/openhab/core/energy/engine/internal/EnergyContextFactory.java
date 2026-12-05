@@ -58,8 +58,8 @@ public class EnergyContextFactory {
     private final Clock clock;
 
     /**
-     * It is retained to the participants of the current cycle, so a device that is withdrawn does
-     * not keep a stamp nothing will ever read again.
+     * When each participant without readable state history was first seen, the fallback clock of
+     * its protections. Retained to the participants of the current cycle.
      */
     private final Map<String, Instant> firstObserved = new ConcurrentHashMap<>();
 
@@ -221,9 +221,9 @@ public class EnergyContextFactory {
     }
 
     /**
-     * The question is asked here, once per cycle per participant, and frozen into the snapshot with
-     * everything else, so the algorithm, the electrical floor and the report all read the same
-     * answer.
+     * Returns how an Item's missing state history is to be understood. It is asked once per cycle
+     * and frozen into the snapshot, so the protection algorithm, the electrical floor and the report
+     * read the same answer.
      */
     private ProtectionHistory conditionOf(String itemName) {
         return switch (reader.retentionOf(itemName)) {

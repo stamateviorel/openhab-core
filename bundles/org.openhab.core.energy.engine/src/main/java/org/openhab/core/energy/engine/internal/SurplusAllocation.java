@@ -30,7 +30,9 @@ import org.osgi.service.component.annotations.Modified;
 /**
  * The surplus allocation {@link DefaultSurplusAlgorithm}, {@link ControllableSurplusAlgorithm} and
  * {@link BatchWindowAlgorithm} share, so that a watt one of them hands out is not offered by
- * another. Each algorithm joins it while it is active.
+ * another. Each algorithm joins it while it is active. The walk runs once per snapshot and its
+ * result is reused for every caller of the same cycle, as long as the set of steered profile classes
+ * is unchanged.
  *
  * @author Stamate Viorel - Initial contribution
  */

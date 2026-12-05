@@ -25,9 +25,10 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 
 /**
- * The four declared Simple-consumer protections, written out once as the single question "what does
- * this participant's own declaration require of it, right now". It exists because that question now
- * has two readers that have to agree.
+ * The four declared Simple-consumer protections - {@code maxOn}, {@code minOn}, {@code maxOff} and
+ * {@code minOff} - written out once as the question "what does this participant's own declaration
+ * require of it right now". The protection algorithm and the check of a contributed protection claim
+ * both ask it and must agree.
  *
  * @author Stamate Viorel - Initial contribution
  */

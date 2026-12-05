@@ -56,10 +56,15 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 
 /**
  * Starts program consumers - a dishwasher, a washing machine - once, at the start that suits the
- * site best. A program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared
+ * site best. A program is switched on only, never off, so a running program is never interrupted,
+ * and it is started once per readiness or deadline; one switched by hand counts as having run. A
+ * program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared
  * window calculation: the best uninterrupted window for its runtime, weighed by its load curve,
  * between now and the deadline, over the ranking of the optimization objective in force (cheapest,
- * most self-consumed or least carbon) or, without one, over the solar production forecast.
+ * most self-consumed or least carbon) or, without one, over the solar production forecast. It starts
+ * when that window starts now, when the surplus covers its rated power, or at the latest start that
+ * still finishes by the deadline. Without a deadline it starts on surplus or after the maximum
+ * wait.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -193,7 +198,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
     }
 
     /**
-     * A site that persists both Items with {@code restoreOnStartup} keeps this across a restart.
+     * Tells whether the program ran since it last became ready, from the Items' own last changes. A
+     * site that persists both Items with {@code restoreOnStartup} keeps this across a restart.
      */
     private static boolean ranSinceReady(ParticipantState state) {
         Instant changed = state.lastChangedAt();

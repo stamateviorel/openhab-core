@@ -16,8 +16,9 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.DecisionKind;
 
 /**
- * Marks the algorithms whose {@link DecisionKind} the engine believes, because it wrote them. Why a
- * marker and not an id.
+ * Marks the algorithms whose {@link DecisionKind} the engine trusts because it wrote them. The claim
+ * of any other algorithm to a rung above the level gate is checked against the participant's own
+ * declaration and demoted when it does not hold.
  *
  * @author Stamate Viorel - Initial contribution
  */

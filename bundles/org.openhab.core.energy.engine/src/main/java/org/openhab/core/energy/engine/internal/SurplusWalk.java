@@ -49,7 +49,20 @@ import org.openhab.core.library.unit.Units;
  * walk, best priority first, so that a watt given to one is not offered to the next. The walk
  * starts from what the site would export if every steerable consumer now running were off: the
  * signed surplus a consumer may claim ({@link EnergyContext#signedSurplusWattsFor(int)}) plus the
- * draw of those consumers.
+ * draw of those consumers. Each consumer is offered what is left after the better-priority ones, so
+ * a shortfall falls on the worst priority first. What cannot be given up is never offered: the
+ * minimum of a running setpoint consumer and the draw of an on/off consumer inside its minimum
+ * runtime. A started on/off consumer is booked at its rated power, a started program at the first
+ * sample of its load curve times its rated power.
+ *
+ * <p>
+ * A setpoint consumer is set to its offer rounded down to the setpoint step and clamped to its
+ * bounds, and is not started below its minimum. One declared to hold its minimum is held there. One
+ * declared to stop below it is stopped after the offer stays below the minimum for the stop delay
+ * and started again after it covers the minimum for the start delay; meanwhile its minimum stays
+ * reserved. A change smaller than one step, or sooner than the setpoint interval after the control
+ * Item last changed, is not sent. Amounts are watts; a current converts at nominal voltage times the
+ * phase count.
  *
  * @author Stamate Viorel - Initial contribution
  */

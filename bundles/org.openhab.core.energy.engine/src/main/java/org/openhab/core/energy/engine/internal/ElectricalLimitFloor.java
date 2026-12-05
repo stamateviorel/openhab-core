@@ -38,7 +38,22 @@ import org.slf4j.LoggerFactory;
 /**
  * The runtime floor beneath every plan: no cycle may dispatch the site past its declared total
  * budget or past the headroom of a phase, whatever the algorithm proposed and whichever algorithm
- * proposed it. Priority decides who is acted on, shape decides how.
+ * proposed it. Decisions arrive in {@link ConstraintLadder#STRENGTH_ORDER} and claim headroom from
+ * the strongest down, so an overload is resolved from the worst priority up. What happens to a load
+ * once reached depends on its shape. A continuous setpoint is trimmed to the largest value that
+ * fits, rounded down to the step, if that is still at or above the declared minimum. A switch, or a
+ * trim below the minimum, is deferred; deferring a running Simple load switches it off unless a
+ * device protection holds it, and a running setpoint consumer declared to stop below its minimum is
+ * stopped. A running program and a hands-off consumer are never touched, and their draw is booked
+ * first.
+ *
+ * <p>
+ * A participant is booked at the larger of its declared figure and its live measurement while it
+ * runs, and at its declared figure otherwise. A consumer already running books its draw before the
+ * first decision, and the booking is replaced when a decision for it is committed. While a safety
+ * input is stale every increase is deferred except a device-protection decision, because a stale
+ * reading is an unknown rather than a known overload. Watts are site load under the sign convention
+ * of {@link SignConvention}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -46,8 +61,8 @@ import org.slf4j.LoggerFactory;
 public class ElectricalLimitFloor {
 
     /**
-     * The algorithm id the floor's own decisions carry - a switch-off that stands in for a
-     * deferral, for instance.
+     * The algorithm id of the decisions the floor makes itself, such as the switch-off or stop that
+     * stands in for a deferral.
      */
     public static final String ID = "electrical-limits";
 

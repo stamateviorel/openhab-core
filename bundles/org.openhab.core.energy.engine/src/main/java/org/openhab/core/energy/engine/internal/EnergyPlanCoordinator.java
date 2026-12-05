@@ -119,8 +119,7 @@ public class EnergyPlanCoordinator {
     }
 
     /**
-     * Re-reads the configuration and re-derives, which is {@code energy-levels} Re-derivation when
-     * the configuration changes in one line.
+     * Re-reads the configuration and re-derives the plan.
      */
     @Modified
     public void modified(Map<String, Object> properties) {
@@ -213,12 +212,11 @@ public class EnergyPlanCoordinator {
         }
     }
 
-    /** Assembles the forecast surplus the self-consumption and carbon objectives ask for. */
     /**
-     * Unset is the automatic case and the shipped behaviour: the forecast is used where the house's
-     * own demand can be netted out of the production figure, and withheld where it cannot, because
-     * a production forecast presented as surplus schedules a load into hours the house quietly eats
-     * first.
+     * Assembles the forecast surplus the self-consumption and carbon objectives ask for. Unset, the
+     * forecast is used where the house's own demand can be netted out of the production figure and
+     * withheld where it cannot, because a production forecast presented as surplus schedules a load
+     * into hours the house uses first. {@code false} never uses it, {@code true} always does.
      */
     private Optional<SlotSeries> resolveSurplusForecast(Set<PlanDerivationCondition> found) {
         Boolean declared = surplusForecast;
