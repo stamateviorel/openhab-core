@@ -24,4 +24,10 @@ public class EnergyHistoryBucketDTO extends EnergyHistoryFiguresDTO {
 
     /** The end of the bucket, exclusive, ISO-8601. */
     public String end = "";
+
+    /**
+     * Whether the figures cover only part of the bucket: it starts before the requested {@code from}, or reaches past
+     * {@code to} or the present.
+     */
+    public boolean partial;
 }

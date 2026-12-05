@@ -47,6 +47,25 @@ public class PersistencePowerHistoryTest {
     private static final Instant FROM = Instant.parse("2026-12-04T10:00:00Z");
     private static final Instant TO = Instant.parse("2026-12-04T11:00:00Z");
 
+    /** A reading without the cost of a mock, for the tests that need hundreds of thousands. */
+    private record Plain(Instant instant, State state) implements HistoricItem {
+
+        @Override
+        public ZonedDateTime getTimestamp() {
+            return ZonedDateTime.ofInstant(instant, ZONE);
+        }
+
+        @Override
+        public State getState() {
+            return state;
+        }
+
+        @Override
+        public String getName() {
+            return "Grid";
+        }
+    }
+
     private final QueryablePersistenceService service = mock(QueryablePersistenceService.class);
 
     private static HistoricItem historic(String time, State state) {
@@ -103,5 +122,91 @@ public class PersistencePowerHistoryTest {
 
         assertThat(samples, contains(new EnergySample(Instant.parse("2026-12-04T09:30:00Z"), 12.5),
                 new EnergySample(FROM, 14.0), new EnergySample(Instant.parse("2026-12-04T10:10:00Z"), null)));
+    }
+
+    /** A service that honours the page size and page number, over readings one second apart. */
+    private void pagedService(int count) {
+        when(service.query(org.mockito.ArgumentMatchers.any(FilterCriteria.class))).thenAnswer(call -> {
+            FilterCriteria filter = call.getArgument(0);
+            if (filter.getOrdering() == Ordering.DESCENDING) {
+                return List.of();
+            }
+            List<HistoricItem> page = new java.util.ArrayList<>();
+            int first = filter.getPageNumber() * filter.getPageSize();
+            for (int i = first; i < Math.min(count, first + filter.getPageSize()); i++) {
+                page.add(new Plain(FROM.plusSeconds(i), new DecimalType(i % 2 == 0 ? 100 : 300)));
+            }
+            return page;
+        });
+    }
+
+    @Test
+    public void everyPageOfALongSeriesIsRead() {
+        pagedService(25_000);
+
+        List<PowerSample> samples = new PersistencePowerHistory(service, ZONE).read("Grid", FROM,
+                FROM.plusSeconds(25_000));
+
+        assertThat(samples, hasSize(25_000));
+        assertThat(samples.get(24_999).time(), is(FROM.plusSeconds(24_999)));
+    }
+
+    @Test
+    public void aLongRangeIsMergedIntoBinsThatKeepTheEnergy() {
+        int seconds = 400_000;
+        pagedService(seconds);
+
+        List<PowerSample> samples = new PersistencePowerHistory(service, ZONE).read("Grid", FROM,
+                FROM.plusSeconds(seconds));
+
+        assertThat("merged, not one sample per reading", samples.size(), is(lessThan(seconds / 4)));
+        double wattSeconds = 0;
+        for (int i = 0; i < samples.size(); i++) {
+            Instant next = i + 1 < samples.size() ? samples.get(i + 1).time() : FROM.plusSeconds(seconds);
+            wattSeconds += samples.get(i).watts() * (next.getEpochSecond() - samples.get(i).time().getEpochSecond());
+        }
+        assertThat(wattSeconds, is(closeTo(200.0 * seconds, 200.0 * seconds * 1e-4)));
+    }
+
+    @Test
+    public void aServiceThatIgnoresThePageNumberIsNotReadForever() {
+        List<HistoricItem> all = new java.util.ArrayList<>();
+        for (int i = 0; i < PersistencePowerHistory.PAGE_SIZE; i++) {
+            all.add(historic("2026-12-04T10:00:00Z", new DecimalType(1)));
+        }
+        HistoricItem later = historic("2026-12-04T10:30:00Z", new DecimalType(1));
+        all.set(PersistencePowerHistory.PAGE_SIZE - 1, later);
+        answer(List.of(), all);
+
+        List<PowerSample> samples = new PersistencePowerHistory(service, ZONE).read("Grid", FROM, TO);
+
+        assertThat(samples, hasSize(PersistencePowerHistory.PAGE_SIZE));
+    }
+
+    @Test
+    public void aCounterResetSurvivesTheMerging() {
+        int seconds = 400_000;
+        when(service.query(org.mockito.ArgumentMatchers.any(FilterCriteria.class))).thenAnswer(call -> {
+            FilterCriteria filter = call.getArgument(0);
+            List<HistoricItem> page = new java.util.ArrayList<>();
+            if (filter.getOrdering() == Ordering.DESCENDING) {
+                return page;
+            }
+            int first = filter.getPageNumber() * filter.getPageSize();
+            for (int i = first; i < Math.min(seconds, first + filter.getPageSize()); i++) {
+                page.add(new Plain(FROM.plusSeconds(i), new DecimalType(i < 200_000 ? i : i - 200_000)));
+            }
+            return page;
+        });
+
+        List<EnergySample> readings = new PersistencePowerHistory(service, ZONE).readEnergy("Total", FROM,
+                FROM.plusSeconds(seconds));
+
+        assertThat(readings.size(), is(lessThan(seconds / 4)));
+        boolean dropSeen = false;
+        for (int i = 1; i < readings.size(); i++) {
+            dropSeen |= readings.get(i).kilowattHours() < readings.get(i - 1).kilowattHours();
+        }
+        assertThat(dropSeen, is(true));
     }
 }

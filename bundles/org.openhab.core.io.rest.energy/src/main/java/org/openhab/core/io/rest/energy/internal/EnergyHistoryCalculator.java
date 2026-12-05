@@ -63,6 +63,12 @@ class EnergyHistoryCalculator {
     static final Duration MAX_SPAN = Duration.ofDays(400);
     static final int MAX_BUCKETS = 10_000;
 
+    /** The longest range that may be read in hours: a longer one asks for day or month buckets. */
+    static final Duration MAX_HOURLY_SPAN = Duration.ofDays(62);
+
+    /** A counter that falls to this share of its previous value or less has been reset, any other fall is a glitch. */
+    static final double RESET_FRACTION = 0.1;
+
     private static final double MILLIS_PER_HOUR = 3_600_000.0;
 
     private final ZoneId zone;
@@ -83,8 +89,8 @@ class EnergyHistoryCalculator {
     /**
      * Computes the history of a range. Nothing after {@code now} is integrated.
      *
-     * @throws IllegalArgumentException if the range is not positive, spans over {@link #MAX_SPAN} or needs more than
-     *             {@link #MAX_BUCKETS} buckets
+     * @throws IllegalArgumentException if the range is not positive, spans over {@link #MAX_SPAN}, needs more than
+     *             {@link #MAX_BUCKETS} buckets or asks for hours over more than {@link #MAX_HOURLY_SPAN}
      */
     EnergyHistoryDTO compute(Collection<EnergyParticipant> participants, Instant from, Instant to,
             HistoryInterval interval, Instant now) {
@@ -93,6 +99,10 @@ class EnergyHistoryCalculator {
         }
         if (Duration.between(from, to).compareTo(MAX_SPAN) > 0) {
             throw new IllegalArgumentException("The range must not exceed " + MAX_SPAN.toDays() + " days");
+        }
+        if (interval == HistoryInterval.HOUR && Duration.between(from, to).compareTo(MAX_HOURLY_SPAN) > 0) {
+            throw new IllegalArgumentException(
+                    "Hourly buckets are limited to " + MAX_HOURLY_SPAN.toDays() + " days, use day or month");
         }
         List<Bucket> buckets = buckets(from, to, interval);
         Instant end = to.isAfter(now) ? now : to;
@@ -116,7 +126,7 @@ class EnergyHistoryCalculator {
         Quantity gridImport = run.quantity(gridProviders, EnergyProvider::meterItemName, watts -> Math.max(-watts, 0));
         Quantity gridExport = run.quantity(gridProviders, EnergyProvider::returnMeterItemName,
                 watts -> Math.max(watts, 0));
-        Quantity solarEnergy = run.quantity(pvProviders, EnergyProvider::meterItemName, watts -> watts);
+        Quantity solarEnergy = run.quantity(pvProviders, EnergyProvider::meterItemName, watts -> Math.max(watts, 0));
         Quantity charge = run.quantity(batteryProviders, EnergyProvider::meterItemName, watts -> Math.max(watts, 0));
         Quantity discharge = run.quantity(batteryProviders, EnergyProvider::returnMeterItemName,
                 watts -> Math.max(-watts, 0));
@@ -169,6 +179,7 @@ class EnergyHistoryCalculator {
             EnergyHistoryBucketDTO out = new EnergyHistoryBucketDTO();
             out.start = iso(bucket.start);
             out.end = iso(bucket.end);
+            out.partial = bucket.start.toInstant().isBefore(from) || bucket.end.toInstant().isAfter(end);
             out.gridImport = gridImportSeries.at(i);
             out.gridExport = gridExportSeries.at(i);
             out.solar = solar.at(i);
@@ -328,7 +339,8 @@ class EnergyHistoryCalculator {
 
     /**
      * Prices what a counter measured in each bucket at the mean price over the bucket: the counter does not say when in
-     * the bucket the energy flowed.
+     * the bucket the energy flowed. Where the price changes within a bucket this is an approximation; it is exact for
+     * a flat tariff, and for dynamic prices it is the more accurate the shorter the bucket.
      *
      * @return whether some energy fell where there is no price
      */
@@ -612,8 +624,13 @@ class EnergyHistoryCalculator {
                     if (previous == null) {
                         startMissing = true;
                         known = true;
+                    } else if (value >= previous) {
+                        gained += value - previous;
+                    } else if (value <= previous * RESET_FRACTION) {
+                        gained += value;
                     } else {
-                        gained += value >= previous ? value - previous : value;
+                        warnings.add(itemName + ": the counter went down without being reset, those drops are not "
+                                + "counted");
                     }
                     previous = value;
                 }

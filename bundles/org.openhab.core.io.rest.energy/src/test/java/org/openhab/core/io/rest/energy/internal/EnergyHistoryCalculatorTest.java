@@ -660,4 +660,71 @@ public class EnergyHistoryCalculatorTest {
         assertThat(HistoryInterval.parse(" Day "), is(Optional.of(HistoryInterval.DAY)));
         assertThat(HistoryInterval.parse("week"), is(Optional.empty()));
     }
+
+    @Test
+    public void aSmallDropOfACounterIsAGlitchAndIsNotReadAsAReset() {
+        feedMeter("PvTotal", "2026-12-04T09:00:00Z", 100.0);
+        feedMeter("PvTotal", "2026-12-04T10:20:00Z", 100.5);
+        feedMeter("PvTotal", "2026-12-04T10:30:00Z", 99.0);
+        feedMeter("PvTotal", "2026-12-04T10:40:00Z", 99.8);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+                pv().withMeters("PvTotal", null));
+
+        // 100 -> 100.5 gained 0.5, the drop to 99 counts nothing, 99 -> 99.8 gained 0.8; not 99 + 0.8 on top
+        assertThat(dto.totals.solar, is(1.3));
+        assertThat(dto.warnings, org.hamcrest.Matchers
+                .contains("PvTotal: the counter went down without being reset, those drops are not counted"));
+    }
+
+    @Test
+    public void aCounterThatFallsToNearZeroIsReset() {
+        feedMeter("PvTotal", "2026-12-04T09:00:00Z", 100.0);
+        feedMeter("PvTotal", "2026-12-04T10:40:00Z", 9.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+                pv().withMeters("PvTotal", null));
+
+        assertThat(dto.totals.solar, is(9.0));
+        assertThat(dto.warnings, is(empty()));
+    }
+
+    @Test
+    public void solarPowerBelowZeroIsNotNegativeEnergy() {
+        feed("Pv", "2026-12-04T10:00:00Z", -50.0);
+        feed("Pv", "2026-12-04T10:30:00Z", 2000.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv());
+
+        assertThat(dto.totals.solar, is(1.0));
+    }
+
+    @Test
+    public void aBucketTheRangeCoversOnlyInPartIsMarked() {
+        feed("Grid", "2026-12-04T09:00:00Z", -1000.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:30:00Z", "2026-12-04T12:00:00Z", grid());
+
+        assertThat(dto.buckets.get(0).partial, is(true));
+        assertThat(dto.buckets.get(1).partial, is(false));
+    }
+
+    @Test
+    public void theLastBucketIsPartialWhenTheRangeReachesPastNow() {
+        feed("Grid", "2026-12-04T09:00:00Z", -1000.0);
+
+        EnergyHistoryDTO dto = calculator().compute(List.of(grid()), Instant.parse("2026-12-04T10:00:00Z"),
+                Instant.parse("2026-12-04T12:00:00Z"), HistoryInterval.HOUR, Instant.parse("2026-12-04T10:30:00Z"));
+
+        assertThat(dto.buckets.get(0).partial, is(true));
+        assertThat(dto.buckets.get(1).partial, is(true));
+    }
+
+    @Test
+    public void hourlyBucketsOverMoreThanSixtyTwoDaysAreRefused() {
+        assertThrows(IllegalArgumentException.class,
+                () -> compute(HistoryInterval.HOUR, "2026-06-01T00:00:00Z", "2026-09-01T00:00:00Z", grid()));
+        assertThat(compute(HistoryInterval.DAY, "2026-06-01T00:00:00Z", "2026-09-01T00:00:00Z", grid()).buckets,
+                hasSize(greaterThan(80)));
+    }
 }

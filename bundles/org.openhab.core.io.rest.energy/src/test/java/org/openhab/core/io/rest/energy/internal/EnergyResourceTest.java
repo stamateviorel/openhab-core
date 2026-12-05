@@ -18,6 +18,7 @@ import static org.mockito.Mockito.*;
 
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -44,6 +45,7 @@ import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.i18n.TimeZoneProvider;
+import org.openhab.core.io.rest.LocaleService;
 import org.openhab.core.items.GroupItem;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
@@ -73,13 +75,18 @@ public class EnergyResourceTest {
     private final PersistenceServiceRegistry persistence = mock(PersistenceServiceRegistry.class);
     private final TimeZoneProvider timeZoneProvider = mock(TimeZoneProvider.class);
 
+    private final LocaleService localeService = mock(LocaleService.class);
+
     private EnergyResource resource = new EnergyResource(registry, itemRegistry, configStatusService, persistence,
-            timeZoneProvider);
+            timeZoneProvider, localeService);
 
     @BeforeEach
     public void setUp() {
         when(timeZoneProvider.getTimeZone()).thenReturn(ZoneId.of("Europe/Brussels"));
-        resource = new EnergyResource(registry, itemRegistry, configStatusService, persistence, timeZoneProvider);
+        when(localeService.getLocale(any())).thenReturn(Locale.ENGLISH);
+        when(localeService.getLocale("nl")).thenReturn(Locale.forLanguageTag("nl"));
+        resource = new EnergyResource(registry, itemRegistry, configStatusService, persistence, timeZoneProvider,
+                localeService);
     }
 
     private void declare(EnergyParticipant participant, DeclarationOrigin origin, String sourceId) {
@@ -112,8 +119,8 @@ public class EnergyResourceTest {
         when(registry.getParticipants()).thenReturn(List.of(car));
         declare(car, DeclarationOrigin.EXPLICIT, EnergyDeclarations.METADATA_SOURCE_ID);
 
-        EnergyParticipantDTO participant = ((EnergyParticipantsDTO) resource.getParticipants().getEntity()).participants
-                .get(0);
+        EnergyParticipantDTO participant = ((EnergyParticipantsDTO) resource.getParticipants(null)
+                .getEntity()).participants.get(0);
         ParticipantFlowDTO flow = ((EnergyFlowsDTO) resource.getFlows().getEntity()).participants.get(0);
 
         assertThat(participant.label, is("EV charger"));
@@ -134,7 +141,7 @@ public class EnergyResourceTest {
         item("Car_Switch", UnDefType.NULL, "Car one");
         item("Grid_Power", UnDefType.NULL, " ");
 
-        Response response = resource.getParticipants();
+        Response response = resource.getParticipants(null);
 
         assertThat(response.getStatus(), is(200));
         EnergyParticipantsDTO dto = (EnergyParticipantsDTO) response.getEntity();
@@ -158,17 +165,54 @@ public class EnergyResourceTest {
     }
 
     @Test
-    public void blockedParticipantsOfAnotherSourceHaveNoItemName() {
+    public void aBlockedParticipantCarriesTheItemTheSourceNames() {
         when(registry.getParticipants()).thenReturn(List.of());
         EnergyParticipantSource source = mock(EnergyParticipantSource.class);
         when(source.getSourceId()).thenReturn("script");
-        when(source.getBlockedParticipants()).thenReturn(Set.of("clash"));
+        when(source.getBlockedItems()).thenReturn(Map.of("clash", "Clash_Item"));
         resource.addSource(source);
 
-        EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants().getEntity();
+        EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants(null).getEntity();
 
         assertThat(dto.blocked, hasSize(1));
-        assertThat(dto.blocked.get(0).itemName, is(nullValue()));
+        assertThat(dto.blocked.get(0).itemName, is("Clash_Item"));
+    }
+
+    /**
+     * A declaration with an explicit {@code id} blocks that id, not its Item's name: the item name and the reason must
+     * come from the source, which knows which Item carries the broken declaration.
+     */
+    @Test
+    public void aBlockedExplicitIdShowsItsItemAndTheReasonReportedAgainstThatItem() {
+        when(registry.getParticipants()).thenReturn(List.of());
+        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
+        when(source.getSourceId()).thenReturn("metadata");
+        when(source.getBlockedItems()).thenReturn(Map.of("boiler", "Boiler_Switch"));
+        resource.addSource(source);
+        ConfigStatusMessage message = Objects.requireNonNull(new Gson().fromJson(
+                "{\"parameterName\":\"Boiler_Switch\",\"type\":\"ERROR\",\"message\":\"profile is missing\"}",
+                ConfigStatusMessage.class));
+        when(configStatusService.getConfigStatus(eq(EnergyDeclarations.STATUS_ENTITY_ID), any()))
+                .thenReturn(new ConfigStatusInfo(List.of(message)));
+
+        EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants(null).getEntity();
+
+        assertThat(dto.blocked.get(0).id, is("boiler"));
+        assertThat(dto.blocked.get(0).itemName, is("Boiler_Switch"));
+        assertThat(dto.blocked.get(0).reason, is("profile is missing"));
+    }
+
+    @Test
+    public void theReasonIsReportedInTheLanguageOfTheRequest() {
+        when(registry.getParticipants()).thenReturn(List.of());
+        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
+        when(source.getSourceId()).thenReturn("metadata");
+        when(source.getBlockedItems()).thenReturn(Map.of("boiler", "Boiler_Switch"));
+        resource.addSource(source);
+
+        resource.getParticipants("nl");
+
+        verify(configStatusService).getConfigStatus(EnergyDeclarations.STATUS_ENTITY_ID, Locale.forLanguageTag("nl"));
     }
 
     @Test
@@ -176,7 +220,8 @@ public class EnergyResourceTest {
         when(registry.getParticipants()).thenReturn(List.of());
         EnergyParticipantSource source = mock(EnergyParticipantSource.class);
         when(source.getSourceId()).thenReturn("metadata");
-        when(source.getBlockedParticipants()).thenReturn(Set.of("Broken_Item", "Resolved_Item"));
+        when(source.getBlockedItems())
+                .thenReturn(Map.of("Broken_Item", "Broken_Item", "Resolved_Item", "Resolved_Item"));
         EnergyProvider resolved = EnergyProvider.of("Resolved_Item", ProviderRole.PV);
         declare(resolved, DeclarationOrigin.EXPLICIT, "other");
         resource.addSource(source);
@@ -186,7 +231,7 @@ public class EnergyResourceTest {
         when(configStatusService.getConfigStatus(eq(EnergyDeclarations.STATUS_ENTITY_ID), any()))
                 .thenReturn(new ConfigStatusInfo(List.of(message)));
 
-        EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants().getEntity();
+        EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants(null).getEntity();
 
         assertThat(dto.blocked, hasSize(1));
         assertThat(dto.blocked.get(0).id, is("Broken_Item"));
@@ -405,5 +450,15 @@ public class EnergyResourceTest {
         assertThat(
                 ((EnergyHistoryDTO) history("2026-10-04T10:00:00Z", "2026-12-07T10:00:00Z", null).getEntity()).interval,
                 is("month"));
+    }
+
+    @Test
+    public void historyAnswers400WhenTheRangeCannotBeWalkedInTheCalendar() {
+        queryableDefault();
+
+        Response response = resource.getHistory("+999999999-12-30T00:00:00Z", "+999999999-12-31T12:00:00Z", "day",
+                null);
+
+        assertThat(response.getStatus(), is(400));
     }
 }

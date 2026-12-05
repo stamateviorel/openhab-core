@@ -12,6 +12,7 @@
  */
 package org.openhab.core.io.rest.energy.internal;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -22,9 +23,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -44,6 +43,7 @@ import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.JSONResponse;
+import org.openhab.core.io.rest.LocaleService;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
 import org.openhab.core.items.Item;
@@ -68,13 +68,16 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
@@ -98,13 +101,14 @@ public class EnergyResource implements RESTResource {
     /** The URI path to this resource */
     public static final String PATH_ENERGY = "energy";
 
-    private static final String NO_ENGINE = "The energy engine is not installed";
+    private static final String NO_ENGINE = "The energy engine is not available";
 
     private final EnergyParticipantRegistry registry;
     private final ItemRegistry itemRegistry;
     private final ConfigStatusService configStatusService;
     private final PersistenceServiceRegistry persistenceServiceRegistry;
     private final TimeZoneProvider timeZoneProvider;
+    private final LocaleService localeService;
     private final ParticipantLabels labels;
     private final List<EnergyParticipantSource> sources = new CopyOnWriteArrayList<>();
 
@@ -118,12 +122,14 @@ public class EnergyResource implements RESTResource {
             final @Reference ItemRegistry itemRegistry, //
             final @Reference ConfigStatusService configStatusService, //
             final @Reference PersistenceServiceRegistry persistenceServiceRegistry, //
-            final @Reference TimeZoneProvider timeZoneProvider) {
+            final @Reference TimeZoneProvider timeZoneProvider, //
+            final @Reference LocaleService localeService) {
         this.registry = registry;
         this.itemRegistry = itemRegistry;
         this.configStatusService = configStatusService;
         this.persistenceServiceRegistry = persistenceServiceRegistry;
         this.timeZoneProvider = timeZoneProvider;
+        this.localeService = localeService;
         this.labels = new ParticipantLabels(itemRegistry::get, registry::getParticipants);
     }
 
@@ -168,7 +174,8 @@ public class EnergyResource implements RESTResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getEnergyParticipants", summary = "Get the energy participants of the site.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnergyParticipantsDTO.class))) })
-    public Response getParticipants() {
+    public Response getParticipants(
+            @HeaderParam(HttpHeaders.ACCEPT_LANGUAGE) @Parameter(description = "language") @Nullable String language) {
         EnergyParticipantsDTO dto = new EnergyParticipantsDTO();
         for (EnergyParticipant participant : registry.getParticipants()) {
             ParticipantDeclaration declaration = registry.getEffectiveDeclaration(participant.id());
@@ -176,7 +183,7 @@ public class EnergyResource implements RESTResource {
                 dto.participants.add(EnergyParticipantMapper.map(declaration, labels.of(participant)));
             }
         }
-        dto.blocked = blockedParticipants();
+        dto.blocked = blockedParticipants(localeService.getLocale(language));
         return Response.ok(dto).build();
     }
 
@@ -185,7 +192,7 @@ public class EnergyResource implements RESTResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getEnergyStatus", summary = "Get the state of the energy engine.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnergyStatusDTO.class))),
-            @ApiResponse(responseCode = "503", description = "The energy engine is not installed") })
+            @ApiResponse(responseCode = "503", description = "The energy engine is not available") })
     public Response getStatus() {
         EnergyEngineStatus status = engineStatus;
         if (status == null) {
@@ -264,11 +271,11 @@ public class EnergyResource implements RESTResource {
         EnergyHistoryDTO dto;
         try {
             dto = calculator.compute(registry.getParticipants(), start, end, bucketWidth, Instant.now());
-        } catch (IllegalArgumentException e) {
+            dto.from = EnergyHistoryCalculator.iso(start.atZone(zone));
+            dto.to = EnergyHistoryCalculator.iso(end.atZone(zone));
+        } catch (IllegalArgumentException | DateTimeException e) {
             return JSONResponse.createErrorResponse(Status.BAD_REQUEST, String.valueOf(e.getMessage()));
         }
-        dto.from = EnergyHistoryCalculator.iso(start.atZone(zone));
-        dto.to = EnergyHistoryCalculator.iso(end.atZone(zone));
         dto.serviceId = service.getId();
         return Response.ok(dto).build();
     }
@@ -288,10 +295,11 @@ public class EnergyResource implements RESTResource {
     @Path("/evaluate")
     @RolesAllowed({ Role.ADMIN })
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(operationId = "evaluateEnergy", summary = "Trigger an energy evaluation cycle.", responses = {
-            @ApiResponse(responseCode = "202", description = "A cycle was submitted, or queued behind the debounce window"),
-            @ApiResponse(responseCode = "409", description = "The engine is stopped"),
-            @ApiResponse(responseCode = "503", description = "The energy engine is not installed") })
+    @Operation(operationId = "evaluateEnergy", summary = "Trigger an energy evaluation cycle.", security = {
+            @SecurityRequirement(name = "oauth2", scopes = { "admin" }) }, responses = {
+                    @ApiResponse(responseCode = "202", description = "A cycle was submitted, or queued behind the debounce window"),
+                    @ApiResponse(responseCode = "409", description = "The engine is stopped"),
+                    @ApiResponse(responseCode = "503", description = "The energy engine is not available") })
     public Response evaluate() {
         EnergyEngineStatus status = engineStatus;
         if (status == null) {
@@ -311,37 +319,39 @@ public class EnergyResource implements RESTResource {
         return item == null ? null : item.getState();
     }
 
-    private List<BlockedParticipantDTO> blockedParticipants() {
+    private List<BlockedParticipantDTO> blockedParticipants(Locale locale) {
         Map<String, BlockedParticipantDTO> blocked = new TreeMap<>();
         for (EnergyParticipantSource source : sources) {
-            Set<String> ids = new TreeSet<>(source.getBlockedParticipants());
-            for (String id : ids) {
+            Map<String, String> items = new TreeMap<>(source.getBlockedItems());
+            for (Map.Entry<String, String> blockedId : items.entrySet()) {
+                String id = blockedId.getKey();
                 if (registry.getEffectiveDeclaration(id) == null) {
-                    BlockedParticipantDTO dto = blocked.get(id);
-                    if (dto == null) {
-                        dto = new BlockedParticipantDTO();
-                        dto.id = id;
-                        blocked.put(id, dto);
-                    }
+                    BlockedParticipantDTO dto = blocked.computeIfAbsent(id, key -> {
+                        BlockedParticipantDTO created = new BlockedParticipantDTO();
+                        created.id = key;
+                        return created;
+                    });
                     dto.sourceIds.add(source.getSourceId());
-                    if (EnergyDeclarations.METADATA_SOURCE_ID.equals(source.getSourceId())) {
-                        dto.itemName = id;
+                    if (dto.itemName == null || EnergyDeclarations.METADATA_SOURCE_ID.equals(source.getSourceId())) {
+                        dto.itemName = blockedId.getValue();
                     }
                 }
             }
         }
         if (!blocked.isEmpty()) {
-            Map<String, String> reasons = declarationErrors();
-            blocked.values().forEach(dto -> dto.reason = reasons.get(dto.id));
+            Map<String, String> reasons = declarationErrors(locale);
+            blocked.values().forEach(dto -> {
+                String itemName = dto.itemName;
+                dto.reason = itemName == null ? null : reasons.get(itemName);
+            });
         }
         return new ArrayList<>(blocked.values());
     }
 
     /** Returns the message of the declaration problem reported against each Item, keyed by the Item name. */
-    private Map<String, String> declarationErrors() {
+    private Map<String, String> declarationErrors(Locale locale) {
         Map<String, String> errors = new TreeMap<>();
-        ConfigStatusInfo info = configStatusService.getConfigStatus(EnergyDeclarations.STATUS_ENTITY_ID,
-                Locale.ENGLISH);
+        ConfigStatusInfo info = configStatusService.getConfigStatus(EnergyDeclarations.STATUS_ENTITY_ID, locale);
         if (info != null) {
             Collection<ConfigStatusMessage> messages = info.getConfigStatusMessages(ConfigStatusMessage.Type.ERROR);
             for (ConfigStatusMessage message : messages) {
