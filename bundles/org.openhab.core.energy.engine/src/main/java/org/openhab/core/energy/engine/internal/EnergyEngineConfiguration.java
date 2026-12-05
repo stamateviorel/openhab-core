@@ -24,43 +24,8 @@ import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.ElectricalLimits;
 
 /**
- * Everything about the engine that is a choice rather than a rule.
- * <p>
- * <strong>Five parameters are gone, and their absence is the point.</strong> The prototype offered
- * {@code precedenceStrategy}, {@code gate}, {@code participantGuard}, {@code unknownDemandPolicy} and
- * {@code degradeSafeOnStaleMeasurements} so that a site could choose between two readings of a question the corpus
- * had not answered. The owner has answered all five, so each is now a rule rather than a choice: the ladder is fixed
- * ({@link ConstraintLadder}), stop and shadow are two controls ({@link ActuationGate}), the prohibitions are
- * engine-owned ({@link EngineEnforcedParticipantGuard}), a mode change is exempt from the budget to the extent of the
- * figure it declares ({@link ElectricalLimitFloor}), and a degraded safety input always freezes and floors the site
- * ({@link SafeStatePass}). A reviewer should read that as the reduction in configurability it is.
- * <p>
- * Two parameters still exist purely to keep an open question open, and each names the question it belongs to:
- * {@code ackHandling} (design.md §3, engine or adapter) and {@code ackSuppressChangedCommands} (§3, whether a
- * command differing from the outstanding one is a repeat).
- * <p>
- * {@code actuationSink} exists because nothing in the corpus says how a site picks between several contributed
- * actuation adapters. It is empty by default, which means the engine dispatches to the bundle's own logging sink:
- * a writing sink is used only when an operator names it, never because it happened to bind first.
- * <p>
- * {@code nominalVoltage} exists because the participant model does not carry it: it converts declared currents into
- * powers. Phases used to sit here for the same reason and no longer do - a phase is a property of the device, so it
- * is declared with the device ({@link org.openhab.core.energy.EnergyConsumer#phases()} and a provider's per-phase
- * reading Items) and the engine reads it from there.
- *
- * @param shadow whether decisions are only logged - {@code true} on a fresh install, as the requirement demands
- * @param stopped whether the master stop starts engaged
- * @param cycleInterval how often the engine evaluates
- * @param triggerDebounce the shortest time between two triggered cycles
- * @param ackWindow how long to wait for a device to acknowledge a command before giving up on it
- * @param ackSuppressChangedCommands whether a command differing from the outstanding one is suppressed too
- * @param ackHandlingId which {@link AcknowledgementTracker} to use
- * @param actuationSinkId the id of the actuation sink to dispatch to, or empty to keep logging only
- * @param shadowedAlgorithms algorithms kept in shadow while global shadow is off
- * @param shadowedParticipants participants kept in shadow while global shadow is off
- * @param limits the declared electrical limits
- * @param nominalVoltage the nominal phase voltage used to convert currents into powers
- * @param staleAfter the age at which a declared measurement counts as stale, or {@code null} to ignore age
+ * Everything about the engine that is a choice rather than a rule. Five parameters are gone, and
+ * their absence is the point.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -70,25 +35,16 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         String actuationSinkId, Set<String> shadowedAlgorithms, Set<String> shadowedParticipants,
         ElectricalLimits limits, double nominalVoltage, @Nullable Duration staleAfter) {
 
-    /**
-     * The cadence the engine falls back to. {@code design.md} §1 records that a default was never agreed - Kai
-     * suggested scraping "possibly up to every minute" - so one minute it is, and the parameter is prominent.
-     */
+    /** The cadence the engine falls back to. */
     public static final Duration DEFAULT_CYCLE_INTERVAL = Duration.ofMinutes(1);
 
-    /**
-     * The acknowledgement window the engine falls back to. Nothing in the corpus sizes it.
-     */
+    /** The acknowledgement window the engine falls back to. */
     public static final Duration DEFAULT_ACK_WINDOW = Duration.ofSeconds(60);
 
-    /**
-     * The shortest time between two triggered cycles when none is configured.
-     */
+    /** The shortest time between two triggered cycles when none is configured. */
     public static final Duration DEFAULT_TRIGGER_DEBOUNCE = Duration.ofSeconds(5);
 
-    /**
-     * The nominal phase voltage used when none is configured.
-     */
+    /** The nominal phase voltage used when none is configured. */
     public static final double DEFAULT_NOMINAL_VOLTAGE = 230;
 
     static final String CONFIG_SHADOW = "shadow";
@@ -107,40 +63,29 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final String CONFIG_STALE_AFTER = "staleAfter";
 
     /**
-     * Every parameter this record reads, so that the configuration description and the code can be held to each
-     * other instead of drifting apart.
+     * Every parameter this record reads, so that the configuration description and the code can be
+     * held to each other instead of drifting apart.
      */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_SHADOW, CONFIG_STOPPED, CONFIG_CYCLE_INTERVAL,
             CONFIG_TRIGGER_DEBOUNCE, CONFIG_ACK_HANDLING, CONFIG_ACK_WINDOW, CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS,
             CONFIG_ACTUATION_SINK, CONFIG_SHADOWED_ALGORITHMS, CONFIG_SHADOWED_PARTICIPANTS, CONFIG_BUDGET,
             CONFIG_PHASE_BUDGETS, CONFIG_NOMINAL_VOLTAGE, CONFIG_STALE_AFTER);
 
-    /**
-     * Takes immutable copies of the collection-valued parameters.
-     */
+    /** Takes immutable copies of the collection-valued parameters. */
     public EnergyEngineConfiguration {
         shadowedAlgorithms = Set.copyOf(shadowedAlgorithms);
         shadowedParticipants = Set.copyOf(shadowedParticipants);
     }
 
     /**
-     * Returns the configuration of an engine nobody has configured: shadow on, nothing stopped, no limits.
-     *
-     * @return the default configuration
+     * Returns the configuration of an engine nobody has configured: shadow on, nothing stopped, no
+     * limits.
      */
     public static EnergyEngineConfiguration defaults() {
         return fromProperties(Map.of());
     }
 
-    /**
-     * Reads a configuration out of OSGi component properties.
-     * <p>
-     * Unknown values fall back to the default and are not rejected, so a typo in one parameter cannot take the
-     * engine's safety floor down with it.
-     *
-     * @param properties the component properties
-     * @return the configuration
-     */
+    /** Reads a configuration out of OSGi component properties. */
     public static EnergyEngineConfiguration fromProperties(Map<String, Object> properties) {
         return fromProperties(properties, rejected -> {
         });
@@ -148,14 +93,6 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
 
     /**
      * Reads a configuration out of OSGi component properties, reporting anything it had to reject.
-     * <p>
-     * The rejections are handed to the caller rather than logged here, because a value type has no business owning
-     * a logger - and because the component that reads the configuration is the one that knows whether this is a
-     * fresh activation or a reconfiguration.
-     *
-     * @param properties the component properties
-     * @param rejected receives one description per entry of a multi-part parameter that could not be read
-     * @return the configuration
      */
     public static EnergyEngineConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
         double budget = doubleValue(properties, CONFIG_BUDGET, Double.NaN);
@@ -181,11 +118,8 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     }
 
     /**
-     * Returns a copy of this configuration with a different shadow flag, so the runtime control and the
-     * configuration never drift apart.
-     *
-     * @param newShadow whether decisions are only logged
-     * @return the copy
+     * Returns a copy of this configuration with a different shadow flag, so the runtime control and
+     * the configuration never drift apart.
      */
     public EnergyEngineConfiguration withShadow(boolean newShadow) {
         return new EnergyEngineConfiguration(newShadow, stopped, cycleInterval, triggerDebounce, ackWindow,
@@ -193,12 +127,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
                 limits, nominalVoltage, staleAfter);
     }
 
-    /**
-     * Returns a copy of this configuration with a different master-stop flag.
-     *
-     * @param newStopped whether all actuation is halted
-     * @return the copy
-     */
+    /** Returns a copy of this configuration with a different master-stop flag. */
     public EnergyEngineConfiguration withStopped(boolean newStopped) {
         return new EnergyEngineConfiguration(shadow, newStopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
@@ -217,16 +146,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         return ConfigParser.valueAsOrElse(properties.get(key), String.class, fallback).trim();
     }
 
-    /**
-     * Reads a parameter declared in seconds.
-     *
-     * @param properties the component properties
-     * @param key the parameter name
-     * @param fallback the value used when the parameter is absent or unusable
-     * @param allowZero whether a configured zero is a value in its own right ("no debounce", "never stale by age")
-     *            rather than a request for the fallback
-     * @return the duration
-     */
+    /** Reads a parameter declared in seconds. */
     private static Duration duration(Map<String, Object> properties, String key, Duration fallback, boolean allowZero) {
         Double seconds = ConfigParser.valueAs(properties.get(key), Double.class);
         if (seconds == null || !Double.isFinite(seconds) || seconds < 0 || (seconds == 0 && !allowZero)) {
@@ -235,16 +155,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         return Duration.ofMillis(Math.round(seconds * 1000));
     }
 
-    /**
-     * Parses {@code "1:5750,2:5750,3:5750"} into per-phase budgets in watts.
-     * <p>
-     * A phase budget is a map from a phase number to a power, and {@code config-description} has no parameter type
-     * for a map, so this one parameter carries a grammar of its own. That is a reported gap, not a preference.
-     *
-     * @param value the configured value
-     * @param rejected receives one description per malformed entry
-     * @return the budgets by phase number, skipping - and naming - malformed entries
-     */
+    /** Parses {@code "1:5750,2:5750,3:5750"} into per-phase budgets in watts. */
     private static Map<Integer, Double> parsePhaseBudgets(String value, Consumer<String> rejected) {
         Map<Integer, Double> budgets = new TreeMap<>();
         if (value.isBlank()) {
@@ -268,17 +179,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         return budgets;
     }
 
-    /**
-     * Reports a rejected entry of a multi-part parameter.
-     * <p>
-     * The rest of the parameter is still applied: one mistyped phase budget must not take the whole safety floor
-     * down with it. Saying so out loud is the difference between a forgiving parser and a silent one.
-     *
-     * @param rejected the caller's collector
-     * @param key the parameter the entry belongs to
-     * @param entry the rejected entry
-     * @param reason what was expected instead
-     */
+    /** Reports a rejected entry of a multi-part parameter. */
     private static void reject(Consumer<String> rejected, String key, String entry, String reason) {
         rejected.accept("ignoring '" + entry.trim() + "' in the '" + key + "' configuration: " + reason);
     }

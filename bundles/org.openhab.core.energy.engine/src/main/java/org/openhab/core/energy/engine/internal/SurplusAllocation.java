@@ -29,15 +29,8 @@ import org.osgi.service.component.annotations.Modified;
 
 /**
  * The surplus allocation {@link DefaultSurplusAlgorithm}, {@link ControllableSurplusAlgorithm} and
- * {@link BatchWindowAlgorithm} share, so that a watt one of them hands out is not offered by another.
- * <p>
- * Each algorithm joins it while it is active. A profile class whose algorithm has not joined is left out of the walk:
- * its consumers keep what they draw and nothing is reserved for them. So is an on/off or setpoint class whose
- * algorithm is kept in shadow while the engine is live. Programs are still planned while their algorithm is in shadow,
- * so the engine can report what it would have started, but a program that would start is not booked.
- * <p>
- * The walk is run once per snapshot, however many algorithms ask for it, because it remembers since when each
- * setpoint consumer has been short of its minimum or has covered it, and which program has run.
+ * {@link BatchWindowAlgorithm} share, so that a watt one of them hands out is not offered by
+ * another. Each algorithm joins it while it is active.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -53,11 +46,7 @@ public class SurplusAllocation {
     private volatile @Nullable ProgramPlanner programs;
     private final Map<EnergyContext, Walked> lastWalk = new IdentityHashMap<>();
 
-    /**
-     * Creates the allocation as OSGi activates it.
-     *
-     * @param properties the engine configuration
-     */
+    /** Creates the allocation as OSGi activates it. */
     @Activate
     public SurplusAllocation(Map<String, Object> properties) {
         this(SteeringSettings.fromProperties(properties));
@@ -67,11 +56,7 @@ public class SurplusAllocation {
         this.settings = settings;
     }
 
-    /**
-     * Re-reads the settings.
-     *
-     * @param properties the engine configuration
-     */
+    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = SteeringSettings.fromProperties(properties);
@@ -85,32 +70,19 @@ public class SurplusAllocation {
         members.remove(algorithmId);
     }
 
-    /**
-     * Joins the planner of the program consumers.
-     *
-     * @param planner the planner
-     */
+    /** Joins the planner of the program consumers. */
     void joinPrograms(ProgramPlanner planner) {
         programs = planner;
     }
 
-    /**
-     * Leaves the planner of the program consumers, if it is the one that joined.
-     *
-     * @param planner the planner
-     */
+    /** Leaves the planner of the program consumers, if it is the one that joined. */
     void leavePrograms(ProgramPlanner planner) {
         if (planner.equals(programs)) {
             programs = null;
         }
     }
 
-    /**
-     * Allocates the surplus of one cycle.
-     *
-     * @param context the snapshot of the cycle
-     * @return the decisions for the steered consumers, tagged with the id of the algorithm that owns each
-     */
+    /** Allocates the surplus of one cycle. */
     synchronized List<Decision> allocate(EnergyContext context) {
         SteeringSettings current = settings;
         @Nullable
@@ -118,7 +90,8 @@ public class SurplusAllocation {
         Scope scope = new Scope(steers(DefaultSurplusAlgorithm.ID, current),
                 steers(ControllableSurplusAlgorithm.ID, current), planner != null,
                 !current.keepsInShadow(BatchWindowAlgorithm.ID));
-        // keyed on identity: the same snapshot object is the same cycle, an equal one built later is not
+        // keyed on identity: the same snapshot object is the same cycle, an equal one built later
+        // is not
         Walked previous = lastWalk.get(context);
         if (previous != null && previous.scope().equals(scope)) {
             return previous.decisions();
@@ -137,21 +110,14 @@ public class SurplusAllocation {
     /**
      * Which profile classes a walk steered.
      *
-     * @param simple whether on/off consumers were steered
-     * @param setpoints whether setpoint consumers were steered
-     * @param programs whether programs were planned
-     * @param bookPrograms whether a program that starts was booked
-     *
      * @author Stamate Viorel - Initial contribution
      */
     private record Scope(boolean simple, boolean setpoints, boolean programs, boolean bookPrograms) {
     }
 
     /**
-     * The walk of the last snapshot, which every algorithm sharing the allocation is handed in that cycle.
-     *
-     * @param scope what it steered
-     * @param decisions the decisions of the walk
+     * The walk of the last snapshot, which every algorithm sharing the allocation is handed in that
+     * cycle.
      *
      * @author Stamate Viorel - Initial contribution
      */

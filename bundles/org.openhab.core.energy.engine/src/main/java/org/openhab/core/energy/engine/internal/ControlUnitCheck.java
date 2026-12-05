@@ -22,11 +22,10 @@ import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Notices a controllable consumer whose bounds are in watts while its control Item holds something else.
- * <p>
- * A bare number in the {@code min} or {@code max} of an {@code energy} declaration is read as watts, so
- * {@code min: 6} on an Item of type {@code Number:ElectricCurrent} is 6 W where 6 A was meant. The declaration alone
- * cannot tell, because it does not know the Item; this does.
+ * Notices a controllable consumer whose bounds are in watts while its control Item holds something
+ * else. A bare number in the {@code min} or {@code max} of an {@code energy} declaration is read as
+ * watts, so {@code min: 6} on an Item of type {@code Number:ElectricCurrent} is 6 W where 6 A was
+ * meant.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -37,11 +36,8 @@ final class ControlUnitCheck {
     }
 
     /**
-     * Returns a one-sentence warning when the bounds are watts and the Item's dimension is not power.
-     *
-     * @param consumer the consumer
-     * @param itemType the type of its control Item, or {@code null} when unknown
-     * @return the warning, or empty when nothing is wrong or nothing can be told
+     * Returns a one-sentence warning when the bounds are watts and the Item's dimension is not
+     * power.
      */
     static Optional<String> mismatch(EnergyConsumer consumer, @Nullable String itemType) {
         if (!(consumer.profile() instanceof ControllableProfile controllable) || itemType == null) {

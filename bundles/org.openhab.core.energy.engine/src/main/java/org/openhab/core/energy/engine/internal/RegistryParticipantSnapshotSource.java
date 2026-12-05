@@ -23,13 +23,8 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 
 /**
- * Feeds the engine from the participant registry - the whole coupling between the engine spine and the declaration
- * mechanism, in one delegating call.
- * <p>
- * It exists as a separate component on purpose. The engine asks a {@link ParticipantSnapshotSource} for the
- * participants of a cycle and knows nothing else; if the maintainers decide that participants arrive some other way
- * than through this registry - a different SPI, an add-on type, plain Items - this class is what gets replaced, and
- * the engine does not change at all.
+ * Feeds the engine from the participant registry - the whole coupling between the engine spine and
+ * the declaration mechanism, in one delegating call. It exists as a separate component on purpose.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -39,11 +34,7 @@ public class RegistryParticipantSnapshotSource implements ParticipantSnapshotSou
 
     private final EnergyParticipantRegistry registry;
 
-    /**
-     * Creates the source.
-     *
-     * @param registry the registry holding the effective participant declarations
-     */
+    /** Creates the source. */
     @Activate
     public RegistryParticipantSnapshotSource(@Reference EnergyParticipantRegistry registry) {
         this.registry = registry;

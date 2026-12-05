@@ -45,32 +45,11 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Hands the live surplus to the on/off, setpoint and program consumers of one cycle in a single walk, best priority
- * first, so that a watt given to one is not offered to the next.
- * <p>
- * The walk starts from what the site would export if every steerable consumer now running were off: the signed
- * surplus a consumer may claim ({@link EnergyContext#signedSurplusWattsFor(int)}) plus the draw of those consumers.
- * Each consumer in turn is offered what is left of that after the better-priority ones were served. A consumer that
- * is not offered enough is switched off, or held at its minimum, so a shortfall falls on the worst priority first and
- * a better-priority consumer may take over what a worse-priority one draws. What cannot be given up is never offered:
- * the minimum of a running setpoint consumer, and the draw of an on/off consumer inside its minimum runtime. An on/off
- * consumer is started when it is offered its threshold and is then booked at its rated power where it declares one. A
- * program is offered what is left at its priority, and one that starts is booked at the first sample of its load
- * curve times its rated power in the same cycle; a running program is never interrupted and draws what the grid
- * reading already carries.
- * <p>
- * {@link DefaultSurplusAlgorithm}, {@link ControllableSurplusAlgorithm} and {@link BatchWindowAlgorithm} share the walk
- * of each cycle through their {@link SurplusAllocation}, which runs it once per snapshot, and each keeps the decisions
- * for its own profile class.
- * <p>
- * A setpoint consumer is set to what it is offered, rounded down to its step and clamped to its bounds. It is not
- * started below its minimum. Once running, a consumer declared to hold its minimum is held there; one declared to
- * stop below it is held there only until it has been offered less than its minimum for the stop delay, and is then
- * stopped. Such a consumer is started again once it has been offered its minimum for the start delay, so a passing
- * cloud neither stops nor restarts it; while it waits, its minimum is reserved, so a worse-priority consumer is not
- * started on the watts it is about to take. A change smaller than one step, or sooner than the setpoint interval after
- * the
- * control Item last changed, is not sent.
+ * Hands the live surplus to the on/off, setpoint and program consumers of one cycle in a single
+ * walk, best priority first, so that a watt given to one is not offered to the next. The walk
+ * starts from what the site would export if every steerable consumer now running were off: the
+ * signed surplus a consumer may claim ({@link EnergyContext#signedSurplusWattsFor(int)}) plus the
+ * draw of those consumers.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -83,31 +62,14 @@ final class SurplusWalk {
     private final SetpointMemory memory;
     private final PowerEstimator estimator;
 
-    /**
-     * Creates the walk.
-     *
-     * @param settings the steering settings
-     * @param memory since when each setpoint consumer has been short of its minimum or has covered it
-     */
+    /** Creates the walk. */
     SurplusWalk(SteeringSettings settings, SetpointMemory memory) {
         this.settings = settings;
         this.memory = memory;
         this.estimator = new PowerEstimator(settings.nominalVoltage());
     }
 
-    /**
-     * Allocates the surplus of one cycle.
-     * <p>
-     * A profile class nobody steers is left out of the walk: its consumers keep what they draw, which the grid reading
-     * already carries, and nothing is reserved for them.
-     *
-     * @param context the snapshot of the cycle
-     * @param steerSimple whether on/off consumers are steered
-     * @param steerSetpoints whether setpoint consumers are steered
-     * @param programs what decides whether a program starts, or {@code null} when programs are not planned
-     * @param bookPrograms whether a program that starts is booked, which it is not while its algorithm is in shadow
-     * @return the decisions for the steered consumers, tagged with the id of the algorithm that owns each
-     */
+    /** Allocates the surplus of one cycle. */
     List<Decision> allocate(EnergyContext context, boolean steerSimple, boolean steerSetpoints,
             @Nullable ProgramPlanner programs, boolean bookPrograms) {
         List<Decision> decisions = new ArrayList<>();
@@ -134,8 +96,8 @@ final class SurplusWalk {
                 double booked = program(context, claim, batch, programs, offered, decisions);
                 granted += bookPrograms ? booked : 0;
             } else if (claim.profile() instanceof ModeControllableProfile) {
-                // no decision of its own, the mode algorithm makes it; what the next mode draws is simply not offered
-                // again to a consumer further down
+                // no decision of its own, the mode algorithm makes it; what the next mode draws is
+                // simply not offered again to a consumer further down
                 granted += claim.draw();
             } else if (surplus.isPresent()) {
                 double available = pool(context, claim, reclaimable) - granted + claim.fixed();
@@ -151,7 +113,8 @@ final class SurplusWalk {
         }
         Set<String> remembered = new HashSet<>();
         for (ParticipantState state : context.consumers()) {
-            // a consumer awaiting an acknowledgement keeps its clock; one that is not ready or not steered loses it
+            // a consumer awaiting an acknowledgement keeps its clock; one that is not ready or not
+            // steered loses it
             if (steerSetpoints && state.consumer().filter(c -> c.profile() instanceof ControllableProfile).isPresent()
                     && !EngineProhibitions.isHandsOff(state) && (state.commandPending() || state.ready())) {
                 remembered.add(state.id());
@@ -166,8 +129,8 @@ final class SurplusWalk {
     }
 
     /**
-     * Plans one program and returns what it is booked at: the first sample of its load curve times its rated power
-     * when it starts now, nothing otherwise. A running program is not booked, its draw being in the grid reading.
+     * Plans one program and returns what it is booked at: the first sample of its load curve times
+     * its rated power when it starts now, nothing otherwise.
      */
     private double program(EnergyContext context, Claim claim, BatchProfile profile, ProgramPlanner programs,
             OptionalDouble offered, List<Decision> decisions) {
@@ -224,11 +187,8 @@ final class SurplusWalk {
     }
 
     /**
-     * Claims the extra draw of the mode the site level selects, when the site declared what that mode draws.
-     * <p>
-     * Only the rise over what the consumer draws now is booked: the current draw is already in the grid reading. A
-     * mode with no declared draw books nothing, and a mode that draws less releases nothing, because the figure is only
-     * what the site declared.
+     * Claims the extra draw of the mode the site level selects, when the site declared what that
+     * mode draws.
      */
     private Optional<Claim> modeClaim(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
             ModeControllableProfile profile) {
@@ -358,15 +318,6 @@ final class SurplusWalk {
 
     /**
      * One consumer taking part in the walk.
-     *
-     * @param state the participant state
-     * @param consumer the consumer
-     * @param profile its profile, Simple or Controllable
-     * @param running whether it draws now
-     * @param draw what it draws now, in watts
-     * @param fixed the part of that draw it cannot give up this cycle, in watts
-     * @param wattsPerUnit the watts one unit of its setpoint draws
-     * @param step the setpoint step, in the unit of its setpoint
      *
      * @author Stamate Viorel - Initial contribution
      */

@@ -26,37 +26,10 @@ import org.openhab.core.config.core.status.ConfigStatusSource;
 import org.osgi.service.component.annotations.Component;
 
 /**
- * The machine-readable half of the engine's report: what it is managing with a gap in the declaration, and what the
- * planes could not do as the site asked. Declarations that could not be read at all are reported by the declaration
- * plane itself, in {@code ParticipantDeclarationStatus}.
- * <p>
- * <strong>Why this exists as a {@code ConfigStatusProvider} and not as a log line.</strong> The requirement is that a
- * gap is reported rather than inferred from a warning somebody has to be tailing the log to see. A pull-based status
- * provider is the surface core already has for exactly that, it is what a settings page renders, and it needs neither
- * an event nor an Item write - so it is the one publication surface the no-write invariant leaves open to this
- * bundle. What it cannot do is push: {@link #setConfigStatusCallback} is honoured, so a UI following the topic is
- * told when the set changes, but nothing here writes anything anywhere.
- * <p>
- * Three participant conditions reach it from the engine's cycle:
- * <ul>
- * <li>a Simple consumer with no declared rating, whose on-threshold is booked instead;</li>
- * <li>a protected participant whose state history is not being kept, so its protections run from first observation
- * and will start over on every restart - a <em>warning</em>, because the site can close it;</li>
- * <li>a participant naming an actuation sink that is not installed, which is therefore steered by nothing.</li>
- * </ul>
- * These are re-derived from each cycle's own snapshot and replace the previous cycle's set wholesale, so a
- * gap that is closed disappears without anything having to remember to clear it.
- * <p>
- * <strong>A further condition is deliberately not a gap.</strong> A protected participant whose history <em>is</em>
- * kept and simply holds no state change yet is the ordinary state of the first minutes after a restart: it is
- * reported through {@link #participantNotes(Map)} as an <em>information</em> message, so that it is visible without
- * being presented as something to fix. Reporting the two as one condition - which is all the engine could do before
- * it was allowed to read the persistence configuration - names a problem the user cannot act on, because one of the
- * two causes is not a problem. Source: owner decision D28.
- * <p>
- * The {@code parameterName} of each message is the item or participant the message is about rather than an engine
- * parameter, because that is what a reader has to go and edit. The engine's own parameters are all validated where
- * they are read, in {@link EnergyEngineConfiguration}.
+ * The machine-readable half of the engine's report: what it is managing with a gap in the
+ * declaration, and what the planes could not do as the site asked. Declarations that could not be
+ * read at all are reported by the declaration plane itself, in {@code
+ * ParticipantDeclarationStatus}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -64,19 +37,16 @@ import org.osgi.service.component.annotations.Component;
 @Component(immediate = true, service = { ConfigStatusProvider.class, EnergyConfigStatus.class })
 public class EnergyConfigStatus implements ConfigStatusProvider {
 
-    /**
-     * The message key suffix of a participant the engine manages with a gap in its declaration.
-     */
+    /** The message key suffix of a participant the engine manages with a gap in its declaration. */
     public static final String KEY_PARTICIPANT_GAP = "participant-gap";
 
     /**
-     * The message key suffix of a condition the engine reports about a participant that needs nothing done.
+     * The message key suffix of a condition the engine reports about a participant that needs
+     * nothing done.
      */
     public static final String KEY_PARTICIPANT_NOTE = "participant-note";
 
-    /**
-     * The message key suffix of something the objective plane could not do as the site asked.
-     */
+    /** The message key suffix of something the objective plane could not do as the site asked. */
     public static final String KEY_OBJECTIVE_CONDITION = "objective-condition";
 
     /**
@@ -84,13 +54,12 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
      */
     public static final String KEY_OBJECTIVE_NOTE = "objective-note";
 
-    /**
-     * The message key suffix of something the forecast plane has to report about a role.
-     */
+    /** The message key suffix of something the forecast plane has to report about a role. */
     public static final String KEY_FORECAST_CONDITION = "forecast-condition";
 
     /**
-     * The message key suffix of something the plan coordinator has to report about its last derivation.
+     * The message key suffix of something the plan coordinator has to report about its last
+     * derivation.
      */
     public static final String KEY_PLAN_CONDITION = "plan-condition";
 
@@ -120,11 +89,7 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
         callback = configStatusCallback;
     }
 
-    /**
-     * Replaces the set of gaps in the declarations the engine is currently working from.
-     *
-     * @param gaps participant id to the gap, as the cycle that just ran saw it
-     */
+    /** Replaces the set of gaps in the declarations the engine is currently working from. */
     public void participantGaps(Map<String, String> gaps) {
         boolean changed = messages.keySet().removeIf(key -> key.startsWith(PARTICIPANT_GAPS));
         for (Map.Entry<String, String> gap : gaps.entrySet()) {
@@ -135,15 +100,7 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
         announce(changed);
     }
 
-    /**
-     * Replaces the set of conditions the engine is reporting that need nothing done.
-     * <p>
-     * These are {@code INFORMATION} rather than {@code WARNING} on purpose: a protected participant whose Item is
-     * persisted and has simply not changed yet is not a fault, and presenting it as one would make the ordinary
-     * minutes after a restart look like a misconfiguration. Source: owner decision D28.
-     *
-     * @param notes participant id to the condition, as the cycle that just ran saw it
-     */
+    /** Replaces the set of conditions the engine is reporting that need nothing done. */
     public void participantNotes(Map<String, String> notes) {
         boolean changed = messages.keySet().removeIf(key -> key.startsWith(PARTICIPANT_NOTES));
         for (Map.Entry<String, String> note : notes.entrySet()) {
@@ -155,15 +112,9 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     }
 
     /**
-     * Replaces the set of conditions the objective plane is reporting that a site should act on: an objective that is
-     * selected but not installed, one whose data plane is absent, a selection that was degraded or refused, a
-     * contributed objective that was refused an id.
-     * <p>
-     * Wholesale replacement for the same reason the participant gaps use it: a condition that goes away has to
-     * disappear without anything having to remember to clear it, and every one of these is re-derived from the
-     * resolution that just ran.
-     *
-     * @param conditions condition name to its description, as the resolution that just ran saw it
+     * Replaces the set of conditions the objective plane is reporting that a site should act on: an
+     * objective that is selected but not installed, one whose data plane is absent, a selection
+     * that was degraded or refused, a contributed objective that was refused an id.
      */
     public void objectiveConditions(Map<String, String> conditions) {
         boolean changed = messages.keySet().removeIf(key -> key.startsWith(OBJECTIVE_CONDITIONS));
@@ -178,14 +129,9 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     }
 
     /**
-     * Replaces the set of conditions the objective plane is reporting that need nothing done: a site optimizing for
-     * cost because it selected nothing, or a rule that is in force but inert because the data it turns on is not
-     * forecast anywhere.
-     * <p>
-     * {@code INFORMATION} rather than {@code WARNING} for the same reason the participant notes are: neither is a
-     * fault, and presenting "you are optimizing for money" as something to fix would be wrong.
-     *
-     * @param notes condition name to its description, as the resolution that just ran saw it
+     * Replaces the set of conditions the objective plane is reporting that need nothing done: a
+     * site optimizing for cost because it selected nothing, or a rule that is in force but inert
+     * because the data it turns on is not forecast anywhere.
      */
     public void objectiveNotes(Map<String, String> notes) {
         boolean changed = messages.keySet().removeIf(key -> key.startsWith(OBJECTIVE_NOTES));
@@ -198,16 +144,10 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     }
 
     /**
-     * Replaces the set of conditions the forecast plane is reporting: a role nothing is registered for, a source that
-     * went dark and left the site planning on a baseline, a run older than the age the site declared, a preferred
-     * source that is not installed, a series published in a unit its role does not carry.
-     * <p>
-     * This is where `extension-surface` <em>Graceful degradation on contributor loss</em> becomes visible to a user:
-     * the site keeps planning on whatever remains, and the settings page says what it settled for. Wholesale
-     * replacement, for the same reason the participant gaps use it - a condition that goes away disappears without
-     * anything having to remember to clear it.
-     *
-     * @param conditions role id to the condition, as the resolution that just ran saw it
+     * Replaces the set of conditions the forecast plane is reporting: a role nothing is registered
+     * for, a source that went dark and left the site planning on a baseline, a run older than the
+     * age the site declared, a preferred source that is not installed, a series published in a unit
+     * its role does not carry.
      */
     public void forecastConditions(Map<String, String> conditions) {
         boolean changed = messages.keySet().removeIf(key -> key.startsWith(FORECAST_CONDITIONS));
@@ -220,15 +160,7 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
         announce(changed);
     }
 
-    /**
-     * Replaces what the plan coordinator has to say about its most recent derivation.
-     * <p>
-     * Wholesale replacement for the same reason the forecast conditions use it: the set is the state of the last run
-     * rather than a log of runs, so a condition that has stopped applying has to disappear without anything having to
-     * remember to clear it.
-     *
-     * @param conditions condition name to its description, as the derivation that just ran saw it
-     */
+    /** Replaces what the plan coordinator has to say about its most recent derivation. */
     public void planConditions(Map<String, String> conditions) {
         boolean changed = messages.keySet().removeIf(key -> key.startsWith(PLAN_CONDITIONS));
         for (Map.Entry<String, String> condition : conditions.entrySet()) {

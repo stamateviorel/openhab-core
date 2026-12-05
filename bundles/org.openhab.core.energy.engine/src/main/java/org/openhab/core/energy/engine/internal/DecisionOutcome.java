@@ -19,58 +19,32 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.engine.Decision;
 
 /**
- * One proposal and what the cycle did with it, including the untrimmed original when the electrical-limit floor
- * reduced the action.
- * <p>
- * <strong>Every outcome carries a status and a reason.</strong> An outcome with nothing of its own to say falls back
- * to the reason the deciding algorithm gave, and then to the status itself, so that no decision anywhere in a cycle
- * comes back as a bare verdict an operator has to guess at.
- *
- * @param decision the decision as it ended up - trimmed, if it was trimmed
- * @param original the decision as proposed, or {@code null} when it was not modified
- * @param status what became of it
- * @param detail why, in words - never empty
+ * One proposal and what the cycle did with it, including the untrimmed original when the
+ * electrical-limit floor reduced the action. Every outcome carries a status and a reason.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public record DecisionOutcome(Decision decision, @Nullable Decision original, DecisionStatus status, String detail) {
 
-    /**
-     * Fills in a reason for an outcome that carries none of its own.
-     */
+    /** Fills in a reason for an outcome that carries none of its own. */
     public DecisionOutcome {
         if (detail.isBlank()) {
             detail = decision.reason().isBlank() ? status.toString().toLowerCase(Locale.ROOT) : decision.reason();
         }
     }
 
-    /**
-     * Creates an outcome for an unmodified decision.
-     *
-     * @param decision the decision
-     * @param status what became of it
-     * @param detail a short explanation
-     * @return the outcome
-     */
+    /** Creates an outcome for an unmodified decision. */
     public static DecisionOutcome of(Decision decision, DecisionStatus status, String detail) {
         return new DecisionOutcome(decision, null, status, detail);
     }
 
-    /**
-     * Tests whether the electrical-limit floor changed the action before it was admitted.
-     *
-     * @return {@code true} if the decision was trimmed
-     */
+    /** Tests whether the electrical-limit floor changed the action before it was admitted. */
     public boolean trimmed() {
         return original != null;
     }
 
-    /**
-     * Renders the outcome for a log line.
-     *
-     * @return a compact one-line rendering
-     */
+    /** Renders the outcome for a log line. */
     public String describe() {
         Decision proposed = original;
         String trim = proposed == null ? "" : " (trimmed from " + proposed.action().describe() + ")";

@@ -20,21 +20,17 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 
 /**
- * The other reading of "where does the acknowledgement window live": in the per-device adapter, not in the engine.
- * <p>
- * The engine then stays ignorant of Item names and write mechanics - it dispatches every admitted decision and the
- * adapter behind the {@link org.openhab.core.energy.engine.ActuationSink} decides whether that turns into a write. This
- * tracker is therefore a deliberate no-op, kept as a first-class implementation so that selecting the option is a
- * configuration change rather than a code change.
+ * The other reading of "where does the acknowledgement window live": in the per-device adapter, not
+ * in the engine. The engine then stays ignorant of Item names and write mechanics - it dispatches
+ * every admitted decision and the adapter behind the {@link
+ * org.openhab.core.energy.engine.ActuationSink} decides whether that turns into a write.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class AdapterAcknowledgementTracker implements AcknowledgementTracker {
 
-    /**
-     * The id under which this tracker is selected in configuration.
-     */
+    /** The id under which this tracker is selected in configuration. */
     public static final String ID = "adapter";
 
     @Override

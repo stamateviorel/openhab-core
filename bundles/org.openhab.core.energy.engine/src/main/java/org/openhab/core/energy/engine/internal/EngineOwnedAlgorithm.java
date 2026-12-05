@@ -16,20 +16,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.DecisionKind;
 
 /**
- * Marks the algorithms whose {@link DecisionKind} the engine believes, because it wrote them.
- * <p>
- * <strong>Why a marker and not an id.</strong> The prohibitions are engine-owned and the list of them is closed, so a
- * contributed algorithm may not promote a reading of its own into one. A {@code DecisionKind} is self-declared - the
- * {@code Decision} constructor is public API and nothing corroborates the field - so an algorithm that simply calls
- * its proposal a {@code DEVICE_PROTECTION} would otherwise outrank the user's level gate, walk through the
- * stale-measurement freeze, and beat the engine's own protection for the same participant. Trusting an <em>id</em>
- * instead would be no better: two algorithms may carry the same id, and nothing stops a contribution using the
- * engine's.
- * <p>
- * The type is what makes the claim unforgeable. This interface lives in a package the bundle does not export
- * ({@code Private-Package}), so no code outside this bundle can implement it, whether it arrives as an OSGi service,
- * as a script lambda or through {@code EnergyAlgorithmRegistry}. What a contributed algorithm claims is normalised in
- * {@link EvaluationPass}; see {@link ConstraintLadder} for the ladder the rungs belong to.
+ * Marks the algorithms whose {@link DecisionKind} the engine believes, because it wrote them. Why a
+ * marker and not an id.
  *
  * @author Stamate Viorel - Initial contribution
  */

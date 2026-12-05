@@ -55,27 +55,11 @@ import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 
 /**
- * Starts program consumers - a dishwasher, a washing machine - once, at the start that suits the site best.
- * <p>
- * A program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared window calculation: the best
- * uninterrupted window for its runtime, weighed by its load curve, between now and the deadline, over the ranking
- * of the optimization objective in force (cheapest, most self-consumed or least carbon) or, without one, over the
- * solar production forecast. It is switched on when that window starts now. Without either series it is started as
- * soon as the surplus covers its rated power, and otherwise at the latest start that still finishes by the
- * deadline. A program without a deadline is started on surplus, or once it has waited the batch maximum wait.
- * The surplus a program is offered is what the walk of the shared allocation leaves at its priority; the walk asks
- * for each program in priority order and books one that starts at the first sample of its load curve times its rated
- * power, so the consumers after it are not offered the same watts in that cycle.
- * <p>
- * A program is switched on only, never off, so a running program is never interrupted; the plan is made again every
- * cycle until it starts. A program with a readiness Item is started once each time it becomes ready. Without one it
- * counts as always ready: it is started once per deadline, or, without a deadline, again after each run once the
- * surplus covers it or the maximum wait has passed since its Item was switched off. Whether a program has run is read
- * from the Items' own last state changes: a program with a readiness Item has run once its Item changed after the
- * readiness Item last did, and one with a daily deadline has run once its Item changed after the deadline of the day
- * before. A site that persists both Items with {@code restoreOnStartup} therefore keeps this across a restart; where
- * that history cannot be read the engine remembers it in memory only, and a restart while a finished program is
- * still marked ready can start it again. A program switched by hand counts as having run.
+ * Starts program consumers - a dishwasher, a washing machine - once, at the start that suits the
+ * site best. A program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared
+ * window calculation: the best uninterrupted window for its runtime, weighed by its load curve,
+ * between now and the deadline, over the ranking of the optimization objective in force (cheapest,
+ * most self-consumed or least carbon) or, without one, over the solar production forecast.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -83,9 +67,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
 
-    /**
-     * The id of this algorithm, as it appears in decisions and log lines.
-     */
+    /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "batch-window";
 
     private final Supplier<ZoneId> zone;
@@ -98,12 +80,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
     private volatile Supplier<Optional<SlotSeries>> solarForecast = Optional::empty;
 
-    /**
-     * Creates the algorithm as OSGi activates it.
-     *
-     * @param timeZoneProvider the site time zone, which a daily deadline is resolved in
-     * @param properties the engine configuration
-     */
+    /** Creates the algorithm as OSGi activates it. */
     @Activate
     public BatchWindowAlgorithm(@Reference TimeZoneProvider timeZoneProvider, @Reference SurplusAllocation allocation,
             Map<String, Object> properties) {
@@ -118,59 +95,40 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         allocation.joinPrograms(this);
     }
 
-    /**
-     * Leaves the shared allocation.
-     */
+    /** Leaves the shared allocation. */
     @Deactivate
     public void deactivate() {
         allocation.leavePrograms(this);
         allocation.leave(ID);
     }
 
-    /**
-     * Re-reads the settings.
-     *
-     * @param properties the engine configuration
-     */
+    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = SteeringSettings.fromProperties(properties);
     }
 
-    /**
-     * Binds the plan coordinator whose objective ranking places the windows.
-     *
-     * @param coordinator the coordinator
-     */
+    /** Binds the plan coordinator whose objective ranking places the windows. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setPlanCoordinator(EnergyPlanCoordinator coordinator) {
         ranking = coordinator::ranking;
     }
 
-    /**
-     * Unbinds the plan coordinator.
-     *
-     * @param coordinator the coordinator
-     */
+    /** Unbinds the plan coordinator. */
     protected void unsetPlanCoordinator(EnergyPlanCoordinator coordinator) {
         ranking = Optional::empty;
     }
 
     /**
-     * Binds the forecast plane whose solar forecast places the windows when no objective ranking exists.
-     *
-     * @param registry the forecast plane
+     * Binds the forecast plane whose solar forecast places the windows when no objective ranking
+     * exists.
      */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setForecastRegistry(ForecastRegistry registry) {
         solarForecast = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION).map(ForecastSeries::values);
     }
 
-    /**
-     * Unbinds the forecast plane.
-     *
-     * @param registry the forecast plane
-     */
+    /** Unbinds the forecast plane. */
     protected void unsetForecastRegistry(ForecastRegistry registry) {
         solarForecast = Optional::empty;
     }
@@ -235,9 +193,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
     }
 
     /**
-     * Tells from the Items' own history whether the program has run since it became ready: its Item has changed
-     * since the readiness Item last did. A site that persists both Items with {@code restoreOnStartup} keeps this
-     * across a restart.
+     * A site that persists both Items with {@code restoreOnStartup} keeps this across a restart.
      */
     private static boolean ranSinceReady(ParticipantState state) {
         Instant changed = state.lastChangedAt();
@@ -245,10 +201,6 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         return changed != null && ready != null && changed.isAfter(ready);
     }
 
-    /**
-     * Tells from the Item's own history whether the program has run for a daily deadline: its Item has changed since
-     * the deadline of the day before.
-     */
     private boolean ranForDailyDeadline(ParticipantState state, @Nullable Demand demand, Instant deadline) {
         Instant changed = state.lastChangedAt();
         if (changed == null || demand == null || !(demand.deadline() instanceof Deadline.Daily)) {
@@ -312,13 +264,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
     }
 
     /**
-     * Returns the part of a series between two moments, its first slot cut to start at the first moment so that a
-     * window may start now.
-     *
-     * @param series the series
-     * @param from the first moment
-     * @param to the last moment
-     * @return the part, or empty when the series has nothing in between
+     * Returns the part of a series between two moments, its first slot cut to start at the first
+     * moment so that a window may start now.
      */
     static Optional<SlotSeries> between(SlotSeries series, Instant from, Instant to) {
         List<Slot> slots = new ArrayList<>();
@@ -334,9 +281,6 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
 
     /**
      * The start of the best window and the series it was chosen on.
-     *
-     * @param start when the window starts
-     * @param source the series it was chosen on, for the log line
      *
      * @author Stamate Viorel - Initial contribution
      */

@@ -30,31 +30,11 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Everything about the level plane that is a choice rather than a rule, read out of the component properties once
- * and kept as an immutable snapshot.
- * <p>
- * It is the level-plane twin of {@link EnergyEngineConfiguration}, and it exists for the same two reasons: the
- * component should read its configuration once rather than on every use, and the defaults the code falls back to
- * should be one set of named values that a test can hold the configuration description to. The percentile fractions
- * are the case in point - {@link #DEFAULT_FRACTION} is exactly one sixth, which is what makes the percentile
- * derivation agree with the fixed-count default of four slots in twenty-four on the acceptance fixture.
- * <p>
- * <strong>The two surplus thresholds have no shipped default and none is invented here.</strong> A site that declares
- * {@code encouragedFrom} gets {@code overcapacityFrom} at twice that unless it says otherwise, which is the one
- * relation the corpus fixes; a site that declares neither gets {@link SurplusEscalationPolicy#unconfigured()}, which
- * never escalates and reports itself as unconfigured. Escalating at a number nobody chose would be worse than not
- * escalating at all.
- * <p>
- * Nothing here rejects a configuration. An unreadable or out-of-range value falls back to the default and is
- * logged, so that a typo in one parameter cannot stop the level plane from coming up at all.
- *
- * @param derivationId which derivation cuts the bands out of a price series
- * @param counts the band widths in slots, used by the fixed-count derivation
- * @param percentiles the band widths as fractions of the series, used by the percentile derivation
- * @param encouragedFrom the surplus from which the level is raised to encouraged, or {@code null} when the site has
- *            declared none
- * @param overcapacityFrom the surplus from which the level is raised to overcapacity, or {@code null} when the site
- *            has declared none, in which case it is twice {@code encouragedFrom}
+ * Everything about the level plane that is a choice rather than a rule, read out of the component
+ * properties once and kept as an immutable snapshot. It is the level-plane twin of {@link
+ * EnergyEngineConfiguration}, and it exists for the same two reasons: the component should read its
+ * configuration once rather than on every use, and the defaults the code falls back to should be
+ * one set of named values that a test can hold the configuration description to.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -62,18 +42,10 @@ import org.openhab.core.library.unit.Units;
 record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPercentiles percentiles,
         @Nullable QuantityType<Power> encouragedFrom, @Nullable QuantityType<Power> overcapacityFrom) {
 
-    /**
-     * The number of slots each non-normal band gets when nothing is configured.
-     */
+    /** The number of slots each non-normal band gets when nothing is configured. */
     static final int DEFAULT_SLOTS = 4;
 
-    /**
-     * The share of the series each non-normal band gets when nothing is configured.
-     * <p>
-     * One sixth, so that the percentile derivation classifies the twenty-four slot acceptance fixture exactly as
-     * the fixed-count default does. It has to be written as an exact double rather than as a rounded decimal: the
-     * nearest-rank ceiling turns {@code 0.1667 * 24 = 4.0008} into a fifth slot.
-     */
+    /** The share of the series each non-normal band gets when nothing is configured. */
     static final double DEFAULT_FRACTION = 1.0 / 6;
 
     static final String CONFIG_DERIVATION = "derivation";
@@ -87,28 +59,19 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
     static final String CONFIG_OVERCAPACITY_FROM = "overcapacityFrom";
 
     /**
-     * Every parameter this record reads, so that the configuration description and the code can be held to each
-     * other instead of drifting apart.
+     * Every parameter this record reads, so that the configuration description and the code can be
+     * held to each other instead of drifting apart.
      */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_DERIVATION, CONFIG_OVERCAPACITY_SLOTS, CONFIG_ENCOURAGED_SLOTS,
             CONFIG_BLOCKED_SLOTS, CONFIG_OVERCAPACITY_FRACTION, CONFIG_ENCOURAGED_FRACTION, CONFIG_BLOCKED_FRACTION,
             CONFIG_ENCOURAGED_FROM, CONFIG_OVERCAPACITY_FROM);
 
-    /**
-     * Returns the configuration of a level plane nobody has configured.
-     *
-     * @return the default configuration
-     */
+    /** Returns the configuration of a level plane nobody has configured. */
     static EnergyLevelConfiguration defaults() {
         return fromProperties(Map.of());
     }
 
-    /**
-     * Reads a configuration out of OSGi component properties.
-     *
-     * @param properties the component properties
-     * @return the configuration
-     */
+    /** Reads a configuration out of OSGi component properties. */
     static EnergyLevelConfiguration fromProperties(Map<String, Object> properties) {
         return fromProperties(properties, rejected -> {
         });
@@ -116,13 +79,6 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
 
     /**
      * Reads a configuration out of OSGi component properties, reporting anything it had to reject.
-     * <p>
-     * The rejections are handed to the caller rather than logged here, because a value type has no business owning
-     * a logger.
-     *
-     * @param properties the component properties
-     * @param rejected receives one description per value that could not be used
-     * @return the configuration
      */
     static EnergyLevelConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
         EnergyLevelConfiguration config = new EnergyLevelConfiguration(
@@ -135,14 +91,8 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
     }
 
     /**
-     * Reports every selection this configuration will silently fall back from, once, at the moment it is read -
-     * rather than every time a plan is derived or a level resolved.
-     * <p>
-     * An absent {@code encouragedFrom} is deliberately <em>not</em> reported here. It is neither a mistake nor a
-     * fallback: it is a site that has declared no threshold, which the level plane reports as
-     * {@link org.openhab.core.energy.level.LevelPlaneCondition#ESCALATION_UNCONFIGURED} for as long as it holds.
-     *
-     * @param rejected receives one description per unusable selection
+     * Reports every selection this configuration will silently fall back from, once, at the moment
+     * it is read - rather than every time a plan is derived or a level resolved.
      */
     private void reportUnusableSelections(Consumer<String> rejected) {
         String derivation = derivationId.toLowerCase(Locale.ROOT);
@@ -163,11 +113,7 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
         }
     }
 
-    /**
-     * Builds the derivation this configuration selects.
-     *
-     * @return the derivation future plans are derived with
-     */
+    /** Builds the derivation this configuration selects. */
     LevelDerivation createDerivation() {
         if (EnergyLevelPlane.DERIVATION_PERCENTILES.equals(derivationId.toLowerCase(Locale.ROOT))) {
             return LevelDerivation.percentiles(percentiles);
@@ -175,14 +121,7 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
         return LevelDerivation.fixedCounts(counts);
     }
 
-    /**
-     * Builds the surplus escalation policy this configuration declares.
-     * <p>
-     * Graded is the only shape core ships. A site that has declared no {@code encouragedFrom} - or a pair of
-     * thresholds that cannot be honoured - gets the unconfigured policy, which never escalates and says why.
-     *
-     * @return the policy applied to the planned level of the current slot
-     */
+    /** Builds the surplus escalation policy this configuration declares. */
     SurplusEscalationPolicy createEscalation() {
         QuantityType<Power> encouraged = encouragedFrom;
         if (encouraged == null) {

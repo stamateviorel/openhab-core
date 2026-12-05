@@ -23,33 +23,19 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 
 /**
- * Decides, for the shared {@link SurplusWalk}, whether a program consumer starts in this cycle.
- * <p>
- * The walk asks once per program per snapshot, in priority order, and books what a started program draws first, so
- * the consumers after it are not offered the same watts.
+ * Decides, for the shared {@link SurplusWalk}, whether a program consumer starts in this cycle. The
+ * walk asks once per program per snapshot, in priority order, and books what a started program
+ * draws first, so the consumers after it are not offered the same watts.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 interface ProgramPlanner {
 
-    /**
-     * Returns why a program should be switched on now.
-     *
-     * @param context the snapshot of the cycle
-     * @param state the program's state
-     * @param consumer the program
-     * @param profile its profile
-     * @param offered the surplus the walk offers it, empty without a grid reading
-     * @return the reason to start it now, or empty to leave it
-     */
+    /** Returns why a program should be switched on now. */
     Optional<String> startReason(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
             BatchProfile profile, OptionalDouble offered);
 
-    /**
-     * Forgets every program but the ones the last walk saw.
-     *
-     * @param ids the programs to remember
-     */
+    /** Forgets every program but the ones the last walk saw. */
     void retain(Set<String> ids);
 }

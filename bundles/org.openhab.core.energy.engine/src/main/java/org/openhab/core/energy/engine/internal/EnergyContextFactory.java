@@ -44,50 +44,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Takes the one snapshot a cycle reasons about.
- * <p>
- * Everything the engine will look at this cycle is read here, once, and frozen into an immutable
- * {@link EnergyContext}. That is the whole mechanism behind "both are judged against the same surplus figure, not
- * values read at different moments" - no algorithm ever reaches back to an Item.
- * <p>
- * <strong>This class is also the one place that decides what counts as a safety input</strong>, which is the last
- * member of the engine's closed list of prohibitions. A contributed algorithm cannot promote a reading of its own
- * into that class, because nothing outside this file contributes to {@code measurementsStale}.
- * <p>
- * Derived figures and the assumptions behind them:
- * <ul>
- * <li><strong>Surplus</strong> is {@code max(0, grid + reclaimable)} under the site's one sign convention, positive
- * = export ({@link org.openhab.core.energy.SignConvention}): the signed grid reading and the battery charge the
- * engine could reclaim, netted against each other before the clamp, so a site importing while it charges reports
- * what stopping the battery would actually free rather than the charge itself. Owner decision D27, amending D10 as
- * literally worded; the arithmetic is stated once in {@link EnergyContext#surplusWatts()} and repeated here only
- * because the level has to be resolved before the snapshot is sealed.</li>
- * <li><strong>Site load</strong> is {@code pv - battery - grid}, stated once in {@code SignConvention} so that two
- * calculations cannot read one battery reading two ways. A battery charging at 2 kW is absorbing, not consuming, and
- * is therefore subtracted.</li>
- * <li><strong>Uncontrolled load</strong> is the site load minus the measured draw of the steered participants; it
- * is what the electrical-limit floor measures its headroom against. Consumers that declare no measurement simply
- * do not contribute, which makes the figure conservative.</li>
- * <li><strong>Per-phase uncontrolled load</strong> stays empty: the provider model can now name a reading Item per
- * phase, but nothing reads them here yet, so per-phase headroom is still enforced only against what the engine
- * itself dispatches. That is a reported gap.</li>
- * <li><strong>Stale</strong> is the trigger for the safe state, and a declared reading trips it two ways:
- * <em>always</em> when it cannot be read at all - a missing Item, {@code UNDEF}, {@code NULL}, a state that is not a
- * number - and <em>additionally</em> when a staleness age is configured and the reading has not been updated within
- * it. A site with no age configured is therefore still protected against a bridge that stops answering; an age is
- * what protects it against one that answers with a value frozen an hour ago. A site can also turn a frozen Item into
- * an unreadable one with core's own {@code expire} namespace.</li>
- * <li><strong>Time in state</strong> comes from the steered Item's own last state change and from nowhere else: the
- * engine keeps no protection timers. Where that history is unreadable this class stamps the participant's
- * <em>first observation</em> - once, here, for every enforcement point to share - and the participant is reported as
- * protection-unknown by {@link DeviceProtectionAlgorithm}. That stamp is not a timer: it measures nothing about the
- * device, it is dropped the moment real history appears, and losing it costs only conservatism. It lives here rather
- * than in the algorithm because the floor and the safe state ask the same question and have to get the same
- * answer. <strong>Which</strong> of the two conditions produced the unreadable history - nothing is keeping it, or
- * it is kept and holds no change yet - is read from the site's persistence configuration in the same step and
- * frozen alongside it, because the absent timestamp cannot tell them apart and their remedies are opposite (owner
- * decision D28).</li>
- * </ul>
+ * Takes the one snapshot a cycle reasons about. Everything the engine will look at this cycle is
+ * read here, once, and frozen into an immutable {@link EnergyContext}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -100,48 +58,26 @@ public class EnergyContextFactory {
     private final Clock clock;
 
     /**
-     * When each participant whose state history is unreadable was first observed. It is retained to the participants
-     * of the current cycle, so a device that is withdrawn does not keep a stamp nothing will ever read again.
+     * It is retained to the participants of the current cycle, so a device that is withdrawn does
+     * not keep a stamp nothing will ever read again.
      */
     private final Map<String, Instant> firstObserved = new ConcurrentHashMap<>();
 
-    /**
-     * Creates the factory.
-     *
-     * @param reader the reader giving access to Item states
-     * @param clock the clock stamping the snapshot, injectable so cycles are reproducible in tests
-     */
+    /** Creates the factory. */
     public EnergyContextFactory(ItemStateReader reader, Clock clock) {
         this.reader = reader;
         this.clock = clock;
     }
 
-    /**
-     * Reads everything one cycle needs and freezes it, against a level that is already known.
-     *
-     * @param participants the participants of this cycle
-     * @param level the site energy level in force
-     * @param request the parameters that do not come from Items
-     * @return the immutable snapshot
-     */
+    /** Reads everything one cycle needs and freezes it, against a level that is already known. */
     public EnergyContext createSnapshot(Collection<EnergyParticipant> participants, EnergyLevel level,
             SnapshotRequest request) {
         return createSnapshot(participants, (moment, surplus) -> level, request);
     }
 
     /**
-     * Reads everything one cycle needs and freezes it, resolving the site level from the very readings it took.
-     * <p>
-     * The resolver is consulted once, after the grid reading of this cycle is known and before the snapshot is
-     * sealed, and it is handed <em>this</em> snapshot's own instant along with <em>this</em> snapshot's own surplus.
-     * That is what makes the level a product of the cycle: a level that escalates on surplus escalates on the
-     * reading the rest of the snapshot was built from, and a level that comes out of a planned schedule is looked up
-     * at the moment the snapshot was taken rather than at whatever the level plane's own clock happens to say.
-     *
-     * @param participants the participants of this cycle
-     * @param level computes the site energy level from this cycle's moment and surplus
-     * @param request the parameters that do not come from Items
-     * @return the immutable snapshot
+     * Reads everything one cycle needs and freezes it, resolving the site level from the very
+     * readings it took.
      */
     public EnergyContext createSnapshot(Collection<EnergyParticipant> participants, LevelResolver level,
             SnapshotRequest request) {
@@ -204,11 +140,9 @@ public class EnergyContextFactory {
 
         firstObserved.keySet().retainAll(states.stream().map(ParticipantState::id).toList());
 
-        // The escalation thresholds apply to max(0, grid + reclaimable) under the one central sign convention
-        // (grid + = export, battery + = charging), so an importing site nets the import off the charge it could
-        // reclaim before anything is compared to a threshold (D27). This is the same site-wide figure
-        // EnergyContext.surplusWatts() reports; it has to be computed here as well because the level is resolved
-        // while the snapshot is still being assembled.
+        // This is the same site-wide figure EnergyContext.surplusWatts() reports; it has to be
+        // computed here as well because the level is resolved while the snapshot is still being
+        // assembled.
         double reclaimableCharge = batteryKnown ? Math.max(0, batteryWatts) : 0;
         OptionalDouble surplus = gridKnown ? OptionalDouble.of(Math.max(0, gridWatts + reclaimableCharge))
                 : OptionalDouble.empty();
@@ -236,26 +170,15 @@ public class EnergyContextFactory {
     }
 
     /**
-     * Computes the site energy level from the moment one cycle was taken at and the surplus it measured.
-     * <p>
-     * The engine <strong>computes</strong> the level of a cycle; it never reads one back. Both arguments come from
-     * this snapshot, so the level and the readings it was derived from cannot come from two different moments - not
-     * from two reads of the same Item, and not from two clocks. See
-     * {@link org.openhab.core.energy.level.CurrentLevelFunction}, which is the level plane's side of this seam, for
-     * what publishing the level as an Item then means: an output of the computation, never its input.
+     * Computes the site energy level from the moment one cycle was taken at and the surplus it
+     * measured. The engine computes the level of a cycle; it never reads one back.
      *
      * @author Stamate Viorel - Initial contribution
      */
     @FunctionalInterface
     public interface LevelResolver {
 
-        /**
-         * Returns the level in force for this cycle.
-         *
-         * @param moment the instant this cycle's snapshot was taken at
-         * @param surplusWatts the surplus this cycle measured, or empty when there is no usable grid reading
-         * @return the level, never {@code null}
-         */
+        /** Returns the level in force for this cycle. */
         EnergyLevel resolve(Instant moment, OptionalDouble surplusWatts);
     }
 
@@ -270,16 +193,7 @@ public class EnergyContextFactory {
         return reported == null ? state : state.withReportedState(reported);
     }
 
-    /**
-     * Builds the state of one consumer, including the clock its protections are measured from.
-     *
-     * @param consumer the declaration
-     * @param measured its measured draw, if it declares one
-     * @param phases the phases it declares
-     * @param pending whether a command of an earlier cycle is still outstanding
-     * @param now the moment this snapshot was taken at
-     * @return the frozen state
-     */
+    /** Builds the state of one consumer, including the clock its protections are measured from. */
     private ParticipantState consumerState(EnergyConsumer consumer, OptionalDouble measured, Set<Integer> phases,
             boolean pending, Instant now) {
         ParticipantState state = ParticipantState.of(consumer).withPhases(phases).withCommandPending(pending)
@@ -307,15 +221,9 @@ public class EnergyContextFactory {
     }
 
     /**
-     * Says which of the two conditions produced an unreadable state history, by asking the site's persistence
-     * configuration rather than by inferring from the absent timestamp - which cannot tell them apart.
-     * <p>
-     * Source: owner decision D28 ({@code openhab-ems-spec/docs/OWNER_DECISIONS.md}). The question is asked here,
-     * once per cycle per participant, and frozen into the snapshot with everything else, so the algorithm, the
-     * electrical floor and the report all read the same answer.
-     *
-     * @param itemName the steered Item whose history could not be read
-     * @return the condition to report
+     * The question is asked here, once per cycle per participant, and frozen into the snapshot with
+     * everything else, so the algorithm, the electrical floor and the report all read the same
+     * answer.
      */
     private ProtectionHistory conditionOf(String itemName) {
         return switch (reader.retentionOf(itemName)) {
@@ -325,13 +233,7 @@ public class EnergyContextFactory {
         };
     }
 
-    /**
-     * Evaluates the readiness interlock. A consumer that declares none is always ready; one whose interlock Item
-     * cannot be read is treated as not ready, because an interlock that cannot be checked is not an interlock.
-     *
-     * @param consumer the consumer
-     * @return whether an engine-initiated start is permitted
-     */
+    /** Evaluates the readiness interlock. */
     private boolean isReady(EnergyConsumer consumer) {
         String readyItem = consumer.readyItemName();
         if (readyItem == null) {
@@ -365,29 +267,14 @@ public class EnergyContextFactory {
         return state == null ? null : state.toFullString();
     }
 
-    /**
-     * Normalises a raw device reading onto the site's one sign convention.
-     *
-     * @param raw the reading as the device reports it
-     * @param invert whether the device counts the opposite way round
-     * @return the reading in the site convention
-     */
+    /** Normalises a raw device reading onto the site's one sign convention. */
     private static OptionalDouble normalise(OptionalDouble raw, boolean invert) {
         return raw.isEmpty() ? raw : OptionalDouble.of(SignConvention.normalise(raw.getAsDouble(), invert));
     }
 
     /**
-     * Tells whether a declared reading could not be read at all, which always trips the safe state - whether or not
-     * the site declared a staleness age.
-     * <p>
-     * A missing Item, an {@code UNDEF} or {@code NULL} state and a state that is not a number are the same condition
-     * from the engine's point of view: it declared a safety input and cannot see it. This is what makes core's
-     * {@code expire} namespace a usable staleness mechanism, because {@code expire} turns a frozen Item into an
-     * {@code UNDEF} one.
-     *
-     * @param itemName the Item name, for the log line
-     * @param reading what came back
-     * @return {@code true} if the reading is unusable
+     * Tells whether a declared reading could not be read at all, which always trips the safe state
+     * - whether or not the site declared a staleness age.
      */
     private boolean isUnreadable(String itemName, OptionalDouble reading) {
         if (reading.isPresent()) {
@@ -397,17 +284,7 @@ public class EnergyContextFactory {
         return true;
     }
 
-    /**
-     * Returns the phases this participant draws on, as its own declaration states them.
-     * <p>
-     * Phases are a property of the device, so they are declared with the device rather than configured on the
-     * engine. A consumer names the indices directly; a provider names a reading Item per phase, and the phases it
-     * touches are the ones it named. A participant declaring none is exempt from per-phase enforcement and still
-     * constrained by the site total - it is never attributed to all three phases nor to a guessed one.
-     *
-     * @param participant the participant
-     * @return the phase indices, empty when it declares none
-     */
+    /** Returns the phases this participant draws on, as its own declaration states them. */
     private static Set<Integer> phasesOf(EnergyParticipant participant) {
         return switch (participant) {
             case EnergyConsumer consumer -> consumer.phases();
@@ -416,17 +293,8 @@ public class EnergyContextFactory {
     }
 
     /**
-     * Returns the age at which this participant's reading counts as stale: its own declared maximum where it states
-     * one, the engine-wide setting where it does not.
-     * <p>
-     * A participant that declares an age overrides the engine for itself alone, which is the point of declaring it -
-     * a grid clamp updating twice a second and a battery reporting once a minute cannot share one number. Neither is
-     * required: an unreadable state and the {@code UNDEF} and {@code NULL} states count as stale through
-     * {@link #isUnreadable} whether or not any age is declared anywhere.
-     *
-     * @param participant the participant whose reading is being judged
-     * @param request the parameters of this snapshot
-     * @return the age, or {@code null} when neither the participant nor the engine judges a reading by its age
+     * Returns the age at which this participant's reading counts as stale: its own declared maximum
+     * where it states one, the engine-wide setting where it does not.
      */
     private static @Nullable Duration maxAgeOf(EnergyParticipant participant, SnapshotRequest request) {
         Duration declared = participant.maxReadingAge();
@@ -451,11 +319,6 @@ public class EnergyContextFactory {
 
     /**
      * The parameters of a snapshot that do not come from Items.
-     *
-     * @param limits the declared electrical limits
-     * @param pendingParticipants the participants with an unacknowledged command
-     * @param staleAfter the age at which a declared measurement counts as stale, or {@code null} to never judge a
-     *            measurement by its age
      *
      * @author Stamate Viorel - Initial contribution
      */

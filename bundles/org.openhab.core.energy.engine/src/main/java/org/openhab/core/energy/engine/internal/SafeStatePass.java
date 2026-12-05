@@ -35,57 +35,28 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Freeze and floor: what the engine does while a reading it counts as a safety input is stale.
- * <p>
- * The behaviour is not a policy the site selects - the prototype's {@code degradeSafeOnStaleMeasurements}
- * parameter is gone, and a stale safety input always produces this. Four things happen at once, one per profile
- * class, and each is a <em>reduction</em>, so nothing here can push the site past a limit:
- * <ul>
- * <li>every increase is refused - that half lives in {@link ElectricalLimitFloor}, because it is a property of the
- * allocation loop rather than of a participant;</li>
- * <li>a Controllable load running above its declared minimum is floored there rather than left at whatever it was
- * last allowed; one already at or below it - a stopped charger reporting 0 A - is left alone, so the floor never
- * raises a load, and one whose setpoint cannot be read is left alone for the same reason;</li>
- * <li>a ModeControllable load drops to its most restricted mode;</li>
- * <li>a Simple load is switched off.</li>
- * </ul>
- * <strong>Three things it must not do, and getting any of them wrong is a safety bug.</strong> It is subject to
- * device protections - a Simple load inside its minimum runtime is <em>held</em>, not shed, the freeze refusing
- * increases immediately while shedding waits for the ladder. It never interrupts a Batch programme already running.
- * And it never sheds a consumer its owner marked hands-off, whose draw is still counted by the floor.
- * <p>
- * A decision an algorithm already produced for a participant is left alone when it reduces load: the safe state
- * exists to floor a site nobody is steering down, not to overrule a reduction somebody else asked for.
- * <p>
- * <strong>Where a decision produced here sits on the ladder.</strong> It carries
- * {@link DecisionKind#ELECTRICAL_LIMIT}, the strongest rung, because a degraded safety input is the one condition
- * under which the engine cannot prove it is inside its limits. The corpus has no separate kind for it and adding one
- * would change an exported enum, so this is an inference, stated here rather than buried.
+ * Freeze and floor: what the engine does while a reading it counts as a safety input is stale. Four
+ * things happen at once, one per profile class, and each is a reduction, so nothing here can push
+ * the site past a limit: Three things it must not do, and getting any of them wrong is a safety
+ * bug.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class SafeStatePass {
 
-    /**
-     * The algorithm id the safe state's own decisions carry.
-     */
+    /** The algorithm id the safe state's own decisions carry. */
     public static final String ID = "safe-state";
 
     /**
-     * The priority they carry - the strongest available, since nothing may outbid a degraded safety input.
+     * The priority they carry - the strongest available, since nothing may outbid a degraded safety
+     * input.
      */
     public static final int PRIORITY = 0;
 
     private final Logger logger = LoggerFactory.getLogger(SafeStatePass.class);
 
-    /**
-     * Floors every steered participant the cycle has not already decided about.
-     *
-     * @param context the snapshot of the cycle
-     * @param floored what the electrical-limit floor admitted
-     * @return the admissions to dispatch, the floor's own plus the safe state's
-     */
+    /** Floors every steered participant the cycle has not already decided about. */
     public List<ElectricalLimitFloor.Admission> apply(EnergyContext context,
             List<ElectricalLimitFloor.Admission> floored) {
         if (!context.measurementsStale()) {
@@ -107,12 +78,8 @@ public class SafeStatePass {
     }
 
     /**
-     * Returns the action that floors one participant, or empty when it is already there, has nothing to be floored
-     * to, or a declared protection is holding it.
-     *
-     * @param state the participant state
-     * @param context the snapshot of the cycle
-     * @return the action, or empty
+     * Returns the action that floors one participant, or empty when it is already there, has
+     * nothing to be floored to, or a declared protection is holding it.
      */
     private Optional<ControlAction> floorOf(ParticipantState state, EnergyContext context) {
         Optional<EnergyConsumer> maybeConsumer = state.consumer();
@@ -123,17 +90,15 @@ public class SafeStatePass {
             case ControllableProfile controllable -> floorSetpoint(state, controllable);
             case ModeControllableProfile modes -> floorTo(state, ControlAction.mode(modes.mostRestricted()));
             case SimpleProfile simple -> switchOff(state, context);
-            // a Batch programme that has not started is simply not started: the floor refuses every increase
+            // a Batch programme that has not started is simply not started: the floor refuses every
+            // increase
             case BatchProfile batch -> Optional.empty();
         };
     }
 
     /**
-     * Floors a setpoint consumer at its minimum when it runs above it, and never raises one below it.
-     *
-     * @param state the participant state
-     * @param profile its profile
-     * @return the minimum as a setpoint, or empty when that would not reduce its load
+     * Floors a setpoint consumer at its minimum when it runs above it, and never raises one below
+     * it.
      */
     private Optional<ControlAction> floorSetpoint(ParticipantState state, ControllableProfile profile) {
         boolean currentBased = profile.isCurrentBased();
@@ -148,10 +113,6 @@ public class SafeStatePass {
 
     /**
      * Switches a Simple load off unless a declared device protection is currently holding it on.
-     *
-     * @param state the participant state
-     * @param context the snapshot of the cycle
-     * @return the OFF action, or empty
      */
     private Optional<ControlAction> switchOff(ParticipantState state, EnergyContext context) {
         if (!state.isReportedOn()) {
@@ -166,12 +127,8 @@ public class SafeStatePass {
     }
 
     /**
-     * Returns the action unless the participant already reports it, so a stale reading does not turn into one
-     * identical command per cycle.
-     *
-     * @param state the participant state
-     * @param action the action that would floor it
-     * @return the action, or empty when it would change nothing
+     * Returns the action unless the participant already reports it, so a stale reading does not
+     * turn into one identical command per cycle.
      */
     private Optional<ControlAction> floorTo(ParticipantState state, ControlAction action) {
         String reported = state.reportedState();

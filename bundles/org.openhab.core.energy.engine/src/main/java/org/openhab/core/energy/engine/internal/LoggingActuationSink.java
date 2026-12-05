@@ -21,12 +21,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The only actuation sink this prototype has: it logs the decision and writes nothing.
- * <p>
- * This is the structural half of the shadow-only rule. Leaving shadow mode in this prototype does not start
- * commanding devices - it only moves the decision from the "would have done" line to this one. There is no code
- * path anywhere in the engine that sends a command to an Item, which is a property a reviewer can check by
- * grepping the bundle for {@code sendCommand} and {@code postUpdate} and finding nothing: the only Item access is
+ * This is the structural half of the shadow-only rule. There is no code path anywhere in the engine
+ * that sends a command to an Item, which is a property a reviewer can check by grepping the bundle
+ * for {@code sendCommand} and {@code postUpdate} and finding nothing: the only Item access is
  * {@code getState()} in {@link RegistryItemStateReader}.
  *
  * @author Stamate Viorel - Initial contribution
@@ -35,9 +32,7 @@ import org.slf4j.LoggerFactory;
 @Component(service = ActuationSink.class)
 public class LoggingActuationSink implements ActuationSink {
 
-    /**
-     * The id of this sink, as it appears in log lines.
-     */
+    /** The id of this sink, as it appears in log lines. */
     public static final String ID = "log";
 
     private final Logger logger = LoggerFactory.getLogger(LoggingActuationSink.class);
@@ -48,19 +43,11 @@ public class LoggingActuationSink implements ActuationSink {
         return ID;
     }
 
-    /**
-     * Logs the decision.
-     * <p>
-     * A decision that has not changed since the last cycle is logged at {@code debug} rather than {@code info}: the
-     * engine re-reaches the same decision about the same device on every tick for as long as the world stands
-     * still, and repeating it at {@code info} would fill the log with one identical line per cycle.
-     *
-     * @param decision the decision to dispatch
-     * @param context the snapshot it was decided on
-     */
+    /** Logs the decision. */
     @Override
     public void dispatch(Decision decision, EnergyContext context) {
-        // the reason is left out of the comparison: it may carry an elapsed time that grows every cycle
+        // the reason is left out of the comparison: it may carry an elapsed time that grows every
+        // cycle
         if (dispatchedLines.isNew(decision.participantId() + "\n" + decision.algorithmId(),
                 decision.participantId() + " " + decision.action().describe() + " " + decision.kind())) {
             logger.info("Energy decision dispatched at {}: {}", context.timestamp(), decision.describe());

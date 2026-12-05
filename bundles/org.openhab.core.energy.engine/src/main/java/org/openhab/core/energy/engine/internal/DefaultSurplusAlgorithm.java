@@ -24,24 +24,12 @@ import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 
 /**
- * The built-in algorithm for on/off consumers: hand the live surplus to Simple consumers in priority order, best
- * priority first, and switch off what the surplus no longer covers.
- * <p>
- * It looks at one figure - current surplus, which is grid export plus the battery charging the claiming consumer
- * outranks - and shares it with the setpoint consumers of {@link ControllableSurplusAlgorithm} through one
- * {@link SurplusAllocation}, so a watt given to a better-priority wallbox is not offered to a boiler as well. The
- * setpoint consumers take part only while that algorithm is active and not kept in shadow.
- * <p>
- * Its two non-obvious behaviours are both about not fighting itself:
- * <ul>
- * <li>a device that already reports the state it would be commanded to gets no decision at all, so the log shows
- * changes rather than a heartbeat;</li>
- * <li>a running device's own draw is added back to the available surplus before its threshold is tested -
- * otherwise the very act of switching it on would immediately make it look unaffordable.</li>
- * </ul>
- * A consumer its owner marked hands-off is never proposed anything, and one whose readiness interlock is open is
- * not started. Both prohibitions are engine-owned and would be enforced against it anyway; checking them here only
- * keeps the log free of decisions that were never going to be dispatched.
+ * The built-in algorithm for on/off consumers: hand the live surplus to Simple consumers in
+ * priority order, best priority first, and switch off what the surplus no longer covers. It looks
+ * at one figure - current surplus, which is grid export plus the battery charging the claiming
+ * consumer outranks - and shares it with the setpoint consumers of {@link
+ * ControllableSurplusAlgorithm} through one {@link SurplusAllocation}, so a watt given to a
+ * better-priority wallbox is not offered to a boiler as well.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -49,34 +37,24 @@ import org.osgi.service.component.annotations.Reference;
 @Component(service = EnergyAlgorithm.class)
 public class DefaultSurplusAlgorithm implements EnergyAlgorithm {
 
-    /**
-     * The id of this algorithm, as it appears in decisions and log lines.
-     */
+    /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "default-surplus";
 
     private final SurplusAllocation allocation;
 
-    /**
-     * Creates the algorithm on an allocation of its own, with the default settings.
-     */
+    /** Creates the algorithm on an allocation of its own, with the default settings. */
     public DefaultSurplusAlgorithm() {
         this(new SurplusAllocation(SteeringSettings.defaults()));
     }
 
-    /**
-     * Creates the algorithm on the shared allocation and joins it.
-     *
-     * @param allocation the surplus allocation
-     */
+    /** Creates the algorithm on the shared allocation and joins it. */
     @Activate
     public DefaultSurplusAlgorithm(@Reference SurplusAllocation allocation) {
         this.allocation = allocation;
         allocation.join(ID);
     }
 
-    /**
-     * Leaves the shared allocation.
-     */
+    /** Leaves the shared allocation. */
     @Deactivate
     public void deactivate() {
         allocation.leave(ID);

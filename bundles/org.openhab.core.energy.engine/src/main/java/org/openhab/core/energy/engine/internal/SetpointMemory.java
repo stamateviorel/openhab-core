@@ -22,11 +22,11 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 
 /**
- * Since when the surplus offered to each setpoint consumer has been short of its minimum, or has covered it, so that
- * a consumer declared to stop below its minimum is stopped and started again only after the configured delays.
- * <p>
- * It is kept in memory only: after a restart a shortfall or a cover is timed from the first cycle that sees it again,
- * which delays a stop or a start by at most one delay.
+ * Since when the surplus offered to each setpoint consumer has been short of its minimum, or has
+ * covered it, so that a consumer declared to stop below its minimum is stopped and started again
+ * only after the configured delays. It is kept in memory only: after a restart a shortfall or a
+ * cover is timed from the first cycle that sees it again, which delays a stop or a start by at most
+ * one delay.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -36,45 +36,25 @@ final class SetpointMemory {
     private final Map<String, Instant> shortSince = new HashMap<>();
     private final Map<String, Instant> coveredSince = new HashMap<>();
 
-    /**
-     * Notes that the surplus offered to a consumer is short of its minimum.
-     *
-     * @param id the consumer id
-     * @param now the moment of the cycle
-     * @return how long it has been short
-     */
+    /** Notes that the surplus offered to a consumer is short of its minimum. */
     Duration shortFor(String id, Instant now) {
         coveredSince.remove(id);
         return elapsed(shortSince, id, now);
     }
 
-    /**
-     * Notes that the surplus offered to a consumer covers its minimum.
-     *
-     * @param id the consumer id
-     * @param now the moment of the cycle
-     * @return how long it has covered it
-     */
+    /** Notes that the surplus offered to a consumer covers its minimum. */
     Duration coveredFor(String id, Instant now) {
         shortSince.remove(id);
         return elapsed(coveredSince, id, now);
     }
 
-    /**
-     * Forgets a consumer, whose next shortfall or cover is timed afresh.
-     *
-     * @param id the consumer id
-     */
+    /** Forgets a consumer, whose next shortfall or cover is timed afresh. */
     void forget(String id) {
         shortSince.remove(id);
         coveredSince.remove(id);
     }
 
-    /**
-     * Forgets every consumer but the given ones.
-     *
-     * @param ids the consumers to remember
-     */
+    /** Forgets every consumer but the given ones. */
     void retain(Set<String> ids) {
         shortSince.keySet().retainAll(ids);
         coveredSince.keySet().retainAll(ids);

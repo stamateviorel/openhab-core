@@ -36,16 +36,7 @@ import org.osgi.service.component.annotations.Modified;
 
 /**
  * Drives mode consumers - an SG-ready heat pump being the archetype - from the site energy level.
- * <p>
- * The level selects a position in the consumer's ordered mode list, most restricted first. A list of four modes
- * follows {@link SgReadyMode}: blocked, normal, encouraged and overcapacity select the first to the fourth mode. Any
- * other length is spread evenly over the same scale: blocked always selects the most restricted mode, overcapacity
- * the least restricted, and the two levels between select the nearest position, so three modes give blocked,
- * normal and encouraged the first, second and second mode and overcapacity the third.
- * <p>
- * A mode is held for at least the mode dwell time after the control Item last changed, which protects a compressor
- * against a level that flips between two slots. A consumer that is hands-off, not ready or still waiting for an
- * earlier command to be acknowledged is left alone.
+ * The level selects a position in the consumer's ordered mode list, most restricted first.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -53,25 +44,17 @@ import org.osgi.service.component.annotations.Modified;
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class ModeLevelAlgorithm implements EnergyAlgorithm {
 
-    /**
-     * The id of this algorithm, as it appears in decisions and log lines.
-     */
+    /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "mode-level";
 
     private volatile SteeringSettings settings;
 
-    /**
-     * Creates the algorithm with the default settings.
-     */
+    /** Creates the algorithm with the default settings. */
     public ModeLevelAlgorithm() {
         this(SteeringSettings.defaults());
     }
 
-    /**
-     * Creates the algorithm as OSGi activates it.
-     *
-     * @param properties the engine configuration
-     */
+    /** Creates the algorithm as OSGi activates it. */
     @Activate
     public ModeLevelAlgorithm(Map<String, Object> properties) {
         this(SteeringSettings.fromProperties(properties));
@@ -81,11 +64,7 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
         this.settings = settings;
     }
 
-    /**
-     * Re-reads the settings.
-     *
-     * @param properties the engine configuration
-     */
+    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = SteeringSettings.fromProperties(properties);
@@ -123,13 +102,7 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
         return decisions;
     }
 
-    /**
-     * Returns the mode a site level selects out of a consumer's ordered modes.
-     *
-     * @param profile the mode profile, most restricted mode first
-     * @param level the site level
-     * @return the selected mode
-     */
+    /** Returns the mode a site level selects out of a consumer's ordered modes. */
     static String modeFor(ModeControllableProfile profile, EnergyLevel level) {
         List<String> modes = profile.modes();
         if (modes.size() == SgReadyMode.values().length) {

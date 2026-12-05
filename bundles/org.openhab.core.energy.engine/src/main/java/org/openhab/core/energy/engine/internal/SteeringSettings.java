@@ -20,23 +20,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.config.core.ConfigParser;
 
 /**
- * The parameters the built-in steering algorithms read from the engine's configuration.
- * <p>
- * They share the engine's configuration PID, so one settings page carries them. {@code nominalVoltage} and
- * {@code shadowedAlgorithms} are the engine's own parameters, read here as well: a current setpoint has to be weighed
- * in watts, and an algorithm sharing an allocation has to know whether its partner's decisions are carried out.
- *
- * @param nominalVoltage the nominal phase voltage used to convert currents into powers
- * @param currentStep the smallest change of a current setpoint worth sending, in amperes
- * @param powerStep the smallest change of a power setpoint worth sending, in watts
- * @param setpointInterval the shortest time between two changes of one setpoint
- * @param setpointStopDelay how long the surplus offered to a running setpoint consumer stays below its minimum before
- *            a consumer declared to stop there is stopped
- * @param setpointStartDelay how long the surplus offered to a stopped setpoint consumer covers its minimum before it
- *            is started again
- * @param modeDwell the shortest time a mode is held before it is changed again
- * @param batchMaxWait how long a ready program without a deadline waits for surplus before it is started anyway
- * @param shadowedAlgorithms the algorithms kept in shadow while the engine is live
+ * The parameters the built-in steering algorithms read from the engine's configuration. They share
+ * the engine's configuration PID, so one settings page carries them.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -53,9 +38,7 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
     static final String CONFIG_MODE_DWELL = "modeDwell";
     static final String CONFIG_BATCH_MAX_WAIT = "batchMaxWait";
 
-    /**
-     * The parameters this record adds to the engine's configuration description.
-     */
+    /** The parameters this record adds to the engine's configuration description. */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_CURRENT_STEP, CONFIG_POWER_STEP, CONFIG_SETPOINT_INTERVAL,
             CONFIG_SETPOINT_STOP_DELAY, CONFIG_SETPOINT_START_DELAY, CONFIG_MODE_DWELL, CONFIG_BATCH_MAX_WAIT);
 
@@ -67,22 +50,12 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
     static final Duration DEFAULT_MODE_DWELL = Duration.ofMinutes(15);
     static final Duration DEFAULT_BATCH_MAX_WAIT = Duration.ofHours(12);
 
-    /**
-     * Returns the settings of a site that configured none.
-     *
-     * @return the defaults
-     */
+    /** Returns the settings of a site that configured none. */
     static SteeringSettings defaults() {
         return fromProperties(Map.of());
     }
 
-    /**
-     * Reads the settings out of the engine's component properties. A missing or unusable value falls back to its
-     * default.
-     *
-     * @param properties the component properties
-     * @return the settings
-     */
+    /** Reads the settings out of the engine's component properties. */
     static SteeringSettings fromProperties(Map<String, Object> properties) {
         return new SteeringSettings(
                 positive(properties, EnergyEngineConfiguration.CONFIG_NOMINAL_VOLTAGE,
@@ -97,12 +70,7 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
                 ConfigLists.toSet(properties.get(EnergyEngineConfiguration.CONFIG_SHADOWED_ALGORITHMS)));
     }
 
-    /**
-     * Tells whether an algorithm's decisions are only logged while the engine is live.
-     *
-     * @param algorithmId the algorithm id
-     * @return {@code true} if the algorithm is kept in shadow
-     */
+    /** Tells whether an algorithm's decisions are only logged while the engine is live. */
     boolean keepsInShadow(String algorithmId) {
         return shadowedAlgorithms.contains(algorithmId);
     }
