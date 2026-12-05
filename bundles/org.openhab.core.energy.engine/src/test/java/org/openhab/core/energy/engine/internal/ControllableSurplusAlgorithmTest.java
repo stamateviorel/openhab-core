@@ -489,4 +489,16 @@ public class ControllableSurplusAlgorithmTest {
         assertThat(sink.dispatched(), hasSize(1));
         assertThat(sink.dispatched().get(0).action(), is(ControlAction.stop()));
     }
+
+    @Test
+    public void aStoppedWallboxWaitingOutItsStartDelayReservesItsMinimum() {
+        EnergyConsumer ev = stoppingWallbox();
+        EnergyConsumer boiler = simple("boiler", 20, 2000);
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(5000).participant(idle(ev))
+                .participant(ParticipantState.of(boiler).withReportedState("OFF")).build();
+
+        // 5000 W less the 4140 W the wallbox will take leaves 860 W, short of the boiler's 2000 W
+        assertThat(algorithm.evaluate(context), is(empty()));
+        assertThat(onOff.evaluate(context), is(empty()));
+    }
 }

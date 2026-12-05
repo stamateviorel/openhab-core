@@ -66,7 +66,9 @@ import org.openhab.core.library.unit.Units;
  * started below its minimum. Once running, a consumer declared to hold its minimum is held there; one declared to
  * stop below it is held there only until it has been offered less than its minimum for the stop delay, and is then
  * stopped. Such a consumer is started again once it has been offered its minimum for the start delay, so a passing
- * cloud neither stops nor restarts it. A change smaller than one step, or sooner than the setpoint interval after the
+ * cloud neither stops nor restarts it; while it waits, its minimum is reserved, so a worse-priority consumer is not
+ * started on the watts it is about to take. A change smaller than one step, or sooner than the setpoint interval after
+ * the
  * control Item last changed, is not sent.
  *
  * @author Stamate Viorel - Initial contribution
@@ -288,7 +290,7 @@ final class SurplusWalk {
             if (claim.running()) {
                 memory.forget(consumer.id());
             } else if (memory.coveredFor(consumer.id(), now).compareTo(settings.setpointStartDelay()) < 0) {
-                return 0;
+                return min.getAsDouble() * claim.wattsPerUnit();
             }
         }
         boolean outOfBounds = reported.isPresent() && (setpoint > max.getAsDouble() + EPSILON
