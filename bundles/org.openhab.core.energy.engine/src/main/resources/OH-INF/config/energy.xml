@@ -60,15 +60,6 @@
 			<description>How often the energy manager evaluates the site, in seconds.</description>
 			<default>60</default>
 		</parameter>
-		<parameter name="eventResponsive" type="boolean" groupName="timing">
-			<label>Evaluate on Changes (Reserved)</label>
-			<description>Reserved: this switch changes nothing today. The energy manager evaluates at the regular interval and
-				whenever an evaluation is requested, for example with Evaluate now, whatever this is set to. It does not watch
-				Item
-				changes.</description>
-			<default>false</default>
-			<advanced>true</advanced>
-		</parameter>
 		<parameter name="triggerDebounce" type="integer" unit="s" min="0" groupName="timing">
 			<label>Minimum Time Between Triggered Evaluations</label>
 			<description>Shortest time in seconds between two evaluations that were triggered by a change instead of the regular

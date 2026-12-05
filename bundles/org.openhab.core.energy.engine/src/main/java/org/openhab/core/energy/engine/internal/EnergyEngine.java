@@ -415,8 +415,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /**
      * Asks for a cycle outside the fixed tick, as the REST evaluate endpoint does.
      * <p>
-     * The request is honoured whatever {@code eventResponsive} says, because somebody asked for it. The engine still
-     * subscribes to nothing; the debounce is kept, but a request inside it is queued for the end of the debounce
+     * The engine subscribes to nothing, so this is the only way into a cycle between ticks; the debounce is kept, but a
+     * request inside it is queued for the end of the debounce
      * window (at most one) rather than refused.
      *
      * @return {@code true} if a cycle was submitted or queued, {@code false} if the engine is stopped
@@ -775,7 +775,10 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      * @return {@code true} if this decision has not just been reported in the same terms
      */
     private boolean isWorthReporting(Decision decision, DecisionStatus status) {
-        return decisionLines.isNew(decision.participantId(), decisionIdentity(decision, status));
+        // one subject per participant and algorithm: two algorithms reaching different conclusions about one device in
+        // the same cycle would otherwise replace each other's line and both look new on every cycle
+        return decisionLines.isNew(decision.participantId() + "\n" + decision.algorithmId(),
+                decisionIdentity(decision, status));
     }
 
     /**

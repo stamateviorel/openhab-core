@@ -37,8 +37,7 @@ import org.openhab.core.energy.ElectricalLimits;
  * <p>
  * Two parameters still exist purely to keep an open question open, and each names the question it belongs to:
  * {@code ackHandling} (design.md §3, engine or adapter) and {@code ackSuppressChangedCommands} (§3, whether a
- * command differing from the outstanding one is a repeat). A third, {@code eventResponsive} (§1, fixed tick or tick
- * plus event-driven re-evaluation), exists because the engine subscribes to nothing yet.
+ * command differing from the outstanding one is a repeat).
  * <p>
  * {@code actuationSink} exists because nothing in the corpus says how a site picks between several contributed
  * actuation adapters. It is empty by default, which means the engine dispatches to the bundle's own logging sink:
@@ -52,7 +51,6 @@ import org.openhab.core.energy.ElectricalLimits;
  * @param shadow whether decisions are only logged - {@code true} on a fresh install, as the requirement demands
  * @param stopped whether the master stop starts engaged
  * @param cycleInterval how often the engine evaluates
- * @param eventResponsive whether {@code triggerEvaluation()} may run a cycle between ticks
  * @param triggerDebounce the shortest time between two triggered cycles
  * @param ackWindow how long to wait for a device to acknowledge a command before giving up on it
  * @param ackSuppressChangedCommands whether a command differing from the outstanding one is suppressed too
@@ -68,8 +66,8 @@ import org.openhab.core.energy.ElectricalLimits;
  */
 @NonNullByDefault
 public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duration cycleInterval,
-        boolean eventResponsive, Duration triggerDebounce, Duration ackWindow, boolean ackSuppressChangedCommands,
-        String ackHandlingId, String actuationSinkId, Set<String> shadowedAlgorithms, Set<String> shadowedParticipants,
+        Duration triggerDebounce, Duration ackWindow, boolean ackSuppressChangedCommands, String ackHandlingId,
+        String actuationSinkId, Set<String> shadowedAlgorithms, Set<String> shadowedParticipants,
         ElectricalLimits limits, double nominalVoltage, @Nullable Duration staleAfter) {
 
     /**
@@ -96,7 +94,6 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final String CONFIG_SHADOW = "shadow";
     static final String CONFIG_STOPPED = "stopped";
     static final String CONFIG_CYCLE_INTERVAL = "cycleInterval";
-    static final String CONFIG_EVENT_RESPONSIVE = "eventResponsive";
     static final String CONFIG_TRIGGER_DEBOUNCE = "triggerDebounce";
     static final String CONFIG_ACK_HANDLING = "ackHandling";
     static final String CONFIG_ACK_WINDOW = "ackWindow";
@@ -114,10 +111,9 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
      * other instead of drifting apart.
      */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_SHADOW, CONFIG_STOPPED, CONFIG_CYCLE_INTERVAL,
-            CONFIG_EVENT_RESPONSIVE, CONFIG_TRIGGER_DEBOUNCE, CONFIG_ACK_HANDLING, CONFIG_ACK_WINDOW,
-            CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS, CONFIG_ACTUATION_SINK, CONFIG_SHADOWED_ALGORITHMS,
-            CONFIG_SHADOWED_PARTICIPANTS, CONFIG_BUDGET, CONFIG_PHASE_BUDGETS, CONFIG_NOMINAL_VOLTAGE,
-            CONFIG_STALE_AFTER);
+            CONFIG_TRIGGER_DEBOUNCE, CONFIG_ACK_HANDLING, CONFIG_ACK_WINDOW, CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS,
+            CONFIG_ACTUATION_SINK, CONFIG_SHADOWED_ALGORITHMS, CONFIG_SHADOWED_PARTICIPANTS, CONFIG_BUDGET,
+            CONFIG_PHASE_BUDGETS, CONFIG_NOMINAL_VOLTAGE, CONFIG_STALE_AFTER);
 
     /**
      * Takes immutable copies of the collection-valued parameters.
@@ -173,7 +169,6 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         return new EnergyEngineConfiguration(booleanValue(properties, CONFIG_SHADOW, true),
                 booleanValue(properties, CONFIG_STOPPED, false),
                 duration(properties, CONFIG_CYCLE_INTERVAL, DEFAULT_CYCLE_INTERVAL, false),
-                booleanValue(properties, CONFIG_EVENT_RESPONSIVE, false),
                 duration(properties, CONFIG_TRIGGER_DEBOUNCE, DEFAULT_TRIGGER_DEBOUNCE, true),
                 duration(properties, CONFIG_ACK_WINDOW, DEFAULT_ACK_WINDOW, false),
                 booleanValue(properties, CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS, false),
@@ -193,9 +188,9 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
      * @return the copy
      */
     public EnergyEngineConfiguration withShadow(boolean newShadow) {
-        return new EnergyEngineConfiguration(newShadow, stopped, cycleInterval, eventResponsive, triggerDebounce,
-                ackWindow, ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms,
-                shadowedParticipants, limits, nominalVoltage, staleAfter);
+        return new EnergyEngineConfiguration(newShadow, stopped, cycleInterval, triggerDebounce, ackWindow,
+                ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
+                limits, nominalVoltage, staleAfter);
     }
 
     /**
@@ -205,9 +200,9 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
      * @return the copy
      */
     public EnergyEngineConfiguration withStopped(boolean newStopped) {
-        return new EnergyEngineConfiguration(shadow, newStopped, cycleInterval, eventResponsive, triggerDebounce,
-                ackWindow, ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms,
-                shadowedParticipants, limits, nominalVoltage, staleAfter);
+        return new EnergyEngineConfiguration(shadow, newStopped, cycleInterval, triggerDebounce, ackWindow,
+                ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
+                limits, nominalVoltage, staleAfter);
     }
 
     private static boolean booleanValue(Map<String, Object> properties, String key, boolean fallback) {
