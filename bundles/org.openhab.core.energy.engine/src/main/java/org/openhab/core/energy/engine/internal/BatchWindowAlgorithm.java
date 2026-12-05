@@ -16,7 +16,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,12 +27,10 @@ import java.util.function.Supplier;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.BatchProfile;
-import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.LoadCurve;
 import org.openhab.core.energy.engine.Decision;
-import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
@@ -50,6 +47,7 @@ import org.openhab.core.i18n.TimeZoneProvider;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
@@ -62,9 +60,11 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * uninterrupted window for its runtime, weighed by its load curve, between now and the deadline, over the ranking
  * of the optimization objective in force (cheapest, most self-consumed or least carbon) or, without one, over the
  * solar production forecast. It is switched on when that window starts now. Without either series it is started as
- * soon as the surplus the shared {@link SurplusAllocation} leaves at its priority covers its rated power, and otherwise
- * at the latest start that still finishes by
- * the deadline. A program without a deadline is started on surplus, or once it has waited the batch maximum wait.
+ * soon as the surplus covers its rated power, and otherwise at the latest start that still finishes by the
+ * deadline. A program without a deadline is started on surplus, or once it has waited the batch maximum wait.
+ * The surplus a program is offered is what the walk of the shared allocation leaves at its priority; the walk asks
+ * for each program in priority order and books one that starts at the first sample of its load curve times its rated
+ * power, so the consumers after it are not offered the same watts in that cycle.
  * <p>
  * A program is switched on only, never off, so a running program is never interrupted; the plan is made again every
  * cycle until it starts. A program with a readiness Item is started once each time it becomes ready. Without one it
@@ -77,7 +77,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  */
 @NonNullByDefault
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
-public class BatchWindowAlgorithm implements EnergyAlgorithm {
+public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
 
     /**
      * The id of this algorithm, as it appears in decisions and log lines.
@@ -110,6 +110,17 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm {
         this.settings = settings;
         this.zone = zone;
         this.allocation = allocation;
+        allocation.join(ID);
+        allocation.joinPrograms(this);
+    }
+
+    /**
+     * Leaves the shared allocation.
+     */
+    @Deactivate
+    public void deactivate() {
+        allocation.leavePrograms(this);
+        allocation.leave(ID);
     }
 
     /**
@@ -172,63 +183,60 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm {
 
     @Override
     public List<Decision> evaluate(EnergyContext context) {
-        List<Decision> decisions = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        Instant now = context.timestamp();
-        for (ParticipantState state : context.consumers()) {
-            Optional<EnergyConsumer> maybeConsumer = state.consumer();
-            if (maybeConsumer.isEmpty() || !(maybeConsumer.get().profile() instanceof BatchProfile profile)
-                    || EngineProhibitions.isHandsOff(state)) {
-                continue;
-            }
-            EnergyConsumer consumer = maybeConsumer.get();
-            seen.add(consumer.id());
-            Demand demand = consumer.demand();
-            @Nullable
-            Instant deadline = demand == null ? null : demand.deadline().resolve(now.atZone(zone.get()));
-            if (state.isReportedOn()) {
-                ranThisReadiness.add(consumer.id());
-                if (deadline != null) {
-                    servedDeadline.put(consumer.id(), deadline);
-                }
-                continue;
-            }
-            Instant anchor;
-            if (consumer.hasReadinessInterlock()) {
-                if (!state.ready()) {
-                    readySince.remove(consumer.id());
-                    ranThisReadiness.remove(consumer.id());
-                    continue;
-                }
-                if (ranThisReadiness.contains(consumer.id())) {
-                    continue;
-                }
-                Instant since = readySince.putIfAbsent(consumer.id(), now);
-                anchor = since == null ? now : since;
-            } else {
-                if (deadline != null && deadline.equals(servedDeadline.get(consumer.id()))) {
-                    continue;
-                }
-                Optional<Duration> sinceOff = state.protectionElapsed(now);
-                anchor = sinceOff.isPresent() ? now.minus(sinceOff.get()) : now;
-            }
-            if (state.commandPending()) {
-                continue;
-            }
-            startReason(context, consumer, profile, deadline, anchor)
-                    .ifPresent(reason -> decisions.add(new Decision(consumer.id(), ControlAction.on(), ID,
-                            consumer.priority(), DecisionKind.OPTIMIZATION, reason)));
-        }
-        readySince.keySet().retainAll(seen);
-        ranThisReadiness.retainAll(seen);
-        servedDeadline.keySet().retainAll(seen);
-        return decisions;
+        return allocation.allocate(context).stream().filter(decision -> ID.equals(decision.algorithmId())).toList();
     }
 
-    private Optional<String> startReason(EnergyContext context, EnergyConsumer consumer, BatchProfile profile,
-            @Nullable Instant deadline, Instant anchor) {
+    @Override
+    public Optional<String> startReason(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
+            BatchProfile profile, OptionalDouble offered) {
         Instant now = context.timestamp();
-        boolean surplusCovers = coveredBySurplus(context, consumer, profile);
+        Demand demand = consumer.demand();
+        @Nullable
+        Instant deadline = demand == null ? null : demand.deadline().resolve(now.atZone(zone.get()));
+        if (state.isReportedOn()) {
+            ranThisReadiness.add(consumer.id());
+            if (deadline != null) {
+                servedDeadline.put(consumer.id(), deadline);
+            }
+            return Optional.empty();
+        }
+        Instant anchor;
+        if (consumer.hasReadinessInterlock()) {
+            if (!state.ready()) {
+                readySince.remove(consumer.id());
+                ranThisReadiness.remove(consumer.id());
+                return Optional.empty();
+            }
+            if (ranThisReadiness.contains(consumer.id())) {
+                return Optional.empty();
+            }
+            Instant since = readySince.putIfAbsent(consumer.id(), now);
+            anchor = since == null ? now : since;
+        } else {
+            if (deadline != null && deadline.equals(servedDeadline.get(consumer.id()))) {
+                return Optional.empty();
+            }
+            Optional<Duration> sinceOff = state.protectionElapsed(now);
+            anchor = sinceOff.isPresent() ? now.minus(sinceOff.get()) : now;
+        }
+        if (state.commandPending()) {
+            return Optional.empty();
+        }
+        OptionalDouble rated = EngineUnits.watts(profile.ratedPower());
+        boolean surplusCovers = offered.isPresent() && rated.isPresent()
+                && offered.getAsDouble() >= rated.getAsDouble();
+        return startReason(now, profile, deadline, anchor, surplusCovers);
+    }
+
+    @Override
+    public void retain(Set<String> ids) {
+        readySince.keySet().retainAll(ids);
+        ranThisReadiness.retainAll(ids);
+        servedDeadline.keySet().retainAll(ids);
+    }
+
+    private Optional<String> startReason(Instant now, BatchProfile profile, @Nullable Instant deadline, Instant anchor,
+            boolean surplusCovers) {
         if (deadline == null) {
             if (surplusCovers) {
                 return Optional.of("the surplus covers its rated power of " + profile.ratedPower());
@@ -249,12 +257,6 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm {
         }
         return surplusCovers ? Optional.of("the surplus covers its rated power of " + profile.ratedPower())
                 : Optional.empty();
-    }
-
-    private boolean coveredBySurplus(EnergyContext context, EnergyConsumer consumer, BatchProfile profile) {
-        OptionalDouble surplus = allocation.leftFor(context, consumer.priority());
-        OptionalDouble rated = EngineUnits.watts(profile.ratedPower());
-        return surplus.isPresent() && rated.isPresent() && surplus.getAsDouble() >= rated.getAsDouble();
     }
 
     private Optional<Window> bestWindow(BatchProfile profile, Instant now, Instant deadline) {

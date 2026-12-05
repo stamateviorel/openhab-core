@@ -21,15 +21,19 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import javax.measure.Unit;
 import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.BatchProfile;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.LevelGate;
+import org.openhab.core.energy.LoadCurve;
 import org.openhab.core.energy.PowerProfile;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
@@ -40,8 +44,8 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Hands the live surplus to the on/off and the setpoint consumers of one cycle in a single walk, best priority first,
- * so that a watt given to one is not offered to the next.
+ * Hands the live surplus to the on/off, setpoint and program consumers of one cycle in a single walk, best priority
+ * first, so that a watt given to one is not offered to the next.
  * <p>
  * The walk starts from what the site would export if every steerable consumer now running were off: the signed
  * surplus a consumer may claim ({@link EnergyContext#signedSurplusWattsFor(int)}) plus the draw of those consumers.
@@ -49,10 +53,14 @@ import org.openhab.core.library.unit.Units;
  * is not offered enough is switched off, or held at its minimum, so a shortfall falls on the worst priority first and
  * a better-priority consumer may take over what a worse-priority one draws. What cannot be given up is never offered:
  * the minimum of a running setpoint consumer, and the draw of an on/off consumer inside its minimum runtime. An on/off
- * consumer is started when it is offered its threshold and is then booked at its rated power where it declares one.
+ * consumer is started when it is offered its threshold and is then booked at its rated power where it declares one. A
+ * program is offered what is left at its priority, and one that starts is booked at the first sample of its load
+ * curve times its rated power in the same cycle; a running program is never interrupted and draws what the grid
+ * reading already carries.
  * <p>
- * {@link DefaultSurplusAlgorithm} and {@link ControllableSurplusAlgorithm} share the walk of each cycle through their
- * {@link SurplusAllocation}, which runs it once per snapshot, and each keeps the decisions for its own profile class.
+ * {@link DefaultSurplusAlgorithm}, {@link ControllableSurplusAlgorithm} and {@link BatchWindowAlgorithm} share the walk
+ * of each cycle through their {@link SurplusAllocation}, which runs it once per snapshot, and each keeps the decisions
+ * for its own profile class.
  * <p>
  * A setpoint consumer is set to what it is offered, rounded down to its step and clamped to its bounds. It is not
  * started below its minimum. Once running, a consumer declared to hold its minimum is held there; one declared to
@@ -93,11 +101,46 @@ final class SurplusWalk {
      * @param context the snapshot of the cycle
      * @param steerSimple whether on/off consumers are steered
      * @param steerSetpoints whether setpoint consumers are steered
+     * @param programs what decides whether a program starts, or {@code null} when programs are not planned
+     * @param bookPrograms whether a program that starts is booked, which it is not while its algorithm is in shadow
      * @return the decisions for the steered consumers, tagged with the id of the algorithm that owns each
      */
-    List<Decision> allocate(EnergyContext context, boolean steerSimple, boolean steerSetpoints) {
+    List<Decision> allocate(EnergyContext context, boolean steerSimple, boolean steerSetpoints,
+            @Nullable ProgramPlanner programs, boolean bookPrograms) {
         List<Decision> decisions = new ArrayList<>();
-        walk(context, steerSimple, steerSetpoints, Integer.MAX_VALUE, decisions);
+        List<Claim> claims = new ArrayList<>();
+        double reclaimable = 0;
+        for (ParticipantState state : context.consumers()) {
+            Optional<Claim> claim = claimOf(context, state).filter(candidate -> switch (candidate.profile()) {
+                case SimpleProfile simple -> steerSimple;
+                case BatchProfile batch -> programs != null;
+                default -> steerSetpoints;
+            });
+            if (claim.isPresent()) {
+                claims.add(claim.get());
+                reclaimable += claim.get().reclaimable();
+            }
+        }
+        OptionalDouble surplus = context.surplusWatts();
+        double granted = 0;
+        for (Claim claim : claims) {
+            if (claim.profile() instanceof BatchProfile batch && programs != null) {
+                OptionalDouble offered = surplus.isEmpty() ? OptionalDouble.empty()
+                        : OptionalDouble.of(pool(context, claim, reclaimable) - granted);
+                double booked = program(context, claim, batch, programs, offered, decisions);
+                granted += bookPrograms ? booked : 0;
+            } else if (surplus.isPresent()) {
+                double available = pool(context, claim, reclaimable) - granted + claim.fixed();
+                double draw = claim.profile() instanceof SimpleProfile simple
+                        ? simple(context, claim, simple, available, decisions)
+                        : controllable(context, claim, (ControllableProfile) claim.profile(), available, decisions);
+                granted += draw - claim.fixed();
+            }
+        }
+        if (programs != null) {
+            programs.retain(claims.stream().filter(claim -> claim.profile() instanceof BatchProfile)
+                    .map(claim -> claim.consumer().id()).collect(Collectors.toSet()));
+        }
         Set<String> remembered = new HashSet<>();
         for (ParticipantState state : context.consumers()) {
             // a consumer awaiting an acknowledgement keeps its clock; one that is not ready or not steered loses it
@@ -110,49 +153,26 @@ final class SurplusWalk {
         return decisions;
     }
 
-    /**
-     * Returns what the walk leaves for a consumer outside it: the signed surplus that priority may claim, less what
-     * the steered consumers of the same or a better priority are given.
-     *
-     * @param context the snapshot of the cycle
-     * @param priority the priority of the consumer asking
-     * @param steerSimple whether on/off consumers are steered
-     * @param steerSetpoints whether setpoint consumers are steered
-     * @return the watts left, negative while those consumers leave the site importing, or empty without a grid
-     *         reading
-     */
-    OptionalDouble leftFor(EnergyContext context, int priority, boolean steerSimple, boolean steerSetpoints) {
-        return walk(context, steerSimple, steerSetpoints, priority, new ArrayList<>());
+    private static double pool(EnergyContext context, Claim claim, double reclaimable) {
+        return context.signedSurplusWattsFor(claim.consumer().priority()).orElse(0) + reclaimable;
     }
 
-    private OptionalDouble walk(EnergyContext context, boolean steerSimple, boolean steerSetpoints, int upToPriority,
-            List<Decision> decisions) {
-        if (context.surplusWatts().isEmpty()) {
-            return OptionalDouble.empty();
+    /**
+     * Plans one program and returns what it is booked at: the first sample of its load curve times its rated power
+     * when it starts now, nothing otherwise. A running program is not booked, its draw being in the grid reading.
+     */
+    private double program(EnergyContext context, Claim claim, BatchProfile profile, ProgramPlanner programs,
+            OptionalDouble offered, List<Decision> decisions) {
+        EnergyConsumer consumer = claim.consumer();
+        Optional<String> reason = programs.startReason(context, claim.state(), consumer, profile, offered);
+        if (reason.isEmpty()) {
+            return 0;
         }
-        List<Claim> claims = new ArrayList<>();
-        double reclaimable = 0;
-        for (ParticipantState state : context.consumers()) {
-            Optional<Claim> claim = claimOf(context, state)
-                    .filter(candidate -> candidate.profile() instanceof SimpleProfile ? steerSimple : steerSetpoints);
-            if (claim.isPresent()) {
-                claims.add(claim.get());
-                reclaimable += claim.get().reclaimable();
-            }
-        }
-        double granted = 0;
-        for (Claim claim : claims) {
-            if (claim.consumer().priority() > upToPriority) {
-                break;
-            }
-            double pool = context.signedSurplusWattsFor(claim.consumer().priority()).orElse(0) + reclaimable;
-            double draw = claim.profile() instanceof SimpleProfile simple
-                    ? simple(context, claim, simple, pool - granted + claim.fixed(), decisions)
-                    : controllable(context, claim, (ControllableProfile) claim.profile(),
-                            pool - granted + claim.fixed(), decisions);
-            granted += draw - claim.fixed();
-        }
-        return OptionalDouble.of(context.signedSurplusWattsFor(upToPriority).orElse(0) + reclaimable - granted);
+        decisions.add(new Decision(consumer.id(), ControlAction.on(), BatchWindowAlgorithm.ID, consumer.priority(),
+                DecisionKind.OPTIMIZATION, reason.get()));
+        LoadCurve curve = profile.loadCurve();
+        double share = curve == null ? 1 : curve.samples().getFirst();
+        return EngineUnits.watts(profile.ratedPower()).orElse(0) * share;
     }
 
     private Optional<Claim> claimOf(EnergyContext context, ParticipantState state) {
@@ -170,6 +190,9 @@ final class SurplusWalk {
                     : threshold == null ? 0 : EngineUnits.watts(threshold).orElse(0);
             boolean held = EngineProhibitions.protectionHolding(state, context).isPresent();
             return Optional.of(new Claim(state, consumer, profile, true, draw, held ? draw : 0, 1, 1));
+        }
+        if (consumer.profile() instanceof BatchProfile profile) {
+            return Optional.of(new Claim(state, consumer, profile, state.isReportedOn(), 0, 0, 1, 1));
         }
         if (consumer.profile() instanceof ControllableProfile profile) {
             if (state.commandPending() || !state.ready()) {

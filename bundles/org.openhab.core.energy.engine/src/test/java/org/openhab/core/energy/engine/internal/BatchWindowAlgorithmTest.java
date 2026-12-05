@@ -289,4 +289,65 @@ public class BatchWindowAlgorithmTest {
         assertThat(outcome.shadowed().get(0).action(), is(ControlAction.on()));
         assertThat(sink.dispatched(), is(empty()));
     }
+
+    @Test
+    public void aProgramThatStartsIsBookedSoAWorsePriorityConsumerIsNotOfferedTheSameWatts() {
+        SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
+        BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
+                shared);
+        EnergyConsumer dishwasher = EnergyConsumer.of("dish", "Dish_Start", BatchProfile.flat(1800, RUNTIME), 5);
+        EnergyConsumer boiler = simple("boiler", 20, 1500);
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(2500).participant(off(dishwasher))
+                .participant(ParticipantState.of(boiler).withReportedState("OFF")).build();
+
+        assertThat(programs.evaluate(context), hasSize(1));
+        // 700 W are left after the 1800 W program, short of the boiler's 1500 W
+        assertThat(onOff.evaluate(context), is(empty()));
+    }
+
+    @Test
+    public void aStartingProgramIsBookedAtTheFirstSampleOfItsLoadCurve() {
+        SurplusAllocation shared = new SurplusAllocation(SteeringSettings.defaults());
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
+        BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
+                shared);
+        BatchProfile heatingFirst = new BatchProfile(new QuantityType<>(1800, Units.WATT), RUNTIME,
+                LoadCurve.of(0.25, 1));
+        EnergyConsumer dishwasher = EnergyConsumer.of("dish", "Dish_Start", heatingFirst, 5);
+        EnergyConsumer boiler = simple("boiler", 20, 1500);
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(2500).participant(off(dishwasher))
+                .participant(ParticipantState.of(boiler).withReportedState("OFF")).build();
+
+        assertThat(programs.evaluate(context), hasSize(1));
+        // the program draws a quarter of 1800 W at first, which leaves 2050 W
+        assertThat(onOff.evaluate(context), hasSize(1));
+    }
+
+    @Test
+    public void aProgramKeptInShadowIsNotBooked() {
+        SurplusAllocation shared = new SurplusAllocation(
+                Map.<String, Object> of("shadowedAlgorithms", BatchWindowAlgorithm.ID));
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
+        BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
+                shared);
+        EnergyConsumer dishwasher = EnergyConsumer.of("dish", "Dish_Start", BatchProfile.flat(1800, RUNTIME), 5);
+        EnergyConsumer boiler = simple("boiler", 20, 1500);
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(2500).participant(off(dishwasher))
+                .participant(ParticipantState.of(boiler).withReportedState("OFF")).build();
+
+        assertThat(programs.evaluate(context), hasSize(1));
+        assertThat(onOff.evaluate(context), hasSize(1));
+
+        programs.deactivate();
+        assertThat(programs.evaluate(context), is(empty()));
+    }
+
+    @Test
+    public void withoutAGridReadingAProgramStillStartsAtTheLatestStartThatMeetsItsDeadline() {
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        assertThat(algorithm.evaluate(EnergyContext.builder(at(6), EnergyLevel.NORMAL).participant(state).build()),
+                hasSize(1));
+    }
 }

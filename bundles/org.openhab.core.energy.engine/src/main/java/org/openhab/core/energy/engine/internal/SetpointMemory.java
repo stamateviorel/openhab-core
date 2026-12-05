@@ -33,26 +33,8 @@ import org.eclipse.jdt.annotation.Nullable;
 @NonNullByDefault
 final class SetpointMemory {
 
-    private final Map<String, Instant> shortSince;
-    private final Map<String, Instant> coveredSince;
-
-    SetpointMemory() {
-        this(new HashMap<>(), new HashMap<>());
-    }
-
-    private SetpointMemory(Map<String, Instant> shortSince, Map<String, Instant> coveredSince) {
-        this.shortSince = shortSince;
-        this.coveredSince = coveredSince;
-    }
-
-    /**
-     * Returns a copy that can be walked without changing this memory.
-     *
-     * @return the copy
-     */
-    SetpointMemory copy() {
-        return new SetpointMemory(new HashMap<>(shortSince), new HashMap<>(coveredSince));
-    }
+    private final Map<String, Instant> shortSince = new HashMap<>();
+    private final Map<String, Instant> coveredSince = new HashMap<>();
 
     /**
      * Notes that the surplus offered to a consumer is short of its minimum.
