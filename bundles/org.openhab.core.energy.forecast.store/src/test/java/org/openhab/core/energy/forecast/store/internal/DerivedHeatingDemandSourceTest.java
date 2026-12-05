@@ -14,6 +14,11 @@ package org.openhab.core.energy.forecast.store.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -23,6 +28,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -55,8 +62,25 @@ public class DerivedHeatingDemandSourceTest {
     private final ForecastRegistryImpl registry = new ForecastRegistryImpl(
             Clock.fixed(DAY.plus(Duration.ofHours(6)), ZoneOffset.UTC), Map.of());
 
+    private final List<Runnable> deferred = new ArrayList<>();
+    private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
+
+    /** A scheduler that runs a one-off task at once, or keeps it until the test says when. */
+    private ScheduledExecutorService scheduler(boolean runAtOnce) {
+        doAnswer(invocation -> {
+            Runnable task = invocation.getArgument(0);
+            if (runAtOnce) {
+                task.run();
+            } else {
+                deferred.add(task);
+            }
+            return null;
+        }).when(scheduler).execute(any());
+        return scheduler;
+    }
+
     private DerivedHeatingDemandSource source(Map<String, Object> configuration) {
-        DerivedHeatingDemandSource source = new DerivedHeatingDemandSource(published, configuration);
+        DerivedHeatingDemandSource source = new DerivedHeatingDemandSource(published, configuration, scheduler(true));
         source.setForecastRegistry(registry);
         return source;
     }
@@ -67,7 +91,7 @@ public class DerivedHeatingDemandSourceTest {
      */
     @Test
     public void aSourceWithoutAPlaneAnswersNothing() {
-        DerivedHeatingDemandSource unbound = new DerivedHeatingDemandSource(published, Map.of());
+        DerivedHeatingDemandSource unbound = new DerivedHeatingDemandSource(published, Map.of(), scheduler(true));
 
         assertThat(unbound.getSeries().isPresent(), is(false));
         assertThat(unbound.getConditions(), hasItem(ForecastPlaneCondition.SOURCE_UNAVAILABLE));
@@ -173,6 +197,26 @@ public class DerivedHeatingDemandSourceTest {
 
         assertThat(derived.getSeries(), is(Optional.empty()));
         assertThat(derived.getConditions(), contains(ForecastPlaneCondition.SOURCE_UNAVAILABLE));
+    }
+
+    /**
+     * Binding the plane happens while the plane is itself binding sources, so nothing may be derived inside the bind
+     * callback: it is deferred to the scheduler, and a periodic refresh is scheduled for the lifetime of the source.
+     */
+    @Test
+    public void theDerivationIsDeferredToTheSchedulerAndRepeated() {
+        declareWeather();
+        DerivedHeatingDemandSource derived = new DerivedHeatingDemandSource(published,
+                Map.of("heatLoss", 0.5, "baseTemperature", 17, "demandItem", DEMAND_ITEM), scheduler(false));
+
+        derived.setForecastRegistry(registry);
+
+        assertThat("nothing was derived inside the bind callback", published.events(), is(empty()));
+        deferred.forEach(Runnable::run);
+        assertThat(published.events(), is(not(empty())));
+        verify(scheduler).scheduleWithFixedDelay(any(), anyLong(),
+                org.mockito.ArgumentMatchers.eq(DerivedHeatingDemandSource.REFRESH_INTERVAL.toSeconds()),
+                org.mockito.ArgumentMatchers.eq(TimeUnit.SECONDS));
     }
 
     private static ForecastSeriesSource source(String sourceId, ForecastRole role, ForecastSeries series) {

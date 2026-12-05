@@ -12,12 +12,17 @@
  */
 package org.openhab.core.energy.forecast.store.internal;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.forecast.DerivedDemand;
@@ -36,6 +41,7 @@ import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
@@ -68,8 +74,15 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
 
     private final Logger logger = LoggerFactory.getLogger(DerivedHeatingDemandSource.class);
 
+    /** How often the derivation is repeated: the forecast moves on one slot at a time. */
+    static final Duration REFRESH_INTERVAL = Duration.ofMinutes(15);
+
+    private static final long FIRST_REFRESH_SECONDS = 10;
+
     private volatile @Nullable ForecastRegistry registry;
     private final EventPublisher eventPublisher;
+    private final ScheduledExecutorService scheduler;
+    private final @Nullable ScheduledFuture<?> periodicRefresh;
 
     private volatile HeatingDemandParameters parameters = HeatingDemandParameters.unconfigured();
     private volatile @Nullable String demandItem;
@@ -77,8 +90,25 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
 
     @Activate
     public DerivedHeatingDemandSource(final @Reference EventPublisher eventPublisher, Map<String, Object> properties) {
+        this(eventPublisher, properties, ThreadPoolManager.getScheduledPool("energy-heating-demand"));
+    }
+
+    DerivedHeatingDemandSource(EventPublisher eventPublisher, Map<String, Object> properties,
+            ScheduledExecutorService scheduler) {
         this.eventPublisher = eventPublisher;
-        modified(properties);
+        this.scheduler = scheduler;
+        configure(properties);
+        periodicRefresh = scheduler.scheduleWithFixedDelay(this::refreshQuietly, FIRST_REFRESH_SECONDS,
+                REFRESH_INTERVAL.toSeconds(), TimeUnit.SECONDS);
+    }
+
+    /** Stops the periodic derivation. */
+    @Deactivate
+    public void deactivate() {
+        ScheduledFuture<?> job = periodicRefresh;
+        if (job != null) {
+            job.cancel(false);
+        }
     }
 
     /**
@@ -90,7 +120,8 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setForecastRegistry(ForecastRegistry registry) {
         this.registry = registry;
-        refresh();
+        // the plane binds this source while it is itself being bound: derive once that is over
+        scheduler.execute(this::refreshQuietly);
     }
 
     public void unsetForecastRegistry(ForecastRegistry registry) {
@@ -104,11 +135,24 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
      */
     @Modified
     public void modified(Map<String, Object> properties) {
+        configure(properties);
+        scheduler.execute(this::refreshQuietly);
+    }
+
+    private void configure(Map<String, Object> properties) {
         parameters = HeatingDemandParameters.fromProperties(properties,
                 rejected -> logger.warn("Energy derived-demand configuration: {}", rejected));
         String item = ConfigParser.valueAsOrElse(properties.get(CONFIG_DEMAND_ITEM), String.class, "").trim();
         demandItem = item.isEmpty() ? null : item;
-        refresh();
+    }
+
+    /** Derives again; a failure is logged, since a throwing task would end the periodic refresh. */
+    private void refreshQuietly() {
+        try {
+            refresh();
+        } catch (RuntimeException e) {
+            logger.warn("The derived heating demand could not be refreshed: {}", e.getMessage(), e);
+        }
     }
 
     @Override

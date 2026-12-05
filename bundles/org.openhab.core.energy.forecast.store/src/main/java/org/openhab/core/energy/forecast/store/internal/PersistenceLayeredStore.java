@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -74,10 +75,8 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-// both types are published: the registrar in this bundle needs this component, not only the interface
-@Component(immediate = true, service = { LayeredPredictionStore.class,
-        PersistenceLayeredStore.class }, configurationPid = PersistenceLayeredStore.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-                + "=" + PersistenceLayeredStore.CONFIGURATION_PID)
+@Component(immediate = true, service = LayeredPredictionStore.class, configurationPid = PersistenceLayeredStore.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
+        + "=" + PersistenceLayeredStore.CONFIGURATION_PID)
 @ConfigurableService(category = "energy", label = "Energy Forecast Storage", description_uri = PersistenceLayeredStore.CONFIG_URI)
 public class PersistenceLayeredStore implements LayeredPredictionStore {
 
@@ -86,6 +85,10 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
     public static final String CONFIG_URI = "system:energy-forecast-store";
 
     private static final int PAGE_SIZE = 100_000;
+
+    /** What the ledger remembers per Item: entries older than this, and beyond the cap, can no longer collide. */
+    static final Duration LEDGER_RETENTION = Duration.ofDays(14);
+    static final int LEDGER_MAX_ENTRIES = 20_000;
 
     private final Logger logger = LoggerFactory.getLogger(PersistenceLayeredStore.class);
 
@@ -117,15 +120,6 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
                 rejected -> logger.warn("Energy forecast storage configuration: {}", rejected));
     }
 
-    /**
-     * Returns the site's configuration, shared with the components on the same pid.
-     *
-     * @return the configuration
-     */
-    StoreConfiguration configuration() {
-        return configuration;
-    }
-
     @Override
     public LayeredWriteReport apply(String itemName, SeriesLayer layer, ForecastSeries series) {
         Set<ForecastPlaneCondition> conditions = EnumSet.noneOf(ForecastPlaneCondition.class);
@@ -138,7 +132,7 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         }
         LayeredWritePolicy policy = configuration.writePolicy();
         List<LayeredEntry> incoming = entriesOf(series, layer);
-        LayeredWritePlan plan = LayeredSeriesResolver.resolve(rememberedEntries(itemName), incoming, policy,
+        LayeredWritePlan plan = LayeredSeriesResolver.resolve(rememberedEntries(itemName, incoming), incoming, policy,
                 configuration.layerPrecedence());
         conditions.addAll(plan.conditions());
 
@@ -193,24 +187,53 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         return Optional.of(new ForecastSeries(role, itemName, role.canonicalUnit(), newestRun(itemName), values));
     }
 
-    private List<LayeredEntry> rememberedEntries(String itemName) {
+    /** The remembered entries a write can collide with: those inside the span it writes, not the whole ledger. */
+    private List<LayeredEntry> rememberedEntries(String itemName, List<LayeredEntry> incoming) {
         NavigableMap<Instant, LayeredEntry> remembered = ledger.get(itemName);
-        return remembered == null ? List.of() : List.copyOf(remembered.values());
+        if (remembered == null || incoming.isEmpty()) {
+            return List.of();
+        }
+        Instant first = incoming.stream().map(LayeredEntry::timestamp).min(Comparator.naturalOrder()).orElseThrow();
+        Instant last = incoming.stream().map(LayeredEntry::timestamp).max(Comparator.naturalOrder()).orElseThrow();
+        return new ArrayList<>(remembered.subMap(first, true, last, true).values());
     }
 
     private int write(ModifiablePersistenceService service, Item item, String itemName, Unit<?> unit,
             List<LayeredEntry> entries) {
         NavigableMap<Instant, LayeredEntry> remembered = Objects
                 .requireNonNull(ledger.computeIfAbsent(itemName, name -> new ConcurrentSkipListMap<>()));
+        int written = 0;
         for (LayeredEntry entry : entries) {
             State state = new QuantityType<>(entry.value(), unit);
-            service.store(item, ZonedDateTime.ofInstant(entry.timestamp(), ZoneId.systemDefault()), state);
+            try {
+                service.store(item, ZonedDateTime.ofInstant(entry.timestamp(), ZoneId.systemDefault()), state);
+            } catch (RuntimeException e) {
+                logger.warn("The persistence service refused the entry of '{}' at {}: {}", itemName, entry.timestamp(),
+                        e.getMessage());
+                continue;
+            }
             remembered.put(entry.timestamp(), entry);
+            written++;
         }
-        if (!entries.isEmpty()) {
+        prune(remembered);
+        if (written > 0) {
             lastWriteAt.put(itemName, clock.instant());
         }
-        return entries.size();
+        return written;
+    }
+
+    /** Returns how many entries the ledger remembers of an Item. */
+    int rememberedCount(String itemName) {
+        NavigableMap<Instant, LayeredEntry> remembered = ledger.get(itemName);
+        return remembered == null ? 0 : remembered.size();
+    }
+
+    /** Keeps the ledger of one Item bounded in age and size. */
+    private void prune(NavigableMap<Instant, LayeredEntry> remembered) {
+        remembered.headMap(clock.instant().minus(LEDGER_RETENTION)).clear();
+        while (remembered.size() > LEDGER_MAX_ENTRIES) {
+            remembered.pollFirstEntry();
+        }
     }
 
     private Optional<SlotSeries> query(ModifiablePersistenceService service, String itemName, ForecastRole role,

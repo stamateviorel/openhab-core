@@ -15,11 +15,16 @@ package org.openhab.core.energy.forecast.store.internal;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,9 +36,12 @@ import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.SeriesLayer;
 import org.openhab.core.energy.forecast.store.LayeredWriteReport;
+import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
+import org.openhab.core.persistence.ModifiablePersistenceService;
+import org.openhab.core.types.State;
 
 /**
  * _Layered prediction series_ end to end: a baseline pre-filled, a forecast refining the days it covers, a cap written
@@ -291,5 +299,53 @@ public class PersistenceLayeredStoreTest {
         org.openhab.core.types.State state = persistence.valueAt(ITEM, timestamp);
         assertThat("nothing is stored at " + timestamp, state, is(notNullValue()));
         return ((QuantityType<?>) Objects.requireNonNull(state)).doubleValue();
+    }
+
+    @Test
+    public void theLedgerForgetsEntriesOlderThanItsRetention() {
+        Instant[] now = { StoreFixtures.DAY_START };
+        Clock moving = new Clock() {
+            @Override
+            public ZoneOffset getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.@org.eclipse.jdt.annotation.Nullable ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now[0];
+            }
+        };
+        PersistenceLayeredStore store = new PersistenceLayeredStore(items,
+                new StoreFixtures.FakeServiceRegistry(persistence), moving, Map.of());
+        store.apply(ITEM, SeriesLayer.BASELINE,
+                StoreFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, Units.WATT, 1, 2, 3, 4));
+        assertThat(store.rememberedCount(ITEM), is(4));
+
+        now[0] = now[0].plus(PersistenceLayeredStore.LEDGER_RETENTION).plus(Duration.ofDays(2));
+        store.apply(ITEM, SeriesLayer.FORECAST,
+                StoreFixtures.hourlyFrom(ForecastRole.SOLAR_PRODUCTION, Units.WATT, 16 * 24, 9));
+
+        assertThat("the four entries of two weeks ago were forgotten", store.rememberedCount(ITEM), is(1));
+    }
+
+    @Test
+    public void aFailingPersistenceServiceDoesNotThrowOutOfTheWrite() {
+        ModifiablePersistenceService failing = mock(ModifiablePersistenceService.class);
+        when(failing.getId()).thenReturn("failing");
+        doThrow(new IllegalStateException("disk full")).when(failing).store(any(Item.class), any(ZonedDateTime.class),
+                any(State.class));
+        PersistenceLayeredStore store = new PersistenceLayeredStore(items,
+                new StoreFixtures.FakeServiceRegistry(failing), clock, Map.of());
+
+        LayeredWriteReport report = store.apply(ITEM, SeriesLayer.BASELINE,
+                StoreFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, Units.WATT, 1, 2, 3));
+
+        assertThat(report.written(), is(0));
+        assertThat(store.rememberedCount(ITEM), is(0));
     }
 }

@@ -22,6 +22,7 @@ import java.util.Map;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeriesSource;
+import org.openhab.core.energy.forecast.store.LayeredPredictionStore;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceRegistration;
@@ -46,21 +47,21 @@ public class ItemForecastSourceRegistrar {
     private final Logger logger = LoggerFactory.getLogger(ItemForecastSourceRegistrar.class);
 
     private final BundleContext bundleContext;
-    private final PersistenceLayeredStore store;
+    private final LayeredPredictionStore store;
     private final List<ServiceRegistration<ForecastSeriesSource>> registrations = new ArrayList<>();
 
     @Activate
-    public ItemForecastSourceRegistrar(BundleContext bundleContext, final @Reference PersistenceLayeredStore store,
+    public ItemForecastSourceRegistrar(BundleContext bundleContext, final @Reference LayeredPredictionStore store,
             Map<String, Object> properties) {
         this.bundleContext = bundleContext;
         this.store = store;
-        register();
+        register(properties);
     }
 
     @Modified
     public void modified(Map<String, Object> properties) {
         unregister();
-        register();
+        register(properties);
     }
 
     @Deactivate
@@ -68,8 +69,10 @@ public class ItemForecastSourceRegistrar {
         unregister();
     }
 
-    private void register() {
-        Map<ForecastRole, String> series = store.configuration().seriesItems();
+    /** Registers from the properties this component was handed, not from the store's own, possibly older, copy. */
+    private void register(Map<String, Object> configuration) {
+        Map<ForecastRole, String> series = StoreConfiguration.fromProperties(configuration,
+                rejected -> logger.debug("Energy forecast storage configuration: {}", rejected)).seriesItems();
         for (Map.Entry<ForecastRole, String> entry : series.entrySet()) {
             ItemForecastSource source = new ItemForecastSource(entry.getValue(), entry.getKey(), store,
                     Clock.systemUTC(), null);
