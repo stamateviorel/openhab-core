@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Objects;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -163,7 +164,8 @@ public class PersistencePowerHistoryTest {
         double wattSeconds = 0;
         for (int i = 0; i < samples.size(); i++) {
             Instant next = i + 1 < samples.size() ? samples.get(i + 1).time() : FROM.plusSeconds(seconds);
-            wattSeconds += samples.get(i).watts() * (next.getEpochSecond() - samples.get(i).time().getEpochSecond());
+            wattSeconds += Objects.requireNonNull(samples.get(i).watts())
+                    * (next.getEpochSecond() - samples.get(i).time().getEpochSecond());
         }
         assertThat(wattSeconds, is(closeTo(200.0 * seconds, 200.0 * seconds * 1e-4)));
     }
@@ -205,7 +207,8 @@ public class PersistencePowerHistoryTest {
         assertThat(readings.size(), is(lessThan(seconds / 4)));
         boolean dropSeen = false;
         for (int i = 1; i < readings.size(); i++) {
-            dropSeen |= readings.get(i).kilowattHours() < readings.get(i - 1).kilowattHours();
+            dropSeen |= Objects.requireNonNull(readings.get(i).kilowattHours()) < Objects
+                    .requireNonNull(readings.get(i - 1).kilowattHours());
         }
         assertThat(dropSeen, is(true));
     }

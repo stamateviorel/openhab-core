@@ -326,11 +326,12 @@ public class EnergyResource implements RESTResource {
             for (Map.Entry<String, String> blockedId : items.entrySet()) {
                 String id = blockedId.getKey();
                 if (registry.getEffectiveDeclaration(id) == null) {
-                    BlockedParticipantDTO dto = blocked.computeIfAbsent(id, key -> {
-                        BlockedParticipantDTO created = new BlockedParticipantDTO();
-                        created.id = key;
-                        return created;
-                    });
+                    BlockedParticipantDTO dto = blocked.get(id);
+                    if (dto == null) {
+                        dto = new BlockedParticipantDTO();
+                        dto.id = id;
+                        blocked.put(id, dto);
+                    }
                     dto.sourceIds.add(source.getSourceId());
                     if (dto.itemName == null || EnergyDeclarations.METADATA_SOURCE_ID.equals(source.getSourceId())) {
                         dto.itemName = blockedId.getValue();
