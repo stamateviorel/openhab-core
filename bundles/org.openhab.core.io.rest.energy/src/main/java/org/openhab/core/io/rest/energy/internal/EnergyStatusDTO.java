@@ -51,4 +51,7 @@ public class EnergyStatusDTO {
 
     /** The algorithms of the next cycle, in evaluation order. */
     public List<AlgorithmDTO> algorithms = new ArrayList<>();
+
+    /** The overrides in force, which the engine applies instead of its own decision until they lapse. */
+    public List<OverrideDTO> overrides = new ArrayList<>();
 }

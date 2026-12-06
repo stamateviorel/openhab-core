@@ -16,6 +16,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.*;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.config.core.status.ConfigStatusInfo;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusService;
+import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
@@ -37,6 +39,7 @@ import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.AlgorithmInfo;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
@@ -270,6 +273,8 @@ public class EnergyResourceTest {
         when(engine.getLastCycle()).thenReturn(cycle);
         when(engine.getLastDecisions()).thenReturn(List.of(decision, orphan));
         when(engine.getAlgorithms()).thenReturn(List.of(new AlgorithmInfo("surplus", 100)));
+        when(engine.getOverrides()).thenReturn(List.of(new OverrideInfo("car", ControlAction.amperes(16),
+                Instant.parse("2026-07-01T12:00:00Z"), "early departure")));
         resource.setEngineStatus(engine);
 
         Response response = resource.getStatus();
@@ -287,6 +292,11 @@ public class EnergyResourceTest {
         assertThat(dto.lastDecisions.get(1).status, is("APPLIED"));
         assertThat(dto.algorithms.get(0).id, is("surplus"));
         assertThat(dto.algorithms.get(0).priority, is(100));
+        assertThat(dto.overrides, hasSize(1));
+        assertThat(dto.overrides.get(0).participantId, is("car"));
+        assertThat(dto.overrides.get(0).action, is("current=16 A"));
+        assertThat(dto.overrides.get(0).expiresAt, is("2026-07-01T12:00:00Z"));
+        assertThat(dto.overrides.get(0).reason, is("early departure"));
     }
 
     @Test

@@ -50,6 +50,8 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyAlgorithmRegistry;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.engine.EnergyOverrides;
+import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.events.EnergyCycleDTO;
@@ -472,6 +474,16 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             logger.debug("Unregistered energy algorithm '{}'", id);
         }
         return removed;
+    }
+
+    @Override
+    public List<OverrideInfo> getOverrides() {
+        for (EnergyAlgorithm algorithm : contributedAlgorithms) {
+            if (algorithm instanceof EnergyOverrides overrides) {
+                return overrides.overrides();
+            }
+        }
+        return List.of();
     }
 
     /** Returns the algorithms of the next cycle, in the order they will be evaluated in. */

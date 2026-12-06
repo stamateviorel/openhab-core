@@ -188,6 +188,14 @@ public class EnergyResource implements RESTResource {
             algorithmDto.priority = algorithm.priority();
             dto.algorithms.add(algorithmDto);
         });
+        status.getOverrides().forEach(override -> {
+            OverrideDTO overrideDto = new OverrideDTO();
+            overrideDto.participantId = override.participantId();
+            overrideDto.action = override.action().describe();
+            overrideDto.expiresAt = override.expiresAt().toString();
+            overrideDto.reason = override.reason();
+            dto.overrides.add(overrideDto);
+        });
         return Response.ok(dto).build();
     }
 

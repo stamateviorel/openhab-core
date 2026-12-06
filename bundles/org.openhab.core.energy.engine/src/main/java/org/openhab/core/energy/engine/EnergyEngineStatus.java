@@ -53,6 +53,16 @@ public interface EnergyEngineStatus {
     List<AlgorithmInfo> getAlgorithms();
 
     /**
+     * Returns the overrides a rule has put in force, which the engine applies instead of its own decision for those
+     * participants until they lapse or are released.
+     *
+     * @return the overrides, empty when none is in force
+     */
+    default List<OverrideInfo> getOverrides() {
+        return List.of();
+    }
+
+    /**
      * Asks for a cycle outside the fixed tick.
      *
      * @return {@code true} if a cycle was submitted or queued behind the debounce window, {@code false} if the

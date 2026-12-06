@@ -97,6 +97,10 @@ public class EngineEnforcedParticipantGuard {
 
     /** Tells whether the ladder lets the level gate outrank this decision. */
     private boolean belowTheGateRung(Decision decision) {
+        // an override is the owner's explicit word and outranks the gate; the electrical limits above it still apply
+        if (OverrideAlgorithm.ID.equals(decision.algorithmId())) {
+            return false;
+        }
         return ConstraintLadder.rank(decision.kind()) >= ConstraintLadder.rank(DecisionKind.LEVEL_GATE);
     }
 }
