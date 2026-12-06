@@ -97,6 +97,21 @@ class EnergyHistoryCalculator {
      */
     EnergyHistoryDTO compute(Collection<EnergyParticipant> participants, Instant from, Instant to,
             HistoryInterval interval, Instant now) {
+        validate(from, to, interval);
+        List<Bucket> buckets = buckets(from, to, interval);
+        Instant end = to.isAfter(now) ? now : to;
+        Warnings warnings = new Warnings();
+        Figures figures = figures(participants, buckets, from, end, warnings);
+        return toDto(participants, figures, buckets, from, to, end, interval, warnings);
+    }
+
+    /**
+     * Checks a range.
+     *
+     * @throws IllegalArgumentException if the range is not positive, spans over {@link #MAX_SPAN} or asks for hours
+     *             over more than {@link #MAX_HOURLY_SPAN}
+     */
+    static void validate(Instant from, Instant to, HistoryInterval interval) {
         if (!to.isAfter(from)) {
             throw new IllegalArgumentException("'to' must be after 'from'");
         }
@@ -107,9 +122,14 @@ class EnergyHistoryCalculator {
             throw new IllegalArgumentException(
                     "Hourly buckets are limited to " + MAX_HOURLY_SPAN.toDays() + " days, use day or month");
         }
-        List<Bucket> buckets = buckets(from, to, interval);
-        Instant end = to.isAfter(now) ? now : to;
-        Warnings warnings = new Warnings();
+    }
+
+    /**
+     * Integrates the persisted data of the participants over the given buckets, which must be in time order. Only
+     * what lies within {@code from} and {@code end} is counted.
+     */
+    Figures figures(Collection<EnergyParticipant> participants, List<Bucket> buckets, Instant from, Instant end,
+            Warnings warnings) {
         Run run = new Run(buckets, from, end, warnings);
 
         Map<ProviderRole, List<EnergyProvider>> providers = new EnumMap<>(ProviderRole.class);
@@ -121,8 +141,6 @@ class EnergyHistoryCalculator {
             }
         }
 
-        EnergyHistoryDTO dto = new EnergyHistoryDTO();
-        dto.interval = interval.id();
         List<EnergyProvider> gridProviders = providers.get(ProviderRole.GRID);
         List<EnergyProvider> pvProviders = providers.get(ProviderRole.PV);
         List<EnergyProvider> batteryProviders = providers.get(ProviderRole.BATTERY);
@@ -139,6 +157,8 @@ class EnergyHistoryCalculator {
         Series home = new Series(buckets.size());
         Series cost = new Series(buckets.size());
         Series compensation = new Series(buckets.size());
+        Figures figures = new Figures(gridImportSeries, gridExportSeries, solar, charge.series(), discharge.series(),
+                home, cost, compensation);
 
         if (gridProviders != null) {
             for (int i = 0; i < buckets.size(); i++) {
@@ -150,10 +170,9 @@ class EnergyHistoryCalculator {
                             - charge.series().raw(i) + discharge.series().raw(i));
                 }
             }
-            priceFigures(gridImport, gridExport, run, cost, compensation, dto);
+            figures.currency = priceFigures(gridImport, gridExport, run, cost, compensation, priceSetup(warnings));
         }
 
-        Map<String, Series> consumerSeries = new LinkedHashMap<>();
         for (EnergyParticipant participant : participants) {
             if (participant instanceof EnergyConsumer consumer) {
                 String meter = consumer.meterItemName();
@@ -165,32 +184,55 @@ class EnergyHistoryCalculator {
                     } else if (measure != null) {
                         integrate(run.segments(measure, false), buckets, series, watts -> watts);
                     }
-                    consumerSeries.put(consumer.id(), series);
+                    figures.consumers.put(consumer.id(), series);
+                }
+            }
+        }
+        return figures;
+    }
+
+    /** Returns the consumers that have a measurement Item or a counter, in the order of the participants. */
+    static List<EnergyHistoryConsumerDTO> consumerInfos(Collection<EnergyParticipant> participants) {
+        List<EnergyHistoryConsumerDTO> infos = new ArrayList<>();
+        for (EnergyParticipant participant : participants) {
+            if (participant instanceof EnergyConsumer consumer) {
+                String meter = consumer.meterItemName();
+                String measure = consumer.measureItemName();
+                if (meter != null || measure != null) {
                     EnergyHistoryConsumerDTO info = new EnergyHistoryConsumerDTO();
                     info.id = consumer.id();
                     info.itemName = measure != null && meter == null ? measure : String.valueOf(meter);
                     info.label = consumer.itemName();
-                    dto.consumers.add(info);
+                    infos.add(info);
                 }
             }
         }
+        return infos;
+    }
 
+    /** Builds the response from the figures of the buckets of a range. */
+    EnergyHistoryDTO toDto(Collection<EnergyParticipant> participants, Figures figures, List<Bucket> buckets,
+            Instant from, Instant to, Instant end, HistoryInterval interval, Warnings warnings) {
+        EnergyHistoryDTO dto = new EnergyHistoryDTO();
+        dto.interval = interval.id();
+        dto.consumers.addAll(consumerInfos(participants));
+        dto.totals.currency = figures.currency;
         for (int i = 0; i < buckets.size(); i++) {
             Bucket bucket = buckets.get(i);
             EnergyHistoryBucketDTO out = new EnergyHistoryBucketDTO();
             out.start = iso(bucket.start);
             out.end = iso(bucket.end);
             out.partial = bucket.start.toInstant().isBefore(from) || bucket.end.toInstant().isAfter(end);
-            out.gridImport = gridImportSeries.at(i);
-            out.gridExport = gridExportSeries.at(i);
-            out.solar = solar.at(i);
-            out.batteryCharge = charge.series().at(i);
-            out.batteryDischarge = discharge.series().at(i);
-            out.home = home.at(i);
-            out.cost = cost.at(i);
-            out.compensation = compensation.at(i);
+            out.gridImport = figures.gridImport.at(i);
+            out.gridExport = figures.gridExport.at(i);
+            out.solar = figures.solar.at(i);
+            out.batteryCharge = figures.charge.at(i);
+            out.batteryDischarge = figures.discharge.at(i);
+            out.home = figures.home.at(i);
+            out.cost = figures.cost.at(i);
+            out.compensation = figures.compensation.at(i);
             final int index = i;
-            consumerSeries.forEach((id, series) -> {
+            figures.consumers.forEach((id, series) -> {
                 Double value = series.at(index);
                 if (value != null) {
                     out.consumers.put(id, value);
@@ -200,15 +242,15 @@ class EnergyHistoryCalculator {
         }
 
         EnergyHistoryTotalsDTO totals = dto.totals;
-        totals.gridImport = gridImportSeries.total();
-        totals.gridExport = gridExportSeries.total();
-        totals.solar = solar.total();
-        totals.batteryCharge = charge.series().total();
-        totals.batteryDischarge = discharge.series().total();
-        totals.home = home.total();
-        totals.cost = cost.total();
-        totals.compensation = compensation.total();
-        consumerSeries.forEach((id, series) -> {
+        totals.gridImport = figures.gridImport.total();
+        totals.gridExport = figures.gridExport.total();
+        totals.solar = figures.solar.total();
+        totals.batteryCharge = figures.charge.total();
+        totals.batteryDischarge = figures.discharge.total();
+        totals.home = figures.home.total();
+        totals.cost = figures.cost.total();
+        totals.compensation = figures.compensation.total();
+        figures.consumers.forEach((id, series) -> {
             Double value = series.total();
             if (value != null) {
                 totals.consumers.put(id, value);
@@ -238,7 +280,7 @@ class EnergyHistoryCalculator {
         return sum;
     }
 
-    private List<Bucket> buckets(Instant from, Instant to, HistoryInterval interval) {
+    List<Bucket> buckets(Instant from, Instant to, HistoryInterval interval) {
         List<Bucket> buckets = new ArrayList<>();
         ZonedDateTime start = interval.floor(from.atZone(zone));
         while (start.toInstant().isBefore(to)) {
@@ -296,36 +338,49 @@ class EnergyHistoryCalculator {
                 transform.applyAsDouble(watts) * hours(start, end) / 1000));
     }
 
-    private void priceFigures(Quantity gridImport, Quantity gridExport, Run run, Series cost, Series compensation,
-            EnergyHistoryDTO dto) {
+    /**
+     * Returns the prices of the grid in kWh, or {@code null} when there is no price registry. What is wrong with them
+     * is
+     * added to the warnings.
+     */
+    @Nullable
+    PriceSetup priceSetup(Warnings warnings) {
         EnergyPriceRegistry registry = prices;
         if (registry == null) {
-            return;
+            return null;
         }
-        Warnings warnings = run.warnings;
         Optional<EnergyPriceSeries> consumption = Optional.empty();
         try {
-            consumption = Optional.of(registry.effectiveConsumptionPrice());
+            consumption = Optional.of(registry.effectiveConsumptionPrice().toEnergyUnit(Units.KILOWATT_HOUR));
         } catch (PriceCompositionException e) {
-            warnings.add("No import price: " + e.getMessage());
+            warnings.addSetup("No import price: " + e.getMessage());
         }
-        Optional<EnergyPriceSeries> feedIn = registry.feedInPrice();
-        if (consumption.isPresent()) {
-            EnergyPriceSeries series = consumption.get().toEnergyUnit(Units.KILOWATT_HOUR);
-            dto.totals.currency = series.currency().getName();
-            price(gridImport, run, cost, series, watts -> Math.max(-watts, 0), "import");
-        }
+        Optional<EnergyPriceSeries> feedIn = registry.feedInPrice().map(s -> s.toEnergyUnit(Units.KILOWATT_HOUR));
+        String currency = consumption.map(s -> s.currency().getName()).orElse(null);
         if (feedIn.isPresent()) {
-            EnergyPriceSeries series = feedIn.get().toEnergyUnit(Units.KILOWATT_HOUR);
-            String currency = dto.totals.currency;
-            if (currency == null) {
-                dto.totals.currency = series.currency().getName();
-            } else if (!EnergyPriceUnits.isSameCurrency(consumption.get().currency(), series.currency())) {
-                warnings.add("The feed-in price is in another currency than the import price and was left out");
-                return;
+            if (consumption.isEmpty()) {
+                currency = feedIn.get().currency().getName();
+            } else if (!EnergyPriceUnits.isSameCurrency(consumption.get().currency(), feedIn.get().currency())) {
+                warnings.addSetup("The feed-in price is in another currency than the import price and was left out");
+                feedIn = Optional.empty();
             }
-            price(gridExport, run, compensation, series, watts -> Math.max(watts, 0), "export");
         }
+        return new PriceSetup(consumption, feedIn, currency);
+    }
+
+    /** Prices the grid energy and returns the currency of the prices, or {@code null} if there is none. */
+    private static @Nullable String priceFigures(Quantity gridImport, Quantity gridExport, Run run, Series cost,
+            Series compensation, @Nullable PriceSetup setup) {
+        if (setup == null) {
+            return null;
+        }
+        if (setup.consumption().isPresent()) {
+            price(gridImport, run, cost, setup.consumption().get(), watts -> Math.max(-watts, 0), "import");
+        }
+        if (setup.feedIn().isPresent()) {
+            price(gridExport, run, compensation, setup.feedIn().get(), watts -> Math.max(watts, 0), "export");
+        }
+        return setup.currency();
     }
 
     private static void price(Quantity quantity, Run run, Series series, EnergyPriceSeries prices,
@@ -485,7 +540,45 @@ class EnergyHistoryCalculator {
     private record Segment(Instant start, Instant end, double watts) {
     }
 
-    private record Bucket(ZonedDateTime start, ZonedDateTime end) {
+    record Bucket(ZonedDateTime start, ZonedDateTime end) {
+    }
+
+    /** The prices of the grid in kWh; the feed-in price is absent when it is in another currency than the import. */
+    record PriceSetup(Optional<EnergyPriceSeries> consumption, Optional<EnergyPriceSeries> feedIn,
+            @Nullable String currency) {
+    }
+
+    /** The figures of a list of buckets: each series has one value per bucket. */
+    static final class Figures {
+
+        final Series gridImport;
+        final Series gridExport;
+        final Series solar;
+        final Series charge;
+        final Series discharge;
+        final Series home;
+        final Series cost;
+        final Series compensation;
+        final Map<String, Series> consumers = new LinkedHashMap<>();
+        @Nullable
+        String currency;
+
+        Figures(Series gridImport, Series gridExport, Series solar, Series charge, Series discharge, Series home,
+                Series cost, Series compensation) {
+            this.gridImport = gridImport;
+            this.gridExport = gridExport;
+            this.solar = solar;
+            this.charge = charge;
+            this.discharge = discharge;
+            this.home = home;
+            this.cost = cost;
+            this.compensation = compensation;
+        }
+
+        static Figures blank(int size) {
+            return new Figures(new Series(size), new Series(size), new Series(size), new Series(size), new Series(size),
+                    new Series(size), new Series(size), new Series(size));
+        }
     }
 
     private record Reading(Instant time, double value) {
@@ -647,7 +740,7 @@ class EnergyHistoryCalculator {
     }
 
     /** The figure of every bucket; a bucket that no span reached has none. */
-    private static class Series {
+    static class Series {
 
         private final double[] values;
         private final boolean[] known;
@@ -695,9 +788,16 @@ class EnergyHistoryCalculator {
         }
     }
 
-    private static class Warnings {
+    static class Warnings {
 
         final List<String> messages = new ArrayList<>();
+        final List<String> setup = new ArrayList<>();
+
+        /** Adds a message about the state of the prices rather than about the data of a range. */
+        void addSetup(String message) {
+            add(message);
+            setup.add(message);
+        }
 
         void add(String message) {
             if (!messages.contains(message)) {

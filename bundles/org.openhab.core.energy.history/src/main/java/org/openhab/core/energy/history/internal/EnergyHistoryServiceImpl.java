@@ -16,9 +16,12 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collection;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.history.EnergyHistoryService;
 import org.openhab.core.energy.history.EnergyHistoryUnavailableException;
@@ -29,8 +32,10 @@ import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.persistence.PersistenceService;
 import org.openhab.core.persistence.PersistenceServiceRegistry;
 import org.openhab.core.persistence.QueryablePersistenceService;
+import org.openhab.core.storage.StorageService;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
@@ -51,13 +56,42 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
     private volatile @Nullable EnergyPriceRegistry priceRegistry;
     private volatile @Nullable ForecastRegistry forecastRegistry;
 
-    @Activate
-    public EnergyHistoryServiceImpl(final @Reference EnergyParticipantRegistry registry,
-            final @Reference PersistenceServiceRegistry persistenceServiceRegistry,
-            final @Reference TimeZoneProvider timeZoneProvider) {
+    private final @Nullable RollupStore rollups;
+    private final @Nullable RollupWarmer warmer;
+
+    /** Creates a service that integrates every request from the persisted values, and keeps nothing. */
+    public EnergyHistoryServiceImpl(final EnergyParticipantRegistry registry,
+            final PersistenceServiceRegistry persistenceServiceRegistry, final TimeZoneProvider timeZoneProvider) {
         this.registry = registry;
         this.persistenceServiceRegistry = persistenceServiceRegistry;
         this.timeZoneProvider = timeZoneProvider;
+        this.rollups = null;
+        this.warmer = null;
+    }
+
+    @Activate
+    public EnergyHistoryServiceImpl(final @Reference EnergyParticipantRegistry registry,
+            final @Reference PersistenceServiceRegistry persistenceServiceRegistry,
+            final @Reference TimeZoneProvider timeZoneProvider,
+            final @Reference(cardinality = ReferenceCardinality.OPTIONAL) @Nullable StorageService storageService) {
+        this.registry = registry;
+        this.persistenceServiceRegistry = persistenceServiceRegistry;
+        this.timeZoneProvider = timeZoneProvider;
+        // without a storage service the hours are kept in memory and rolled up again after a restart
+        this.rollups = new RollupStore(storageService == null ? null
+                : storageService.<RollupChunk> getStorage(RollupStore.STORAGE_NAME,
+                        RollupChunk.class.getClassLoader()));
+        RollupWarmer rollupWarmer = new RollupWarmer(new WarmUpSource());
+        this.warmer = rollupWarmer;
+        rollupWarmer.start();
+    }
+
+    @Deactivate
+    public void deactivate() {
+        RollupWarmer rollupWarmer = warmer;
+        if (rollupWarmer != null) {
+            rollupWarmer.close();
+        }
     }
 
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
@@ -98,11 +132,17 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
                     : "The persistence service '" + serviceId + "' is not available or not queryable");
         }
         ZoneId zone = timeZoneProvider.getTimeZone();
-        EnergyHistoryCalculator calculator = new EnergyHistoryCalculator(zone,
-                new PersistencePowerHistory(queryable, zone), priceRegistry, forecastRegistry);
+        EnergyHistoryCalculator calculator = calculator(queryable, zone);
+        RollupStore store = rollups;
+        RollupWarmer rollupWarmer = warmer;
         EnergyHistoryDTO dto;
         try {
-            dto = calculator.compute(registry.getParticipants(), from, to, bucketWidth, Instant.now());
+            if (store != null && rollupWarmer != null) {
+                dto = new RolledHistory(calculator, zone, service.getId(), store, rollupWarmer::request)
+                        .compute(registry.getParticipants(), from, to, bucketWidth, Instant.now());
+            } else {
+                dto = calculator.compute(registry.getParticipants(), from, to, bucketWidth, Instant.now());
+            }
             dto.from = EnergyHistoryCalculator.iso(from.atZone(zone));
             dto.to = EnergyHistoryCalculator.iso(to.atZone(zone));
         } catch (DateTimeException e) {
@@ -110,5 +150,43 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
         }
         dto.serviceId = service.getId();
         return dto;
+    }
+
+    private EnergyHistoryCalculator calculator(QueryablePersistenceService queryable, ZoneId zone) {
+        return new EnergyHistoryCalculator(zone, new PersistencePowerHistory(queryable, zone), priceRegistry,
+                forecastRegistry);
+    }
+
+    /** Finds what the background work rolls up. */
+    private final class WarmUpSource implements RollupWarmer.Source {
+
+        @Override
+        public @Nullable String defaultServiceId() {
+            return persistenceServiceRegistry.getDefault() instanceof QueryablePersistenceService queryable
+                    ? queryable.getId()
+                    : null;
+        }
+
+        @Override
+        public RollupWarmer.@Nullable Rolling rolling(String serviceId) {
+            RollupStore store = rollups;
+            RollupWarmer rollupWarmer = warmer;
+            if (store == null || rollupWarmer == null
+                    || !(persistenceServiceRegistry.get(serviceId) instanceof QueryablePersistenceService queryable)) {
+                return null;
+            }
+            ZoneId zone = timeZoneProvider.getTimeZone();
+            Collection<EnergyParticipant> participants = new ArrayList<>(registry.getParticipants());
+            return new RolledHistory(calculator(queryable, zone), zone, serviceId, store, rollupWarmer::request)
+                    .rolling(participants);
+        }
+
+        @Override
+        public void purge(long beforeEpochDay) {
+            RollupStore store = rollups;
+            if (store != null) {
+                store.purgeBefore(beforeEpochDay);
+            }
+        }
     }
 }

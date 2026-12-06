@@ -30,4 +30,7 @@ public class EnergyHistoryBucketDTO extends EnergyHistoryFiguresDTO {
      * {@code to} or the present.
      */
     public boolean partial;
+
+    /** Whether some hours of the bucket are not in the figures yet, because they are still being prepared. */
+    public boolean pending;
 }

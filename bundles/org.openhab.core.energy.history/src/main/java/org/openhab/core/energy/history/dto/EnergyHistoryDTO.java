@@ -49,6 +49,12 @@ public class EnergyHistoryDTO {
     /** The forecast PV production in the range, absent when the forecast plane has none. */
     public List<SolarForecastSlotDTO> solarForecast;
 
+    /**
+     * Whether some buckets are missing hours that are still being prepared in the background: the figures of those
+     * buckets (see {@code pending}) are low, and the request is worth repeating a little later.
+     */
+    public boolean incomplete;
+
     /** What was left out of the figures, for example sources without data in part of the range. */
     public List<String> warnings = new ArrayList<>();
 }
