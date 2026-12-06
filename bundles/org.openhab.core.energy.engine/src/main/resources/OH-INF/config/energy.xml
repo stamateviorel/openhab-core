@@ -31,6 +31,14 @@
 			<description>How the built-in algorithms steer setpoint, mode and program devices.</description>
 		</parameter-group>
 
+		<parameter-group name="battery">
+			<label>Home Battery</label>
+			<description>How the energy manager steers a home battery that has a control Item. It follows the grid meter so that
+				the
+				house uses its own solar power, keeps a reserve for outages and, if you switch it on, shifts charging to the
+				cheapest hours.</description>
+		</parameter-group>
+
 		<parameter-group name="bands">
 			<label>Price Bands</label>
 			<description>How a day of prices is split into the four energy levels: overcapacity (cheapest), encouraged, normal
@@ -257,6 +265,28 @@
 			<description>Hours a program device such as a dishwasher that has no deadline waits for solar surplus before the
 				energy manager starts it anyway.</description>
 			<default>12</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryReserveSoc" type="decimal" unit="%" min="0" max="100" groupName="battery">
+			<label>Battery Reserve</label>
+			<description>State of charge in percent below which the energy manager never discharges the battery, so that it can
+				still
+				back up the house in an outage. The battery can still be discharged by its own controller. Overridden by the
+				Item in Battery Reserve Item while that Item has a reading.</description>
+			<default>10</default>
+		</parameter>
+		<parameter name="batteryReserveItem" type="text" groupName="battery">
+			<label>Battery Reserve Item</label>
+			<description>Name of an Item that holds the reserve in percent, for example a number you change from the user
+				interface or
+				an automation. While it has a reading it replaces Battery Reserve. Leave empty to use the fixed value.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryMaxSoc" type="decimal" unit="%" min="0" max="100" groupName="battery">
+			<label>Battery Upper Limit</label>
+			<description>State of charge in percent at which the energy manager stops charging the battery. 100 charges it
+				completely.</description>
+			<default>100</default>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="derivation" type="text" groupName="bands">

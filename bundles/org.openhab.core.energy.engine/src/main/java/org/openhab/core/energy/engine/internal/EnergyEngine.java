@@ -133,6 +133,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final AtomicBoolean deferredTriggerPending = new AtomicBoolean();
 
     private volatile SteeringSettings steering = SteeringSettings.defaults();
+    private volatile BatterySettings batteries = BatterySettings.defaults();
     private volatile @Nullable Boolean shadowOverride;
     private volatile @Nullable Boolean stoppedOverride;
     private volatile boolean configuredShadow;
@@ -165,6 +166,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         this.itemReader = reader;
         contextFactory = new EnergyContextFactory(reader, clock);
         steering = SteeringSettings.fromProperties(properties);
+        batteries = BatterySettings.fromProperties(properties);
         applyConfiguration(read(properties));
     }
 
@@ -181,6 +183,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     @Modified
     public void modified(Map<String, Object> properties) {
         steering = SteeringSettings.fromProperties(properties);
+        batteries = BatterySettings.fromProperties(properties);
         applyConfiguration(read(properties));
         schedule();
     }
@@ -220,7 +223,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             EnergyContext snapshot = contextFactory.createSnapshot(participants(), this::currentLevel,
                     new EnergyContextFactory.SnapshotRequest(config.limits(), tracker.pendingParticipants(),
                             config.staleAfter(), config.batteryDischarge(), config.phaseCurrentItems(),
-                            config.phaseCurrentStaleAfter(), config.nominalVoltage()));
+                            config.phaseCurrentStaleAfter(), config.nominalVoltage(), batteries.reserveItem()));
             tracker.observe(snapshot);
             EnergyContext context = refreshPending(snapshot, tracker);
             lastCycleAt = context.timestamp();
@@ -742,7 +745,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
         return new EnergyContext(context.timestamp(), context.level(), context.gridPower(), context.pvPower(),
                 context.batteryPower(), context.uncontrolledLoad(), context.uncontrolledPhaseLoad(), updated,
-                context.limits(), context.measurementsStale(), context.batteryDischarge(), context.measuredPhases());
+                context.limits(), context.measurementsStale(), context.batteryDischarge(), context.measuredPhases(),
+                context.batteryReservePercent());
     }
 
     /** Installs a configuration, preserving anything an operator engaged at runtime. */

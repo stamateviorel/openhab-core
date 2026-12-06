@@ -189,6 +189,10 @@ public class EnergyContextFactory {
         EnergyContext.Builder builder = EnergyContext.builder(now, level.resolve(now, surplus)).limits(request.limits())
                 .batteryDischarge(request.batteryDischarge());
         states.forEach(builder::participant);
+        String reserveItem = request.batteryReserveItem();
+        if (reserveItem != null) {
+            readPercent(reserveItem).ifPresent(builder::batteryReservePercent);
+        }
 
         if (gridKnown) {
             builder.gridWatts(gridWatts);
@@ -334,7 +338,32 @@ public class EnergyContextFactory {
         }
         String controlItem = provider.controlItemName();
         String reported = controlItem == null ? null : readText(controlItem);
-        return reported == null ? state : state.withReportedState(reported);
+        if (reported != null) {
+            state = state.withReportedState(reported);
+        }
+        String socItem = provider.socItemName();
+        if (socItem != null) {
+            OptionalDouble charge = readPercent(socItem);
+            if (charge.isPresent()) {
+                state = state.withStateOfCharge(charge.getAsDouble());
+            }
+        }
+        return state;
+    }
+
+    /** Reads a state of charge in percent, empty when the Item has no usable reading between 0 and 100. */
+    private OptionalDouble readPercent(String itemName) {
+        State state = reader.readState(itemName);
+        double value;
+        if (state instanceof QuantityType<?> quantity) {
+            QuantityType<?> percent = quantity.toUnit(Units.PERCENT);
+            value = percent == null ? quantity.doubleValue() : percent.doubleValue();
+        } else if (state instanceof DecimalType decimal) {
+            value = decimal.doubleValue();
+        } else {
+            return OptionalDouble.empty();
+        }
+        return Double.isFinite(value) && value >= 0 && value <= 100 ? OptionalDouble.of(value) : OptionalDouble.empty();
     }
 
     /** Builds the state of one consumer, including the clock its protections are measured from. */
@@ -517,19 +546,33 @@ public class EnergyContextFactory {
      */
     public record SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,
             @Nullable Duration staleAfter, BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems,
-            @Nullable Duration phaseCurrentStaleAfter, double nominalVoltage) {
-
-        /** Creates a request without per-phase current Items. */
-        public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
-                BatteryDischarge batteryDischarge) {
-            this(limits, pendingParticipants, staleAfter, batteryDischarge, Map.of(), null,
-                    EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE);
-        }
+            @Nullable Duration phaseCurrentStaleAfter, double nominalVoltage, @Nullable String batteryReserveItem) {
 
         /** Creates a request that leaves a battery discharge out of the surplus. */
         public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,
                 @Nullable Duration staleAfter) {
             this(limits, pendingParticipants, staleAfter, BatteryDischarge.IGNORE);
+        }
+
+        /** Creates a request without per-phase current Items and without a battery reserve Item. */
+        public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
+                BatteryDischarge batteryDischarge) {
+            this(limits, pendingParticipants, staleAfter, batteryDischarge, null);
+        }
+
+        /** Creates a request without per-phase current Items. */
+        public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
+                BatteryDischarge batteryDischarge, @Nullable String batteryReserveItem) {
+            this(limits, pendingParticipants, staleAfter, batteryDischarge, Map.of(), null,
+                    EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE, batteryReserveItem);
+        }
+
+        /** Creates a request without a battery reserve Item. */
+        public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
+                BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems,
+                @Nullable Duration phaseCurrentStaleAfter, double nominalVoltage) {
+            this(limits, pendingParticipants, staleAfter, batteryDischarge, phaseCurrentItems, phaseCurrentStaleAfter,
+                    nominalVoltage, null);
         }
     }
 }

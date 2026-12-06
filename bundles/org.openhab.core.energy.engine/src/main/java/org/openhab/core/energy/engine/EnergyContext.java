@@ -57,6 +57,8 @@ import org.openhab.core.library.unit.Units;
  * @param batteryDischarge whether a discharging battery counts against the surplus
  * @param measuredPhases the phases whose load comes from a reading of that phase, as against the assumption that the
  *            whole uncontrolled load sits on it
+ * @param batteryReservePercent the reading of the Item that holds the battery reserve in percent, or {@code null}
+ *            when the site configured none or it has no reading
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -65,7 +67,32 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
         @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
         Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
-        BatteryDischarge batteryDischarge, Set<Integer> measuredPhases) {
+        BatteryDischarge batteryDischarge, Set<Integer> measuredPhases, @Nullable Double batteryReservePercent) {
+
+    /**
+     * Creates a snapshot without a battery reserve reading.
+     *
+     * @param timestamp the moment the snapshot was taken
+     * @param level the current site energy level
+     * @param gridPower the grid reading
+     * @param pvPower the PV production reading
+     * @param batteryPower the battery reading
+     * @param uncontrolledLoad the uncontrolled site draw
+     * @param uncontrolledPhaseLoad the same per phase
+     * @param participants the per-participant state
+     * @param limits the declared electrical limits
+     * @param measurementsStale whether a safety measurement is missing or stale
+     * @param batteryDischarge whether a discharging battery counts against the surplus
+     * @param measuredPhases the phases whose load comes from a reading
+     */
+    public EnergyContext(Instant timestamp, EnergyLevel level, @Nullable QuantityType<Power> gridPower,
+            @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
+            @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
+            Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
+            BatteryDischarge batteryDischarge, Set<Integer> measuredPhases) {
+        this(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad, uncontrolledPhaseLoad, participants,
+                limits, measurementsStale, batteryDischarge, measuredPhases, null);
+    }
 
     /**
      * Validates the snapshot and takes immutable, key-ordered copies of its maps.
@@ -248,6 +275,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         private boolean measurementsStale;
         private BatteryDischarge batteryDischarge = BatteryDischarge.IGNORE;
         private final Set<Integer> measuredPhases = new TreeSet<>();
+        private @Nullable Double batteryReservePercent;
 
         private Builder(Instant timestamp, EnergyLevel level) {
             this.timestamp = timestamp;
@@ -366,13 +394,25 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         }
 
         /**
+         * Sets the reading of the battery reserve Item.
+         *
+         * @param percent the reserve in percent
+         * @return this builder
+         */
+        public Builder batteryReservePercent(double percent) {
+            batteryReservePercent = percent;
+            return this;
+        }
+
+        /**
          * Builds the snapshot.
          *
          * @return the immutable snapshot
          */
         public EnergyContext build() {
             return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
-                    uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases);
+                    uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases,
+                    batteryReservePercent);
         }
     }
 }

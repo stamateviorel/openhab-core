@@ -74,6 +74,7 @@ public class ConfigDescriptionConformanceTest {
     public void theEngineParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
         Set<String> read = new TreeSet<>(EnergyEngineConfiguration.CONFIG_KEYS);
         read.addAll(SteeringSettings.CONFIG_KEYS);
+        read.addAll(BatterySettings.CONFIG_KEYS);
         read.addAll(EnergyLevelConfiguration.CONFIG_KEYS);
         read.addAll(EnergyPlanCoordinator.CONFIG_KEYS);
         Set<String> declared = new TreeSet<>();
@@ -110,6 +111,14 @@ public class ConfigDescriptionConformanceTest {
 
         assertThat(SteeringSettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, false)), is(unconfigured));
         assertThat(SteeringSettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)), is(unconfigured));
+    }
+
+    @Test
+    public void theDeclaredBatteryDefaultsAreTheDefaultsTheBatteryPlannerFallsBackTo() throws Exception {
+        BatterySettings unconfigured = BatterySettings.defaults();
+
+        assertThat(BatterySettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, false)), is(unconfigured));
+        assertThat(BatterySettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)), is(unconfigured));
     }
 
     @Test

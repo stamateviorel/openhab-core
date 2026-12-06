@@ -31,8 +31,11 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.engine.BatteryDischarge;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
 import org.openhab.core.types.UnDefType;
 
 /**
@@ -153,5 +156,51 @@ public class EnergyContextFactoryTest {
         assertThat(snapshot(ElectricalLimits.unlimited(), null, grid, pv).measurementsStale(), is(true));
         assertThat("zero turns the check off",
                 snapshot(ElectricalLimits.unlimited(), Duration.ZERO, grid, pv).measurementsStale(), is(false));
+    }
+
+    private EnergyProvider batteryWithCharge() {
+        return EnergyProvider.controllable("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Setpoint", -5000,
+                5000, "Battery_SoC");
+    }
+
+    @Test
+    public void aBatterysStateOfChargeIsReadInPercent() {
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0).put("Battery_SoC",
+                new QuantityType<>(42.5, Units.PERCENT));
+
+        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, grid, batteryWithCharge());
+
+        assertThat(context.participant("battery").orElseThrow().stateOfCharge(), is(42.5));
+    }
+
+    @Test
+    public void aPlainNumberStateOfChargeIsReadAsPercent() {
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0).put("Battery_SoC", new DecimalType(80));
+
+        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, grid, batteryWithCharge());
+
+        assertThat(context.participant("battery").orElseThrow().stateOfCharge(), is(80.0));
+    }
+
+    @Test
+    public void anUnreadableOrImpossibleStateOfChargeIsNoReading() {
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0).put("Battery_SoC", UnDefType.UNDEF);
+        assertThat(snapshot(ElectricalLimits.unlimited(), null, grid, batteryWithCharge()).participant("battery")
+                .orElseThrow().stateOfCharge(), is(nullValue()));
+
+        reader.put("Battery_SoC", new DecimalType(250));
+        assertThat(snapshot(ElectricalLimits.unlimited(), null, grid, batteryWithCharge()).participant("battery")
+                .orElseThrow().stateOfCharge(), is(nullValue()));
+    }
+
+    @Test
+    public void theReserveItemIsReadWhenTheRequestNamesOne() {
+        reader.putWatts("Grid_Power", 0).put("Backup_Reserve", new QuantityType<>(35, Units.PERCENT));
+        EnergyContextFactory.SnapshotRequest request = new EnergyContextFactory.SnapshotRequest(
+                ElectricalLimits.unlimited(), Set.of(), null, BatteryDischarge.IGNORE, "Backup_Reserve");
+
+        assertThat(factory.createSnapshot(List.of(grid), EnergyLevel.NORMAL, request).batteryReservePercent(),
+                is(35.0));
+        assertThat(snapshot(ElectricalLimits.unlimited(), null, grid).batteryReservePercent(), is(nullValue()));
     }
 }
