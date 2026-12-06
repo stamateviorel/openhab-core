@@ -42,6 +42,7 @@ import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.StaleReadingDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.history.internal.EnergyHistoryServiceImpl;
 import org.openhab.core.energy.spi.DeclarationOrigin;
@@ -297,6 +298,32 @@ public class EnergyResourceTest {
         assertThat(dto.overrides.get(0).action, is("current=16 A"));
         assertThat(dto.overrides.get(0).expiresAt, is("2026-07-01T12:00:00Z"));
         assertThat(dto.overrides.get(0).reason, is("early departure"));
+    }
+
+    @Test
+    public void theStatusNamesTheStaleReadingsWithTheirLabels() {
+        EnergyCycleDTO cycle = new EnergyCycleDTO();
+        cycle.measurementsStale = true;
+        StaleReadingDTO stale = new StaleReadingDTO();
+        stale.item = "Car_Switch";
+        stale.participantId = "car";
+        stale.role = "BATTERY";
+        stale.allowedAgeSeconds = 3600L;
+        cycle.staleReadings.add(stale);
+        EnergyConsumer car = EnergyConsumer.of("car", "Car_Switch", SimpleProfile.plain(),
+                EnergyConsumer.DEFAULT_PRIORITY);
+        when(registry.getParticipant("car")).thenReturn(car);
+        item("Car_Switch", UnDefType.NULL, "Car one");
+        when(engine.getLastCycle()).thenReturn(cycle);
+        resource.setEngineStatus(engine);
+
+        EnergyStatusDTO dto = (EnergyStatusDTO) resource.getStatus().getEntity();
+
+        assertThat(dto.lastCycle.staleReadings, hasSize(1));
+        assertThat(dto.lastCycle.staleReadings.getFirst().label, is("Car one"));
+        assertThat(dto.lastCycle.staleReadings.getFirst().item, is("Car_Switch"));
+        assertThat(dto.lastCycle.staleReadings.getFirst().allowedAgeSeconds, is(3600L));
+        assertThat("the engine's own summary is left as it was", stale.label, is(""));
     }
 
     @Test

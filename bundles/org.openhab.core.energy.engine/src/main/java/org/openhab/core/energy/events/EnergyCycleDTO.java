@@ -12,7 +12,9 @@
  */
 package org.openhab.core.energy.events;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -37,6 +39,9 @@ public class EnergyCycleDTO {
     /** Whether a safety input was too old to reason on. */
     public boolean measurementsStale;
 
+    /** The inputs that made the measurements stale, empty when none did. */
+    public List<StaleReadingDTO> staleReadings;
+
     /** How many participants the cycle knew about. */
     public int participants;
 
@@ -54,5 +59,21 @@ public class EnergyCycleDTO {
         level = "";
         outcomes = new LinkedHashMap<>();
         participantGaps = new LinkedHashMap<>();
+        staleReadings = new ArrayList<>();
+    }
+
+    /** Returns a copy whose stale readings are the given ones. */
+    public EnergyCycleDTO withStaleReadings(List<StaleReadingDTO> readings) {
+        EnergyCycleDTO copy = new EnergyCycleDTO();
+        copy.timestamp = timestamp;
+        copy.level = level;
+        copy.shadow = shadow;
+        copy.stopped = stopped;
+        copy.measurementsStale = measurementsStale;
+        copy.staleReadings = new ArrayList<>(readings);
+        copy.participants = participants;
+        copy.outcomes = new LinkedHashMap<>(outcomes);
+        copy.participantGaps = new LinkedHashMap<>(participantGaps);
+        return copy;
     }
 }

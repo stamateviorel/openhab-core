@@ -32,7 +32,9 @@ import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusService;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.StaleReadingDTO;
 import org.openhab.core.energy.history.EnergyHistoryService;
 import org.openhab.core.energy.history.EnergyHistoryUnavailableException;
 import org.openhab.core.energy.history.dto.EnergyHistoryConsumerDTO;
@@ -160,6 +162,21 @@ public class EnergyResource implements RESTResource {
         return Response.ok(dto).build();
     }
 
+    /** Gives each stale reading the name its participant is known by, on a copy of the cycle. */
+    private @Nullable EnergyCycleDTO labelled(@Nullable EnergyCycleDTO cycle) {
+        if (cycle == null || cycle.staleReadings.isEmpty()) {
+            return cycle;
+        }
+        List<StaleReadingDTO> readings = new ArrayList<>();
+        for (StaleReadingDTO reading : cycle.staleReadings) {
+            StaleReadingDTO copy = reading.copy();
+            EnergyParticipant participant = registry.getParticipant(copy.participantId);
+            copy.label = participant == null ? labels.labelOf(copy.item) : labels.of(participant).label();
+            readings.add(copy);
+        }
+        return cycle.withStaleReadings(readings);
+    }
+
     @GET
     @Path("/status")
     @Produces(MediaType.APPLICATION_JSON)
@@ -176,7 +193,7 @@ public class EnergyResource implements RESTResource {
         dto.stopped = status.isStopped();
         dto.actuating = status.isActuating();
         dto.actuationNote = status.getActuationNote();
-        dto.lastCycle = status.getLastCycle();
+        dto.lastCycle = labelled(status.getLastCycle());
         for (EnergyDecisionDTO decision : status.getLastDecisions()) {
             EnergyParticipant participant = registry.getParticipant(decision.participantId);
             String label = participant == null ? decision.participantId : labels.of(participant).label();

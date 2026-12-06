@@ -12,6 +12,8 @@
  */
 package org.openhab.core.energy.engine.internal;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -21,8 +23,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.StaleReadingDTO;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
 import org.slf4j.Logger;
@@ -138,6 +142,7 @@ class CycleEventReporter {
         dto.shadow = outcome.shadow();
         dto.stopped = outcome.stopped();
         dto.measurementsStale = outcome.context().measurementsStale();
+        dto.staleReadings = outcome.context().staleReadings().stream().map(CycleEventReporter::staleOf).toList();
         dto.participants = outcome.context().participants().size();
         Map<String, Integer> counts = new TreeMap<>();
         for (DecisionOutcome decisionOutcome : outcome.outcomes()) {
@@ -145,6 +150,21 @@ class CycleEventReporter {
         }
         dto.outcomes = counts;
         dto.participantGaps = new TreeMap<>(gaps);
+        return dto;
+    }
+
+    private static StaleReadingDTO staleOf(StaleReading reading) {
+        StaleReadingDTO dto = new StaleReadingDTO();
+        dto.item = reading.itemName();
+        dto.participantId = reading.participantId();
+        dto.role = reading.role().name();
+        dto.phase = reading.phase();
+        Instant lastUpdate = reading.lastUpdate();
+        dto.lastUpdate = lastUpdate == null ? null : lastUpdate.toString();
+        Duration allowed = reading.allowedAge();
+        dto.allowedAgeSeconds = allowed == null ? null : allowed.toSeconds();
+        dto.neverUpdated = reading.neverUpdated();
+        dto.noValue = reading.noValue();
         return dto;
     }
 
@@ -160,6 +180,7 @@ class CycleEventReporter {
      */
     private static String render(EnergyCycleDTO cycle) {
         return cycle.level + "|" + cycle.shadow + "|" + cycle.stopped + "|" + cycle.measurementsStale + "|"
-                + cycle.participants + "|" + cycle.outcomes + "|" + cycle.participantGaps;
+                + cycle.participants + "|" + cycle.outcomes + "|" + cycle.participantGaps + "|"
+                + cycle.staleReadings.stream().map(reading -> reading.item + "@" + reading.lastUpdate).toList();
     }
 }

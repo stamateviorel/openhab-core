@@ -59,6 +59,7 @@ import org.openhab.core.library.unit.Units;
  *            whole uncontrolled load sits on it
  * @param batteryReservePercent the reading of the Item that holds the battery reserve in percent, or {@code null}
  *            when the site configured none or it has no reading
+ * @param staleReadings the inputs that made the measurements stale, empty when none did
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -67,7 +68,34 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
         @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
         Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
-        BatteryDischarge batteryDischarge, Set<Integer> measuredPhases, @Nullable Double batteryReservePercent) {
+        BatteryDischarge batteryDischarge, Set<Integer> measuredPhases, @Nullable Double batteryReservePercent,
+        List<StaleReading> staleReadings) {
+
+    /**
+     * Creates a snapshot without stale readings named.
+     *
+     * @param timestamp the moment the snapshot was taken
+     * @param level the current site energy level
+     * @param gridPower the grid reading
+     * @param pvPower the PV production reading
+     * @param batteryPower the battery reading
+     * @param uncontrolledLoad the uncontrolled site draw
+     * @param uncontrolledPhaseLoad the same per phase
+     * @param participants the per-participant state
+     * @param limits the declared electrical limits
+     * @param measurementsStale whether a safety measurement is missing or stale
+     * @param batteryDischarge whether a discharging battery counts against the surplus
+     * @param measuredPhases the phases whose load comes from a reading
+     * @param batteryReservePercent the battery reserve reading
+     */
+    public EnergyContext(Instant timestamp, EnergyLevel level, @Nullable QuantityType<Power> gridPower,
+            @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
+            @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
+            Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
+            BatteryDischarge batteryDischarge, Set<Integer> measuredPhases, @Nullable Double batteryReservePercent) {
+        this(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad, uncontrolledPhaseLoad, participants,
+                limits, measurementsStale, batteryDischarge, measuredPhases, batteryReservePercent, List.of());
+    }
 
     /**
      * Creates a snapshot without a battery reserve reading.
@@ -91,7 +119,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
             Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
             BatteryDischarge batteryDischarge, Set<Integer> measuredPhases) {
         this(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad, uncontrolledPhaseLoad, participants,
-                limits, measurementsStale, batteryDischarge, measuredPhases, null);
+                limits, measurementsStale, batteryDischarge, measuredPhases, null, List.of());
     }
 
     /**
@@ -112,6 +140,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         uncontrolledPhaseLoad = Collections.unmodifiableMap(phaseCopy);
         participants = Collections.unmodifiableMap(new TreeMap<>(participants));
         measuredPhases = Collections.unmodifiableSet(new TreeSet<>(measuredPhases));
+        staleReadings = List.copyOf(staleReadings);
     }
 
     private static void requirePower(@Nullable QuantityType<Power> value, String name) {
@@ -276,6 +305,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         private BatteryDischarge batteryDischarge = BatteryDischarge.IGNORE;
         private final Set<Integer> measuredPhases = new TreeSet<>();
         private @Nullable Double batteryReservePercent;
+        private List<StaleReading> staleReadings = List.of();
 
         private Builder(Instant timestamp, EnergyLevel level) {
             this.timestamp = timestamp;
@@ -372,6 +402,17 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         }
 
         /**
+         * Names the inputs that made the measurements stale.
+         *
+         * @param readings the stale readings
+         * @return this builder
+         */
+        public Builder staleReadings(List<StaleReading> readings) {
+            staleReadings = readings;
+            return this;
+        }
+
+        /**
          * Sets whether a discharging battery counts against the surplus.
          *
          * @param choice the choice
@@ -412,7 +453,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         public EnergyContext build() {
             return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
                     uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases,
-                    batteryReservePercent);
+                    batteryReservePercent, staleReadings);
         }
     }
 }

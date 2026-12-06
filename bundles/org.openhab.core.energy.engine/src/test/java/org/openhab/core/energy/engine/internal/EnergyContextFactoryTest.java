@@ -17,6 +17,7 @@ import static org.hamcrest.Matchers.*;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,6 +34,7 @@ import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.BatteryDischarge;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
@@ -156,6 +158,83 @@ public class EnergyContextFactoryTest {
         assertThat(snapshot(ElectricalLimits.unlimited(), null, grid, pv).measurementsStale(), is(true));
         assertThat("zero turns the check off",
                 snapshot(ElectricalLimits.unlimited(), Duration.ZERO, grid, pv).measurementsStale(), is(false));
+    }
+
+    @Test
+    public void aStaleReadingIsNamedWithItsItemRoleAgeAndAllowedAge() {
+        EnergyProvider battery = EnergyProvider.of("battery", "Battery_load", ProviderRole.BATTERY)
+                .withMaxReadingAge(Duration.ofHours(1));
+        Instant last = T0.minus(Duration.ofMinutes(66));
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_load", 0).putLastUpdate("Grid_Power", T0)
+                .putLastUpdate("Battery_load", last);
+
+        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, grid, battery);
+
+        assertThat(context.measurementsStale(), is(true));
+        assertThat(context.staleReadings(), hasSize(1));
+        StaleReading found = context.staleReadings().getFirst();
+        assertThat(found.itemName(), is("Battery_load"));
+        assertThat(found.participantId(), is("battery"));
+        assertThat(found.role(), is(StaleReading.Role.BATTERY));
+        assertThat(found.lastUpdate(), is(last));
+        assertThat(found.allowedAge(), is(Duration.ofHours(1)));
+        assertThat(found.neverUpdated(), is(false));
+        assertThat(found.noValue(), is(false));
+    }
+
+    @Test
+    public void aReadingThatNeverReceivedAStateIsNamedAsNeverUpdated() {
+        reader.putWatts("Grid_Power", 0).put("PV_Power", UnDefType.NULL);
+        EnergyProvider pv = EnergyProvider.of("pv", "PV_Power", ProviderRole.PV);
+
+        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, grid, pv);
+
+        assertThat(context.measurementsStale(), is(true));
+        StaleReading found = context.staleReadings().getFirst();
+        assertThat(found.itemName(), is("PV_Power"));
+        assertThat(found.neverUpdated(), is(true));
+        assertThat(found.noValue(), is(true));
+    }
+
+    @Test
+    public void everyStaleInputIsListedIncludingPhaseReadings() {
+        reader.putWatts("Grid_Power", -4000).putWatts("Grid_L1", -1000).putWatts("Grid_L2", -1000)
+                .putWatts("Grid_L3", -1000).putWatts("EV_Power", 0).putLastUpdate("Grid_Power", T0)
+                .putLastUpdate("Grid_L1", T0).putLastUpdate("Grid_L2", T0.minus(Duration.ofMinutes(20)))
+                .putLastUpdate("Grid_L3", T0.minus(Duration.ofMinutes(30)));
+
+        EnergyContext context = snapshot(PHASES, null, phasedGrid, ev);
+
+        assertThat(context.staleReadings().stream().map(StaleReading::itemName).toList(),
+                containsInAnyOrder("Grid_L2", "Grid_L3"));
+        StaleReading phase2 = context.staleReadings().stream().filter(reading -> reading.itemName().equals("Grid_L2"))
+                .findFirst().orElseThrow();
+        assertThat(phase2.role(), is(StaleReading.Role.GRID_PHASE));
+        assertThat(phase2.phase(), is(2));
+        assertThat(phase2.allowedAge(), is(EnergyEngineConfiguration.DEFAULT_SAFETY_STALE_AFTER));
+    }
+
+    @Test
+    public void aCurrentReadingUsesItsOwnAllowedAge() {
+        reader.putWatts("Grid_Power", -1000).putWatts("EV_Power", 0).put("Amps_L1", new DecimalType(3))
+                .putLastUpdate("Grid_Power", T0).putLastUpdate("Amps_L1", T0.minus(Duration.ofSeconds(90)));
+        EnergyContextFactory.SnapshotRequest request = new EnergyContextFactory.SnapshotRequest(
+                ElectricalLimits.ofWatts(30000).withPhaseWatts(1, 5750), Set.of(), null, BatteryDischarge.IGNORE,
+                Map.of(1, "Amps_L1"), Duration.ofSeconds(60), 230);
+
+        EnergyContext context = factory.createSnapshot(List.of(grid, ev), EnergyLevel.NORMAL, request);
+
+        StaleReading found = context.staleReadings().getFirst();
+        assertThat(found.itemName(), is("Amps_L1"));
+        assertThat(found.role(), is(StaleReading.Role.PHASE_CURRENT));
+        assertThat(found.allowedAge(), is(Duration.ofSeconds(60)));
+    }
+
+    @Test
+    public void nothingIsListedWhenEveryReadingIsCurrent() {
+        reader.putWatts("Grid_Power", 0).putWatts("EV_Power", 0).putLastUpdate("Grid_Power", T0);
+
+        assertThat(snapshot(ElectricalLimits.unlimited(), null, grid, ev).staleReadings(), is(empty()));
     }
 
     private EnergyProvider batteryWithCharge() {

@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -42,6 +43,7 @@ import org.openhab.core.energy.engine.BatteryDischarge;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.ProtectionHistory;
+import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
@@ -80,6 +82,7 @@ public class EnergyContextFactory {
     private final Map<String, Instant> firstObserved = new ConcurrentHashMap<>();
 
     private volatile Map<String, String> lastGaps = Map.of();
+    private volatile Set<String> staleItems = Set.of();
 
     /** Creates the factory. */
     public EnergyContextFactory(ItemStateReader reader, Clock clock) {
@@ -118,7 +121,8 @@ public class EnergyContextFactory {
         boolean gridKnown = false;
         boolean pvKnown = false;
         boolean batteryKnown = false;
-        boolean stale = false;
+        boolean noGridProvider = false;
+        List<StaleReading> staleReadings = new ArrayList<>();
         double steeredWatts = 0;
         Map<Integer, Double> steeredPhaseWatts = new HashMap<>();
         List<EnergyProvider> grids = new ArrayList<>();
@@ -130,8 +134,8 @@ public class EnergyContextFactory {
                 case EnergyProvider provider -> {
                     OptionalDouble reading = normalise(readWatts(provider.id(), provider.itemName(), gaps),
                             provider.invert());
-                    stale |= isUnreadable(provider.itemName(), reading) || isStale(provider.itemName(), now,
-                            maxAgeOf(provider, request, provider.role() == ProviderRole.GRID));
+                    addStale(staleReadings, staleOf(provider.id(), provider.itemName(), roleOf(provider.role()), null,
+                            reading, now, maxAgeOf(provider, request, provider.role() == ProviderRole.GRID)));
                     if (provider.role() == ProviderRole.GRID) {
                         grids.add(provider);
                     }
@@ -197,10 +201,9 @@ public class EnergyContextFactory {
         if (gridKnown) {
             builder.gridWatts(gridWatts);
         } else if (!grids.isEmpty()) {
-            stale = true;
             logger.debug("No usable grid reading in this cycle; the engine degrades to a safe state");
         } else if (!request.limits().isUnlimited()) {
-            stale = true;
+            noGridProvider = true;
             gap(gaps, ElectricalLimitFloor.ID, "electrical limits are configured but no grid provider is declared, "
                     + "so the site load is unknown and every load increase is refused");
         }
@@ -217,8 +220,7 @@ public class EnergyContextFactory {
             builder.uncontrolledWatts(uncontrolled);
         }
         for (Integer phase : budgeted) {
-            PhaseReading reading = phaseImport(grids, phase, now, request, gaps);
-            stale |= reading.stale();
+            PhaseReading reading = phaseImport(grids, phase, now, request, gaps, staleReadings);
             double phaseLoad = reading.watts().isPresent()
                     ? Math.max(0, reading.watts().getAsDouble() - steeredPhaseWatts.getOrDefault(phase, 0.0))
                     : uncontrolled;
@@ -230,7 +232,9 @@ public class EnergyContextFactory {
         Map<String, String> joined = new TreeMap<>();
         gaps.forEach((id, found) -> joined.put(id, String.join("; ", found)));
         lastGaps = Map.copyOf(joined);
-        return builder.measurementsStale(stale).build();
+        reportStaleChange(staleReadings, now);
+        boolean stale = !staleReadings.isEmpty() || noGridProvider || (!gridKnown && !grids.isEmpty());
+        return builder.measurementsStale(stale).staleReadings(staleReadings).build();
     }
 
     /**
@@ -238,7 +242,7 @@ public class EnergyContextFactory {
      * the import is unknown and the caller assumes the worst.
      */
     private PhaseReading phaseImport(List<EnergyProvider> grids, int phase, Instant now, SnapshotRequest request,
-            Map<String, List<String>> gaps) {
+            Map<String, List<String>> gaps, List<StaleReading> staleReadings) {
         double imported = 0;
         boolean read = false;
         boolean stale = false;
@@ -248,7 +252,10 @@ public class EnergyContextFactory {
                 continue;
             }
             OptionalDouble reading = normalise(readWatts(grid.id(), item, gaps), grid.invert());
-            if (isUnreadable(item, reading) || isStale(item, now, maxAgeOf(grid, request, true))) {
+            StaleReading found = staleOf(grid.id(), item, StaleReading.Role.GRID_PHASE, phase, reading, now,
+                    maxAgeOf(grid, request, true));
+            if (found != null) {
+                addStale(staleReadings, found);
                 stale = true;
                 continue;
             }
@@ -259,8 +266,11 @@ public class EnergyContextFactory {
         if (currentItem != null) {
             OptionalDouble amperes = readAmperes(currentItem);
             Duration age = request.phaseCurrentStaleAfter();
-            if (isUnreadable(currentItem, amperes)
-                    || isStale(currentItem, now, age != null ? (age.isZero() ? null : age) : maxAgeOf(request, true))) {
+            StaleReading found = staleOf(grids.isEmpty() ? ElectricalLimitFloor.ID : grids.getFirst().id(), currentItem,
+                    StaleReading.Role.PHASE_CURRENT, phase, amperes, now,
+                    age != null ? (age.isZero() ? null : age) : maxAgeOf(request, true));
+            if (found != null) {
+                addStale(staleReadings, found);
                 stale = true;
             } else {
                 // the larger of the two readings: whichever sees more load is the one a limit is judged on
@@ -518,6 +528,57 @@ public class EnergyContextFactory {
             return configured.isZero() ? null : configured;
         }
         return safetyInput ? EnergyEngineConfiguration.DEFAULT_SAFETY_STALE_AFTER : null;
+    }
+
+    private static StaleReading.Role roleOf(ProviderRole role) {
+        return switch (role) {
+            case GRID -> StaleReading.Role.GRID;
+            case PV -> StaleReading.Role.PV;
+            case BATTERY -> StaleReading.Role.BATTERY;
+        };
+    }
+
+    private static void addStale(List<StaleReading> found, @Nullable StaleReading reading) {
+        if (reading != null && found.stream()
+                .noneMatch(known -> known.itemName().equals(reading.itemName()) && known.role() == reading.role())) {
+            found.add(reading);
+        }
+    }
+
+    /** Returns what is wrong with a reading that is unreadable or too old, or {@code null} when it is fine. */
+    private @Nullable StaleReading staleOf(String participantId, String itemName, StaleReading.Role role,
+            @Nullable Integer phase, OptionalDouble reading, Instant now, @Nullable Duration allowed) {
+        boolean noValue = isUnreadable(itemName, reading);
+        if (!noValue && !isStale(itemName, now, allowed)) {
+            return null;
+        }
+        return new StaleReading(itemName, participantId, role, phase, reader.lastUpdate(itemName), allowed, noValue);
+    }
+
+    /** Says once, at INFO, which readings hold the site back, and again when they are all current. */
+    private void reportStaleChange(List<StaleReading> found, Instant now) {
+        Set<String> items = found.stream().map(StaleReading::itemName).collect(Collectors.toCollection(TreeSet::new));
+        Set<String> before = staleItems;
+        if (items.equals(before)) {
+            return;
+        }
+        staleItems = items;
+        if (items.isEmpty()) {
+            logger.info("All readings the energy manager depends on are current again");
+            return;
+        }
+        logger.info("The energy manager has readings that are too old or missing and leaves things as they are: {}",
+                found.stream().map(reading -> describe(reading, now)).collect(Collectors.joining("; ")));
+    }
+
+    private static String describe(StaleReading reading, Instant now) {
+        Instant last = reading.lastUpdate();
+        Duration allowed = reading.allowedAge();
+        String since = last == null ? "never updated"
+                : "not updated for " + Durations.describe(Duration.between(last, now).abs());
+        return reading.itemName() + " (" + reading.participantId() + ", " + reading.role().name().toLowerCase() + "): "
+                + (reading.noValue() ? "no usable value, " : "") + since
+                + (allowed == null ? "" : ", allowed " + Durations.describe(allowed));
     }
 
     private boolean isStale(String itemName, Instant now, @Nullable Duration staleAfter) {
