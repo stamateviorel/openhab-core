@@ -29,6 +29,7 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.EnergyConsumer;
@@ -115,7 +116,7 @@ final class SurplusWalk {
                 // no decision of its own: a pending command is awaited, a mode is the mode
                 // algorithm's; what either is about to draw is not offered to a consumer further down
                 granted += claim.draw();
-            } else if (surplus.isPresent()) {
+            } else if (surplus.isPresent() || ignoresSurplus(claim)) {
                 double available = pool(context, claim, reclaimable) - granted + claim.fixed();
                 double draw = claim.profile() instanceof SimpleProfile simple
                         ? simple(context, claim, simple, available, decisions)
@@ -140,6 +141,14 @@ final class SurplusWalk {
         }
         memory.retain(remembered);
         return decisions;
+    }
+
+    /** Tells whether the consumer's mode decides without looking at the surplus. */
+    private static boolean ignoresSurplus(Claim claim) {
+        return switch (claim.state().chargeMode()) {
+            case OFF, FAST -> true;
+            default -> false;
+        };
     }
 
     private static double pool(EnergyContext context, Claim claim, double reclaimable) {
@@ -197,7 +206,7 @@ final class SurplusWalk {
             if (state.commandPending()) {
                 return Optional.of(pending(state, consumer, profile));
             }
-            if (!state.ready()) {
+            if (!state.ready() && state.chargeMode() != ChargeMode.OFF) {
                 return Optional.empty();
             }
             boolean currentBased = profile.isCurrentBased();
@@ -276,6 +285,26 @@ final class SurplusWalk {
             }
             return claim.fixed();
         }
+        ChargeMode mode = claim.state().chargeMode();
+        if (mode == ChargeMode.OFF) {
+            if (claim.running()) {
+                decisions.add(new Decision(consumer.id(), ControlAction.off(), DefaultSurplusAlgorithm.ID,
+                        consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is off"));
+            }
+            return claim.fixed();
+        }
+        if (mode == ChargeMode.FAST) {
+            if (claim.running()) {
+                return claim.draw();
+            }
+            if (!claim.state().ready()) {
+                return 0;
+            }
+            decisions.add(new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
+                    consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is fast"));
+            Optional<QuantityType<Power>> figure = profile.powerFigure();
+            return figure.isPresent() ? EngineUnits.watts(figure.get()).orElse(0) : 0;
+        }
         QuantityType<Power> onThreshold = profile.onThreshold();
         OptionalDouble threshold = onThreshold == null ? OptionalDouble.empty() : EngineUnits.watts(onThreshold);
         if (onThreshold == null || threshold.isEmpty()) {
@@ -323,15 +352,33 @@ final class SurplusWalk {
 
         EnergyConsumer consumer = claim.consumer();
         Instant now = context.timestamp();
+        ChargeMode mode = claim.state().chargeMode();
+        if (mode == ChargeMode.OFF) {
+            memory.forget(consumer.id());
+            if (claim.running()) {
+                decisions.add(new Decision(consumer.id(), ControlAction.stop(), ControllableSurplusAlgorithm.ID,
+                        consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is off"));
+            }
+            return 0;
+        }
+        boolean stops = EngineProhibitions.stopsBelowMinimum(claim.state(), profile);
         double target = Math.min(Math.floor(available / claim.wattsPerUnit() / step + EPSILON) * step,
                 max.getAsDouble());
         String reason = String.format(Locale.ROOT, "%.0f W of surplus is available to it", Math.max(0, available));
-        if (target < min.getAsDouble()) {
+        if (mode == ChargeMode.FAST) {
+            memory.forget(consumer.id());
+            target = max.getAsDouble();
+            reason = "its mode is fast";
+        } else if (mode == ChargeMode.MINSURPLUS && target < min.getAsDouble()) {
+            memory.forget(consumer.id());
+            target = min.getAsDouble();
+            reason = "its mode keeps it at its minimum of " + profile.min() + " on top of the surplus";
+        } else if (target < min.getAsDouble()) {
             if (!claim.running()) {
                 memory.forget(consumer.id());
                 return 0;
             }
-            if (profile.stopsBelowMinimum()) {
+            if (stops) {
                 Duration shortFor = memory.shortFor(consumer.id(), now);
                 if (shortFor.compareTo(settings.setpointStopDelay()) >= 0) {
                     decisions.add(new Decision(consumer.id(), ControlAction.stop(), ControllableSurplusAlgorithm.ID,
@@ -342,7 +389,7 @@ final class SurplusWalk {
                 reason += ", below its minimum of " + profile.min() + " for " + Durations.describe(shortFor);
             }
             target = min.getAsDouble();
-        } else if (profile.stopsBelowMinimum()) {
+        } else if (stops) {
             if (claim.running()) {
                 memory.forget(consumer.id());
             } else if (memory.coveredFor(consumer.id(), now).compareTo(settings.setpointStartDelay()) < 0) {
@@ -351,8 +398,8 @@ final class SurplusWalk {
         }
         boolean outOfBounds = reported.isPresent() && (setpoint > max.getAsDouble() + EPSILON
                 || (claim.running() && setpoint < min.getAsDouble() - EPSILON));
-        if (reported.isPresent() && !outOfBounds
-                && (Math.abs(target - setpoint) < step - EPSILON || tooSoon(context, claim.state()))) {
+        if (reported.isPresent() && !outOfBounds && (Math.abs(target - setpoint) < step - EPSILON
+                || tooSoon(context, claim.state()) && !(mode == ChargeMode.FAST && !claim.running()))) {
             target = setpoint;
         }
         if (!claim.running() && target <= EPSILON) {

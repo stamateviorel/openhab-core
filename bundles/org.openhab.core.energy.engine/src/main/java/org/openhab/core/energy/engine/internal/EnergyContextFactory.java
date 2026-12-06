@@ -16,17 +16,21 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
@@ -168,7 +172,7 @@ public class EnergyContextFactory {
                             steeredPhaseWatts.merge(phase, draw / phases.size(), Double::sum);
                         }
                     }
-                    states.add(consumerState(consumer, measured, phases, pending, now));
+                    states.add(consumerState(consumer, measured, phases, pending, now, gaps));
                 }
             }
         }
@@ -298,9 +302,9 @@ public class EnergyContextFactory {
 
     /** Builds the state of one consumer, including the clock its protections are measured from. */
     private ParticipantState consumerState(EnergyConsumer consumer, OptionalDouble measured, Set<Integer> phases,
-            boolean pending, Instant now) {
+            boolean pending, Instant now, Map<String, List<String>> gaps) {
         ParticipantState state = ParticipantState.of(consumer).withPhases(phases).withCommandPending(pending)
-                .withReady(isReady(consumer));
+                .withReady(isReady(consumer)).withChargeMode(chargeModeOf(consumer, gaps));
         if (measured.isPresent()) {
             state = state.withMeasuredWatts(measured.getAsDouble());
         }
@@ -334,6 +338,29 @@ public class EnergyContextFactory {
             case NOT_KEPT -> ProtectionHistory.NOT_KEPT;
             case UNKNOWN -> ProtectionHistory.UNDETERMINED;
         };
+    }
+
+    /**
+     * Reads the mode in force: what the consumer's mode Item holds, else the declared mode. An Item holding no known
+     * mode never leaves a consumer without one, and is reported.
+     */
+    private ChargeMode chargeModeOf(EnergyConsumer consumer, Map<String, List<String>> gaps) {
+        String modeItem = consumer.modeItemName();
+        if (modeItem == null) {
+            return consumer.chargeMode();
+        }
+        State state = reader.readState(modeItem);
+        String text = state == null ? null : state.toFullString();
+        Optional<ChargeMode> mode = text == null ? Optional.empty() : ChargeMode.parse(text);
+        if (mode.isPresent()) {
+            return mode.get();
+        }
+        gap(gaps, consumer.id(),
+                "its mode Item " + modeItem + " holds " + (text == null ? "no state" : "'" + text + "'")
+                        + ", not one of "
+                        + Arrays.stream(ChargeMode.values()).map(ChargeMode::key).collect(Collectors.joining(", "))
+                        + ", so the declared mode " + consumer.chargeMode().key() + " applies");
+        return consumer.chargeMode();
     }
 
     /** Evaluates the readiness interlock. */

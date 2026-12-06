@@ -78,10 +78,22 @@ final class EngineProhibitions {
     static boolean isRunningStoppableSetpoint(ParticipantState state) {
         Optional<EnergyConsumer> consumer = state.consumer();
         if (consumer.isEmpty() || !(consumer.get().profile() instanceof ControllableProfile profile)
-                || !profile.stopsBelowMinimum()) {
+                || !stopsBelowMinimum(state, profile)) {
             return false;
         }
         return reportedSetpoint(state, profile).orElse(state.measuredWatts()) > EngineUnits.EXACT_EPSILON;
+    }
+
+    /**
+     * Tells whether a setpoint consumer is stopped, rather than held at its minimum, while it has no surplus to run
+     * on: what its mode says, else what its profile declares.
+     */
+    static boolean stopsBelowMinimum(ParticipantState state, ControllableProfile profile) {
+        return switch (state.chargeMode()) {
+            case SURPLUS, OFF -> true;
+            case MINSURPLUS, FAST -> false;
+            case AUTO -> profile.stopsBelowMinimum();
+        };
     }
 
     /** Returns the setpoint a setpoint consumer reports, in the dimension of its bounds. */

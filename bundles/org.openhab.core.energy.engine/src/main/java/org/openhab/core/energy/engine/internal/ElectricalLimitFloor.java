@@ -219,7 +219,7 @@ public class ElectricalLimitFloor {
     }
 
     private Optional<ControlAction> minimumOf(ParticipantState state, ControllableProfile profile) {
-        if (profile.stopsBelowMinimum()) {
+        if (EngineProhibitions.stopsBelowMinimum(state, profile)) {
             return Optional.of(ControlAction.stop());
         }
         boolean currentBased = profile.isCurrentBased();

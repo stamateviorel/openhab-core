@@ -25,6 +25,7 @@ import java.util.Set;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ControllableProfile.BelowMinimum;
 import org.openhab.core.energy.Deadline;
@@ -794,5 +795,41 @@ public class EnergyMetadataParserTest {
 
         assertThat(parsed.warnings(), hasSize(1));
         assertThat(parsed.warnings().getFirst(), containsString("only applies to simple consumers"));
+    }
+
+    @Test
+    public void aChargeModeAndItsItemAreDeclaredOnAControllableConsumer() throws EnergyMetadataParseException {
+        EnergyConsumer car = consumer("Car_Current", Map.of("profile", "controllable", "min", "6 A", "max", "16 A",
+                "chargeMode", "MinSurplus", "modeItem", "Car_Mode"));
+
+        assertThat(car.chargeMode(), is(ChargeMode.MINSURPLUS));
+        assertThat(car.modeItemName(), is("Car_Mode"));
+        assertThat(consumer("Car_Current", Map.of("profile", "controllable", "min", "6 A", "max", "16 A")).chargeMode(),
+                is(ChargeMode.AUTO));
+    }
+
+    @Test
+    public void anUnknownChargeModeIsRefusedWithTheWordsThatMayBeWritten() {
+        EnergyMetadataParseException e = assertThrows(EnergyMetadataParseException.class, () -> consumer("Car_Current",
+                Map.of("profile", "controllable", "min", "6 A", "max", "16 A", "chargeMode", "turbo")));
+
+        assertThat(e.getMessage(),
+                allOf(containsString("auto"), containsString("minsurplus"), containsString("turbo")));
+    }
+
+    @Test
+    public void aChargeModeThatDoesNotFitTheProfileIsReadAsAutoAndWarnedAbout() throws EnergyMetadataParseException {
+        ParsedDeclaration batch = EnergyMetadataParser.parse("Dishwasher", "consumer", Map.of("profile", "batch",
+                "ratedPower", "2000", "runtimeHours", 2, "chargeMode", "fast", "modeItem", "Mode"));
+        ParsedDeclaration relay = EnergyMetadataParser.parse("Boiler", "consumer",
+                Map.of("profile", "simple", "chargeMode", "minsurplus"));
+
+        assertThat(((EnergyConsumer) batch.participant()).chargeMode(), is(ChargeMode.AUTO));
+        assertThat(((EnergyConsumer) batch.participant()).modeItemName(), is(nullValue()));
+        assertThat(batch.warnings(), hasSize(2));
+        assertThat(((EnergyConsumer) relay.participant()).chargeMode(), is(ChargeMode.AUTO));
+        assertThat(relay.warnings(), hasSize(1));
+        assertThat(consumer("Boiler", Map.of("profile", "simple", "chargeMode", "off")).chargeMode(),
+                is(ChargeMode.OFF));
     }
 }

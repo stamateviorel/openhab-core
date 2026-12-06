@@ -49,6 +49,15 @@ public class EnergyParticipantDTO {
     /** Whether the engine leaves the consumer alone. Absent for a provider. */
     public Boolean handsOff;
 
+    /**
+     * The charge mode a consumer declares: {@code auto}, {@code off}, {@code surplus}, {@code minsurplus} or
+     * {@code fast}.
+     */
+    public String chargeMode;
+
+    /** The Item switching a consumer's charge mode at runtime, where one is declared. */
+    public String modeItemName;
+
     /** Whether a provider's device counts the opposite way round. Absent for a consumer. */
     public Boolean invert;
 

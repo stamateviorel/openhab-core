@@ -32,6 +32,7 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ControllableProfile.BelowMinimum;
 import org.openhab.core.energy.Deadline;
@@ -100,6 +101,8 @@ public final class EnergyMetadataParser {
     private static final String KEY_DEMAND_KWH = "demandKwh";
     private static final String KEY_DEADLINE_HOUR = "deadlineHour";
     private static final String KEY_CONSECUTIVE = "consecutive";
+    private static final String KEY_CHARGE_MODE = "chargeMode";
+    private static final String KEY_MODE_ITEM = "modeItem";
 
     private static final String KEY_MIN = "min";
     private static final String KEY_MAX = "max";
@@ -127,7 +130,7 @@ public final class EnergyMetadataParser {
             KEY_SOC, KEY_INVERT, KEY_PRICE, KEY_SCHEDULE), new LinkedHashSet<>(PHASE_ITEM_KEYS.values()));
     private static final Set<String> CONSUMER_KEYS = Set.of(KEY_ID, KEY_PRIORITY, KEY_SINK, KEY_ACK_WINDOW,
             KEY_ACK_TOLERANCE, KEY_MAX_AGE, KEY_METER, KEY_PROFILE, KEY_MEASURE, KEY_READY, KEY_HANDS_OFF, KEY_PHASES,
-            KEY_DEMAND_KWH, KEY_DEADLINE_HOUR, KEY_CONSECUTIVE, KEY_LEVEL);
+            KEY_DEMAND_KWH, KEY_DEADLINE_HOUR, KEY_CONSECUTIVE, KEY_LEVEL, KEY_CHARGE_MODE, KEY_MODE_ITEM);
     private static final Set<String> SIMPLE_KEYS = Set.of(KEY_LEVEL, KEY_ON_THRESHOLD, KEY_RATED_POWER, KEY_MIN_ON,
             KEY_MAX_ON, KEY_MIN_OFF, KEY_MAX_OFF);
     private static final Set<String> CONTROLLABLE_KEYS = Set.of(KEY_MIN, KEY_MAX, KEY_BELOW_MINIMUM);
@@ -250,14 +253,43 @@ public final class EnergyMetadataParser {
             warnings.add("'" + KEY_LEVEL + "' only applies to simple consumers and is ignored");
         }
 
+        ChargeMode chargeMode = chargeMode(kind, configuration, warnings);
+        String modeItem = text(configuration, KEY_MODE_ITEM);
+        if (modeItem != null && kind != PowerProfile.Kind.CONTROLLABLE && kind != PowerProfile.Kind.SIMPLE) {
+            warnings.add("'" + KEY_MODE_ITEM + "' only applies to controllable and simple consumers and is ignored");
+            modeItem = null;
+        }
+
         return new EnergyConsumer(id(itemName, configuration), itemName, profile, parseDemand(configuration),
                 priority(configuration), text(configuration, KEY_MEASURE), text(configuration, KEY_READY), handsOff,
                 phases(configuration), text(configuration, KEY_SINK), duration(configuration, KEY_ACK_WINDOW),
                 bound(configuration, KEY_ACK_TOLERANCE), duration(configuration, KEY_MAX_AGE),
-                text(configuration, KEY_METER));
+                text(configuration, KEY_METER), chargeMode, modeItem);
     }
 
     /** Reads the hands-off flag, which every profile class carries. */
+    private static ChargeMode chargeMode(PowerProfile.Kind kind, Map<String, Object> configuration,
+            List<String> warnings) throws EnergyMetadataParseException {
+        String declared = text(configuration, KEY_CHARGE_MODE);
+        if (declared == null) {
+            return ChargeMode.AUTO;
+        }
+        Optional<ChargeMode> mode = ChargeMode.parse(declared);
+        if (mode.isEmpty()) {
+            throw new EnergyMetadataParseException(KEY_CHARGE_MODE + " must be "
+                    + humanList(Arrays.stream(ChargeMode.values()).map(ChargeMode::key).toList()) + ", not '" + declared
+                    + "'");
+        }
+        boolean applies = kind == PowerProfile.Kind.CONTROLLABLE
+                || kind == PowerProfile.Kind.SIMPLE && mode.get() != ChargeMode.MINSURPLUS;
+        if (mode.get() != ChargeMode.AUTO && !applies) {
+            warnings.add("'" + KEY_CHARGE_MODE + "=" + mode.get().key() + "' does not apply to a "
+                    + kind.names().getFirst() + " consumer and is read as " + ChargeMode.AUTO.key());
+            return ChargeMode.AUTO;
+        }
+        return mode.get();
+    }
+
     private static boolean handsOff(Map<String, Object> configuration, List<String> warnings)
             throws EnergyMetadataParseException {
         if (flag(configuration, KEY_HANDS_OFF)) {

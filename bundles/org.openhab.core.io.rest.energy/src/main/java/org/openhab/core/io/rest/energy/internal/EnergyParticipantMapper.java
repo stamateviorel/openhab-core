@@ -55,6 +55,8 @@ final class EnergyParticipantMapper {
             dto.type = CONSUMER;
             dto.profileType = consumer.profile().kind().names().get(0);
             dto.handsOff = consumer.handsOff();
+            dto.chargeMode = consumer.chargeMode().key();
+            dto.modeItemName = consumer.modeItemName();
             dto.controlItemName = consumer.itemName();
             dto.measureItemName = consumer.measureItemName();
             dto.meterItemName = consumer.meterItemName();
