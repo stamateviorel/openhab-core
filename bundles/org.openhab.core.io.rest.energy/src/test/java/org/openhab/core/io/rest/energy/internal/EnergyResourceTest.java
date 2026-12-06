@@ -301,6 +301,21 @@ public class EnergyResourceTest {
     }
 
     @Test
+    public void aResolutionIsTakenForTheIntervalAndTheIntervalWins() {
+        queryableDefault();
+        String from = "2026-12-04T00:00:00Z";
+        String to = "2026-12-04T12:00:00Z";
+
+        EnergyHistoryDTO byResolution = (EnergyHistoryDTO) resource.getHistory(from, to, null, "day", null).getEntity();
+        EnergyHistoryDTO byBoth = (EnergyHistoryDTO) resource.getHistory(from, to, "hour", "day", null).getEntity();
+
+        assertThat(byResolution.interval, is("day"));
+        assertThat(byResolution.buckets, hasSize(1));
+        assertThat(byBoth.interval, is("hour"));
+        assertThat(resource.getHistory(from, to, null, "week", null).getStatus(), is(400));
+    }
+
+    @Test
     public void theStatusNamesTheStaleReadingsWithTheirLabels() {
         EnergyCycleDTO cycle = new EnergyCycleDTO();
         cycle.measurementsStale = true;

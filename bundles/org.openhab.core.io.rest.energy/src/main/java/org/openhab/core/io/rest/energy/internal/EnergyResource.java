@@ -237,6 +237,7 @@ public class EnergyResource implements RESTResource {
             @QueryParam("from") @Parameter(description = "start of the range, ISO-8601 with an offset") @Nullable String from,
             @QueryParam("to") @Parameter(description = "end of the range, ISO-8601 with an offset") @Nullable String to,
             @QueryParam("interval") @Parameter(description = "hour, day or month; by default hour up to 2 days, day up to 62 days, else month") @Nullable String interval,
+            @QueryParam("resolution") @Parameter(description = "the same as interval, which wins when both are given") @Nullable String resolution,
             @QueryParam("serviceId") @Parameter(description = "the persistence service to read, by default the default one") @Nullable String serviceId) {
         Instant start = parseInstant(from);
         Instant end = parseInstant(to);
@@ -249,7 +250,8 @@ public class EnergyResource implements RESTResource {
         }
         EnergyHistoryDTO dto;
         try {
-            dto = historyService.getHistory(start, end, interval, serviceId);
+            dto = historyService.getHistory(start, end, interval == null || interval.isBlank() ? resolution : interval,
+                    serviceId);
         } catch (EnergyHistoryUnavailableException e) {
             return JSONResponse.createErrorResponse(Status.SERVICE_UNAVAILABLE, String.valueOf(e.getMessage()));
         } catch (IllegalArgumentException e) {
@@ -268,6 +270,12 @@ public class EnergyResource implements RESTResource {
             }
         }
         return Response.ok(dto).build();
+    }
+
+    /** Reads the history without a {@code resolution}. */
+    public Response getHistory(@Nullable String from, @Nullable String to, @Nullable String interval,
+            @Nullable String serviceId) {
+        return getHistory(from, to, interval, null, serviceId);
     }
 
     private static @Nullable Instant parseInstant(@Nullable String text) {
