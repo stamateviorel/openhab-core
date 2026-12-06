@@ -101,6 +101,9 @@ public class ScriptExtensionManager implements ScriptExtensionAccessor {
 
     public void importDefaultPresets(ScriptEngineFactory engineProvider, ScriptEngine scriptEngine,
             String scriptIdentifier) {
+        for (ScriptExtensionProvider provider : scriptExtensionProviders) {
+            provider.scriptEngineCreated(scriptIdentifier, scriptEngine);
+        }
         engineProvider.scopeValues(scriptEngine, findDefaultPresets(scriptIdentifier));
     }
 
