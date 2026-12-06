@@ -736,7 +736,41 @@ public class EnergyHistoryCalculatorTest {
 
         EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv());
 
-        assertThat(dto.totals.solar, is(1.0));
+        assertThat("what the inverter draws takes away from what it makes", dto.totals.solar, is(0.975));
+    }
+
+    @Test
+    public void aNightDrawAloneLeavesSolarAtZeroAndCountsAsHome() {
+        feed("Pv", "2026-12-04T00:00:00Z", -100.0);
+        feed("Grid", "2026-12-04T00:00:00Z", -100.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T00:00:00Z", "2026-12-04T01:00:00Z", grid(),
+                pv());
+
+        EnergyHistoryBucketDTO b = dto.buckets.get(0);
+        assertThat(b.solar, is(0.0));
+        assertThat(b.home, is(0.1));
+        assertThat(b.home, is(closeTo(b.solar - b.gridExport + b.gridImport, 0.0002)));
+        assertThat(dto.totals.solar, is(0.0));
+        assertThat(dto.totals.home, is(0.1));
+    }
+
+    @Test
+    public void aDayBucketSumsTheSignedSolarBeforeItIsHeldAtZero() {
+        feed("Pv", "2026-12-03T23:00:00Z", -100.0);
+        feed("Pv", "2026-12-04T12:00:00Z", 3000.0);
+        feed("Pv", "2026-12-04T13:00:00Z", -100.0);
+        feed("Grid", "2026-12-03T23:00:00Z", -100.0);
+        feed("Grid", "2026-12-04T12:00:00Z", 3000.0);
+        feed("Grid", "2026-12-04T13:00:00Z", -100.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.DAY, "2026-12-03T23:00:00Z", "2026-12-04T23:00:00Z", grid(),
+                pv());
+
+        EnergyHistoryBucketDTO b = dto.buckets.get(0);
+        assertThat(b.solar, is(0.7));
+        assertThat(b.home, is(closeTo(b.solar - b.gridExport + b.gridImport, 0.0002)));
+        assertThat(b.home, is(closeTo(2.3 - 3.0 + 0.7 + 0.0, 0.0002)));
     }
 
     @Test

@@ -148,7 +148,9 @@ class EnergyHistoryCalculator {
         Quantity gridImport = run.quantity(gridProviders, EnergyProvider::meterItemName, watts -> Math.max(-watts, 0));
         Quantity gridExport = run.quantity(gridProviders, EnergyProvider::returnMeterItemName,
                 watts -> Math.max(watts, 0));
-        Quantity solarEnergy = run.quantity(pvProviders, EnergyProvider::meterItemName, watts -> Math.max(watts, 0));
+        // signed: what the inverter draws at night takes away from what it produced; only a bucket's total is held at
+        // zero
+        Quantity solarEnergy = run.quantity(pvProviders, EnergyProvider::meterItemName, watts -> watts);
         Quantity charge = run.quantity(batteryProviders, EnergyProvider::meterItemName, watts -> Math.max(watts, 0));
         Quantity discharge = run.quantity(batteryProviders, EnergyProvider::returnMeterItemName,
                 watts -> Math.max(-watts, 0));
@@ -228,10 +230,11 @@ class EnergyHistoryCalculator {
             out.partial = bucket.start.toInstant().isBefore(from) || bucket.end.toInstant().isAfter(end);
             out.gridImport = figures.gridImport.at(i);
             out.gridExport = figures.gridExport.at(i);
-            out.solar = figures.solar.at(i);
+            Double solar = figures.solar.at(i);
+            out.solar = heldAtZero(solar);
             out.batteryCharge = figures.charge.at(i);
             out.batteryDischarge = figures.discharge.at(i);
-            out.home = figures.home.at(i);
+            out.home = withSolarHeldAtZero(figures.home.at(i), solar);
             out.cost = figures.cost.at(i);
             out.compensation = figures.compensation.at(i);
             out.unpricedImport = positive(figures.unpricedImport.at(i));
@@ -249,10 +252,11 @@ class EnergyHistoryCalculator {
         EnergyHistoryTotalsDTO totals = dto.totals;
         totals.gridImport = figures.gridImport.total();
         totals.gridExport = figures.gridExport.total();
-        totals.solar = figures.solar.total();
+        Double solarTotal = figures.solar.total();
+        totals.solar = heldAtZero(solarTotal);
         totals.batteryCharge = figures.charge.total();
         totals.batteryDischarge = figures.discharge.total();
-        totals.home = figures.home.total();
+        totals.home = withSolarHeldAtZero(figures.home.total(), solarTotal);
         totals.unpricedImport = positive(figures.unpricedImport.total());
         totals.unpricedExport = positive(figures.unpricedExport.total());
         if (totals.unpricedImport != null) {
@@ -276,6 +280,25 @@ class EnergyHistoryCalculator {
         dto.solarForecast = solarForecast(from, to);
         dto.warnings = warnings.messages;
         return dto;
+    }
+
+    /** Holds a solar figure at zero: the inverter's own draw can take a bucket below it, the energy cannot. */
+    private static @Nullable Double heldAtZero(@Nullable Double solar) {
+        if (solar == null) {
+            return null;
+        }
+        return Math.max(0, solar);
+    }
+
+    /**
+     * Returns the home load for a bucket whose solar figure is held at zero. The load is made of the other sources and
+     * the signed solar; what the inverter drew beyond what it produced is load too, so that the figures shown add up.
+     */
+    private static @Nullable Double withSolarHeldAtZero(@Nullable Double home, @Nullable Double solar) {
+        if (home == null || solar == null || solar >= 0) {
+            return home;
+        }
+        return round(home - solar);
     }
 
     private static @Nullable Double positive(@Nullable Double value) {
