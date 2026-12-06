@@ -74,6 +74,7 @@ public class BatterySettingsTest {
         assertThat(settings.setpointStep(), is(100.0));
         assertThat(settings.minInterval(), is(Duration.ofSeconds(30)));
         assertThat(settings.neutralTimeout(), is(Duration.ofMinutes(15)));
+        assertThat(settings.shaveMargin(), is(500.0));
     }
 
     @Test

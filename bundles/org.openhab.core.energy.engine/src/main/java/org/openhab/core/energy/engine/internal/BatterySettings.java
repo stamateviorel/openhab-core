@@ -42,6 +42,8 @@ import org.openhab.core.config.core.ConfigParser;
  * @param setpointStep the smallest change of the setpoint, in watts, that is sent
  * @param minInterval the shortest time between two changes of the setpoint
  * @param neutralTimeout how long the readings may be unusable before the battery is sent back to neutral
+ * @param shaveMargin how far below the site's import budget, in watts, the battery starts to discharge to hold the
+ *            import there
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -49,7 +51,7 @@ import org.openhab.core.config.core.ConfigParser;
 record BatterySettings(double reserveSoc, @Nullable String reserveItem, double maxSoc, boolean priceAware,
         @Nullable Double capacityKwh, double cheapPercent, double expensivePercent, double minSpread,
         double efficiencyPercent, double solarSharePercent, Duration horizon, double setpointStep, Duration minInterval,
-        Duration neutralTimeout) {
+        Duration neutralTimeout, double shaveMargin) {
 
     static final String CONFIG_RESERVE_SOC = "batteryReserveSoc";
     static final String CONFIG_RESERVE_ITEM = "batteryReserveItem";
@@ -65,6 +67,7 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
     static final String CONFIG_STEP = "batterySetpointStep";
     static final String CONFIG_INTERVAL = "batterySetpointInterval";
     static final String CONFIG_NEUTRAL_TIMEOUT = "batteryNeutralTimeout";
+    static final String CONFIG_SHAVE_MARGIN = "batteryShaveMargin";
 
     /** The strategy value that keeps to self-consumption. */
     static final String STRATEGY_SELF_CONSUMPTION = "self-consumption";
@@ -75,8 +78,8 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
     /** The parameters this record adds to the engine's configuration description. */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_RESERVE_SOC, CONFIG_RESERVE_ITEM, CONFIG_MAX_SOC,
             CONFIG_STRATEGY, CONFIG_CAPACITY, CONFIG_CHEAP_PERCENT, CONFIG_EXPENSIVE_PERCENT, CONFIG_MIN_SPREAD,
-            CONFIG_EFFICIENCY, CONFIG_SOLAR_SHARE, CONFIG_HORIZON, CONFIG_STEP, CONFIG_INTERVAL,
-            CONFIG_NEUTRAL_TIMEOUT);
+            CONFIG_EFFICIENCY, CONFIG_SOLAR_SHARE, CONFIG_HORIZON, CONFIG_STEP, CONFIG_INTERVAL, CONFIG_NEUTRAL_TIMEOUT,
+            CONFIG_SHAVE_MARGIN);
 
     static final double DEFAULT_RESERVE_SOC = 10;
     static final double DEFAULT_MAX_SOC = 100;
@@ -89,6 +92,7 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
     static final double DEFAULT_STEP = 100;
     static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(30);
     static final Duration DEFAULT_NEUTRAL_TIMEOUT = Duration.ofMinutes(15);
+    static final double DEFAULT_SHAVE_MARGIN = 500;
 
     /** Returns the settings of a site that configured none. */
     static BatterySettings defaults() {
@@ -110,7 +114,8 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
                 percent(properties, CONFIG_EFFICIENCY, DEFAULT_EFFICIENCY),
                 percent(properties, CONFIG_SOLAR_SHARE, DEFAULT_SOLAR_SHARE), hours(properties),
                 positive(properties, CONFIG_STEP, DEFAULT_STEP), seconds(properties, CONFIG_INTERVAL, DEFAULT_INTERVAL),
-                seconds(properties, CONFIG_NEUTRAL_TIMEOUT, DEFAULT_NEUTRAL_TIMEOUT));
+                seconds(properties, CONFIG_NEUTRAL_TIMEOUT, DEFAULT_NEUTRAL_TIMEOUT),
+                nonNegative(properties, CONFIG_SHAVE_MARGIN, DEFAULT_SHAVE_MARGIN));
     }
 
     /**

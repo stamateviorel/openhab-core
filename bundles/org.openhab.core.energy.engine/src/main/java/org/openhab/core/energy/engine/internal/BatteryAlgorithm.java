@@ -149,16 +149,21 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
             double minWatts = bound(battery.minPower(), Double.NEGATIVE_INFINITY);
             double maxWatts = bound(battery.maxPower(), Double.POSITIVE_INFINITY);
             BatteryPriceStrategy.Request price = priceRequest(current, context, state, maxWatts);
-            BatteryPlanner.Plan plan = new BatteryPlanner(current)
-                    .plan(new BatteryPlanner.Input(gridWatts.getAsDouble(), state.measuredWatts(), minWatts, maxWatts,
-                            state.stateOfCharge(), battery.hasStateOfCharge(), reserve, price));
-            guard.admit(battery.id(), plan, context.timestamp(), current)
-                    .ifPresent(admitted -> decisions.add(
-                            new Decision(battery.id(), ControlAction.watts(admitted.watts()), ID, battery.priority(),
-                                    admitted.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION,
-                                    admitted.reason())));
+            BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(new BatteryPlanner.Input(
+                    gridWatts.getAsDouble(), state.measuredWatts(), minWatts, maxWatts, state.stateOfCharge(),
+                    battery.hasStateOfCharge(), reserve, price, context.limits().totalBudgetWatts()));
+            guard.admit(battery.id(), plan, context.timestamp(), current).ifPresent(
+                    admitted -> decisions.add(new Decision(battery.id(), ControlAction.watts(admitted.watts()), ID,
+                            battery.priority(), kindOf(admitted), admitted.reason())));
         }
         return decisions;
+    }
+
+    private static DecisionKind kindOf(BatteryPlanner.Plan plan) {
+        if (plan.shaving()) {
+            return DecisionKind.ELECTRICAL_LIMIT;
+        }
+        return plan.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION;
     }
 
     /**

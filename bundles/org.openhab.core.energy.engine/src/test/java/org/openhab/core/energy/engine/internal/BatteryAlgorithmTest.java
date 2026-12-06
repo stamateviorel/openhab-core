@@ -341,4 +341,72 @@ public class BatteryAlgorithmTest {
         assertThat(algorithm.neutralDecisions(moving), hasSize(1));
         assertThat(algorithm.neutralDecisions(idle), is(empty()));
     }
+
+    private static EnergyContext.Builder budgeted(double budget, double gridWatts, double batteryWatts, double soc) {
+        return site(gridWatts, batteryWatts, soc).limits(org.openhab.core.energy.ElectricalLimits.ofWatts(budget));
+    }
+
+    private BatteryAlgorithm holding() {
+        // a cheap hour with expensive ones ahead: the price plane holds the battery
+        return priceAware();
+    }
+
+    @Test
+    public void importNearTheBudgetIsShavedByTheBattery() {
+        // 5 kW budget, 500 W margin: 4.8 kW of house load is 300 W over the line, and the battery sits at its reserve
+        List<Decision> decisions = run(budgeted(5000, -4800, 0, 10));
+
+        assertThat(setpoint(decisions.get(0)), is(-300.0));
+        assertThat(decisions.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(decisions.get(0).reason(), containsString("budget"));
+    }
+
+    @Test
+    public void shavingOnlyAsksForWhatTheSelfConsumptionDoesNotAlreadyDischarge() {
+        // self-consumption already discharges as much as the battery accepts, which is more than the 300 W needed
+        List<Decision> decisions = run(budgeted(5000, -4800, 0, 50));
+
+        assertThat(setpoint(decisions.get(0)), is(-4000.0));
+        assertThat(decisions.get(0).kind(), is(DecisionKind.OPTIMIZATION));
+    }
+
+    @Test
+    public void whatTheBatteryDoesDoesNotMoveTheShavingLine() {
+        // the same 4.8 kW of house load, whether the battery carries nothing, part of it or charges meanwhile
+        assertThat(setpoint(holding().evaluate(budgeted(5000, -4800, 0, 99).build()).get(0)), is(-300.0));
+        assertThat(setpoint(holding().evaluate(budgeted(5000, -3800, -1000, 99).build()).get(0)), is(-300.0));
+        assertThat(setpoint(holding().evaluate(budgeted(5000, -5800, 1000, 99).build()).get(0)), is(-300.0));
+    }
+
+    @Test
+    public void shavingLiftsAPriceHold() {
+        List<Decision> decisions = holding().evaluate(budgeted(5000, -4800, 0, 99).build());
+
+        assertThat(setpoint(decisions.get(0)), is(-300.0));
+        assertThat(decisions.get(0).reason(), containsString("discharging"));
+    }
+
+    @Test
+    public void shavingLiftsTheReserveButNotAnEmptyBattery() {
+        assertThat(setpoint(run(budgeted(5000, -4800, 0, 10)).get(0)), is(-300.0));
+        assertThat(setpoint(run(budgeted(5000, -4800, 0, 0)).get(0)), is(0.0));
+    }
+
+    @Test
+    public void shavingStaysInsideWhatTheBatteryCanDeliver() {
+        assertThat(setpoint(run(budgeted(1000, -9000, 0, 10)).get(0)), is(-4000.0));
+    }
+
+    @Test
+    public void belowTheLineOrWithoutABudgetNothingIsShaved() {
+        assertThat(run(budgeted(5000, -4400, 0, 10)).get(0).kind(), is(DecisionKind.DEVICE_PROTECTION));
+        assertThat(setpoint(run(site(-9000, 0, 10)).get(0)), is(0.0));
+    }
+
+    @Test
+    public void theMarginIsConfigurable() {
+        settings = BatterySettings.fromProperties(Map.of("batteryShaveMargin", "0"));
+
+        assertThat(run(budgeted(5000, -4800, 0, 10)).get(0).kind(), is(DecisionKind.DEVICE_PROTECTION));
+    }
 }

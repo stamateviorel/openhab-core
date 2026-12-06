@@ -43,9 +43,14 @@ final class BatteryPlanner {
      *
      * @param watts the setpoint in watts, positive charging
      * @param reason why, for the log line
-     * @param protective whether a protection of the battery changed the plan
+     * @param protective whether a protection changed the plan, which then is not held back by the write protection
+     * @param shaving whether the plan discharges to keep the site's import inside its budget
      */
-    record Plan(double watts, String reason, boolean protective) {
+    record Plan(double watts, String reason, boolean protective, boolean shaving) {
+
+        Plan(double watts, String reason, boolean protective) {
+            this(watts, reason, protective, false);
+        }
     }
 
     /**
@@ -59,9 +64,11 @@ final class BatteryPlanner {
      * @param socDeclared whether the battery declares a state of charge Item
      * @param reserveItemReading the reading of the reserve Item in percent, if it has one
      * @param price what the price plane asks of the battery
+     * @param importBudgetWatts the most the site may import, if a budget is declared
      */
     record Input(double gridWatts, double batteryWatts, double minWatts, double maxWatts, @Nullable Double soc,
-            boolean socDeclared, OptionalDouble reserveItemReading, BatteryPriceStrategy.Request price) {
+            boolean socDeclared, OptionalDouble reserveItemReading, BatteryPriceStrategy.Request price,
+            OptionalDouble importBudgetWatts) {
     }
 
     Plan plan(Input input) {
@@ -83,10 +90,44 @@ final class BatteryPlanner {
         double requested = Math.max(input.minWatts(), Math.min(input.maxWatts(), following));
         BatteryLimits.Result limited = BatteryLimits.apply(requested, input.soc(), input.socDeclared(),
                 settings.effectiveReserve(input.reserveItemReading()), settings.maxSoc());
-        if (limited.protective()) {
-            return new Plan(limited.watts(), reason + "; " + limited.note(), true);
+        Plan plan = limited.protective() ? new Plan(limited.watts(), reason + "; " + limited.note(), true)
+                : new Plan(requested, reason, false);
+        return shave(input, plan);
+    }
+
+    /**
+     * Lets the battery carry what pushes the site's import past its budget, whatever else it was going to do: a
+     * discharge held back for the price or at the reserve is lifted, because a tripped fuse is the worse outage.
+     * Only the battery's own limit and an empty battery stop it.
+     */
+    private Plan shave(Input input, Plan plan) {
+        if (input.importBudgetWatts().isEmpty()) {
+            return plan;
         }
-        return new Plan(requested, reason, false);
+        // what the grid would deliver if the battery did nothing: the battery's own charge or discharge is taken
+        // out, so the answer does not change with what the battery is told and the plan cannot flap around the line
+        double importWithoutBattery = -input.gridWatts() - input.batteryWatts();
+        double threshold = input.importBudgetWatts().getAsDouble() - settings.shaveMargin();
+        if (importWithoutBattery <= threshold) {
+            return plan;
+        }
+        Double soc = input.soc();
+        if (soc != null && soc <= 0) {
+            return plan;
+        }
+        double target = Math.max(input.minWatts(), -(importWithoutBattery - threshold));
+        if (plan.watts() <= target) {
+            return plan;
+        }
+        return new Plan(target,
+                plan.reason() + "; site import would be " + format(importWithoutBattery) + " W, within "
+                        + format(settings.shaveMargin()) + " W of the budget of "
+                        + format(input.importBudgetWatts().getAsDouble()) + " W, discharging",
+                true, true);
+    }
+
+    private static String format(double watts) {
+        return String.format(Locale.ROOT, "%.0f", watts);
     }
 
     private static String signed(double watts) {

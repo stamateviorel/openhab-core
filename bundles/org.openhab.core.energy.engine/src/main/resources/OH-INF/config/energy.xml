@@ -379,6 +379,15 @@
 			<default>900</default>
 			<advanced>true</advanced>
 		</parameter>
+		<parameter name="batteryShaveMargin" type="decimal" unit="W" min="0" groupName="battery">
+			<label>Battery Import Margin</label>
+			<description>When the site has a power budget and the power it imports comes within this many watts of it, the
+				battery
+				discharges to hold the import below, even when it would otherwise be held back for the price or at the
+				reserve. Only an empty battery or the battery's own power limit stops it.</description>
+			<default>500</default>
+			<advanced>true</advanced>
+		</parameter>
 		<parameter name="derivation" type="text" groupName="bands">
 			<label>Level Derivation</label>
 			<description>How the price bands are cut out of a day of prices: by a fixed number of slots per band, or by a share
