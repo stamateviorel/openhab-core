@@ -52,6 +52,7 @@
     <module>org.openhab.core.audio</module>
     <module>org.openhab.core.energy</module>
     <module>org.openhab.core.energy.actuation</module>
+    <module>org.openhab.core.energy.automation</module>
     <module>org.openhab.core.energy.engine</module>
     <module>org.openhab.core.energy.forecast.store</module>
     <module>org.openhab.core.energy.history</module>
