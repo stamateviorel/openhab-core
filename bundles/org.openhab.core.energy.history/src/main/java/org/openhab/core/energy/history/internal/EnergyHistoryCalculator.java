@@ -23,6 +23,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
@@ -159,6 +160,8 @@ class EnergyHistoryCalculator {
         Series compensation = new Series(buckets.size());
         Figures figures = new Figures(gridImportSeries, gridExportSeries, solar, charge.series(), discharge.series(),
                 home, cost, compensation);
+        figures.unpricedImport = new Series(buckets.size());
+        figures.unpricedExport = new Series(buckets.size());
 
         if (gridProviders != null) {
             for (int i = 0; i < buckets.size(); i++) {
@@ -170,7 +173,7 @@ class EnergyHistoryCalculator {
                             - charge.series().raw(i) + discharge.series().raw(i));
                 }
             }
-            figures.currency = priceFigures(gridImport, gridExport, run, cost, compensation, priceSetup(warnings));
+            figures.currency = priceFigures(gridImport, gridExport, run, figures, priceSetup(warnings));
         }
 
         for (EnergyParticipant participant : participants) {
@@ -231,6 +234,8 @@ class EnergyHistoryCalculator {
             out.home = figures.home.at(i);
             out.cost = figures.cost.at(i);
             out.compensation = figures.compensation.at(i);
+            out.unpricedImport = positive(figures.unpricedImport.at(i));
+            out.unpricedExport = positive(figures.unpricedExport.at(i));
             final int index = i;
             figures.consumers.forEach((id, series) -> {
                 Double value = series.at(index);
@@ -248,6 +253,15 @@ class EnergyHistoryCalculator {
         totals.batteryCharge = figures.charge.total();
         totals.batteryDischarge = figures.discharge.total();
         totals.home = figures.home.total();
+        totals.unpricedImport = positive(figures.unpricedImport.total());
+        totals.unpricedExport = positive(figures.unpricedExport.total());
+        if (totals.unpricedImport != null) {
+            warnings.add(kilowattHours(totals.unpricedImport) + " bought before prices were available has no cost");
+        }
+        if (totals.unpricedExport != null) {
+            warnings.add(
+                    kilowattHours(totals.unpricedExport) + " sold before prices were available has no compensation");
+        }
         totals.cost = figures.cost.total();
         totals.compensation = figures.compensation.total();
         figures.consumers.forEach((id, series) -> {
@@ -262,6 +276,17 @@ class EnergyHistoryCalculator {
         dto.solarForecast = solarForecast(from, to);
         dto.warnings = warnings.messages;
         return dto;
+    }
+
+    private static @Nullable Double positive(@Nullable Double value) {
+        if (value == null || value <= 0) {
+            return null;
+        }
+        return value;
+    }
+
+    private static String kilowattHours(double value) {
+        return String.format(Locale.ROOT, "%.2f kWh", value);
     }
 
     /** Returns the share of the total that did not come from or go to the grid, or {@code null} if undefined. */
@@ -369,28 +394,29 @@ class EnergyHistoryCalculator {
     }
 
     /** Prices the grid energy and returns the currency of the prices, or {@code null} if there is none. */
-    private static @Nullable String priceFigures(Quantity gridImport, Quantity gridExport, Run run, Series cost,
-            Series compensation, @Nullable PriceSetup setup) {
+    private static @Nullable String priceFigures(Quantity gridImport, Quantity gridExport, Run run, Figures figures,
+            @Nullable PriceSetup setup) {
         if (setup == null) {
             return null;
         }
         if (setup.consumption().isPresent()) {
-            price(gridImport, run, cost, setup.consumption().get(), watts -> Math.max(-watts, 0), "import");
+            price(gridImport, run, figures.cost, figures.unpricedImport, setup.consumption().get(),
+                    watts -> Math.max(-watts, 0));
         }
         if (setup.feedIn().isPresent()) {
-            price(gridExport, run, compensation, setup.feedIn().get(), watts -> Math.max(watts, 0), "export");
+            price(gridExport, run, figures.compensation, figures.unpricedExport, setup.feedIn().get(),
+                    watts -> Math.max(watts, 0));
         }
         return setup.currency();
     }
 
-    private static void price(Quantity quantity, Run run, Series series, EnergyPriceSeries prices,
-            DoubleUnaryOperator transform, String what) {
+    private static void price(Quantity quantity, Run run, Series series, Series unpriced, EnergyPriceSeries prices,
+            DoubleUnaryOperator transform) {
         List<Segment> power = quantity.power();
-        boolean unpriced = power != null && price(power, run.buckets, series, prices, transform);
-        unpriced |= priceMetered(quantity.metered(), run, series, prices);
-        if (unpriced) {
-            run.warnings.add("Part of the " + what + " energy has no price and is not in the " + what + " figures");
+        if (power != null) {
+            price(power, run.buckets, series, unpriced, prices, transform);
         }
+        priceMetered(quantity.metered(), run, series, unpriced, prices);
     }
 
     /**
@@ -398,11 +424,11 @@ class EnergyHistoryCalculator {
      * the bucket the energy flowed. Where the price changes within a bucket this is an approximation; it is exact for
      * a flat tariff, and for dynamic prices it is the more accurate the shorter the bucket.
      *
-     * @return whether some energy fell where there is no price
+     * The share of a bucket that falls where there is no price is added to {@code unpriced} as energy.
      */
-    private static boolean priceMetered(Series metered, Run run, Series series, EnergyPriceSeries prices) {
+    private static void priceMetered(Series metered, Run run, Series series, Series unpriced,
+            EnergyPriceSeries prices) {
         List<Slot> slots = prices.values().slots();
-        boolean unpriced = false;
         for (int i = 0; i < run.buckets.size(); i++) {
             Instant lo = max(run.buckets.get(i).start.toInstant(), run.from);
             Instant hi = min(run.buckets.get(i).end.toInstant(), run.end);
@@ -410,6 +436,7 @@ class EnergyHistoryCalculator {
                 continue;
             }
             double weighted = 0;
+            double unpricedHours = 0;
             Instant at = lo;
             while (at.isBefore(hi)) {
                 Instant stop = hi;
@@ -424,29 +451,29 @@ class EnergyHistoryCalculator {
                     stop = covering.end().isBefore(hi) ? covering.end() : hi;
                     weighted += covering.value() * hours(at, stop);
                 } else {
-                    unpriced |= metered.raw(i) > 0;
                     for (Slot slot : slots) {
                         if (slot.start().isAfter(at) && slot.start().isBefore(stop)) {
                             stop = slot.start();
                         }
                     }
+                    unpricedHours += hours(at, stop);
                 }
                 at = stop;
             }
             series.add(i, metered.raw(i) * weighted / hours(lo, hi));
+            if (unpricedHours > 0 && metered.raw(i) > 0) {
+                unpriced.add(i, metered.raw(i) * unpricedHours / hours(lo, hi));
+            }
         }
-        return unpriced;
     }
 
     /**
-     * Adds the energy of each span times the price in force to the buckets.
-     *
-     * @return whether some energy fell where there is no price
+     * Adds the energy of each span times the price in force to the buckets, and the energy that falls where there is no
+     * price to {@code unpriced}.
      */
-    private static boolean price(List<Segment> segments, List<Bucket> buckets, Series series, EnergyPriceSeries prices,
-            DoubleUnaryOperator transform) {
+    private static void price(List<Segment> segments, List<Bucket> buckets, Series series, Series unpriced,
+            EnergyPriceSeries prices, DoubleUnaryOperator transform) {
         List<Slot> slots = prices.values().slots();
-        boolean[] unpriced = new boolean[1];
         forEachPiece(segments, buckets, (index, start, end, watts) -> {
             double power = transform.applyAsDouble(watts);
             Instant at = start;
@@ -463,17 +490,18 @@ class EnergyHistoryCalculator {
                     stop = covering.end().isBefore(end) ? covering.end() : end;
                     series.add(index, power * hours(at, stop) / 1000 * covering.value());
                 } else {
-                    unpriced[0] = power > 0 || unpriced[0];
                     for (Slot slot : slots) {
                         if (slot.start().isAfter(at) && slot.start().isBefore(stop)) {
                             stop = slot.start();
                         }
                     }
+                    if (power > 0) {
+                        unpriced.add(index, power * hours(at, stop) / 1000);
+                    }
                 }
                 at = stop;
             }
         });
-        return unpriced[0];
     }
 
     private static void forEachPiece(List<Segment> segments, List<Bucket> buckets, PieceConsumer consumer) {
@@ -559,6 +587,8 @@ class EnergyHistoryCalculator {
         final Series home;
         final Series cost;
         final Series compensation;
+        Series unpricedImport;
+        Series unpricedExport;
         final Map<String, Series> consumers = new LinkedHashMap<>();
         @Nullable
         String currency;
@@ -573,6 +603,8 @@ class EnergyHistoryCalculator {
             this.home = home;
             this.cost = cost;
             this.compensation = compensation;
+            this.unpricedImport = new Series(cost.size());
+            this.unpricedExport = new Series(cost.size());
         }
 
         static Figures blank(int size) {
@@ -748,6 +780,10 @@ class EnergyHistoryCalculator {
         Series(int size) {
             values = new double[size];
             known = new boolean[size];
+        }
+
+        int size() {
+            return values.length;
         }
 
         void add(int index, double value) {

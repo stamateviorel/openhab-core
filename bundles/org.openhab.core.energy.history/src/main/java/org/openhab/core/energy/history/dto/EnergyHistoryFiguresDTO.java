@@ -50,6 +50,14 @@ public class EnergyHistoryFiguresDTO {
     /** The price of the imported energy, in the currency of the totals. */
     public Double cost;
 
+    /**
+     * The imported energy that has no price and so no part in {@code cost}, in kWh. Absent when all of it was priced.
+     */
+    public Double unpricedImport;
+
+    /** The exported energy that has no price and so no part in {@code compensation}, in kWh. */
+    public Double unpricedExport;
+
     /** The payment for the exported energy, in the currency of the totals. */
     public Double compensation;
 }

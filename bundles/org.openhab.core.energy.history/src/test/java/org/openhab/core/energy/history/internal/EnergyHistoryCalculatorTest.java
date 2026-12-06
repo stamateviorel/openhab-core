@@ -405,7 +405,46 @@ public class EnergyHistoryCalculatorTest {
 
         assertThat(dto.totals.cost, is(0.15));
         assertThat(dto.totals.compensation, is(nullValue()));
-        assertThat(dto.warnings, hasItem(containsString("has no price")));
+        assertThat(dto.totals.gridImport, is(1.0));
+        assertThat(dto.totals.unpricedImport, is(0.5));
+        assertThat(dto.buckets.get(0).unpricedImport, is(0.5));
+        assertThat(dto.totals.unpricedExport, is(nullValue()));
+        assertThat(dto.warnings, hasItem("0.50 kWh bought before prices were available has no cost"));
+    }
+
+    @Test
+    public void aCounterPartlyOutsideThePriceSeriesReportsThatShareAsUnpriced() throws PriceCompositionException {
+        feedMeter("GridIn", "2026-12-04T09:00:00Z", 100.0);
+        feedMeter("GridIn", "2026-12-04T10:30:00Z", 102.0);
+        EnergyPriceRegistry registry = mock(EnergyPriceRegistry.class);
+        when(registry.effectiveConsumptionPrice()).thenReturn(EnergyPriceSeries.of(
+                Instant.parse("2026-12-04T10:15:00Z"), Duration.ofHours(1), EnergyPriceUnits.currency("EUR"),
+                Units.KILOWATT_HOUR, BRUSSELS, PriceDirection.CONSUMPTION, 0.40));
+        when(registry.feedInPrice()).thenReturn(Optional.empty());
+        prices = registry;
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z",
+                EnergyProvider.of("grid", "Grid", ProviderRole.GRID).withMeters("GridIn", null));
+
+        assertThat(dto.totals.gridImport, is(2.0));
+        assertThat(dto.totals.cost, is(0.6));
+        assertThat(dto.totals.unpricedImport, is(0.5));
+    }
+
+    @Test
+    public void everythingPricedLeavesNoUnpricedEnergy() throws PriceCompositionException {
+        feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
+        EnergyPriceRegistry registry = mock(EnergyPriceRegistry.class);
+        when(registry.effectiveConsumptionPrice()).thenReturn(EnergyPriceSeries.of(
+                Instant.parse("2026-12-04T09:00:00Z"), Duration.ofHours(4), EnergyPriceUnits.currency("EUR"),
+                Units.KILOWATT_HOUR, BRUSSELS, PriceDirection.CONSUMPTION, 0.30));
+        when(registry.feedInPrice()).thenReturn(Optional.empty());
+        prices = registry;
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
+
+        assertThat(dto.totals.unpricedImport, is(nullValue()));
+        assertThat(dto.warnings, is(empty()));
     }
 
     @Test
@@ -610,7 +649,7 @@ public class EnergyHistoryCalculatorTest {
                 EnergyProvider.of("grid", "Grid", ProviderRole.GRID).withMeters("GridIn", null));
 
         assertThat(dto.totals.cost, is(0.6));
-        assertThat(dto.warnings, not(hasItem(containsString("has no price"))));
+        assertThat(dto.totals.unpricedImport, is(nullValue()));
     }
 
     @Test
