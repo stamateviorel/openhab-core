@@ -88,13 +88,13 @@ final class SurplusWalk {
 
     /** Allocates the surplus of one cycle. */
     List<Decision> allocate(EnergyContext context, boolean steerSimple, boolean steerSetpoints,
-            @Nullable ProgramPlanner programs, boolean bookPrograms) {
+            @Nullable ProgramPlanner programs, boolean bookPrograms, @Nullable DemandPlanner demands) {
         List<Decision> decisions = new ArrayList<>();
         List<Claim> claims = new ArrayList<>();
         double reclaimable = 0;
         for (ParticipantState state : context.consumers()) {
             Optional<Claim> claim = claimOf(context, state).filter(candidate -> switch (candidate.profile()) {
-                case SimpleProfile simple -> steerSimple;
+                case SimpleProfile simple -> steerSimple || demands != null;
                 case BatchProfile batch -> programs != null;
                 case ModeControllableProfile modes -> !settings.keepsInShadow(ModeLevelAlgorithm.ID);
                 default -> steerSetpoints;
@@ -119,10 +119,14 @@ final class SurplusWalk {
             } else if (surplus.isPresent() || ignoresSurplus(claim)) {
                 double available = pool(context, claim, reclaimable) - granted + claim.fixed();
                 double draw = claim.profile() instanceof SimpleProfile simple
-                        ? simple(context, claim, simple, available, decisions)
+                        ? simple(context, claim, simple, available, decisions, steerSimple, demands)
                         : controllable(context, claim, (ControllableProfile) claim.profile(), available, decisions);
                 granted += draw - claim.fixed();
             }
+        }
+        if (demands != null) {
+            demands.retain(claims.stream().filter(claim -> claim.profile() instanceof SimpleProfile)
+                    .map(claim -> claim.consumer().id()).collect(Collectors.toSet()));
         }
         if (programs != null) {
             programs.retain(claims.stream().filter(claim -> claim.profile() instanceof BatchProfile)
@@ -274,7 +278,7 @@ final class SurplusWalk {
     }
 
     private double simple(EnergyContext context, Claim claim, SimpleProfile profile, double available,
-            List<Decision> decisions) {
+            List<Decision> decisions, boolean steerSurplus, @Nullable DemandPlanner demands) {
         EnergyConsumer consumer = claim.consumer();
         LevelGate gate = profile.levelGate();
         if (!gate.permits(context.level())) {
@@ -302,8 +306,24 @@ final class SurplusWalk {
             }
             decisions.add(new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
                     consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is fast"));
-            Optional<QuantityType<Power>> figure = profile.powerFigure();
-            return figure.isPresent() ? EngineUnits.watts(figure.get()).orElse(0) : 0;
+            return EngineUnits.bookedWatts(profile);
+        }
+        if (mode == ChargeMode.AUTO && demands != null && consumer.demand() != null) {
+            Optional<String> planned = demands.mustRun(context, claim.state(), consumer, profile);
+            if (planned.isPresent()) {
+                if (claim.running()) {
+                    return claim.draw();
+                }
+                if (!claim.state().ready()) {
+                    return 0;
+                }
+                decisions.add(new Decision(consumer.id(), ControlAction.on(), DemandWindowAlgorithm.ID,
+                        consumer.priority(), DecisionKind.OPTIMIZATION, planned.get()));
+                return EngineUnits.bookedWatts(profile);
+            }
+        }
+        if (!steerSurplus) {
+            return claim.running() ? claim.draw() : 0;
         }
         QuantityType<Power> onThreshold = profile.onThreshold();
         OptionalDouble threshold = onThreshold == null ? OptionalDouble.empty() : EngineUnits.watts(onThreshold);

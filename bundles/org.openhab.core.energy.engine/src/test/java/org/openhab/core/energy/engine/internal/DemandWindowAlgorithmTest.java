@@ -1,0 +1,216 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.internal;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.ChargeMode;
+import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.Demand;
+import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.LevelGate;
+import org.openhab.core.energy.SimpleProfile;
+import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.window.SlotSeries;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
+
+/**
+ * A boiler that has to deliver 4 kWh by 07:00 on a 2 kW element, with the clock at 10:00.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public class DemandWindowAlgorithmTest {
+
+    private final DemandWindowAlgorithm algorithm = new DemandWindowAlgorithm(new SurplusAllocation(instantSwitching()),
+            () -> ZoneOffset.UTC);
+    private @Nullable SlotSeries ranking;
+
+    @BeforeEach
+    public void readTheRankingOfTheTest() {
+        algorithm.setRanking(() -> Optional.ofNullable(ranking));
+    }
+
+    private static EnergyConsumer boiler() {
+        SimpleProfile profile = new SimpleProfile(null, new QuantityType<>(2000, Units.WATT), null, null, null, null,
+                LevelGate.always());
+        return EnergyConsumer.of("boiler", "Boiler_Switch", profile, 40)
+                .withDemand(Demand.kilowattHoursBy(4, LocalTime.of(7, 0)));
+    }
+
+    private static ParticipantState off(EnergyConsumer consumer) {
+        return ParticipantState.of(consumer).withReportedState("OFF");
+    }
+
+    private static ParticipantState on(EnergyConsumer consumer) {
+        return ParticipantState.of(consumer).withReportedState("ON").withMeasuredWatts(2000);
+    }
+
+    private List<Decision> evaluate(Instant now, ParticipantState state) {
+        return algorithm
+                .evaluate(EnergyContext.builder(now, EnergyLevel.NORMAL).gridWatts(0).participant(state).build());
+    }
+
+    private static Instant at(int hoursAfterT0) {
+        return T0.plus(Duration.ofHours(hoursAfterT0));
+    }
+
+    private static double[] prices(int hours, int... cheapHours) {
+        double[] values = new double[hours];
+        java.util.Arrays.fill(values, 30);
+        for (int hour : cheapHours) {
+            values[hour] = 5;
+        }
+        return values;
+    }
+
+    @Test
+    public void theBoilerRunsInTheCheapestHoursBeforeItsDeadline() {
+        ranking = SlotSeries.hourly(T0, prices(24, 3, 4));
+        ParticipantState state = off(boiler());
+
+        assertThat(evaluate(at(0), state), is(empty()));
+        assertThat(evaluate(at(2), state), is(empty()));
+
+        List<Decision> decisions = evaluate(at(3), state);
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.on()));
+        assertThat(decisions.get(0).algorithmId(), is(DemandWindowAlgorithm.ID));
+
+        for (int minute = 5; minute <= 120; minute += 5) {
+            evaluate(at(3).plus(Duration.ofMinutes(minute)), on(boiler()));
+        }
+        assertThat(evaluate(at(5), state), is(empty()));
+    }
+
+    @Test
+    public void aRunningBoilerIsLeftRunningAndGetsNoDecision() {
+        ranking = SlotSeries.hourly(T0, prices(24, 3, 4));
+
+        assertThat(evaluate(at(3), on(boiler())), is(empty()));
+    }
+
+    @Test
+    public void withoutPricesTheBoilerRunsAtTheLatestTimeThatStillDeliversIt() {
+        ParticipantState state = off(boiler());
+
+        // 4 kWh on 2 kW is two hours, so 05:00 is the latest start for 07:00
+        assertThat(evaluate(at(18), state), is(empty()));
+        List<Decision> decisions = evaluate(at(19), state);
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).reason(), containsString("has to run now"));
+    }
+
+    @Test
+    public void thePricesOnlyCoverPartOfTheWindowThenTheLatestStartStillHolds() {
+        ranking = SlotSeries.hourly(T0, prices(5));
+
+        assertThat(evaluate(at(18), off(boiler())), is(empty()));
+        assertThat(evaluate(at(19), off(boiler())), hasSize(1));
+    }
+
+    @Test
+    public void energyTakenFromSpareSolarCountsTowardsTheTarget() {
+        EnergyConsumer boiler = boiler();
+        // two hours at 2 kW on solar, booked in five-minute cycles
+        for (int minute = 0; minute <= 120; minute += 5) {
+            evaluate(T0.plus(Duration.ofMinutes(minute)), on(boiler));
+        }
+
+        // 4 kWh delivered: nothing is left to run for, not even at the latest start
+        assertThat(evaluate(at(19), off(boiler)), is(empty()));
+    }
+
+    @Test
+    public void halfTheTargetFromSolarShortensTheRunToOneHour() {
+        EnergyConsumer boiler = boiler();
+        for (int minute = 0; minute <= 60; minute += 5) {
+            evaluate(T0.plus(Duration.ofMinutes(minute)), on(boiler));
+        }
+
+        // 2 kWh are missing, an hour on 2 kW, so the latest start is 06:00
+        assertThat(evaluate(at(19), off(boiler)), is(empty()));
+        assertThat(evaluate(at(20), off(boiler)), hasSize(1));
+    }
+
+    @Test
+    public void aGapBetweenCyclesLongerThanTenMinutesIsNotBookedAsRunningTime() {
+        EnergyConsumer boiler = boiler();
+        evaluate(T0, on(boiler));
+        evaluate(at(3), on(boiler));
+
+        assertThat(evaluate(at(19), off(boiler)), hasSize(1));
+    }
+
+    @Test
+    public void aNewWindowStartsAtTheDeadlineAndTheCountStartsAgain() {
+        EnergyConsumer boiler = boiler();
+        for (int minute = 0; minute <= 120; minute += 5) {
+            evaluate(T0.plus(Duration.ofMinutes(minute)), on(boiler));
+        }
+        assertThat(evaluate(at(19), off(boiler)), is(empty()));
+
+        // the next day: 07:00 has passed and the window of the following 07:00 is empty
+        assertThat(evaluate(at(20), off(boiler)), is(empty()));
+        assertThat(evaluate(at(24 + 19), off(boiler)), hasSize(1));
+    }
+
+    @Test
+    public void aChargeModeOtherThanAutoIsNotPlanned() {
+        for (ChargeMode mode : new ChargeMode[] { ChargeMode.SURPLUS, ChargeMode.OFF }) {
+            EnergyConsumer boiler = boiler().withChargeMode(mode, null);
+
+            assertThat(mode.key(), evaluate(at(19), off(boiler)), is(empty()));
+        }
+    }
+
+    @Test
+    public void aBoilerThatIsNotReadyIsNotStarted() {
+        assertThat(evaluate(at(19), off(boiler()).withReady(false)), is(empty()));
+    }
+
+    @Test
+    public void aBoilerWithoutARatedPowerCannotBePlanned() {
+        EnergyConsumer unrated = EnergyConsumer.of("boiler", "Boiler_Switch", SimpleProfile.plain(), 40)
+                .withDemand(Demand.kilowattHoursBy(4, LocalTime.of(7, 0)));
+
+        assertThat(evaluate(at(19), off(unrated)), is(empty()));
+    }
+
+    @Test
+    public void aClosedLevelGateIsNotOverriddenByThePlan() {
+        SimpleProfile gated = new SimpleProfile(null, new QuantityType<>(2000, Units.WATT), null, null, null, null,
+                LevelGate.atLeast(EnergyLevel.ENCOURAGED));
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch", gated, 40)
+                .withDemand(Demand.kilowattHoursBy(4, LocalTime.of(7, 0)));
+
+        assertThat(evaluate(at(19), off(boiler)), is(empty()));
+    }
+}

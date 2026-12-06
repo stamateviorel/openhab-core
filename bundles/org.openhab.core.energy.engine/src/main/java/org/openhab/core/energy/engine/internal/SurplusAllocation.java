@@ -46,6 +46,7 @@ public class SurplusAllocation {
 
     private volatile SteeringSettings settings;
     private volatile @Nullable ProgramPlanner programs;
+    private volatile @Nullable DemandPlanner demands;
     private final Map<EnergyContext, Walked> lastWalk = new IdentityHashMap<>();
 
     /** Creates the allocation as OSGi activates it. */
@@ -85,13 +86,26 @@ public class SurplusAllocation {
     }
 
     /** Allocates the surplus of one cycle. */
+    void joinDemands(DemandPlanner planner) {
+        demands = planner;
+    }
+
+    void leaveDemands(DemandPlanner planner) {
+        if (planner.equals(demands)) {
+            demands = null;
+        }
+    }
+
     synchronized List<Decision> allocate(EnergyContext context) {
         SteeringSettings current = settings;
         @Nullable
         ProgramPlanner planner = programs;
+        @Nullable
+        DemandPlanner demandPlanner = demands;
         Scope scope = new Scope(steers(DefaultSurplusAlgorithm.ID, current),
                 steers(ControllableSurplusAlgorithm.ID, current), planner != null,
-                !current.keepsInShadow(BatchWindowAlgorithm.ID));
+                !current.keepsInShadow(BatchWindowAlgorithm.ID),
+                demandPlanner != null && !current.keepsInShadow(DemandWindowAlgorithm.ID));
         // keyed on identity: the same snapshot object is the same cycle, an equal one built later
         // is not
         Walked previous = lastWalk.get(context);
@@ -99,7 +113,7 @@ public class SurplusAllocation {
             return previous.decisions();
         }
         List<Decision> decisions = List.copyOf(new SurplusWalk(current, memory).allocate(context, scope.simple(),
-                scope.setpoints(), planner, scope.bookPrograms()));
+                scope.setpoints(), planner, scope.bookPrograms(), scope.demands() ? demandPlanner : null));
         lastWalk.clear();
         lastWalk.put(context, new Walked(scope, decisions));
         return decisions;
@@ -114,7 +128,7 @@ public class SurplusAllocation {
      *
      * @author Stamate Viorel - Initial contribution
      */
-    private record Scope(boolean simple, boolean setpoints, boolean programs, boolean bookPrograms) {
+    private record Scope(boolean simple, boolean setpoints, boolean programs, boolean bookPrograms, boolean demands) {
     }
 
     /**

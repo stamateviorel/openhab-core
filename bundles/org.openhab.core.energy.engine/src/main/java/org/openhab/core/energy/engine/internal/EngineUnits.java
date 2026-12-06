@@ -12,12 +12,15 @@
  */
 package org.openhab.core.energy.engine.internal;
 
+import java.util.Optional;
 import java.util.OptionalDouble;
 
 import javax.measure.Unit;
+import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
@@ -42,6 +45,12 @@ final class EngineUnits {
     /** Converts a quantity to watts. */
     static OptionalDouble watts(QuantityType<?> quantity) {
         return convert(quantity, Units.WATT);
+    }
+
+    /** Returns the power an on/off consumer is booked at: its rated power, else its on-threshold, else zero. */
+    static double bookedWatts(SimpleProfile profile) {
+        Optional<QuantityType<Power>> figure = profile.powerFigure();
+        return figure.isPresent() ? watts(figure.get()).orElse(0) : 0;
     }
 
     /** Converts a quantity to amperes. */
