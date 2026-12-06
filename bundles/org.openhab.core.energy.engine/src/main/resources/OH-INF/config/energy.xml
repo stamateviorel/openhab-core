@@ -289,6 +289,70 @@
 			<default>100</default>
 			<advanced>true</advanced>
 		</parameter>
+		<parameter name="batteryStrategy" type="text" groupName="battery">
+			<label>Battery Strategy</label>
+			<description>What the energy manager steers the home battery for. Self-consumption only uses the solar surplus and
+				never
+				charges from the grid. Price-aware also holds the charge through cheap hours and charges from the grid in the
+				cheapest hours when the solar forecast says the battery will not be full before the expensive hours. Needs a
+				price
+				source and, to charge from the grid, the battery capacity.</description>
+			<default>self-consumption</default>
+			<options>
+				<option value="self-consumption">Self-consumption only</option>
+				<option value="price-aware">Price-aware, may charge from the grid</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="batteryCapacity" type="decimal" min="0" groupName="battery">
+			<label>Battery Capacity</label>
+			<description>Usable capacity of the battery in kWh. Used to work out how much grid charging a price-aware strategy
+				needs.
+				Leave empty and the battery is never charged from the grid; it is still held through cheap hours.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryCheapPercent" type="decimal" unit="%" min="0" max="100" groupName="battery">
+			<label>Cheap Share of Hours</label>
+			<description>Share of the coming hours, counted from the cheapest, that count as cheap for a price-aware battery.</description>
+			<default>25</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryExpensivePercent" type="decimal" unit="%" min="0" max="100" groupName="battery">
+			<label>Expensive Share of Hours</label>
+			<description>Share of the coming hours, counted from the dearest, that count as expensive for a price-aware battery.</description>
+			<default>25</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryMinSpread" type="decimal" min="0" groupName="battery">
+			<label>Least Price Difference</label>
+			<description>Least difference between the price per kWh of an expensive hour and a cheap one, after the storage
+				losses, for
+				a price-aware battery to be moved between them. In the currency of your price source.</description>
+			<default>0.05</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryEfficiency" type="decimal" unit="%" min="1" max="100" groupName="battery">
+			<label>Battery Efficiency</label>
+			<description>Share of the energy put into the battery that comes out again, used to judge whether shifting energy to
+				a
+				dearer hour pays.</description>
+			<default>85</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batterySolarShare" type="decimal" unit="%" min="0" max="100" groupName="battery">
+			<label>Solar Share for the Battery</label>
+			<description>Share of the forecast solar production that is assumed to end up in the battery, the rest being used by
+				the
+				house. A lower share means more grid charging.</description>
+			<default>50</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryPlanHorizon" type="integer" unit="h" min="1" groupName="battery">
+			<label>Price Horizon</label>
+			<description>How many hours ahead a price-aware battery looks at the prices.</description>
+			<default>24</default>
+			<advanced>true</advanced>
+		</parameter>
 		<parameter name="derivation" type="text" groupName="bands">
 			<label>Level Derivation</label>
 			<description>How the price bands are cut out of a day of prices: by a fixed number of slots per band, or by a share

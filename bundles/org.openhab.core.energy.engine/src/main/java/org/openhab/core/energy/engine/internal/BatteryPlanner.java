@@ -58,16 +58,29 @@ final class BatteryPlanner {
      * @param soc the state of charge in percent, {@code null} when unreadable
      * @param socDeclared whether the battery declares a state of charge Item
      * @param reserveItemReading the reading of the reserve Item in percent, if it has one
+     * @param price what the price plane asks of the battery
      */
     record Input(double gridWatts, double batteryWatts, double minWatts, double maxWatts, @Nullable Double soc,
-            boolean socDeclared, OptionalDouble reserveItemReading) {
+            boolean socDeclared, OptionalDouble reserveItemReading, BatteryPriceStrategy.Request price) {
     }
 
     Plan plan(Input input) {
         double following = input.batteryWatts() + input.gridWatts();
-        double requested = Math.max(input.minWatts(), Math.min(input.maxWatts(), following));
         String reason = "self-consumption, grid " + signed(input.gridWatts()) + " W, battery "
                 + signed(input.batteryWatts()) + " W";
+        switch (input.price().kind()) {
+            case CHARGE -> {
+                following = Math.max(following, input.maxWatts());
+                reason = "grid charging, " + input.price().reason();
+            }
+            case HOLD -> {
+                following = Math.max(0, following);
+                reason += ", holding, " + input.price().reason();
+            }
+            case NONE -> {
+            }
+        }
+        double requested = Math.max(input.minWatts(), Math.min(input.maxWatts(), following));
         BatteryLimits.Result limited = BatteryLimits.apply(requested, input.soc(), input.socDeclared(),
                 settings.effectiveReserve(input.reserveItemReading()), settings.maxSoc());
         if (limited.protective()) {
