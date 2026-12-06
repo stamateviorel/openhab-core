@@ -31,11 +31,12 @@ import org.openhab.core.library.unit.CurrencyUnits;
 import org.openhab.core.library.unit.Units;
 
 /**
- * The refusals, and the three places where core's own price modelling does not reach as far as the corpus assumes.
+ * The refusals, and the three places where core's own price modelling does not reach as far as the price requirements
+ * assume.
  * <p>
  * Every test here is worth more as a report entry than as code. Two of them assert that something <em>throws</em> or
- * <em>fails</em> in core, which is unusual in a test suite and deliberate: those are the claims the build report
- * makes about the corpus, and a claim about behaviour that is not pinned by a test decays into folklore the first
+ * <em>fails</em> in core, which is unusual in a test suite and deliberate: those are claims about core's
+ * behaviour, and a claim about behaviour that is not pinned by a test decays into folklore the first
  * time somebody tries it and gets a different answer.
  *
  * @author Stamate Viorel - Initial contribution
@@ -69,7 +70,7 @@ public class PriceModellingLimitsTest {
     }
 
     /**
-     * <strong>Finding: converting EUR/MWh to EUR/kWh is not the native operation the corpus assumes.</strong>
+     * <strong>Finding: converting EUR/MWh to EUR/kWh is not the native operation one might assume.</strong>
      * {@code QuantityType#toUnit} routes through the system unit, and a currency's system converter needs an exchange
      * rate from {@code CurrencyService}. With no currency provider configured there is none, so the conversion
      * answers {@code null} - <em>even though both sides are the same currency and nothing is being exchanged</em>.
@@ -78,7 +79,7 @@ public class PriceModellingLimitsTest {
      * numbers rather than folded into one {@code Unit<EnergyPrice>}.
      */
     @Test
-    public void theTypedUnitConversionTheCorpusAssumesDoesNotWorkWithoutACurrencyProvider() {
+    public void theTypedUnitConversionDoesNotWorkWithoutACurrencyProvider() {
         QuantityType<?> perMegawattHour = new QuantityType<>(50,
                 EnergyPriceUnits.priceUnit(EnergyPriceUnits.currency("EUR"), Units.MEGAWATT_HOUR));
 
@@ -179,7 +180,7 @@ public class PriceModellingLimitsTest {
      * @throws PriceCompositionException never on the union path, and the test fails if it does
      */
     @Test
-    public void theThreeAlignmentsDisagreeExactlyWhereTheCorpusIsSilent() throws PriceCompositionException {
+    public void theThreeAlignmentsDisagreeExactlyWhereTheRequirementIsSilent() throws PriceCompositionException {
         EnergyPriceSeries hourly = series("EUR", HELSINKI, 0.10, 0.20);
         EnergyPriceSeries halves = EnergyPriceSeries.of(MIDNIGHT, Duration.ofMinutes(30),
                 EnergyPriceUnits.currency("EUR"), EnergyPriceUnits.defaultEnergyUnit(), HELSINKI,

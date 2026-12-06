@@ -34,8 +34,8 @@ import org.openhab.core.energy.window.internal.RankedSlotsSelection;
  * differences".
  * <p>
  * <strong>Only half of this is a conformance vector, and the halves are kept apart on purpose.</strong> The price
- * series is @masipila's real day, and the cost objective's placement on it is pinned against the real acceptance
- * fixture - if wave 2 had changed what "cheapest eight hours" means, this file would fail. The green-share series is
+ * series is a real day, and the cost objective's placement on it is pinned against the real acceptance fixture - if the
+ * objectives had changed what "cheapest eight hours" means, this file would fail. The green-share series is
  * <em>synthetic</em>: a plausible March day, a wind-fed night and a solar bell peaking at local midday, written here
  * and sourced from nobody. It is marked derived-not-sourced wherever it appears and it must never be promoted into
  * {@code fixtures/} as though it came from the thread.
@@ -135,10 +135,10 @@ public class ObjectiveFixtureRerunTest {
      * and a synthetic afternoon surplus, the rule bites in exactly the hours whose feed-in price is negative - and
      * on this day there are none, so it bites nowhere.
      * <p>
-     * That is worth asserting rather than assuming. <strong>The corpus has no fixture with a negative price at
-     * all</strong>, so the one requirement in it that turns on negative prices cannot be demonstrated on any real
-     * data the corpus ships. The synthetic day in {@link ObjectiveFixtures} is what demonstrates it; this test is
-     * what records that the real one cannot.
+     * That is worth asserting rather than assuming. <strong>There is no fixture with a negative price at
+     * all</strong>, so the requirement that turns on negative prices cannot be demonstrated on any
+     * real data here. The synthetic day in {@link ObjectiveFixtures} is what demonstrates it; this test is what
+     * records that the real one cannot.
      */
     @Test
     public void theAcceptanceDayHasNoNegativeHourSoTheExportCreditNeverBites() {
@@ -161,7 +161,7 @@ public class ObjectiveFixtureRerunTest {
      * of the price series - which is what produced {@code expected-planned-levels.csv} - and the other setting cuts
      * them out of the active objective's ranking instead.
      * <p>
-     * Whether levels should follow the objective is open in the corpus, so both are implemented and the shipped one
+     * Whether levels should follow the objective is a site choice, so both are implemented and the shipped one
      * is the behaviour that already exists.
      */
     @Test

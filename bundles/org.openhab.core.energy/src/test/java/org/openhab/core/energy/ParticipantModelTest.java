@@ -34,7 +34,7 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Foundation tests for the participant model: the invariants the other wave-1 components rely on.
+ * Foundation tests for the participant model: the invariants the other components rely on.
  * <p>
  * The per-scenario tests derived from the requirement scenarios live alongside the components that implement them;
  * this class only pins the data types themselves.

@@ -168,8 +168,8 @@ public class ForecastRegistryImplTest {
     }
 
     /**
-     * Nothing at all for a role is an answered condition rather than an exception, because the corpus's own answer to
-     * a missing data plane is to carry on and report.
+     * Nothing at all for a role is an answered condition rather than an exception, because the answer to a
+     * missing data plane is to carry on and report.
      */
     @Test
     public void aRoleNothingIsRegisteredForIsReportedRatherThanThrown() {

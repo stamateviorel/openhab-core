@@ -30,7 +30,7 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The scenarios of _Layered prediction series_, and the collision the corpus left open.
+ * The scenarios of _Layered prediction series_, and the collision they leave open.
  * <p>
  * These test the <em>decision</em> half of a layered write - what should end up in the series - which is what lives in
  * the framework bundle. Carrying the plan out against a real persistence service is
@@ -90,7 +90,7 @@ public class LayeredPredictionTest {
     }
 
     /**
-     * <strong>The collision the corpus does not resolve, and this test does not resolve either.</strong> A site that
+     * <strong>A collision the requirement does not resolve, and this test does not resolve either.</strong> A site that
      * has configured nothing gets the requirement's own words - the refresh wins - and the erased cap is reported
      * rather than lost silently. What this test pins is that the erasure is <em>visible</em>, not that it is right.
      */
@@ -146,7 +146,7 @@ public class LayeredPredictionTest {
 
     /**
      * The same option with no order declared refuses the write whole and says why, rather than applying an order
-     * nobody chose. This is D22's pattern: ship the shape, ship no number, report unconfigured.
+     * nobody chose. The pattern is: ship the shape, ship no number, report unconfigured.
      */
     @Test
     public void writerPrecedenceWithNoDeclaredOrderWritesNothingAndSaysWhy() {

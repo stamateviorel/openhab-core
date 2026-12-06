@@ -41,7 +41,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * <li>the grid is dirtiest at night - a wind-poor, coal-heavy night - and cleanest in the afternoon;</li>
  * <li>the feed-in price goes negative in the afternoon, when everybody's array is exporting at once.</li>
  * </ul>
- * That shape is the one the corpus's own scenarios describe: a renewable afternoon that is "slightly pricier than the
+ * That shape is the one the scenarios describe: a renewable afternoon that is "slightly pricier than the
  * night", and a negative feed-in hour that the export-credit rule turns on.
  *
  * @author Stamate Viorel - Initial contribution

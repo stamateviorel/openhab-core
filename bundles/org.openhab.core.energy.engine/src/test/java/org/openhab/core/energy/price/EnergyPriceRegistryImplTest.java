@@ -335,7 +335,7 @@ public class EnergyPriceRegistryImplTest {
 
     /**
      * The configuration description and the component that reads it are two statements about the same thing, and this
-     * is the test wave 1 introduced to keep them from drifting apart.
+     * is the test that keeps them from drifting apart.
      *
      * @throws Exception if the configuration description cannot be read
      */

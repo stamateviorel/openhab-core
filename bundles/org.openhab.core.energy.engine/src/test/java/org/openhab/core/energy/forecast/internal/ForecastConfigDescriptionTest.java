@@ -36,13 +36,13 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 /**
- * Holds {@code OH-INF/config/energy-forecast.xml} and the component that reads it to each other, the way wave 1's own
- * conformance test does for the engine and the level plane.
+ * Holds {@code OH-INF/config/energy-forecast.xml} and the component that reads it to each other, the way the engine's
+ * own conformance test does.
  * <p>
  * There is one difference worth stating, and it is the point of this plane: <strong>this configuration declares no
  * defaults at all</strong>, so there is nothing to compare a declared default against. That is asserted here rather
  * than left implicit, because a default quietly appearing in the XML - the natural thing for somebody filling in a
- * settings page to want - would decide a question the corpus deliberately leaves to the site.
+ * settings page to want - would decide a question that is deliberately left to the site.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -68,7 +68,7 @@ public class ForecastConfigDescriptionTest {
     @Test
     public void nothingInThisPlaneShipsADefault() throws Exception {
         declaredParameters(ForecastRegistryImpl.CONFIG_URI).forEach((name, parameter) -> assertThat(
-                "'" + name + "' declares a default, which decides something the corpus leaves to the site",
+                "'" + name + "' declares a default, which decides something left to the site",
                 parameter.getElementsByTagNameNS("*", "default").getLength(), is(0)));
     }
 

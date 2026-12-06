@@ -35,7 +35,7 @@ import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.level.FixtureCsv;
 
 /**
- * The acceptance fixtures of @masipila's worked example, replayed through the runtime floor: 9 kW heating for 8 h
+ * The acceptance fixtures' worked example, replayed through the runtime floor: 9 kW heating for 8 h
  * at priority 1 and a 3 kW boiler for 3 h at priority 2, under a 10 kW budget.
  * <p>
  * Two things are proven here, and one thing is deliberately <em>not</em>:

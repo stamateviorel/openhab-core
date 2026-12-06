@@ -30,10 +30,9 @@ import org.openhab.core.energy.window.SlotSeries;
  * The conformance gate: the three acceptance vectors of the {@code energy-levels} capability, reproduced slot by
  * slot.
  * <p>
- * The fixtures come from the spec corpus at {@code /home/openhab/work/openhab-ems-spec/fixtures} and are copied
- * verbatim into {@code src/test/resources/fixtures}; see {@link FixtureCsv} for their provenance. The corpus'
- * prototype rules state that a classifier which does not reproduce them exactly "is wrong, not close", so every
- * assertion here is element-by-element and none of them is a count or a spot check.
+ * The fixtures live in {@code src/test/resources/fixtures}; see {@link FixtureCsv}. A classifier that does not
+ * reproduce them exactly is wrong, not close, so every assertion here is element-by-element and none of them is a
+ * count or a spot check.
  * <p>
  * Numeric level codes in {@code expected-planned-levels.csv} run the other way round from the usual "0 is best"
  * intuition: 3 is the cheapest band (overcapacity) and 0 the most expensive (blocked).
@@ -92,7 +91,7 @@ public class LevelFixtureConformanceTest {
     }
 
     /**
-     * The two derivation strategies are a seam because the corpus has not chosen between them. On the fixture - which
+     * The two derivation strategies are a seam because neither is preferred. On the fixture - which
      * has no repeated price - they agree exactly, which is worth pinning: it means the open question is about
      * behaviour on ties and on adaptivity, not about this vector.
      */
@@ -107,8 +106,8 @@ public class LevelFixtureConformanceTest {
     }
 
     /**
-     * The heating vector is exactly the union of the two cheap bands of the level fixture - the corpus' own
-     * consistency claim, and a cross-check that selection and derivation rank prices the same way.
+     * The heating vector is exactly the union of the two cheap bands of the level fixture - a
+     * consistency check, and a cross-check that selection and derivation rank prices the same way.
      */
     @Test
     public void theHeatingFixtureIsExactlyTheTwoCheapBandsOfTheLevelFixture() {

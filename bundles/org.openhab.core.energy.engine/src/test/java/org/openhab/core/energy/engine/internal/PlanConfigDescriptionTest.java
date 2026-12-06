@@ -41,10 +41,10 @@ import org.w3c.dom.NodeList;
 /**
  * Holds {@code OH-INF/config/energy-plan.xml} and the coordinator that reads it to each other.
  * <p>
- * The coordinator has the one parameter in wave 2 whose absence changes what the framework does rather than merely
+ * The coordinator has the one parameter whose absence changes what the framework does rather than merely
  * what it reports, so this test carries a little more than parameter parity: it pins that the refresh interval ships
  * <em>no</em> default and that its description says what an empty value costs. A default appearing there later would
- * be somebody deciding a cadence the corpus never decides, and it would be invisible in a diff of the Java.
+ * be somebody deciding a cadence for every site, and it would be invisible in a diff of the Java.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -66,7 +66,7 @@ public class PlanConfigDescriptionTest {
     /**
      * The refresh interval declares no default, and says what leaving it empty means.
      * <p>
-     * This is the one number wave 2 was tempted to invent. Shipping a cadence would have made the plane look
+     * Shipping a cadence would have made the plane look
      * complete while quietly deciding how often a site talks to its price source; leaving it out makes the gap the
      * site's to close, which is only honest if the settings page says so.
      *
@@ -77,7 +77,7 @@ public class PlanConfigDescriptionTest {
         Element interval = Objects
                 .requireNonNull(declaredParameters().get(EnergyPlanCoordinator.CONFIG_REFRESH_INTERVAL));
 
-        assertThat("a shipped cadence would decide something the corpus does not",
+        assertThat("a shipped cadence would decide something the site should",
                 interval.getElementsByTagNameNS("*", "default").getLength(), is(0));
         assertThat(text(interval, "description"), containsString("no default"));
         assertThat(text(interval, "description"), containsString("re-derived only when the configuration changes"));
@@ -122,7 +122,7 @@ public class PlanConfigDescriptionTest {
      * <p>
      * <strong>This is here because listing them failed.</strong> {@code EnergyConfigStatus} declared eight
      * {@code KEY_} constants and the properties bundle carried seven: the plan conditions - the newest of them, and
-     * the ones carrying the one degradation wave 2 refused to default - rendered with no text at all. Each sibling
+     * the ones carrying the one degradation that has no default - rendered with no text at all. Each sibling
      * test pinned only its own key, so nothing noticed the eighth. Reflecting over the constants closes the family
      * instead of the two instances, and a ninth added tomorrow is covered the moment it is declared.
      * <p>

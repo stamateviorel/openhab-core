@@ -402,12 +402,11 @@ public class EnergyEngineCycleTest {
 
     /**
      * Scenario "Importing while the battery charges" - the vector that discriminates the two readings of the
-     * composition, which the corpus did not have. The site imports 1 kW while 3 kW goes into the battery: the
+     * composition. The site imports 1 kW while 3 kW goes into the battery: the
      * literal sum of two non-negative terms reports 3 kW, and stopping the battery would actually free 2 kW.
      * <p>
-     * Source: owner decision D27 ({@code openhab-ems-spec/docs/OWNER_DECISIONS.md}), amending D10 as literally
-     * worded. Everything else in this file agrees under either reading - the corpus's own battery scenario has the
-     * grid at exactly zero - so without this test the amendment is unobservable.
+     * Everything else in this file agrees under either reading - the other battery scenario has the grid at exactly
+     * zero - so without this test the difference is unobservable.
      */
     @Test
     public void importingWhileTheBatteryChargesReportsOnlyWhatStoppingItWouldFree() {

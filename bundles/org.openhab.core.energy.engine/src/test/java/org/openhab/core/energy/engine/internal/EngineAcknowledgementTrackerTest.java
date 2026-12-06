@@ -34,9 +34,8 @@ import org.openhab.core.library.types.QuantityType;
  * lagging state" scenario, what expiry means, and what counts as an acknowledgement.
  * <p>
  * The last of those is the discriminating one. A value inside a declared tolerance band acknowledges the command;
- * with no band declared the comparison is exact. The prototype instead compared with a band proportional to the
- * commanded value, which happened to accept 15.999 A for 16 A - so the scenario passed for the wrong reason and
- * would have meant something different at 1.6 A.
+ * with no band declared the comparison is exact. A band proportional to the commanded value would
+ * accept 15.999 A for 16 A, pass for the wrong reason, and mean something different at 1.6 A.
  *
  * @author Stamate Viorel - Initial contribution
  */

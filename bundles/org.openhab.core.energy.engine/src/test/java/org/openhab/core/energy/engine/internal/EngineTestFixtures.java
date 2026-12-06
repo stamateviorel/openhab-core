@@ -49,7 +49,7 @@ import org.openhab.core.types.State;
 
 /**
  * Shared scaffolding for the engine tests: a clock that can be moved, a map-backed Item reader, a sink that records
- * instead of writing, and the two archetype consumers the corpus keeps using.
+ * instead of writing, and the two archetype consumers the tests keep using.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -284,7 +284,7 @@ public final class EngineTestFixtures {
 
         /**
          * Records what the site's persistence configuration says about an Item, which is what tells "nothing is
-         * keeping this history" from "the history is kept and holds no change yet" (owner decision D28). Unset
+         * keeping this history" from "the history is kept and holds no change yet". Unset
          * leaves the reader saying {@link HistoryRetention#UNKNOWN}, which is what a reader with no view of the
          * persistence configuration honestly answers.
          *

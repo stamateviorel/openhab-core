@@ -27,8 +27,8 @@ import org.openhab.core.energy.objective.ObjectiveInputs;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The <em>Carbon credit for exported energy</em> requirement - the one requirement in its corpus with no thread
- * source and no production system behind it, which is why this file asserts its <em>reversibility</em> as carefully
+ * The <em>Carbon credit for exported energy</em> requirement - a requirement with no production system
+ * behind it, which is why this file asserts its <em>reversibility</em> as carefully
  * as it asserts its behaviour.
  * <p>
  * Four things are pinned:
@@ -39,7 +39,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * <li>that the preserved alternative is shipped and selectable, so overturning the decision is a configuration
  * change;</li>
  * <li>that the rule is inert, and says it is inert, on a site that cannot answer how much of a load's energy would
- * have been exported - which is every site the corpus describes, because no requirement defines that quantity.</li>
+ * have been exported - which is every site, because no requirement defines that quantity.</li>
  * </ol>
  *
  * @author Stamate Viorel - Initial contribution
@@ -125,7 +125,7 @@ public class ExportCarbonCreditTest {
 
     /**
      * The share of the load's energy that would have been exported is what the rule scales by, and it comes from a
-     * forecast surplus - the quantity <strong>no requirement in the corpus defines</strong>. A site without one gets
+     * forecast surplus - the quantity <strong>no requirement defines</strong>. A site without one gets
      * the rule inert, and is told so rather than left to believe it was applied.
      */
     @Test

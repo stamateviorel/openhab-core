@@ -55,10 +55,9 @@ import org.openhab.core.library.unit.Units;
 /**
  * The loop closing: three data planes, one level plan, and nothing written anywhere.
  * <p>
- * <strong>Why this test is the point of wave 2.</strong> Wave 1 shipped
- * {@code EnergyLevelPlane.derivePlan(SlotSeries)} with no production caller, and wave 2 shipped a price plane, a
- * forecast plane and an objective plane that each answer correctly and never speak to one another. Everything was
- * green and the framework still could not turn an installed price source into a level plan. These assertions are the
+ * <strong>Why this test matters.</strong> The price plane, the forecast plane, the objective plane and
+ * {@code EnergyLevelPlane.derivePlan(SlotSeries)} can each answer correctly and still never speak to one another,
+ * leaving the framework unable to turn an installed price source into a level plan. These assertions are the
  * join, driven through the real components rather than mocks - the real price registry composing a real source, the
  * real objective plane resolving a real objective, the real level plane cutting real bands - so that "the planes are
  * wired" is a fact about the code rather than a claim in a report.
@@ -198,7 +197,7 @@ public class EnergyPlanCoordinatorTest {
     /**
      * A surplus forecast built from solar alone is handed over, and reported as production rather than surplus.
      * <p>
-     * The quantity the self-consumption objective needs is not defined anywhere in the corpus. What this proves is
+     * The quantity the self-consumption objective needs is not defined by any requirement. What this proves is
      * that the approximation is labelled where it is built, so a site optimising on an upper bound is told it is.
      */
     @Test
@@ -214,7 +213,7 @@ public class EnergyPlanCoordinatorTest {
     }
 
     /**
-     * Owner decision D39: left alone, the surplus forecast turns itself on where the figure means something and stays
+     * Left alone, the surplus forecast turns itself on where the figure means something and stays
      * off where it would be the roof figure under another name.
      * <p>
      * A production forecast presented as surplus schedules a load into hours the house quietly eats first, so on a
@@ -251,8 +250,8 @@ public class EnergyPlanCoordinatorTest {
     }
 
     /**
-     * A site that wants the upper bound anyway still gets it, and still gets told what it is. D39 changed what an
-     * unconfigured site does, not what an explicit one can ask for.
+     * A site that wants the upper bound anyway still gets it, and still gets told what it is. Defaults only change what
+     * an unconfigured site does, not what an explicit one can ask for.
      */
     @Test
     public void askingForTheSurplusForecastExplicitlyStillGivesTheUpperBound() {
@@ -376,7 +375,7 @@ public class EnergyPlanCoordinatorTest {
      * any assertion: the plan messages had no key in the translations bundle at all, so they rendered as no text, and
      * the reporting path passed the constant's own name as its description, so the one argument that is supposed to
      * explain the condition repeated it. The unset refresh interval is the case that matters most, because it is the
-     * one thing wave 2 refused to default and the whole point of refusing was that the site would be told.
+     * one thing that ships no default, so that the site is told.
      *
      * @throws Exception if the translations bundle cannot be read
      */

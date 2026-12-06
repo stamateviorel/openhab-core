@@ -28,7 +28,7 @@ import org.openhab.core.energy.objective.OptimizationObjective;
 
 /**
  * <strong>The open question, kept open.</strong> Selecting the carbon objective on a site with no carbon source is
- * undefined in the corpus: the design file frames three options and records no answer. All three are implemented,
+ * left to the site: there are three options and none is preferred. All three are implemented,
  * the choice is one configuration value, and this file asserts that they really are three different behaviours
  * rather than three names for one.
  * <p>
@@ -186,7 +186,7 @@ public class AbsentDataPlaneTest {
     }
 
     /**
-     * Owner decision D33: a site that configures nothing does not get an objective it cannot serve. Pinned here
+     * A site that configures nothing does not get an objective it cannot serve. Pinned here
      * because it is a shipped default, and a shipped default that nothing asserts is how the marketZone defect in
      * stage 2 got in.
      */

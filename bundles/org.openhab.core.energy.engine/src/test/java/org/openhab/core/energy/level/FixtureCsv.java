@@ -31,11 +31,8 @@ import org.openhab.core.energy.window.SlotSeries;
 /**
  * Reads the acceptance fixtures shipped in {@code src/test/resources/fixtures}.
  * <p>
- * Those four CSVs are copied verbatim from the spec corpus
- * ({@code /home/openhab/work/openhab-ems-spec/fixtures}), which in turn extracted them from @masipila's worked
- * example in openhab-core issue #3478, comment 1481931363 (2023-03-23). They are conformance vectors, not
- * illustrations: the corpus' prototype rules make reproducing them exactly a pass/fail gate. They are copied into
- * the bundle so the build stays self-contained.
+ * Those four CSVs are worked examples used as expected values. They are conformance vectors, not illustrations:
+ * reproducing them exactly is a pass/fail gate.
  * <p>
  * Every fixture has the same shape - an ISO-8601 UTC timestamp naming the start of an hourly slot, and one numeric
  * column.

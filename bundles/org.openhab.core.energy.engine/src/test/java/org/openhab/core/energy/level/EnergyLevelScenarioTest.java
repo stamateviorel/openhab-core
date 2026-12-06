@@ -190,7 +190,7 @@ public class EnergyLevelScenarioTest {
 
     /**
      * Scenario "Second graded step": a site that declares only {@code encouragedFrom} gets {@code overcapacityFrom}
-     * at twice that, which is the one relation the corpus fixes.
+     * at twice that.
      */
     @Test
     public void theSecondGradedStepDefaultsToTwiceTheFirst() {

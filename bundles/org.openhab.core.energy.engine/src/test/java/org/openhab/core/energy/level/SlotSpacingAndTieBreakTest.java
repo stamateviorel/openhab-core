@@ -60,7 +60,7 @@ public class SlotSpacingAndTieBreakTest {
 
     /**
      * A percentile threshold is a price, so it cannot split a tie; a fixed count can. This is the whole behavioural
-     * difference between the two derivations, and the reason the corpus' open question is not purely cosmetic.
+     * difference between the two derivations.
      */
     @Test
     public void tiedPricesSplitTheTwoDerivations() {

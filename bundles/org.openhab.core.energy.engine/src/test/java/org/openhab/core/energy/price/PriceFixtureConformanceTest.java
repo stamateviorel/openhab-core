@@ -32,14 +32,15 @@ import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
- * The price plane's conformance gate: the corpus' own day-ahead vector, read through the <em>typed</em> price series
+ * The price plane's conformance gate: the day-ahead vector, read through the <em>typed</em> price series
  * rather than through a bare list of doubles, must produce the same answers the level plane already produces.
  * <p>
  * This is the point of the fixture for this change. {@code fixtures/dayahead-prices.csv} is real market data with a
- * known cheapest-slot answer, and wave 1 reproduced it; wave 2 puts a currency, a unit of energy, a market zone and a
- * direction around those numbers, and the risk that creates is that the wrapper quietly changes an answer - by
- * rounding on the way through a {@code QuantityType}, by reordering on the way through a sense, or by resolving a tie
- * differently. Every test here asserts against the shipped vectors or against the wave-1 path, element by element.
+ * known cheapest-slot answer, which the level plane reproduces; the typed series puts a currency, a unit of energy, a
+ * market zone and a direction around those numbers, and the risk that creates is that the wrapper quietly changes an
+ * answer - by rounding on the way through a {@code QuantityType}, by reordering on the way through a sense, or by
+ * resolving a tie differently. Every test here asserts against the shipped vectors or against the bare-double path,
+ * element by element.
  * <p>
  * The fixture also carries the evidence for {@code price-data} <em>Delivery-day identity and the market zone</em>: its
  * slots run 2023-03-23T23:00Z to 2023-03-24T22:00Z, which is exactly the CET calendar day 2023-03-24 and neither the
@@ -56,7 +57,7 @@ public class PriceFixtureConformanceTest {
     private static final String BOILER_CONTROL = "/fixtures/expected-boiler-control.csv";
 
     /**
-     * Reads the corpus' day-ahead vector as a typed consumption-price series.
+     * Reads the day-ahead vector as a typed consumption-price series.
      * <p>
      * The prices are the fixture's own numbers, which its column names as cents per kilowatt hour. They are carried
      * here as EUR per kilowatt hour, because cents cannot be a currency in core (see {@link EnergyPriceUnits}) and
@@ -125,7 +126,7 @@ public class PriceFixtureConformanceTest {
     }
 
     /**
-     * The wrapper changes nothing. The same request answered off the wave-1 series of bare doubles and off the typed
+     * The wrapper changes nothing. The same request answered off the series of bare doubles and off the typed
      * price series gives the identical selection, so a currency and a market zone cost no arithmetic.
      */
     @Test
@@ -144,7 +145,7 @@ public class PriceFixtureConformanceTest {
 
     /**
      * {@code price-data} <em>Shared window calculations</em> requires the most expensive selections as well as the
-     * cheapest, and no scenario in the corpus exercises one. The fixture can: the four most expensive slots of the
+     * cheapest, and no other scenario exercises one. The fixture can: the four most expensive slots of the
      * day are exactly the four the level fixture classifies as blocked, so the vector already contains the answer.
      */
     @Test
@@ -182,7 +183,7 @@ public class PriceFixtureConformanceTest {
     }
 
     /**
-     * The tie-break is owner decision D21 - <strong>the earlier slot wins</strong> - and it must not flip when the
+     * The tie-break is <strong>the earlier slot wins</strong>, and it must not flip when the
      * ranking does. The fixture contains no repeated price, so the tie is introduced deliberately: two slots are given
      * the day's cheapest price and two the day's dearest, and both selections take the earlier of each pair.
      */
@@ -206,11 +207,11 @@ public class PriceFixtureConformanceTest {
     /**
      * A day whose every effective price is below zero, from {@code price-data} <em>Shared window calculations</em>.
      * <p>
-     * <strong>This vector is derived, not sourced.</strong> The corpus has no all-negative fixture -
-     * {@code fixtures/README.md} asks for one - so the day is produced by negating the real one, and the expected
-     * answer is derived with it: negation reverses the order exactly, so the cheapest slots of the negated day are the
-     * most expensive slots of the real one. It is a genuine test of the requirement and it is <em>not</em> a
-     * substitute for a real negative-price day, which would also exercise a mixture of signs within one day.
+     * <strong>This vector is derived, not sourced.</strong> There is no all-negative fixture, so the day is produced by
+     * negating the real one, and the expected answer is derived with it: negation reverses the order exactly, so the
+     * cheapest slots of the negated day are the most expensive slots of the real one. It is a genuine test of the
+     * requirement and it is <em>not</em> a substitute for a real negative-price day, which would also exercise a
+     * mixture of signs within one day.
      */
     @Test
     public void aDayWhoseEveryPriceIsNegativeRanksInReverseAndIsNeverClamped() {

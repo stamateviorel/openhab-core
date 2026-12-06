@@ -51,8 +51,8 @@ import org.openhab.core.test.java.JavaTest;
  * ladder it configured, so these tests bind an actuation sink instead - the remaining dynamic whiteboard whose
  * binding runs the same reconciliation between what an operator engaged at runtime and what configuration says.
  * <p>
- * Every one of these was broken at some point in this prototype and is silent while shadow mode is on, which is
- * exactly why they are asserted rather than reasoned about.
+ * Every one of these is silent while shadow mode is on, which is exactly why they are asserted rather than
+ * reasoned about.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -221,9 +221,7 @@ public class EngineControlsTest extends JavaTest {
 
     /**
      * Shadow and the master stop are two controls, so shadow on its own logs the "would have applied" line the
-     * requirement is demonstrated with. The prototype offered a second gate that collapsed the two onto one flag,
-     * under which this line was reported as a master-stop line instead; that gate and its configuration value are
-     * gone, and this asserts the surviving behaviour.
+     * requirement is demonstrated with.
      */
     @Test
     public void theShadowLineIsLoggedWhileTheStopIsDisengaged() {

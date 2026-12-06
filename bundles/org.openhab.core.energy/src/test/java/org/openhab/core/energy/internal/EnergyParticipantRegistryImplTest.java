@@ -292,10 +292,9 @@ public class EnergyParticipantRegistryImplTest {
      * Requirement: Malformed declarations are reported, never partially accepted - scenario <em>A typo does not hand
      * the device to somebody else</em>.
      * <p>
-     * Source: owner decision D26. Before it, withdrawing the malformed explicit declaration promoted the contributed
-     * one and the device carried on being steered on terms its owner never chose. A block is therefore
-     * <em>not</em> a withdrawal: the identity leaves the resolved view entirely, while both statements stay in the
-     * registry so the block can lift by itself.
+     * Withdrawing the malformed explicit declaration would promote the contributed one, and the device would carry on
+     * being steered on terms its owner never chose. A block is therefore <em>not</em> a withdrawal: the identity leaves
+     * the resolved view entirely, while both statements stay in the registry so the block can lift by itself.
      */
     @Test
     public void aMalformedExplicitDeclarationBlocksTheParticipantInsteadOfPromotingTheContributedOne() {
@@ -334,8 +333,7 @@ public class EnergyParticipantRegistryImplTest {
 
     /**
      * A block reaches only statements that are not strictly more authoritative than it. An add-on that cannot read
-     * its own declaration therefore cannot disable a site's explicit one - which is the failure mode that would make
-     * D26 worse than the behaviour it replaces.
+     * its own declaration therefore cannot disable a site's explicit one.
      */
     @Test
     public void aContributedBlockCannotDisableAnExplicitDeclaration() {

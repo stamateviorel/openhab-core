@@ -44,9 +44,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.library.types.OnOffType;
 
 /**
- * <strong>THE SCRIPT-ALGORITHM PROOF</strong> for {@code define-engine-contract}'s <em>Replaceable algorithm,
- * scripts first-class</em> requirement: an algorithm can be supplied to the engine without being compiled into this
- * bundle, and it is then subject to exactly the same guardrails as the built-in one.
+ * Proves that an algorithm can be supplied to the engine without being compiled into this bundle, and that it is
+ * then subject to exactly the same guardrails as the built-in one.
  * <p>
  * "Not compiled into the bundle" is proved twice, in increasing strength:
  * <ol>

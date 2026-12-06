@@ -55,8 +55,8 @@ import org.openhab.core.library.unit.Units;
 import org.openhab.core.test.java.JavaTest;
 
 /**
- * <strong>THE SHADOW-MODE DEMONSTRATION</strong> required by {@code docs/PROTOTYPE_TRACK.md}'s definition of done:
- * "decisions computed and logged, zero writes".
+ * <strong>THE SHADOW-MODE DEMONSTRATION</strong> of the requirement "decisions computed and
+ * logged, zero writes".
  * <p>
  * A small synthetic site - grid, PV and a controllable battery as providers, a Simple boiler and a Controllable
  * wallbox as consumers - is declared through the <em>real</em> wiring rather than a stub: participants go into a
@@ -74,16 +74,14 @@ import org.openhab.core.test.java.JavaTest;
  * promises.</li>
  * <li><strong>Structural</strong> - the bundle's main sources contain no call that could write to an Item at all.
  * This is the grep a reviewer would run, executed as a test, and it holds no matter what shadow mode is set to.</li>
- * <li><strong>Published</strong> - since D23 the engine reports its decisions on the event bus, so the fourth
+ * <li><strong>Published</strong> - the engine reports its decisions on the event bus, so the fourth
  * witness is what a live cycle actually posts: this bundle's own two event types and nothing else, with the sink
  * still empty while they went out.</li>
  * </ol>
  * <p>
- * <strong>FOLLOW-UP - D23</strong> (owner decision, 2026-08-03,
- * {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}) removed exactly one token from the structural test's
- * forbidden list and added four, and {@link #theBundleContainsNoCodePathThatWritesToAnItem} carries the argument for
- * it. The invariant itself - no command, no state update, no {@code ItemRegistry} mutation - is unchanged, and is
- * now pinned by five tests rather than two, the last of which reads the emitted class files rather than the source.
+ * {@link #theBundleContainsNoCodePathThatWritesToAnItem} carries the argument for the structural test's forbidden
+ * list. The invariant itself - no command, no state update, no {@code ItemRegistry} mutation - is pinned by five
+ * tests, the last of which reads the emitted class files rather than the source.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -330,11 +328,10 @@ public class ShadowModeDemonstrationTest extends JavaTest {
      * <strong>One token was removed from this list on purpose, and this paragraph is the argument for it.</strong>
      * The token is {@code EventPublisher}. It was here because the list was written as a proxy - "name everything
      * that smells like output" - and a proxy that over-reaches is cheap right up until the moment the requirement it
-     * is standing in front of needs one of the things it over-reached onto. That moment arrived: A8 asks for
-     * decisions to be published as deduplicated events, and the owner answered the resulting three-way blockage as
-     * D23 (2026-08-03, {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}) - events ship in this bundle, the status
-     * Item and the REST view move to {@code org.openhab.core.energy.publish}. So the list is widened here rather
-     * than the requirement being weakened there.
+     * is standing in front of needs one of the things it over-reached onto. That moment arrived: decisions are
+     * published as deduplicated events, which ship in this bundle, while the status Item and the REST view live in
+     * {@code org.openhab.core.energy.publish}. So the list is widened here rather than the requirement being
+     * weakened there.
      * <p>
      * <strong>Why posting an event is not an Item write.</strong> The invariant this test exists for is: this bundle
      * never commands an Item, never updates an Item's state, and never mutates the {@code ItemRegistry}. An
@@ -510,7 +507,7 @@ public class ShadowModeDemonstrationTest extends JavaTest {
 
         String engine = codeOf(Path.of("src", "main", "java", "org", "openhab", "core", "energy", "engine", "internal",
                 "EnergyEngine.java"));
-        // D28 gave the reader a second registry - the persistence configuration - and this pin grew by exactly that
+        // The reader takes a second registry - the persistence configuration - and this pin covers exactly that
         // argument. The file list above did not: the new dependency is read in the file that already read Items.
         assertThat(engine, containsString("new RegistryItemStateReader(itemRegistry, persistenceConfigurations)"));
         // the engine never touches the registry other than to build the reader
@@ -519,7 +516,7 @@ public class ShadowModeDemonstrationTest extends JavaTest {
     }
 
     /**
-     * D28's dependency is read-only in the same sense the Item one is: the bundle asks the persistence
+     * The persistence dependency is read-only in the same sense the Item one is: the bundle asks the persistence
      * <em>configuration</em> registry what a site has declared and never calls a persistence service, so no history
      * is queried, nothing is stored, and the engine cannot write through this seam either.
      *

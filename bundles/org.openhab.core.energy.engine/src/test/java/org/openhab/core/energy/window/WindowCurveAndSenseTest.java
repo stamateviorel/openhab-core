@@ -24,11 +24,9 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.LoadCurve;
 
 /**
- * The two things wave 2 added to the shared window calculation: a declared load curve as the costing weights, and a
- * direction.
+ * The shared window calculation's two extensions: a declared load curve as the costing weights, and a direction.
  * <p>
- * Both close scenarios of {@code price-data} <em>Shared window calculations</em> that wave 1 could state but not
- * exercise - it had no curve to cost and only ever minimised.
+ * Both close scenarios of {@code price-data} <em>Shared window calculations</em>.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -196,8 +194,7 @@ public class WindowCurveAndSenseTest {
     }
 
     /**
-     * The most expensive selection, which {@code Shared window calculations} requires and no scenario in the corpus
-     * exercises.
+     * The most expensive selection, which {@code Shared window calculations} requires.
      */
     @Test
     public void theWorstSelectionIsTheMostExpensiveSlots() {
@@ -268,7 +265,7 @@ public class WindowCurveAndSenseTest {
     }
 
     /**
-     * Owner decision D38: two windows whose costs differ by less than any tariff expresses are a tie, and the earlier
+     * Two windows whose costs differ by less than any tariff expresses are a tie, and the earlier
      * one takes it.
      * <p>
      * An exact tie was always safe - the incumbent keeps it - so the defect only shows when the *later* window comes

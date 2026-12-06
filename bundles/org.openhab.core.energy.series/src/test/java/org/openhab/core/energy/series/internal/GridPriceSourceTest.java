@@ -55,7 +55,7 @@ import org.openhab.core.types.State;
  * future timestamps, read back, and put through the configured pipeline.
  * <p>
  * This is where {@code price-data} <em>Generic grid-price provider</em>'s first clause - "reads a future price series
- * from an Item" - is actually met. The arithmetic it feeds is tested in the engine bundle against the corpus'
+ * from an Item" - is actually met. The arithmetic it feeds is tested in the engine bundle against the acceptance
  * fixture; what is tested here is the reading, the slot reconstruction and the refusals, which is everything this
  * bundle exists for.
  *
@@ -373,7 +373,7 @@ public class GridPriceSourceTest {
     }
 
     /**
-     * The currency has no shipped value either, on D22's precedent.
+     * The currency has no shipped value either.
      * <p>
      * An item carries a number and says nothing about its denomination. A guessed {@code EUR} is not a harmless
      * placeholder: it is what {@code describe()} renders onto a settings page, and it is what the composition's

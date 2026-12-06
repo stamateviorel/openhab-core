@@ -43,7 +43,7 @@ import org.w3c.dom.NodeList;
  * <p>
  * The objective plane makes that check load-bearing in a way the earlier ones did not: three of its five parameters
  * <em>are</em> open questions, so a drift between the declared default and the implemented one would silently answer
- * a question the corpus deliberately leaves open.
+ * a question that is deliberately left open.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -97,7 +97,7 @@ public class ObjectiveConfigDescriptionTest {
     }
 
     /**
-     * The export-credit rule and its preserved alternative are both offered, which is what makes the corpus's most
+     * The export-credit rule and its preserved alternative are both offered, which makes the most
      * overturnable decision a configuration change rather than a code change.
      *
      * @throws Exception if the configuration description cannot be read

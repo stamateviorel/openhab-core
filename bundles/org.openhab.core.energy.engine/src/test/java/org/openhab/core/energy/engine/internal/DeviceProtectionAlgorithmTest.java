@@ -43,9 +43,8 @@ import org.openhab.core.library.unit.Units;
  * guarantee and the compressor cooldown - plus the two remaining parameters and the precedence question they make
  * reachable.
  * <p>
- * These were the two wave-1 scenarios the prototype could originally only declare, never exercise. They are also
- * the only route by which a {@link DecisionKind#DEVICE_PROTECTION} decision exists at all, and therefore the only
- * route by which {@code define-engine-contract/design.md} §5 - protections versus the electrical-limit floor - is
+ * These two scenarios are also the only route by which a {@link DecisionKind#DEVICE_PROTECTION} decision exists at all,
+ * and therefore the only route by which the precedence of protections over the electrical-limit floor is
  * reachable outside a hand-built test decision.
  *
  * @author Stamate Viorel - Initial contribution
@@ -165,7 +164,7 @@ public class DeviceProtectionAlgorithmTest {
 
     /**
      * A protection whose elapsed time cannot be read is <strong>reported</strong>, and its clock starts at the first
-     * cycle that observed the device - it is not silently disabled, which is what the prototype did. Nothing fires
+     * cycle that observed the device - it is not silently disabled. Nothing fires
      * yet, because nothing has been observed for long enough to prove a duty cycle has expired, and that is the
      * conservative half of the answer.
      */

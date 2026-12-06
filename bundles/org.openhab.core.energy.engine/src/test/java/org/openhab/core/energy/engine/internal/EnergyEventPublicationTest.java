@@ -46,15 +46,14 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * The engine's outward voice, which D23 put in this bundle rather than in the publishing one.
+ * The engine's outward voice, which lives in this bundle rather than in the publishing one.
  * <p>
- * A8 asks for every decision to carry an outcome and a reason and for both to be <em>published</em>, deduplicated so
- * an unchanged decision is not re-emitted. The owner's follow-up answer (D23, 2026-08-03,
- * {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}) settled that this half ships here, because posting an event is
- * not an Item write, while the status Item and the REST view move to {@code org.openhab.core.energy.publish}. What
- * is asserted here is therefore the framework's side of the split in full: that the events go out, that they carry
- * what a subscriber needs, that an unchanged decision is silent, that a site with no publishing component still
- * reports, and that an event surviving a round trip through the bus is still readable.
+ * Every decision carries an outcome and a reason, and both are <em>published</em>, deduplicated so an unchanged
+ * decision is not re-emitted. This half ships here, because posting an event is not an Item write, while the status
+ * Item and the REST view move to {@code org.openhab.core.energy.publish}. What is asserted here is therefore the
+ * framework's side of the split in full: that the events go out, that they carry what a subscriber needs, that an
+ * unchanged decision is silent, that a site with no publishing component still reports, and that an event surviving a
+ * round trip through the bus is still readable.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -233,8 +232,8 @@ public class EnergyEventPublicationTest {
     }
 
     /**
-     * The published level is the whole reason the cycle event exists as well as the decision event: D6 asks for a
-     * current-level Item, D23 says the framework may not write one, so the level has to leave here.
+     * The published level is the whole reason the cycle event exists as well as the decision event: a current-level
+     * Item is wanted but the framework may not write one, so the level has to leave here.
      */
     @Test
     public void aChangedLevelIsPublishedWithoutTheEngineWritingAnItem() {

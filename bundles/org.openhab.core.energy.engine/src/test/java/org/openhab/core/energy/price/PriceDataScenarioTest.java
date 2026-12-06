@@ -39,10 +39,9 @@ import org.openhab.core.types.TimeSeries;
 /**
  * One test per scenario of the {@code price-data} capability, in the order the requirements state them.
  * <p>
- * The corpus' own rule is that "requirements are the contract; scenarios are the tests", so each method below names
- * the requirement and the scenario it stands for. Where a scenario turned out not to be testable as written, or to
- * need something the corpus does not define, the method says so in its own JavaDoc rather than quietly asserting
- * something else - those are the entries the build report carries.
+ * Requirements are the contract and scenarios are the tests, so each method below names the requirement and the
+ * scenario it stands for. Where a scenario is not testable as written, or needs something no requirement defines,
+ * the method says so in its own JavaDoc rather than quietly asserting something else.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -202,7 +201,7 @@ public class PriceDataScenarioTest {
      * Composition across differing geometry, which {@code Time resolution} guarantees and no scenario covers: an
      * hourly spot series plus a tariff that steps at half past the hour.
      * <p>
-     * <strong>The corpus does not say what this means</strong>, so all three readings are implemented and this test
+     * <strong>The requirement leaves this reading open</strong>, so all three readings are implemented and this test
      * pins the default one - refine to every boundary, hold each component's value from its own start. The hour
      * containing the step comes back as two slots, which is the honest answer because the effective price really does
      * change inside it.

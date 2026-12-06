@@ -48,10 +48,10 @@ import org.openhab.core.library.unit.Units;
  * The wiring between the level classifier and the engine: prices become a plan, the engine computes the level of its
  * own cycle from that plan, and the level gates a consumer.
  * <p>
- * The three wave-1 components were built independently against a shared contract, and this is where they meet. The
+ * The three components were built independently against a shared contract, and this is where they meet. The
  * price series is the acceptance fixture itself, so what the engine acts on here is the same classification that
  * {@code LevelFixtureConformanceTest} pins against {@code expected-planned-levels.csv} - the level the engine
- * computes is demonstrably the level the corpus specified, not a re-derivation.
+ * computes is demonstrably the specified level, not a re-derivation.
  * <p>
  * It also pins the direction of the dependency, which is the whole point of the seam: the engine <em>calls</em>
  * {@link org.openhab.core.energy.level.CurrentLevelFunction} with its own snapshot's instant and its own snapshot's
@@ -268,8 +268,8 @@ public class LevelPlaneWiringTest {
         assertThat(counts.derivePlan(prices).slotsAt(EnergyLevel.OVERCAPACITY).indices(), hasSize(2));
         assertThat(fractions.derivePlan(prices).slotsAt(EnergyLevel.OVERCAPACITY).indices(), hasSize(4));
 
-        // the seasonal variant is reachable too, just not from configuration - the corpus defines no grammar for
-        // season boundaries, so this component does not invent one
+        // the seasonal variant is reachable too, just not from configuration - there is no grammar for season
+        // boundaries, so this component does not invent one
         EnergyLevelPlane seasonal = new EnergyLevelPlane(Map.of());
         seasonal.setDerivation(LevelDerivation.fixedCounts(LevelCounts.of(1, 1, 1)));
         assertThat(seasonal.derivePlan(prices).slotsAt(EnergyLevel.BLOCKED).indices(), hasSize(1));

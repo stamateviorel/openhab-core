@@ -96,7 +96,7 @@ public class ForecastTimeSeriesTest {
     }
 
     /**
-     * <strong>A corpus gap, made explicit rather than papered over.</strong> Nothing in a transported series says how
+     * <strong>A gap, made explicit rather than papered over.</strong> Nothing in a transported series says how
      * long its final value applies for. A single-entry series therefore cannot be converted without being told, and
      * the framework says so instead of assuming an hour.
      */
@@ -130,7 +130,7 @@ public class ForecastTimeSeriesTest {
     }
 
     /**
-     * <strong>The publication hazard worth a corpus fix.</strong> "Fresh overwrites old" is a per-entry statement, and
+     * <strong>A publication hazard.</strong> "Fresh overwrites old" is a per-entry statement, and
      * core's {@code REPLACE} policy is a per-<em>range</em> one: a sparse refresh published with it deletes everything
      * stored between its own first and last timestamps - which is exactly the baseline the layered-prediction
      * requirement exists to protect. This test does not fix that; it pins the shape of the hazard so that a

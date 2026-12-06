@@ -214,9 +214,9 @@ public class MetadataParticipantSourceTest {
     }
 
     /**
-     * Requirement: Malformed declarations are reported, never partially accepted - the block half, owner decision
-     * D26. A refused declaration does not merely withdraw its participant; it blocks the identity, so that no
-     * lower-ranked statement about it can become effective while the text is wrong.
+     * Requirement: Malformed declarations are reported, never partially accepted - the block half. A refused
+     * declaration does not merely withdraw its participant; it blocks the identity, so that no lower-ranked statement
+     * about it can become effective while the text is wrong.
      */
     @Test
     public void aRefusedDeclarationBlocksTheIdentityItClaims() {
@@ -239,9 +239,9 @@ public class MetadataParticipantSourceTest {
     }
 
     /**
-     * A declaration edited into an unreadable one blocks both the identity it now claims and the one it last
-     * produced, because that second one is what a contribution would otherwise inherit from a user who is mid-edit.
-     * The failure mode of D26 is "nothing happens", so over-blocking here is the deliberate direction to be wrong in.
+     * A declaration edited into an unreadable one blocks both the identity it now claims and the one it last produced,
+     * because that second one is what a contribution would otherwise inherit from a user who is mid-edit. The failure
+     * mode of a block is "nothing happens", so over-blocking here is the deliberate direction to be wrong in.
      */
     @Test
     public void anEditThatBreaksTheIdKeyBlocksBothIdentities() {
@@ -292,7 +292,7 @@ public class MetadataParticipantSourceTest {
 
     /**
      * Deactivation is not an error condition: a source that goes away takes its blocks with it, so the ordinary
-     * graceful-degradation path is untouched by D26.
+     * graceful-degradation path is untouched.
      */
     @Test
     public void deactivationLiftsEveryBlock() {

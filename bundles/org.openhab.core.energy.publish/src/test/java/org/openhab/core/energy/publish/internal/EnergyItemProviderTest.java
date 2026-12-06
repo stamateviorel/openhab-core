@@ -34,7 +34,7 @@ import org.openhab.core.library.items.StringItem;
  * They are provided rather than user-declared, which is the whole difference between "the energy framework has a
  * status Item" and "the user has to remember to create one and name it right". That the framework bundle next door
  * could not have provided them either - a provider hands over a mutable {@code Item}, and an initial state is a
- * write - is exactly why D23 put them here.
+ * write - is exactly why they live here.
  *
  * @author Stamate Viorel - Initial contribution
  */

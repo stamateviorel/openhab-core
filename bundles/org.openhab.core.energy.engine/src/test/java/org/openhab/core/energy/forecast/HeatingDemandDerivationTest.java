@@ -90,8 +90,8 @@ public class HeatingDemandDerivationTest {
     }
 
     /**
-     * The seam the corpus leaves open: pre-heated energy is either added to the day or moved within it, and nothing in
-     * the corpus says which. Both are implemented, the site chooses, and the difference is exactly the day's total.
+     * A seam left to the site: pre-heated energy is either added to the day or moved within it. Both are implemented,
+     * the site chooses, and the difference is exactly the day's total.
      */
     @Test
     public void preHeatingEitherAddsToTheDayOrMovesEnergyWithinIt() {
@@ -176,7 +176,7 @@ public class HeatingDemandDerivationTest {
 
     /**
      * The building constants have no shipped value, so an unconfigured site derives nothing and is told exactly that -
-     * never an empty series that reads as a building needing no heat. D22's pattern, applied to this plane.
+     * never an empty series that reads as a building needing no heat.
      */
     @Test
     public void anUnconfiguredBuildingDerivesNothingAndSaysWhy() {

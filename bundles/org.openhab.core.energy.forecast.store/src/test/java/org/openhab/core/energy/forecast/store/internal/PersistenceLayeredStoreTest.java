@@ -45,8 +45,8 @@ import org.openhab.core.types.State;
 
 /**
  * _Layered prediction series_ end to end: a baseline pre-filled, a forecast refining the days it covers, a cap written
- * onto today, and the collision the corpus leaves open - all against a persistence service that behaves the way the
- * interface says one does.
+ * onto today, and the collision the requirement leaves open - all against a persistence service that behaves the way
+ * the interface says one does.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -90,7 +90,7 @@ public class PersistenceLayeredStoreTest {
     /**
      * _Hard generation cap written into today_: under the literal-words policy the cap is written straight onto the
      * affected entries, which is what makes it visible to everything that reads the prediction. Asked for explicitly,
-     * because owner decision D32 made keeping caps apart the shipped default.
+     * because keeping caps apart is the shipped default.
      */
     @Test
     public void aCapIsWrittenOntoTheAffectedEntriesOfToday() {
@@ -109,8 +109,8 @@ public class PersistenceLayeredStoreTest {
 
     /**
      * <strong>The collision, end to end.</strong> Under the requirement's own literal words the newest write wins and
-     * the report says a cap was overwritten. This is no longer what an unconfigured site gets - D32 chose otherwise -
-     * so the policy is named here rather than inherited.
+     * the report says a cap was overwritten. This is no longer what an unconfigured site gets - keeping caps apart is
+     * the default - so the policy is named here rather than inherited.
      */
     @Test
     public void aRefreshAfterACapErasesItAndTheReportSaysSo() {
@@ -187,7 +187,7 @@ public class PersistenceLayeredStoreTest {
     }
 
     /**
-     * Owner decision D32: a site that configures nothing keeps caps apart, so a refresh cannot erase one. Pinned
+     * A site that configures nothing keeps caps apart, so a refresh cannot erase one. Pinned
      * because it is a shipped default, and because it carries a consequence worth seeing - a site that writes caps
      * without naming a series to keep them in is now told so, by the test below.
      */

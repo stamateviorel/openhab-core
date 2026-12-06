@@ -217,8 +217,7 @@ public class ElectricalLimitFloorTest {
      * The ladder is fixed and states its own two exceptions. A device protection is <em>not</em> one of them: it
      * outranks optimization and level gates, and it is outranked by the electrical limits, so a duty-cycle guarantee
      * that would push the site past its budget is deferred like anything else and runs as soon as headroom exists.
-     * The prototype made this a configuration choice with a second, protections-first ladder; there is now one ladder
-     * and nothing selects another.
+     * There is one ladder and nothing selects another.
      */
     @Test
     public void aProtectionIsOutrankedByTheElectricalLimitAndNothingCanReorderThat() {
@@ -469,8 +468,7 @@ public class ElectricalLimitFloorTest {
 
     /**
      * A mode change carries no power figure and is exempt: it is admitted, booked at nothing, and the gap is
-     * reported rather than turned into a refusal. The prototype offered "defer it instead" as a configuration value;
-     * that choice is gone.
+     * reported rather than turned into a refusal.
      */
     @Test
     public void aModeChangeIsExemptFromTheBudgetRatherThanDeferredByIt() {

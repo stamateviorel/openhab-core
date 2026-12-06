@@ -46,10 +46,8 @@ import org.openhab.core.library.unit.Units;
  * readiness interlock.
  * <p>
  * The point of these tests is not that the built-in algorithm honours them; that was already true. It is that a
- * <em>contributed</em> algorithm, which is what {@code define-engine-contract} promises anyone may supply, meets the
- * same prohibitions whichever algorithm produced the decision. The prototype shipped a second reading in which the
- * algorithm owned them and the engine vetoed nothing, selected by configuration; that reading is gone, and no
- * configuration brings it back.
+ * <em>contributed</em> algorithm, which anyone may supply, meets the
+ * same prohibitions whichever algorithm produced the decision.
  *
  * @author Stamate Viorel - Initial contribution
  */

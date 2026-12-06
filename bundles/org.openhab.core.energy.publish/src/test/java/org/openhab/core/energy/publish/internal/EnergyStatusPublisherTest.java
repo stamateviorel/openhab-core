@@ -41,8 +41,7 @@ import org.openhab.core.items.events.ItemStateEvent;
  * The framework next door publishes a decision and a cycle summary as events and stops there, because writing an
  * Item is precisely what it may not do. This component listens and writes the two Items - and the assertions below
  * are as much about what it does <em>not</em> write (never a command, never an Item it does not own, never an
- * unchanged value) as about what it does. D23 (owner decision, 2026-08-03,
- * {@code openhab-ems-spec/docs/OWNER_DECISIONS.md}).
+ * unchanged value) as about what it does.
  *
  * @author Stamate Viorel - Initial contribution
  */

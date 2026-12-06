@@ -48,7 +48,7 @@ public class EvaluationPassTest {
 
     /**
      * A fridge that declares both halves of a duty cycle: a ten-minute cooldown and a half-hour guarantee. It is the
-     * participant the D25 corroboration tests need, because a claim can only be corroborated against a declaration
+     * participant the corroboration tests need, because a claim can only be corroborated against a declaration
      * that carries the protection being claimed.
      */
     private final EnergyConsumer fridge = EnergyConsumer.of("fridge", "fridge_Switch", new SimpleProfile(null, null,
@@ -181,7 +181,6 @@ public class EvaluationPassTest {
      * The ladder is fixed - <em>electrical limits &gt; device protections &gt; level gates &gt; optimization</em> -
      * and neither a configuration value nor a contributed service can reorder it. The rung decides before the
      * priority does, so an optimizer with the best priority on the site still loses its participant to a protection.
-     * The prototype shipped a second, protections-first ladder selectable by configuration; it is gone.
      */
     @Test
     public void theFixedLadderOutranksThePriorityAndNothingCanReorderIt() {
@@ -207,11 +206,9 @@ public class EvaluationPassTest {
      * A contributed claim to the device-protection rung with nothing behind it is demoted to the level gate, judged
      * there like any other contributed proposal, and the demotion is reported on the decision itself.
      * <p>
-     * The boiler of this fixture declares no protection parameters at all, which is the requirement's own
-     * <em>A claim with nothing behind it</em> scenario. Before owner decision D25 this test asserted the strict cap -
-     * that <em>no</em> contributed decision ever rose above the level gate - and it still proves the half of that
-     * which survives: a label alone buys nothing. What changed is that a claim the engine can check for itself is
-     * now honoured (see the three tests below), so the general assertion the old name made is no longer true.
+     * The boiler of this fixture declares no protection parameters at all, which is the requirement's own <em>A claim
+     * with nothing behind it</em> scenario. A contributed decision never rises above the level gate on a label alone; a
+     * claim the engine can check for itself is honoured (see the three tests below).
      */
     @Test
     public void aContributedClaimWithNothingBehindItIsDemotedToTheLevelGate() {
@@ -231,8 +228,6 @@ public class EvaluationPassTest {
     /**
      * The binding that really does know the compressor. A contributed algorithm proposing exactly what the
      * participant's own declared, currently-due protection requires is honoured at the device-protection rung.
-     * <p>
-     * Source: owner decision D25. This is the case the strict cap the slice shipped made unshippable.
      */
     @Test
     public void aContributedClaimTheDeclarationCorroboratesIsHonouredAtThatRung() {
@@ -303,9 +298,8 @@ public class EvaluationPassTest {
 
     /**
      * The electrical-limit rung stays closed to contributors, because a site's limits are the engine's own inputs
-     * and there is no participant declaration to corroborate a claim against. Owner decision D25 names the
-     * <em>protection</em> rung and nothing else, and the peak-shaver half of the question the slice raised is
-     * recorded as still open rather than read into an answer that did not mention it.
+     * and there is no participant declaration to corroborate a claim against. Only the
+     * <em>protection</em> rung accepts a corroborated claim.
      */
     @Test
     public void aContributedClaimToTheElectricalLimitRungIsNeverCorroborated() {
