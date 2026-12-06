@@ -19,7 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 
 import javax.measure.quantity.Power;
@@ -53,6 +55,8 @@ import org.openhab.core.library.unit.Units;
  * @param measurementsStale whether a measurement feeding the electrical-limit floor is missing or stale, in which
  *            case the engine degrades to a safe state instead of optimizing on stale safety data
  * @param batteryDischarge whether a discharging battery counts against the surplus
+ * @param measuredPhases the phases whose load comes from a reading of that phase, as against the assumption that the
+ *            whole uncontrolled load sits on it
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -61,7 +65,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
         @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
         Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
-        BatteryDischarge batteryDischarge) {
+        BatteryDischarge batteryDischarge, Set<Integer> measuredPhases) {
 
     /**
      * Validates the snapshot and takes immutable, key-ordered copies of its maps.
@@ -80,6 +84,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         }
         uncontrolledPhaseLoad = Collections.unmodifiableMap(phaseCopy);
         participants = Collections.unmodifiableMap(new TreeMap<>(participants));
+        measuredPhases = Collections.unmodifiableSet(new TreeSet<>(measuredPhases));
     }
 
     private static void requirePower(@Nullable QuantityType<Power> value, String name) {
@@ -242,6 +247,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         private ElectricalLimits limits = ElectricalLimits.unlimited();
         private boolean measurementsStale;
         private BatteryDischarge batteryDischarge = BatteryDischarge.IGNORE;
+        private final Set<Integer> measuredPhases = new TreeSet<>();
 
         private Builder(Instant timestamp, EnergyLevel level) {
             this.timestamp = timestamp;
@@ -349,13 +355,24 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         }
 
         /**
+         * Marks the load of a phase as read from that phase rather than assumed.
+         *
+         * @param phase the phase number, starting at 1
+         * @return this builder
+         */
+        public Builder measuredPhase(int phase) {
+            measuredPhases.add(phase);
+            return this;
+        }
+
+        /**
          * Builds the snapshot.
          *
          * @return the immutable snapshot
          */
         public EnergyContext build() {
             return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
-                    uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge);
+                    uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases);
         }
     }
 }

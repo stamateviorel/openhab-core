@@ -13,6 +13,7 @@
 package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -37,7 +38,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         Duration triggerDebounce, Duration ackWindow, boolean ackSuppressChangedCommands, String ackHandlingId,
         String actuationSinkId, Set<String> shadowedAlgorithms, Set<String> shadowedParticipants,
         ElectricalLimits limits, double nominalVoltage, @Nullable Duration staleAfter,
-        BatteryDischarge batteryDischarge) {
+        BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems, Duration phaseCurrentStaleAfter) {
 
     /** The cadence the engine falls back to. */
     public static final Duration DEFAULT_CYCLE_INTERVAL = Duration.ofMinutes(1);
@@ -61,6 +62,9 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
      */
     public static final Duration DEFAULT_SAFETY_STALE_AFTER = Duration.ofMinutes(5);
 
+    /** How old a per-phase current reading may be when the site sets no {@code phaseCurrentStaleAfter}. */
+    public static final Duration DEFAULT_PHASE_CURRENT_STALE_AFTER = Duration.ofSeconds(30);
+
     static final String CONFIG_SHADOW = "shadow";
     static final String CONFIG_STOPPED = "stopped";
     static final String CONFIG_CYCLE_INTERVAL = "cycleInterval";
@@ -76,6 +80,9 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final String CONFIG_NOMINAL_VOLTAGE = "nominalVoltage";
     static final String CONFIG_STALE_AFTER = "staleAfter";
     static final String CONFIG_BATTERY_DISCHARGE = "batteryDischarge";
+    static final String CONFIG_PHASE_CURRENT_ITEMS = "phaseCurrentItems";
+    static final String CONFIG_PHASE_CURRENT_LIMIT = "phaseCurrentLimit";
+    static final String CONFIG_PHASE_CURRENT_STALE_AFTER = "phaseCurrentStaleAfter";
 
     /**
      * Every parameter this record reads, so that the configuration description and the code can be
@@ -84,12 +91,14 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_SHADOW, CONFIG_STOPPED, CONFIG_CYCLE_INTERVAL,
             CONFIG_TRIGGER_DEBOUNCE, CONFIG_ACK_HANDLING, CONFIG_ACK_WINDOW, CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS,
             CONFIG_ACTUATION_SINK, CONFIG_SHADOWED_ALGORITHMS, CONFIG_SHADOWED_PARTICIPANTS, CONFIG_BUDGET,
-            CONFIG_PHASE_BUDGETS, CONFIG_NOMINAL_VOLTAGE, CONFIG_STALE_AFTER, CONFIG_BATTERY_DISCHARGE);
+            CONFIG_PHASE_BUDGETS, CONFIG_NOMINAL_VOLTAGE, CONFIG_STALE_AFTER, CONFIG_BATTERY_DISCHARGE,
+            CONFIG_PHASE_CURRENT_ITEMS, CONFIG_PHASE_CURRENT_LIMIT, CONFIG_PHASE_CURRENT_STALE_AFTER);
 
     /** Takes immutable copies of the collection-valued parameters. */
     public EnergyEngineConfiguration {
         shadowedAlgorithms = Set.copyOf(shadowedAlgorithms);
         shadowedParticipants = Set.copyOf(shadowedParticipants);
+        phaseCurrentItems = Map.copyOf(new TreeMap<>(phaseCurrentItems));
     }
 
     /**
@@ -113,8 +122,17 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         double budget = doubleValue(properties, CONFIG_BUDGET, Double.NaN);
         ElectricalLimits limits = Double.isNaN(budget) ? ElectricalLimits.unlimited()
                 : ElectricalLimits.ofWatts(budget);
-        for (Map.Entry<Integer, Double> entry : parsePhaseBudgets(stringValue(properties, CONFIG_PHASE_BUDGETS, ""),
-                rejected).entrySet()) {
+        Map<Integer, Double> budgets = parsePhaseBudgets(stringValue(properties, CONFIG_PHASE_BUDGETS, ""), rejected);
+        double volts = nominalVoltage(properties, rejected);
+        Map<Integer, String> currentItems = parsePhaseCurrentItems(
+                stringValue(properties, CONFIG_PHASE_CURRENT_ITEMS, ""), rejected);
+        double currentLimit = doubleValue(properties, CONFIG_PHASE_CURRENT_LIMIT, Double.NaN);
+        if (Double.isFinite(currentLimit) && currentLimit > 0) {
+            for (Integer phase : currentItems.isEmpty() ? List.of(1, 2, 3) : currentItems.keySet()) {
+                budgets.putIfAbsent(phase, currentLimit * volts);
+            }
+        }
+        for (Map.Entry<Integer, Double> entry : budgets.entrySet()) {
             limits = limits.withPhaseWatts(entry.getKey(), entry.getValue());
         }
         Duration staleAfter = properties.get(CONFIG_STALE_AFTER) == null ? null
@@ -128,8 +146,9 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
                 stringValue(properties, CONFIG_ACK_HANDLING, EngineAcknowledgementTracker.ID),
                 stringValue(properties, CONFIG_ACTUATION_SINK, ""),
                 ConfigLists.toSet(properties.get(CONFIG_SHADOWED_ALGORITHMS)),
-                ConfigLists.toSet(properties.get(CONFIG_SHADOWED_PARTICIPANTS)), limits,
-                nominalVoltage(properties, rejected), staleAfter, batteryDischarge(properties, rejected));
+                ConfigLists.toSet(properties.get(CONFIG_SHADOWED_PARTICIPANTS)), limits, volts, staleAfter,
+                batteryDischarge(properties, rejected), currentItems,
+                duration(properties, CONFIG_PHASE_CURRENT_STALE_AFTER, DEFAULT_PHASE_CURRENT_STALE_AFTER, true));
     }
 
     /**
@@ -139,14 +158,14 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     public EnergyEngineConfiguration withShadow(boolean newShadow) {
         return new EnergyEngineConfiguration(newShadow, stopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
-                limits, nominalVoltage, staleAfter, batteryDischarge);
+                limits, nominalVoltage, staleAfter, batteryDischarge, phaseCurrentItems, phaseCurrentStaleAfter);
     }
 
     /** Returns a copy of this configuration with a different master-stop flag. */
     public EnergyEngineConfiguration withStopped(boolean newStopped) {
         return new EnergyEngineConfiguration(shadow, newStopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
-                limits, nominalVoltage, staleAfter, batteryDischarge);
+                limits, nominalVoltage, staleAfter, batteryDischarge, phaseCurrentItems, phaseCurrentStaleAfter);
     }
 
     private static BatteryDischarge batteryDischarge(Map<String, Object> properties, Consumer<String> rejected) {
@@ -215,6 +234,32 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
             }
         }
         return budgets;
+    }
+
+    /** Parses {@code "1:Amps_L1,2:Amps_L2,3:Amps_L3"} into the Item that reports the current of each phase. */
+    private static Map<Integer, String> parsePhaseCurrentItems(String value, Consumer<String> rejected) {
+        Map<Integer, String> items = new TreeMap<>();
+        for (String element : value.split(",")) {
+            if (element.isBlank()) {
+                continue;
+            }
+            String[] parts = element.split(":");
+            if (parts.length != 2 || parts[1].isBlank()) {
+                reject(rejected, CONFIG_PHASE_CURRENT_ITEMS, element, "expected 'phase:ItemName'");
+                continue;
+            }
+            try {
+                int phase = Integer.parseInt(parts[0].trim());
+                if (phase < 1 || phase > 3) {
+                    reject(rejected, CONFIG_PHASE_CURRENT_ITEMS, element, "the phase must be 1, 2 or 3");
+                    continue;
+                }
+                items.put(phase, parts[1].trim());
+            } catch (NumberFormatException e) {
+                reject(rejected, CONFIG_PHASE_CURRENT_ITEMS, element, "expected 'phase:ItemName' with a phase number");
+            }
+        }
+        return items;
     }
 
     /** Reports a rejected entry of a multi-part parameter. */

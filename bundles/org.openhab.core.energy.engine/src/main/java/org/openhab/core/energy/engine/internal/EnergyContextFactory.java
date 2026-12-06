@@ -219,6 +219,9 @@ public class EnergyContextFactory {
                     ? Math.max(0, reading.watts().getAsDouble() - steeredPhaseWatts.getOrDefault(phase, 0.0))
                     : uncontrolled;
             builder.uncontrolledPhaseWatts(phase, phaseLoad);
+            if (reading.watts().isPresent()) {
+                builder.measuredPhase(phase);
+            }
         }
         Map<String, String> joined = new TreeMap<>();
         gaps.forEach((id, found) -> joined.put(id, String.join("; ", found)));
@@ -248,6 +251,20 @@ public class EnergyContextFactory {
             imported -= reading.getAsDouble();
             read = true;
         }
+        String currentItem = request.phaseCurrentItems().get(phase);
+        if (currentItem != null) {
+            OptionalDouble amperes = readAmperes(currentItem);
+            Duration age = request.phaseCurrentStaleAfter();
+            if (isUnreadable(currentItem, amperes)
+                    || isStale(currentItem, now, age != null ? (age.isZero() ? null : age) : maxAgeOf(request, true))) {
+                stale = true;
+            } else {
+                // the larger of the two readings: whichever sees more load is the one a limit is judged on
+                imported = read ? Math.max(imported, amperes.getAsDouble() * request.nominalVoltage())
+                        : amperes.getAsDouble() * request.nominalVoltage();
+                read = true;
+            }
+        }
         if (!read && !stale) {
             gap(gaps, grids.isEmpty() ? ElectricalLimitFloor.ID : grids.getFirst().id(),
                     "a budget is set for phase " + phase
@@ -255,6 +272,26 @@ public class EnergyContextFactory {
                             + "assumed on it");
         }
         return new PhaseReading(read ? OptionalDouble.of(Math.max(0, imported)) : OptionalDouble.empty(), stale);
+    }
+
+    /**
+     * Reads a current drawn from the grid. A plain number is read as amperes, and a negative one, an export, counts as
+     * no draw.
+     */
+    private OptionalDouble readAmperes(String itemName) {
+        State state = reader.readState(itemName);
+        if (state == null) {
+            return OptionalDouble.empty();
+        }
+        OptionalDouble amperes;
+        if (state instanceof QuantityType<?> quantity) {
+            amperes = EngineUnits.amperes(quantity);
+        } else if (state instanceof DecimalType decimal) {
+            amperes = OptionalDouble.of(decimal.doubleValue());
+        } else {
+            amperes = EngineUnits.parse(state.toFullString(), Units.AMPERE);
+        }
+        return amperes.isPresent() ? OptionalDouble.of(Math.max(0, amperes.getAsDouble())) : amperes;
     }
 
     private static void gap(Map<String, List<String>> gaps, String id, String text) {
@@ -442,6 +479,11 @@ public class EnergyContextFactory {
         if (declared != null) {
             return declared;
         }
+        return maxAgeOf(request, safetyInput);
+    }
+
+    /** Returns the age at which a reading that declares none of its own counts as stale. */
+    private static @Nullable Duration maxAgeOf(SnapshotRequest request, boolean safetyInput) {
         Duration configured = request.staleAfter();
         if (configured != null) {
             return configured.isZero() ? null : configured;
@@ -467,12 +509,22 @@ public class EnergyContextFactory {
 
     /**
      * The parameters of a snapshot that do not come from Items. A {@code staleAfter} of zero turns
-     * the age check off; {@code null} checks the grid readings alone, at the safe default.
+     * the age check off; {@code null} checks the grid readings alone, at the safe default. A phase with a current Item
+     * is judged on the larger of that reading and the grid provider's own reading of the phase, and the Item goes stale
+     * after {@code phaseCurrentStaleAfter}, else after the same age as the grid readings.
      *
      * @author Stamate Viorel - Initial contribution
      */
     public record SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,
-            @Nullable Duration staleAfter, BatteryDischarge batteryDischarge) {
+            @Nullable Duration staleAfter, BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems,
+            @Nullable Duration phaseCurrentStaleAfter, double nominalVoltage) {
+
+        /** Creates a request without per-phase current Items. */
+        public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
+                BatteryDischarge batteryDischarge) {
+            this(limits, pendingParticipants, staleAfter, batteryDischarge, Map.of(), null,
+                    EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE);
+        }
 
         /** Creates a request that leaves a battery discharge out of the surplus. */
         public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,
