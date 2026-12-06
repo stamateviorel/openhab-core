@@ -19,7 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -61,6 +63,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "battery";
+
+    private final BatteryWriteGuard guard = new BatteryWriteGuard();
+    private final AtomicReference<@Nullable Instant> unusableSince = new AtomicReference<>();
 
     private volatile BatterySettings settings;
     private volatile Supplier<Optional<SlotSeries>> prices = Optional::empty;
@@ -125,10 +130,12 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
     public List<Decision> evaluate(EnergyContext context) {
         QuantityType<?> grid = context.gridPower();
         OptionalDouble gridWatts = grid == null ? OptionalDouble.empty() : EngineUnits.watts(grid);
-        if (gridWatts.isEmpty() || context.measurementsStale()) {
-            return List.of();
-        }
         BatterySettings current = settings;
+        guard.retain(context.providers().stream().map(ParticipantState::id).collect(Collectors.toSet()));
+        if (gridWatts.isEmpty() || context.measurementsStale()) {
+            return unusableReadings(context, current);
+        }
+        unusableSince.set(null);
         List<Decision> decisions = new ArrayList<>();
         for (ParticipantState state : context.providers()) {
             Optional<EnergyProvider> maybeProvider = state.provider();
@@ -145,8 +152,63 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
             BatteryPlanner.Plan plan = new BatteryPlanner(current)
                     .plan(new BatteryPlanner.Input(gridWatts.getAsDouble(), state.measuredWatts(), minWatts, maxWatts,
                             state.stateOfCharge(), battery.hasStateOfCharge(), reserve, price));
-            decisions.add(new Decision(battery.id(), ControlAction.watts(plan.watts()), ID, battery.priority(),
-                    plan.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION, plan.reason()));
+            guard.admit(battery.id(), plan, context.timestamp(), current)
+                    .ifPresent(admitted -> decisions.add(
+                            new Decision(battery.id(), ControlAction.watts(admitted.watts()), ID, battery.priority(),
+                                    admitted.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION,
+                                    admitted.reason())));
+        }
+        return decisions;
+    }
+
+    /**
+     * Holds the batteries where they are while the readings are unusable, and sends them back to neutral once they
+     * have been unusable for the configured time. Nothing is known about the site then, so the setpoint of a moment
+     * ago is as likely to be harmful as helpful.
+     */
+    private List<Decision> unusableReadings(EnergyContext context, BatterySettings current) {
+        Instant now = context.timestamp();
+        Instant since = unusableSince.updateAndGet(previous -> previous == null ? now : previous);
+        if (since == null || Duration.between(since, now).compareTo(current.neutralTimeout()) < 0) {
+            return List.of();
+        }
+        String reason = "no usable readings for " + Durations.describe(Duration.between(since, now))
+                + ", back to neutral";
+        List<Decision> decisions = new ArrayList<>();
+        for (Decision decision : neutralDecisions(context, reason)) {
+            if (!guard.isNeutral(decision.participantId())) {
+                guard.sentNeutral(decision.participantId(), now);
+                decisions.add(decision);
+            }
+        }
+        return decisions;
+    }
+
+    /**
+     * Returns the decisions that send every steered battery that is not already at zero back to neutral, which is what
+     * the engine asks for when it stops.
+     *
+     * @param context a snapshot of the participants
+     * @return one decision per battery that is not at neutral
+     */
+    List<Decision> neutralDecisions(EnergyContext context) {
+        return neutralDecisions(context, "the energy manager stopped, back to neutral");
+    }
+
+    private List<Decision> neutralDecisions(EnergyContext context, String reason) {
+        List<Decision> decisions = new ArrayList<>();
+        for (ParticipantState state : context.providers()) {
+            Optional<EnergyProvider> provider = state.provider();
+            if (provider.isEmpty() || provider.get().role() != ProviderRole.BATTERY
+                    || !provider.get().isControllable()) {
+                continue;
+            }
+            ControlAction neutral = ControlAction.watts(0);
+            String reported = state.reportedState();
+            if (reported == null || !EngineAcknowledgementTracker.reportsExactly(neutral, reported)) {
+                decisions.add(new Decision(provider.get().id(), neutral, ID, provider.get().priority(),
+                        DecisionKind.DEVICE_PROTECTION, reason));
+            }
         }
         return decisions;
     }

@@ -77,7 +77,9 @@
 		<parameter name="stopped" type="boolean" groupName="operation">
 			<label>Master Stop</label>
 			<description>Halts everything. While on, the energy manager takes no measurements, runs no optimization and enforces
-				no device protection. Turn it off to resume normal operation.</description>
+				no device protection. The one thing it still does, once, is send a home battery it steers back to neutral. Turn it
+				off
+				to resume normal operation.</description>
 			<default>false</default>
 		</parameter>
 		<parameter name="shadowedAlgorithms" type="text" multiple="true" groupName="operation">
@@ -351,6 +353,30 @@
 			<label>Price Horizon</label>
 			<description>How many hours ahead a price-aware battery looks at the prices.</description>
 			<default>24</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batterySetpointStep" type="decimal" unit="W" min="1" groupName="battery">
+			<label>Battery Setpoint Step</label>
+			<description>Smallest change in watts of the battery setpoint that is sent. Smaller changes are held back, which
+				spares a
+				battery or inverter whose settings are stored in flash memory.</description>
+			<default>100</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batterySetpointInterval" type="integer" unit="s" min="1" groupName="battery">
+			<label>Time Between Battery Setpoints</label>
+			<description>Shortest time in seconds between two changes of the battery setpoint. Stopping a discharge at the
+				reserve is
+				not held back.</description>
+			<default>30</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryNeutralTimeout" type="integer" unit="s" min="1" groupName="battery">
+			<label>Battery Neutral Timeout</label>
+			<description>How long in seconds the grid or battery readings may be unusable before the battery is sent back to
+				neutral, a
+				setpoint of 0 W. The battery is also sent to neutral once when the energy manager is stopped.</description>
+			<default>900</default>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="derivation" type="text" groupName="bands">

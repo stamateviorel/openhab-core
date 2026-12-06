@@ -131,6 +131,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     private final AtomicReference<@Nullable String> actuationNoteReported = new AtomicReference<>();
     private final AtomicBoolean deferredTriggerPending = new AtomicBoolean();
+    private final AtomicBoolean batteriesNeutralised = new AtomicBoolean();
 
     private volatile SteeringSettings steering = SteeringSettings.defaults();
     private volatile BatterySettings batteries = BatterySettings.defaults();
@@ -200,6 +201,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     @Deactivate
     public void deactivate() {
         active = false;
+        neutraliseBatteries("deactivated");
         cancel();
         queuedCycles.forEach(queued -> queued.cancel(false));
         queuedCycles.clear();
@@ -219,6 +221,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 return haltedCycle();
             }
             nonEnforcementReported = false;
+            batteriesNeutralised.set(false);
 
             EnergyContext snapshot = contextFactory.createSnapshot(participants(), this::currentLevel,
                     new EnergyContextFactory.SnapshotRequest(config.limits(), tracker.pendingParticipants(),
@@ -275,6 +278,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         } else {
             logger.trace("Skipping an energy cycle: the master stop is engaged");
         }
+        neutraliseBatteries("master stop");
         CycleOutcome halted = new CycleOutcome(EnergyContext.builder(clock.instant(), EnergyLevel.NORMAL).build(),
                 List.of(), gate.isShadow(), true);
         events.report(halted, Map.of());
@@ -400,7 +404,46 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             }
         }
         logger.info("Energy engine master stop {}", stopped ? "engaged" : "released");
+        if (stopped) {
+            neutraliseBatteries("master stop");
+        } else {
+            batteriesNeutralised.set(false);
+        }
         reportActuation();
+    }
+
+    /**
+     * Sends the batteries the engine steers back to neutral, once per stop. A stopped engine writes nothing else, but
+     * a battery left on the setpoint of the last cycle keeps following a load that nobody is watching any more.
+     */
+    private void neutraliseBatteries(String why) {
+        if (gate.isShadow() || !batteriesNeutralised.compareAndSet(false, true)) {
+            return;
+        }
+        List<BatteryAlgorithm> steering = algorithms().stream()
+                .map(algorithm -> algorithm instanceof NamedAlgorithm named ? named.delegate() : algorithm)
+                .filter(BatteryAlgorithm.class::isInstance).map(BatteryAlgorithm.class::cast).toList();
+        if (steering.isEmpty()) {
+            return;
+        }
+        try {
+            EnergyEngineConfiguration config = configuration;
+            EnergyContext context = contextFactory.createSnapshot(participants(), EnergyLevel.NORMAL,
+                    new EnergyContextFactory.SnapshotRequest(config.limits(), Set.of(), config.staleAfter()));
+            for (BatteryAlgorithm battery : steering) {
+                for (Decision decision : battery.neutralDecisions(context)) {
+                    if (!gate.allowsWriteIgnoringStop(decision)) {
+                        continue;
+                    }
+                    selectedSink(context.participant(decision.participantId()).map(ParticipantState::participant)
+                            .orElse(null)).dispatch(decision, context);
+                    logger.info("Energy engine {}: sent {} to neutral", why, decision.participantId());
+                }
+            }
+        } catch (RuntimeException e) {
+            logger.warn("Could not send the batteries back to neutral: {}", e.getMessage());
+            logger.debug("Sending the batteries back to neutral failed", e);
+        }
     }
 
     /**

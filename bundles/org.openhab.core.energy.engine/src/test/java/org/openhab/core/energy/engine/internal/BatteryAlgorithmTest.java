@@ -16,6 +16,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,15 +50,17 @@ public class BatteryAlgorithmTest {
     private static final EnergyProvider BATTERY = EnergyProvider.controllable("battery", "Battery_Power",
             ProviderRole.BATTERY, "Battery_Setpoint", -4000, 5000, "Battery_SoC");
 
-    private BatteryAlgorithm algorithm = new BatteryAlgorithm(BatterySettings.defaults());
+    private BatterySettings settings = BatterySettings.defaults();
+    private final BatteryAlgorithm algorithm = new BatteryAlgorithm(BatterySettings.defaults());
 
     private static EnergyContext.Builder site(double gridWatts, double batteryWatts, double soc) {
         return context(EnergyLevel.NORMAL).gridWatts(gridWatts).batteryWatts(batteryWatts)
                 .participant(ParticipantState.of(BATTERY).withMeasuredWatts(batteryWatts).withStateOfCharge(soc));
     }
 
+    /** Runs one cycle on a fresh algorithm, so that what an earlier call sent does not hold this one back. */
     private List<Decision> run(EnergyContext.Builder builder) {
-        return algorithm.evaluate(builder.build());
+        return new BatteryAlgorithm(settings).evaluate(builder.build());
     }
 
     private static double setpoint(Decision decision) {
@@ -119,7 +123,7 @@ public class BatteryAlgorithmTest {
 
     @Test
     public void aFullBatteryStopsChargingAtTheUpperLimit() {
-        algorithm = new BatteryAlgorithm(BatterySettings.fromProperties(Map.of("batteryMaxSoc", "90")));
+        settings = BatterySettings.fromProperties(Map.of("batteryMaxSoc", "90"));
 
         List<Decision> full = run(site(3000, 0, 90));
 
@@ -193,21 +197,23 @@ public class BatteryAlgorithmTest {
 
     @Test
     public void priceAwareHoldsTheChargeButStillTakesSolar() {
-        BatteryAlgorithm held = priceAware("batteryCapacity", "100");
-
-        assertThat(setpoint(held.evaluate(site(-1500, 0, 50).build()).get(0)), is(5000.0));
-        BatteryAlgorithm holding = priceAware();
-        assertThat(setpoint(holding.evaluate(site(-1500, 0, 99).build()).get(0)), is(0.0));
-        assertThat(holding.evaluate(site(-1500, 0, 99).build()).get(0).reason(), containsString("holding"));
-        assertThat(setpoint(holding.evaluate(site(1500, 0, 99).build()).get(0)), is(1500.0));
+        assertThat(setpoint(priceAware("batteryCapacity", "100").evaluate(site(-1500, 0, 50).build()).get(0)),
+                is(5000.0));
+        List<Decision> holding = priceAware().evaluate(site(-1500, 0, 99).build());
+        assertThat(setpoint(holding.get(0)), is(0.0));
+        assertThat(holding.get(0).reason(), containsString("holding"));
+        assertThat(setpoint(priceAware().evaluate(site(1500, 0, 99).build()).get(0)), is(1500.0));
     }
 
     @Test
     public void selfConsumptionNeverChargesFromTheGridWhateverThePrices() {
-        algorithm.setSeriesSources(() -> Optional.of(day()), Optional::empty);
+        BatteryAlgorithm selfConsuming = new BatteryAlgorithm(BatterySettings.defaults());
+        selfConsuming.setSeriesSources(() -> Optional.of(day()), Optional::empty);
 
-        assertThat(setpoint(run(site(-1000, 0, 20)).get(0)), is(-1000.0));
-        assertThat(setpoint(run(site(-1000, 0, 99)).get(0)), is(-1000.0));
+        assertThat(setpoint(selfConsuming.evaluate(site(-1000, 0, 20).build()).get(0)), is(-1000.0));
+        assertThat(
+                setpoint(new BatteryAlgorithm(BatterySettings.defaults()).evaluate(site(-1000, 0, 99).build()).get(0)),
+                is(-1000.0));
     }
 
     @Test
@@ -249,5 +255,90 @@ public class BatteryAlgorithmTest {
 
         assertThat(setpoint(decisions.get(0)), is(0.0));
         assertThat(decisions.get(0).reason(), containsString("holding"));
+    }
+
+    private static final Duration FIFTEEN_MINUTES = Duration.ofMinutes(15);
+
+    private EnergyContext staleAt(Instant moment, @org.eclipse.jdt.annotation.Nullable String reported) {
+        ParticipantState state = ParticipantState.of(BATTERY).withMeasuredWatts(-2000).withStateOfCharge(50);
+        if (reported != null) {
+            state = state.withReportedState(reported);
+        }
+        return EnergyContext.builder(moment, EnergyLevel.NORMAL).gridWatts(-1000).batteryWatts(-2000)
+                .measurementsStale(true).participant(state).build();
+    }
+
+    @Test
+    public void unusableReadingsLeaveTheBatteryAloneUntilTheTimeoutIsUp() {
+        assertThat(algorithm.evaluate(staleAt(T0, "-2000 W")), is(empty()));
+        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES).minusSeconds(1), "-2000 W")), is(empty()));
+    }
+
+    @Test
+    public void afterTheTimeoutTheBatteryIsSentBackToNeutralOnce() {
+        algorithm.evaluate(staleAt(T0, "-2000 W"));
+
+        List<Decision> neutral = algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES), "-2000 W"));
+
+        assertThat(neutral, hasSize(1));
+        assertThat(setpoint(neutral.get(0)), is(0.0));
+        assertThat(neutral.get(0).kind(), is(DecisionKind.DEVICE_PROTECTION));
+        assertThat(neutral.get(0).reason(), containsString("back to neutral"));
+        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(60), "-2000 W")), is(empty()));
+    }
+
+    @Test
+    public void aBatteryAlreadyAtZeroIsNotSentToNeutralAgain() {
+        algorithm.evaluate(staleAt(T0, "0 W"));
+
+        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES), "0 W")), is(empty()));
+    }
+
+    @Test
+    public void theTimeoutStartsAfreshOnceTheReadingsReturn() {
+        algorithm.evaluate(staleAt(T0, "-2000 W"));
+        algorithm.evaluate(site(-1000, 0, 50).build());
+
+        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES), "-2000 W")), is(empty()));
+    }
+
+    private static EnergyContext siteAt(int seconds, double gridWatts, double soc) {
+        return EnergyContext.builder(T0.plusSeconds(seconds), EnergyLevel.NORMAL).gridWatts(gridWatts).batteryWatts(0)
+                .participant(ParticipantState.of(BATTERY).withMeasuredWatts(0).withStateOfCharge(soc)).build();
+    }
+
+    @Test
+    public void theSetpointIsOnlyWrittenWhenItMovesByAStep() {
+        assertThat(algorithm.evaluate(siteAt(0, -1500, 50)), hasSize(1));
+        assertThat(algorithm.evaluate(siteAt(60, -1550, 50)), is(empty()));
+        assertThat(algorithm.evaluate(siteAt(120, -1650, 50)), hasSize(1));
+    }
+
+    @Test
+    public void theSetpointIsNotWrittenAgainBeforeTheIntervalIsUp() {
+        assertThat(algorithm.evaluate(siteAt(0, -1500, 50)), hasSize(1));
+        assertThat(algorithm.evaluate(siteAt(10, -3000, 50)), is(empty()));
+        assertThat(algorithm.evaluate(siteAt(30, -3000, 50)), hasSize(1));
+    }
+
+    @Test
+    public void stoppingTheDischargeAtTheReserveIsNotHeldBackByTheStepOrTheInterval() {
+        algorithm.evaluate(siteAt(0, -60, 50));
+
+        List<Decision> atReserve = algorithm.evaluate(siteAt(1, -60, 10));
+
+        assertThat(atReserve, hasSize(1));
+        assertThat(setpoint(atReserve.get(0)), is(0.0));
+    }
+
+    @Test
+    public void theNeutralDecisionsForAStopSkipABatteryThatIsAlreadyThere() {
+        EnergyContext moving = EnergyContext.builder(T0, EnergyLevel.NORMAL)
+                .participant(ParticipantState.of(BATTERY).withReportedState("-1500 W")).build();
+        EnergyContext idle = EnergyContext.builder(T0, EnergyLevel.NORMAL)
+                .participant(ParticipantState.of(BATTERY).withReportedState("0 W")).build();
+
+        assertThat(algorithm.neutralDecisions(moving), hasSize(1));
+        assertThat(algorithm.neutralDecisions(idle), is(empty()));
     }
 }

@@ -15,6 +15,7 @@ package org.openhab.core.energy.engine.internal;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.OptionalDouble;
 
@@ -64,5 +65,30 @@ public class BatterySettingsTest {
         assertThat(settings.effectiveReserve(OptionalDouble.of(0)), is(0.0));
         assertThat(settings.effectiveReserve(OptionalDouble.empty()), is(20.0));
         assertThat(settings.effectiveReserve(OptionalDouble.of(180)), is(20.0));
+    }
+
+    @Test
+    public void theWriteProtectionDefaultsAreConservative() {
+        BatterySettings settings = BatterySettings.defaults();
+
+        assertThat(settings.setpointStep(), is(100.0));
+        assertThat(settings.minInterval(), is(Duration.ofSeconds(30)));
+        assertThat(settings.neutralTimeout(), is(Duration.ofMinutes(15)));
+    }
+
+    @Test
+    public void nonsenseWriteProtectionFallsBackToTheDefaults() {
+        BatterySettings settings = BatterySettings.fromProperties(
+                Map.of("batterySetpointStep", "0", "batterySetpointInterval", "-3", "batteryNeutralTimeout", "x"));
+
+        assertThat(settings, is(BatterySettings.defaults()));
+    }
+
+    @Test
+    public void thePriceStrategyIsOffUnlessAskedFor() {
+        assertThat(BatterySettings.defaults().priceAware(), is(false));
+        assertThat(BatterySettings.fromProperties(Map.of("batteryStrategy", "price-aware")).priceAware(), is(true));
+        assertThat(BatterySettings.fromProperties(Map.of("batteryStrategy", "nonsense")).priceAware(), is(false));
+        assertThat(BatterySettings.defaults().capacityKwh(), is(nullValue()));
     }
 }

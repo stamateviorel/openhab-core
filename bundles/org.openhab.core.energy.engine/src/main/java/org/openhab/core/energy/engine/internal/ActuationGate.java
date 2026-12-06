@@ -74,6 +74,18 @@ public class ActuationGate {
         shadow = shadowed;
     }
 
+    /**
+     * Tells whether the gate would let a decision through if the master stop were not engaged: the neutral command
+     * a steered battery gets when the engine stops is only sent where the engine was writing to it before.
+     *
+     * @param decision the decision to test
+     * @return {@code true} unless shadow mode or a per-algorithm or per-participant shadow applies
+     */
+    public boolean allowsWriteIgnoringStop(Decision decision) {
+        return !shadow && !shadowedAlgorithms.contains(decision.algorithmId())
+                && !shadowedParticipants.contains(decision.participantId());
+    }
+
     /** Tells whether this decision may reach the actuation sink. */
     public boolean allowsWrite(Decision decision) {
         return !shadow && !stopped && !shadowedAlgorithms.contains(decision.algorithmId())

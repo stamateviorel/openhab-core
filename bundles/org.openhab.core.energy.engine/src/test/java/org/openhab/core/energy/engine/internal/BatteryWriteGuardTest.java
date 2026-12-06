@@ -1,0 +1,119 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.internal;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.openhab.core.energy.engine.internal.EngineTestFixtures.T0;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Set;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What is worth writing to a battery, and when.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public class BatteryWriteGuardTest {
+
+    private final BatterySettings settings = BatterySettings
+            .fromProperties(Map.of("batterySetpointStep", "100", "batterySetpointInterval", "30"));
+    private final BatteryWriteGuard guard = new BatteryWriteGuard();
+
+    private static BatteryPlanner.Plan plan(double watts) {
+        return new BatteryPlanner.Plan(watts, "test", false);
+    }
+
+    private static BatteryPlanner.Plan protection(double watts) {
+        return new BatteryPlanner.Plan(watts, "test", true);
+    }
+
+    private static Instant after(int seconds) {
+        return T0.plus(Duration.ofSeconds(seconds));
+    }
+
+    @Test
+    public void theFirstSetpointIsSent() {
+        assertThat(guard.admit("b", plan(1500), T0, settings).isPresent(), is(true));
+    }
+
+    @Test
+    public void aChangeSmallerThanTheStepIsHeldBack() {
+        guard.admit("b", plan(1500), T0, settings);
+
+        assertThat(guard.admit("b", plan(1580), after(60), settings).isPresent(), is(false));
+        assertThat(guard.admit("b", plan(1420), after(60), settings).isPresent(), is(false));
+        assertThat(guard.admit("b", plan(1600), after(60), settings).isPresent(), is(true));
+    }
+
+    @Test
+    public void smallChangesAddUpAgainstWhatWasLastSentNotWhatWasLastSeen() {
+        guard.admit("b", plan(1000), T0, settings);
+
+        assertThat(guard.admit("b", plan(1060), after(60), settings).isPresent(), is(false));
+        assertThat(guard.admit("b", plan(1120), after(120), settings).isPresent(), is(true));
+    }
+
+    @Test
+    public void aChangeBeforeTheIntervalIsUpIsHeldBack() {
+        guard.admit("b", plan(1000), T0, settings);
+
+        assertThat(guard.admit("b", plan(3000), after(29), settings).isPresent(), is(false));
+        assertThat(guard.admit("b", plan(3000), after(30), settings).isPresent(), is(true));
+    }
+
+    @Test
+    public void aProtectionGoesThroughAtOnceButOnlyIfItChangesSomething() {
+        guard.admit("b", plan(-2000), T0, settings);
+
+        assertThat(guard.admit("b", protection(0), after(1), settings).isPresent(), is(true));
+        assertThat(guard.admit("b", protection(0), after(2), settings).isPresent(), is(false));
+    }
+
+    @Test
+    public void everyBatteryIsTimedOnItsOwn() {
+        guard.admit("a", plan(1000), T0, settings);
+
+        assertThat(guard.admit("b", plan(1000), after(1), settings).isPresent(), is(true));
+    }
+
+    @Test
+    public void aClockThatWentBackwardsDoesNotFreezeTheBattery() {
+        guard.admit("b", plan(1000), after(600), settings);
+
+        assertThat(guard.admit("b", plan(3000), T0, settings).isPresent(), is(true));
+    }
+
+    @Test
+    public void forgottenBatteriesAreTimedAfresh() {
+        guard.admit("b", plan(1000), T0, settings);
+        guard.retain(Set.of());
+
+        assertThat(guard.admit("b", plan(1010), after(1), settings).isPresent(), is(true));
+    }
+
+    @Test
+    public void neutralIsRememberedAsWhatWasLastSent() {
+        guard.sentNeutral("b", T0);
+
+        assertThat(guard.isNeutral("b"), is(true));
+        guard.admit("b", plan(500), after(60), settings);
+        assertThat(guard.isNeutral("b"), is(false));
+    }
+}

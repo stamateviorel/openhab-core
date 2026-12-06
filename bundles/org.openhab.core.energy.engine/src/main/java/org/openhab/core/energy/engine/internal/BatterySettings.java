@@ -39,13 +39,17 @@ import org.openhab.core.config.core.ConfigParser;
  * @param efficiencyPercent the share of the energy that comes out of the battery again
  * @param solarSharePercent the share of the forecast solar production that is assumed to reach the battery
  * @param horizon how far ahead prices are looked at
+ * @param setpointStep the smallest change of the setpoint, in watts, that is sent
+ * @param minInterval the shortest time between two changes of the setpoint
+ * @param neutralTimeout how long the readings may be unusable before the battery is sent back to neutral
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 record BatterySettings(double reserveSoc, @Nullable String reserveItem, double maxSoc, boolean priceAware,
         @Nullable Double capacityKwh, double cheapPercent, double expensivePercent, double minSpread,
-        double efficiencyPercent, double solarSharePercent, Duration horizon) {
+        double efficiencyPercent, double solarSharePercent, Duration horizon, double setpointStep, Duration minInterval,
+        Duration neutralTimeout) {
 
     static final String CONFIG_RESERVE_SOC = "batteryReserveSoc";
     static final String CONFIG_RESERVE_ITEM = "batteryReserveItem";
@@ -58,6 +62,9 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
     static final String CONFIG_EFFICIENCY = "batteryEfficiency";
     static final String CONFIG_SOLAR_SHARE = "batterySolarShare";
     static final String CONFIG_HORIZON = "batteryPlanHorizon";
+    static final String CONFIG_STEP = "batterySetpointStep";
+    static final String CONFIG_INTERVAL = "batterySetpointInterval";
+    static final String CONFIG_NEUTRAL_TIMEOUT = "batteryNeutralTimeout";
 
     /** The strategy value that keeps to self-consumption. */
     static final String STRATEGY_SELF_CONSUMPTION = "self-consumption";
@@ -68,7 +75,8 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
     /** The parameters this record adds to the engine's configuration description. */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_RESERVE_SOC, CONFIG_RESERVE_ITEM, CONFIG_MAX_SOC,
             CONFIG_STRATEGY, CONFIG_CAPACITY, CONFIG_CHEAP_PERCENT, CONFIG_EXPENSIVE_PERCENT, CONFIG_MIN_SPREAD,
-            CONFIG_EFFICIENCY, CONFIG_SOLAR_SHARE, CONFIG_HORIZON);
+            CONFIG_EFFICIENCY, CONFIG_SOLAR_SHARE, CONFIG_HORIZON, CONFIG_STEP, CONFIG_INTERVAL,
+            CONFIG_NEUTRAL_TIMEOUT);
 
     static final double DEFAULT_RESERVE_SOC = 10;
     static final double DEFAULT_MAX_SOC = 100;
@@ -78,6 +86,9 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
     static final double DEFAULT_EFFICIENCY = 85;
     static final double DEFAULT_SOLAR_SHARE = 50;
     static final Duration DEFAULT_HORIZON = Duration.ofHours(24);
+    static final double DEFAULT_STEP = 100;
+    static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(30);
+    static final Duration DEFAULT_NEUTRAL_TIMEOUT = Duration.ofMinutes(15);
 
     /** Returns the settings of a site that configured none. */
     static BatterySettings defaults() {
@@ -92,12 +103,14 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
                 STRATEGY_PRICE_AWARE.equals(ConfigParser
                         .valueAsOrElse(properties.get(CONFIG_STRATEGY), String.class, STRATEGY_SELF_CONSUMPTION)
                         .trim()),
-                positive(properties, CONFIG_CAPACITY, null),
+                optionalPositive(properties, CONFIG_CAPACITY),
                 percent(properties, CONFIG_CHEAP_PERCENT, DEFAULT_CHEAP_PERCENT),
                 percent(properties, CONFIG_EXPENSIVE_PERCENT, DEFAULT_EXPENSIVE_PERCENT),
                 nonNegative(properties, CONFIG_MIN_SPREAD, DEFAULT_MIN_SPREAD),
                 percent(properties, CONFIG_EFFICIENCY, DEFAULT_EFFICIENCY),
-                percent(properties, CONFIG_SOLAR_SHARE, DEFAULT_SOLAR_SHARE), hours(properties));
+                percent(properties, CONFIG_SOLAR_SHARE, DEFAULT_SOLAR_SHARE), hours(properties),
+                positive(properties, CONFIG_STEP, DEFAULT_STEP), seconds(properties, CONFIG_INTERVAL, DEFAULT_INTERVAL),
+                seconds(properties, CONFIG_NEUTRAL_TIMEOUT, DEFAULT_NEUTRAL_TIMEOUT));
     }
 
     /**
@@ -112,14 +125,25 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
                 : reserveSoc;
     }
 
-    private static @Nullable Double positive(Map<String, Object> properties, String key, @Nullable Double fallback) {
+    private static double positive(Map<String, Object> properties, String key, double fallback) {
         Double value = ConfigParser.valueAs(properties.get(key), Double.class);
         return value == null || !Double.isFinite(value) || value <= 0 ? fallback : value;
+    }
+
+    private static @Nullable Double optionalPositive(Map<String, Object> properties, String key) {
+        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
+        return value == null || !Double.isFinite(value) || value <= 0 ? null : value;
     }
 
     private static double nonNegative(Map<String, Object> properties, String key, double fallback) {
         Double value = ConfigParser.valueAs(properties.get(key), Double.class);
         return value == null || !Double.isFinite(value) || value < 0 ? fallback : value;
+    }
+
+    private static Duration seconds(Map<String, Object> properties, String key, Duration fallback) {
+        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
+        return value == null || !Double.isFinite(value) || value < 1 ? fallback
+                : Duration.ofMillis(Math.round(value * 1000));
     }
 
     private static Duration hours(Map<String, Object> properties) {
