@@ -50,7 +50,9 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * Delivers the daily energy of an on/off consumer - a boiler - by its deadline. The window of a demand runs from the
  * previous deadline to the next, so what the consumer drew on spare solar counts towards it; the energy still missing
  * is run in the best slots of the objective ranking before the deadline, and without a ranking in the latest time that
- * still delivers it. A consumer in a charge mode other than auto is not planned.
+ * still delivers it. While the ranking ends before the deadline the part it does not cover counts as time to run in
+ * later, so the boiler only starts in a priced hour when the missing energy no longer fits in that remainder. A
+ * consumer in a charge mode other than auto is not planned.
  * <p>
  * What has been delivered is booked from the consumer's measurement, or from its rated power while it is reported on,
  * and is kept in memory: after a restart in the middle of a window the count starts again.
@@ -160,7 +162,15 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
             return Optional.empty();
         }
         SlotSeries series = between.get();
-        WindowSelection selection = SelectionStrategy.bestSlots().select(series, WindowRequest.ofDuration(needed));
+        // prices for the coming day arrive in the afternoon: what the ranking does not cover yet is unknown, not dear
+        Instant coveredUntil = series.slots().getLast().end();
+        Duration uncovered = coveredUntil.isBefore(deadline) ? Duration.between(coveredUntil, deadline) : Duration.ZERO;
+        if (uncovered.compareTo(needed) >= 0) {
+            // the whole run still fits in the part nobody has priced: wait, and plan again in the next cycle
+            return Optional.empty();
+        }
+        Duration inCovered = needed.minus(uncovered);
+        WindowSelection selection = SelectionStrategy.bestSlots().select(series, WindowRequest.ofDuration(inCovered));
         OptionalInt current = series.indexAt(now);
         if (selection.isComplete() && current.isPresent() && selection.contains(current.getAsInt())) {
             return Optional.of("now is among the best hours before " + deadline + " for the missing " + missing);

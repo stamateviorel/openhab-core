@@ -122,6 +122,20 @@ public class PhaseCurrentTest {
     }
 
     @Test
+    public void aCurrentThatHoldsASteadyValueIsFreshForAsLongAsItKeepsBeingUpdated() {
+        reader.putWatts("Grid_Power", -3000).putLastUpdate("Grid_Power", T0);
+        currents(10, 10, 10);
+        // the same 10 A for an hour: updated a second ago, last changed long before
+        reader.putLastUpdate("Amps_L1", T0.minusSeconds(1)).putLastUpdate("Amps_L2", T0.minusSeconds(1))
+                .putLastUpdate("Amps_L3", T0.minusSeconds(1));
+        reader.putLastChange("Amps_L1", T0.minusSeconds(3600));
+        reader.putLastChange("Amps_L2", T0.minusSeconds(3600));
+        reader.putLastChange("Amps_L3", T0.minusSeconds(3600));
+
+        assertThat(snapshot(Duration.ofSeconds(30), grid).measurementsStale(), is(false));
+    }
+
+    @Test
     public void aCurrentOlderThanItsAgeSendsTheSiteToItsSafeState() {
         reader.putWatts("Grid_Power", -3000).putLastUpdate("Grid_Power", T0);
         currents(10, 10, 10);

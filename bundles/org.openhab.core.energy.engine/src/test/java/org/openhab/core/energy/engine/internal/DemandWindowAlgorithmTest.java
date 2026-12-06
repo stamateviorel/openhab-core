@@ -49,8 +49,8 @@ import org.openhab.core.library.unit.Units;
 @NonNullByDefault
 public class DemandWindowAlgorithmTest {
 
-    private final DemandWindowAlgorithm algorithm = new DemandWindowAlgorithm(new SurplusAllocation(instantSwitching()),
-            () -> ZoneOffset.UTC);
+    private final SurplusAllocation allocation = new SurplusAllocation(instantSwitching());
+    private final DemandWindowAlgorithm algorithm = new DemandWindowAlgorithm(allocation, () -> ZoneOffset.UTC);
     private @Nullable SlotSeries ranking;
 
     @BeforeEach
@@ -134,6 +134,51 @@ public class DemandWindowAlgorithmTest {
 
         assertThat(evaluate(at(18), off(boiler())), is(empty()));
         assertThat(evaluate(at(19), off(boiler())), hasSize(1));
+    }
+
+    @Test
+    public void pricesThatEndAtMidnightDoNotMakeADaytimeHourLookLikeTheBestOne() {
+        // 10:15 with prices known to 24:00 only: 10:00-11:00 is the cheapest known hour, the night is still unpriced
+        ranking = SlotSeries.hourly(T0, prices(14, 0));
+
+        assertThat(evaluate(T0.plus(Duration.ofMinutes(15)), off(boiler())), is(empty()));
+    }
+
+    @Test
+    public void onceTheNightPricesArriveTheCheapNightHoursAreChosen() {
+        ranking = SlotSeries.hourly(T0, prices(21, 0, 17, 18));
+
+        assertThat(evaluate(at(3), off(boiler())), is(empty()));
+        assertThat(evaluate(at(16), off(boiler())), is(empty()));
+        assertThat(evaluate(at(17), off(boiler())), hasSize(1));
+        assertThat(evaluate(at(18), off(boiler())), hasSize(1));
+    }
+
+    @Test
+    public void whenTheUnpricedRemainderCannotHoldTheRunTheBestPricedHourIsUsed() {
+        // prices to 06:00, deadline 07:00: one hour is unpriced, two are needed, so one has to come from the priced
+        // part
+        ranking = SlotSeries.hourly(T0, prices(20, 19));
+
+        assertThat(evaluate(at(18), off(boiler())), is(empty()));
+        assertThat(evaluate(at(19), off(boiler())), hasSize(1));
+    }
+
+    @Test
+    public void spareSolarStillRunsTheBoilerWhileThePlanWaitsForPrices() {
+        ranking = SlotSeries.hourly(T0, prices(14, 0));
+        SimpleProfile profile = new SimpleProfile(new QuantityType<>(2000, Units.WATT),
+                new QuantityType<>(2000, Units.WATT), null, null, null, null, LevelGate.always());
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch", profile, 40)
+                .withDemand(Demand.kilowattHoursBy(4, LocalTime.of(7, 0)));
+        ParticipantState state = off(boiler);
+        allocation.join(DefaultSurplusAlgorithm.ID);
+
+        List<Decision> decisions = allocation
+                .allocate(EnergyContext.builder(at(0), EnergyLevel.NORMAL).gridWatts(3000).participant(state).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.on()));
     }
 
     @Test
