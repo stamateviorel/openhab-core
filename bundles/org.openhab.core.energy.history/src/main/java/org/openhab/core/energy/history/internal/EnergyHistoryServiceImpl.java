@@ -18,11 +18,15 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.forecast.ForecastRegistry;
+import org.openhab.core.energy.forecast.ForecastRole;
+import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.store.LayeredPredictionStore;
 import org.openhab.core.energy.history.EnergyHistoryService;
 import org.openhab.core.energy.history.EnergyHistoryUnavailableException;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
@@ -55,6 +59,7 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
 
     private volatile @Nullable EnergyPriceRegistry priceRegistry;
     private volatile @Nullable ForecastRegistry forecastRegistry;
+    private volatile @Nullable LayeredPredictionStore predictionStore;
 
     private final @Nullable RollupStore rollups;
     private final @Nullable RollupWarmer warmer;
@@ -112,6 +117,15 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
         this.forecastRegistry = null;
     }
 
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setPredictionStore(LayeredPredictionStore predictionStore) {
+        this.predictionStore = predictionStore;
+    }
+
+    protected void unsetPredictionStore(LayeredPredictionStore predictionStore) {
+        this.predictionStore = null;
+    }
+
     @Override
     public EnergyHistoryDTO getHistory(Instant from, Instant to, @Nullable String interval, @Nullable String serviceId)
             throws EnergyHistoryUnavailableException {
@@ -154,7 +168,12 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
 
     private EnergyHistoryCalculator calculator(QueryablePersistenceService queryable, ZoneId zone) {
         return new EnergyHistoryCalculator(zone, new PersistencePowerHistory(queryable, zone), priceRegistry,
-                forecastRegistry);
+                forecastRegistry, this::storedForecast);
+    }
+
+    private Optional<ForecastSeries> storedForecast(Instant from, Instant to) {
+        LayeredPredictionStore store = predictionStore;
+        return store == null ? Optional.empty() : store.readConfigured(ForecastRole.SOLAR_PRODUCTION, from, to);
     }
 
     /** Finds what the background work rolls up. */

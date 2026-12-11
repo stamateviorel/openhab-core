@@ -45,6 +45,8 @@ import org.openhab.core.energy.price.EnergyPriceUnits;
 import org.openhab.core.energy.price.PriceCompositionException;
 import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.price.PricePlaneCondition;
+import org.openhab.core.energy.window.SeriesSense;
+import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.unit.Units;
 
@@ -64,6 +66,7 @@ public class EnergyHistoryCalculatorTest {
     private final Map<String, List<EnergySample>> meters = new HashMap<>();
     private @Nullable EnergyPriceRegistry prices;
     private @Nullable ForecastRegistry forecasts;
+    private EnergyHistoryCalculator.@Nullable StoredForecast storedForecast;
 
     private void feed(String item, String time, @Nullable Double watts) {
         List<PowerSample> list = samples.getOrDefault(item, new ArrayList<>());
@@ -89,7 +92,7 @@ public class EnergyHistoryCalculatorTest {
                 return meters.getOrDefault(itemName, List.of());
             }
         };
-        return new EnergyHistoryCalculator(BRUSSELS, history, prices, forecasts);
+        return new EnergyHistoryCalculator(BRUSSELS, history, prices, forecasts, storedForecast);
     }
 
     private EnergyHistoryDTO compute(HistoryInterval interval, String from, String to,
@@ -678,6 +681,81 @@ public class EnergyHistoryCalculatorTest {
         EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
 
         assertThat(dto.solarForecast, is(nullValue()));
+    }
+
+    private static ForecastSeries watts(String start, double... values) {
+        return ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "item:Forecast", Units.WATT, NOON,
+                SlotSeries.hourly(Instant.parse(start), values));
+    }
+
+    @Test
+    public void aPastDayGetsItsWholeForecastFromTheStore() {
+        // 10:00 to 13:00 at 1 kW, 2 kW, 3 kW; the live forecast only starts after the range
+        ForecastRegistry registry = mock(ForecastRegistry.class);
+        when(registry.getSeries(ForecastRole.SOLAR_PRODUCTION))
+                .thenReturn(Optional.of(watts("2026-12-05T10:00:00Z", 9000)));
+        forecasts = registry;
+        storedForecast = (from, to) -> Optional.of(watts("2026-12-04T10:00:00Z", 1000, 2000, 3000));
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.DAY, "2026-12-04T00:00:00Z", "2026-12-05T00:00:00Z", pv());
+
+        assertThat(dto.solarForecast, hasSize(3));
+        assertThat(dto.solarForecast.get(0).kWh, is(1.0));
+        assertThat(dto.solarForecast.get(2).kWh, is(3.0));
+        assertThat(dto.totals.solarForecast, is(6.0));
+        assertThat(dto.buckets.get(0).solarForecast, is(6.0));
+    }
+
+    @Test
+    public void todayTakesThePastFromTheStoreAndTheFutureFromTheLiveForecastOnce() {
+        // stored 09:00-13:00 (1,2,3,4 kW); live from 11:00 says 5 kW, 6 kW: the live part wins from 11:00 on
+        ForecastRegistry registry = mock(ForecastRegistry.class);
+        when(registry.getSeries(ForecastRole.SOLAR_PRODUCTION))
+                .thenReturn(Optional.of(watts("2026-12-04T11:00:00Z", 5000, 6000)));
+        forecasts = registry;
+        storedForecast = (from, to) -> Optional.of(watts("2026-12-04T09:00:00Z", 1000, 2000, 3000, 4000));
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T09:00:00Z", "2026-12-04T14:00:00Z", pv());
+
+        assertThat(dto.solarForecast, hasSize(4));
+        assertThat(dto.solarForecast.get(0).kWh, is(1.0));
+        assertThat(dto.solarForecast.get(1).kWh, is(2.0));
+        assertThat(dto.solarForecast.get(2).kWh, is(5.0));
+        assertThat(dto.solarForecast.get(3).kWh, is(6.0));
+    }
+
+    @Test
+    public void aPointAtAnOddMinuteMakesNoSlotOfItsOwn() {
+        // a rule wrote 3 kW at 16:05:00.747 and 0 kW at 17:05:00.747
+        storedForecast = (from,
+                to) -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "item:Forecast", Units.WATT, NOON,
+                        new SlotSeries(List.of(
+                                new Slot(Instant.parse("2026-12-04T15:05:00.747Z"),
+                                        Instant.parse("2026-12-04T16:05:00.747Z"), 0),
+                                new Slot(Instant.parse("2026-12-04T16:05:00.747Z"),
+                                        Instant.parse("2026-12-04T17:05:00.747Z"), 3000),
+                                new Slot(Instant.parse("2026-12-04T17:05:00.747Z"),
+                                        Instant.parse("2026-12-04T18:05:00.747Z"), 0)),
+                                SeriesSense.HIGHER_IS_BETTER)));
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T15:00:00Z", "2026-12-04T18:00:00Z", pv());
+
+        assertThat(dto.solarForecast.stream().map(slot -> slot.start).toList(),
+                is(List.of("2026-12-04T15:00:00Z", "2026-12-04T16:00:00Z", "2026-12-04T17:00:00Z")));
+        double sixteen = dto.solarForecast.get(1).kWh;
+        double seventeen = dto.solarForecast.get(2).kWh;
+        assertThat(sixteen + seventeen, closeTo(3.0, 0.001));
+        assertThat(sixteen, closeTo(2.75, 0.001));
+    }
+
+    @Test
+    public void aRangeWithNoForecastAnywhereHasNone() {
+        storedForecast = (from, to) -> Optional.empty();
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv());
+
+        assertThat(dto.solarForecast, is(nullValue()));
+        assertThat(dto.totals.solarForecast, is(nullValue()));
     }
 
     @Test

@@ -44,6 +44,12 @@ public class EnergyHistoryFiguresDTO {
      */
     public Double home;
 
+    /**
+     * The forecast PV production, within the part of the bucket that has passed so that it compares with {@code solar}.
+     * Absent when no forecast was stored for it.
+     */
+    public Double solarForecast;
+
     /** The energy of each consumer that declares a measurement Item, keyed by participant id. */
     public Map<String, Double> consumers = new LinkedHashMap<>();
 

@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.DoubleUnaryOperator;
 import java.util.function.Function;
@@ -81,13 +83,44 @@ class EnergyHistoryCalculator {
     private final PowerHistory history;
     private final @Nullable EnergyPriceRegistry prices;
     private final @Nullable ForecastRegistry forecasts;
+    private final @Nullable StoredForecast storedForecast;
 
     EnergyHistoryCalculator(ZoneId zone, PowerHistory history, @Nullable EnergyPriceRegistry prices,
             @Nullable ForecastRegistry forecasts) {
+        this(zone, history, prices, forecasts, null);
+    }
+
+    EnergyHistoryCalculator(ZoneId zone, PowerHistory history, @Nullable EnergyPriceRegistry prices,
+            @Nullable ForecastRegistry forecasts, @Nullable StoredForecast storedForecast) {
         this.zone = zone;
         this.history = history;
         this.prices = prices;
         this.forecasts = forecasts;
+        this.storedForecast = storedForecast;
+    }
+
+    /** Reads the solar forecast as it was stored, for a range that may lie in the past. */
+    @FunctionalInterface
+    interface StoredForecast {
+
+        /** Returns the stored series over the range, with the value in force at {@code from}, or empty. */
+        Optional<ForecastSeries> read(Instant from, Instant to);
+    }
+
+    /** The forecast energy of a stretch of time, in kWh. */
+    record ForecastPiece(Instant start, Instant end, double kilowattHours) {
+
+        /** Returns the part of this piece that lies within the range, its energy in proportion. */
+        @Nullable
+        ForecastPiece within(Instant lo, Instant hi) {
+            Instant from = start.isBefore(lo) ? lo : start;
+            Instant to = end.isAfter(hi) ? hi : end;
+            if (!to.isAfter(from)) {
+                return null;
+            }
+            double share = (double) Duration.between(from, to).toNanos() / Duration.between(start, end).toNanos();
+            return new ForecastPiece(from, to, kilowattHours * share);
+        }
     }
 
     /**
@@ -164,6 +197,7 @@ class EnergyHistoryCalculator {
                 home, cost, compensation);
         figures.unpricedImport = new Series(buckets.size());
         figures.unpricedExport = new Series(buckets.size());
+        figures.solarForecast = forecastFigures(buckets, from, end);
 
         if (gridProviders != null) {
             for (int i = 0; i < buckets.size(); i++) {
@@ -239,6 +273,7 @@ class EnergyHistoryCalculator {
             out.compensation = figures.compensation.at(i);
             out.unpricedImport = positive(figures.unpricedImport.at(i));
             out.unpricedExport = positive(figures.unpricedExport.at(i));
+            out.solarForecast = figures.solarForecast.at(i);
             final int index = i;
             figures.consumers.forEach((id, series) -> {
                 Double value = series.at(index);
@@ -266,6 +301,7 @@ class EnergyHistoryCalculator {
             warnings.add(
                     kilowattHours(totals.unpricedExport) + " sold before prices were available has no compensation");
         }
+        totals.solarForecast = figures.solarForecast.total();
         totals.cost = figures.cost.total();
         totals.compensation = figures.compensation.total();
         figures.consumers.forEach((id, series) -> {
@@ -543,24 +579,135 @@ class EnergyHistoryCalculator {
         }
     }
 
+    /** Lists the forecast PV production of the range by local hour. */
     private @Nullable List<SolarForecastSlotDTO> solarForecast(Instant from, Instant to) {
-        ForecastRegistry registry = forecasts;
-        Optional<ForecastSeries> series = registry == null ? Optional.empty()
-                : registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
-        if (series.isEmpty()) {
-            return null;
-        }
-        List<SolarForecastSlotDTO> slots = new ArrayList<>();
-        for (int i = 0; i < series.get().size(); i++) {
-            Slot slot = series.get().slotAt(i);
-            if (slot.end().isAfter(from) && slot.start().isBefore(to)) {
-                SolarForecastSlotDTO out = new SolarForecastSlotDTO();
-                out.start = slot.start().toString();
-                out.kWh = round(series.get().energyKilowattHoursAt(i));
-                slots.add(out);
+        TreeMap<Instant, Double> hours = new TreeMap<>();
+        for (ForecastPiece piece : forecastPieces(from, to)) {
+            Instant at = piece.start();
+            while (at.isBefore(piece.end())) {
+                Instant hourStart = at.atZone(zone).truncatedTo(ChronoUnit.HOURS).toInstant();
+                Instant hourEnd = hourStart.atZone(zone).plusHours(1).toInstant();
+                ForecastPiece part = piece.within(at, hourEnd);
+                if (part != null) {
+                    hours.merge(hourStart, part.kilowattHours(), Double::sum);
+                }
+                at = hourEnd;
             }
         }
-        return slots.isEmpty() ? null : slots;
+        if (hours.isEmpty()) {
+            return null;
+        }
+        List<SolarForecastSlotDTO> slots = new ArrayList<>(hours.size());
+        hours.forEach((start, kilowattHours) -> {
+            SolarForecastSlotDTO out = new SolarForecastSlotDTO();
+            out.start = start.toString();
+            out.kWh = round(kilowattHours);
+            slots.add(out);
+        });
+        return slots;
+    }
+
+    /**
+     * Returns the forecast PV production over the range as stretches that do not overlap. What is stored supplies the
+     * past; the forecast in force now supplies what it covers, and what is stored fills in whatever lies outside it, so
+     * no stretch is counted twice.
+     */
+    List<ForecastPiece> forecastPieces(Instant from, Instant to) {
+        if (!to.isAfter(from)) {
+            return List.of();
+        }
+        ForecastRegistry registry = forecasts;
+        @Nullable
+        ForecastSeries live = registry == null ? null : registry.getSeries(ForecastRole.SOLAR_PRODUCTION).orElse(null);
+        StoredForecast reader = storedForecast;
+        @Nullable
+        ForecastSeries stored = null;
+        if (reader != null) {
+            try {
+                stored = reader.read(from, to).orElse(null);
+            } catch (RuntimeException e) {
+                stored = null;
+            }
+        }
+        List<ForecastPiece> pieces = new ArrayList<>();
+        if (live != null) {
+            pieces.addAll(pieces(live, from, to, null, null));
+        }
+        if (stored != null) {
+            pieces.addAll(
+                    pieces(stored, from, to, live == null ? null : live.start(), live == null ? null : live.end()));
+        }
+        pieces.sort((a, b) -> a.start().compareTo(b.start()));
+        return pieces;
+    }
+
+    /**
+     * The energy of a series within the range, leaving out what lies in the {@code skipFrom} to {@code skipTo} span.
+     */
+    private static List<ForecastPiece> pieces(ForecastSeries series, Instant from, Instant to,
+            @Nullable Instant skipFrom, @Nullable Instant skipTo) {
+        List<ForecastPiece> pieces = new ArrayList<>();
+        for (int i = 0; i < series.size(); i++) {
+            Slot slot = series.slotAt(i);
+            if (!slot.end().isAfter(from) || !slot.start().isBefore(to)) {
+                continue;
+            }
+            double kilowattHours;
+            try {
+                kilowattHours = series.energyKilowattHoursAt(i);
+            } catch (IllegalStateException e) {
+                return List.of();
+            }
+            ForecastPiece whole = new ForecastPiece(slot.start(), slot.end(), kilowattHours);
+            if (skipFrom == null || skipTo == null) {
+                add(pieces, whole.within(from, to));
+            } else {
+                add(pieces, whole.within(from, min(to, skipFrom)));
+                add(pieces, whole.within(max(from, skipTo), to));
+            }
+        }
+        return pieces;
+    }
+
+    private static void add(List<ForecastPiece> pieces, @Nullable ForecastPiece piece) {
+        if (piece != null) {
+            pieces.add(piece);
+        }
+    }
+
+    /**
+     * Returns the forecast energy in each bucket within {@code from} and {@code end}; a bucket without any has none.
+     */
+    private Series forecastFigures(List<Bucket> buckets, Instant from, Instant end) {
+        Series series = new Series(buckets.size());
+        if (!end.isAfter(from)) {
+            return series;
+        }
+        List<ForecastPiece> pieces = forecastPieces(from, end);
+        int first = 0;
+        for (int i = 0; i < buckets.size(); i++) {
+            Instant lo = max(buckets.get(i).start.toInstant(), from);
+            Instant hi = min(buckets.get(i).end.toInstant(), end);
+            if (!hi.isAfter(lo)) {
+                continue;
+            }
+            while (first < pieces.size() && !pieces.get(first).end().isAfter(lo)) {
+                first++;
+            }
+            boolean any = false;
+            double sum = 0;
+            for (int j = first; j < pieces.size() && pieces.get(j).start().isBefore(hi); j++) {
+                ForecastPiece part = pieces.get(j).within(lo, hi);
+                if (part != null) {
+                    sum += part.kilowattHours();
+                    any = true;
+                }
+            }
+            if (any) {
+                series.add(i, sum);
+            }
+        }
+        return series;
     }
 
     private static double hours(Instant start, Instant end) {
@@ -612,6 +759,7 @@ class EnergyHistoryCalculator {
         final Series compensation;
         Series unpricedImport;
         Series unpricedExport;
+        Series solarForecast;
         final Map<String, Series> consumers = new LinkedHashMap<>();
         @Nullable
         String currency;
@@ -628,6 +776,7 @@ class EnergyHistoryCalculator {
             this.compensation = compensation;
             this.unpricedImport = new Series(cost.size());
             this.unpricedExport = new Series(cost.size());
+            this.solarForecast = new Series(cost.size());
         }
 
         static Figures blank(int size) {

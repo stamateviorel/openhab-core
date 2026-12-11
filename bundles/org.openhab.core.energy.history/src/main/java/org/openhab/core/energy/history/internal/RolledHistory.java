@@ -62,7 +62,7 @@ import org.openhab.core.energy.window.Slot;
 @NonNullByDefault
 class RolledHistory {
 
-    static final int VERSION = 2;
+    static final int VERSION = 3;
 
     /** How long after an hour has ended the persisted values of it are taken as complete. */
     static final Duration SETTLE = Duration.ofMinutes(5);
@@ -73,7 +73,7 @@ class RolledHistory {
     private static final int SECONDS_PER_HOUR = 3600;
     private static final String CONSUMER_PREFIX = "c:";
     private static final List<String> BASE_COLUMNS = List.of("gridImport", "gridExport", "solar", "batteryCharge",
-            "batteryDischarge", "home", "cost", "compensation", "unpricedImport", "unpricedExport");
+            "batteryDischarge", "home", "cost", "compensation", "unpricedImport", "unpricedExport", "solarForecast");
 
     private static final Pattern SPANS = Pattern
             .compile("^(.*): \\d+ span\\(s\\) without a known value, the first from .*$");
@@ -290,6 +290,7 @@ class RolledHistory {
             case "compensation" -> figures.compensation;
             case "unpricedImport" -> figures.unpricedImport;
             case "unpricedExport" -> figures.unpricedExport;
+            case "solarForecast" -> figures.solarForecast;
             default -> figures.consumers.get(column.substring(CONSUMER_PREFIX.length()));
         };
     }

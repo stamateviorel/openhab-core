@@ -38,6 +38,8 @@ import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
+import org.openhab.core.energy.forecast.ForecastRole;
+import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.history.dto.EnergyHistoryBucketDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
@@ -46,6 +48,7 @@ import org.openhab.core.energy.price.EnergyPriceUnits;
 import org.openhab.core.energy.price.PriceCompositionException;
 import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.price.PricePlaneCondition;
+import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.storage.Storage;
 
@@ -70,6 +73,7 @@ public class RolledHistoryTest {
     private final List<Long> requestedDays = new ArrayList<>();
     private RollupStore store = new RollupStore(null);
     private @Nullable EnergyPriceRegistry prices;
+    private EnergyHistoryCalculator.@Nullable StoredForecast storedForecast;
 
     private final PowerHistory history = new PowerHistory() {
         @Override
@@ -117,10 +121,11 @@ public class RolledHistoryTest {
         requestedDays.clear();
         store = new RollupStore(null);
         prices = null;
+        storedForecast = null;
     }
 
     private EnergyHistoryCalculator calculator() {
-        return new EnergyHistoryCalculator(BRUSSELS, history, prices, null);
+        return new EnergyHistoryCalculator(BRUSSELS, history, prices, null, storedForecast);
     }
 
     private RolledHistory rolled() {
@@ -256,6 +261,25 @@ public class RolledHistoryTest {
         assertThat("answered from the kept hours", reads.get(), is(0));
         assertThat(viaRollups.incomplete, is(false));
         assertSameFigures(direct, viaRollups);
+    }
+
+    @Test
+    public void theForecastOfAClosedHourIsKeptWithItsFigures() {
+        add("Pv", Instant.parse("2026-12-04T00:00:00Z"), 1000.0);
+        storedForecast = (from, to) -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "item:F",
+                Units.WATT, NOW, SlotSeries.hourly(Instant.parse("2026-12-04T09:00:00Z"), 2000, 4000)));
+
+        EnergyHistoryDTO dto = rolled().compute(List.of(pv()), Instant.parse("2026-12-04T09:00:00Z"),
+                Instant.parse("2026-12-04T11:00:00Z"), HistoryInterval.HOUR, NOW);
+        assertThat(dto.buckets.get(0).solarForecast, is(2.0));
+        assertThat(dto.buckets.get(1).solarForecast, is(4.0));
+
+        // the figures of the second answer come from the kept hours: the forecast is gone from the store by now
+        storedForecast = (from, to) -> Optional.empty();
+        dto = rolled().compute(List.of(pv()), Instant.parse("2026-12-04T09:00:00Z"),
+                Instant.parse("2026-12-04T11:00:00Z"), HistoryInterval.DAY, NOW);
+        assertThat(dto.buckets.get(0).solarForecast, is(6.0));
+        assertThat(dto.totals.solarForecast, is(6.0));
     }
 
     @Test

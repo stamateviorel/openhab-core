@@ -56,4 +56,15 @@ public interface LayeredPredictionStore {
      * @return the series, or empty when the range holds no entry that can be read
      */
     Optional<ForecastSeries> read(String itemName, ForecastRole role, Instant from, @Nullable Instant to);
+
+    /**
+     * Reads what was stored of the series the site configured for a role, over a range that may lie in the past. The
+     * value held at {@code from}, written before it, is included.
+     *
+     * @param role what the series is about
+     * @param from the first instant of interest, inclusive
+     * @param to the last instant of interest, inclusive
+     * @return the series, or empty when the site configured no Item for the role or the range holds no entry
+     */
+    Optional<ForecastSeries> readConfigured(ForecastRole role, Instant from, Instant to);
 }

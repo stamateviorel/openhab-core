@@ -82,6 +82,9 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
 
     private static final int PAGE_SIZE = 100_000;
 
+    /** How far before a range {@link #readConfigured} looks for the value in force at its start. */
+    private static final Duration LOOK_BACK = Duration.ofHours(6);
+
     /** What the ledger remembers per Item: entries older than this, and beyond the cap, can no longer collide. */
     static final Duration LEDGER_RETENTION = Duration.ofDays(14);
     static final int LEDGER_MAX_ENTRIES = 20_000;
@@ -181,6 +184,16 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
             }
         }
         return Optional.of(new ForecastSeries(role, itemName, role.canonicalUnit(), newestRun(itemName), values));
+    }
+
+    @Override
+    public Optional<ForecastSeries> readConfigured(ForecastRole role, Instant from, Instant to) {
+        String itemName = configuration.seriesItems().get(role);
+        if (itemName == null) {
+            return Optional.empty();
+        }
+        // a value holds until the next one, so the one in force at 'from' was written before it
+        return read(itemName, role, from.minus(LOOK_BACK), to);
     }
 
     /** The remembered entries a write can collide with: those inside the span it writes, not the whole ledger. */
