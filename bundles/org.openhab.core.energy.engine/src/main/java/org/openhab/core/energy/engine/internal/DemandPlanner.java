@@ -37,6 +37,14 @@ interface DemandPlanner {
     Optional<String> mustRun(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
             SimpleProfile profile);
 
+    /**
+     * Returns why the demand of the consumer is met for the current window although it was not delivered, because the
+     * device took no more power by itself, or empty when it is not. Asked after {@link #mustRun} in the same cycle.
+     */
+    default Optional<String> satisfied(EnergyConsumer consumer) {
+        return Optional.empty();
+    }
+
     /** Forgets every consumer but the ones the last walk saw. */
     void retain(Set<String> ids);
 }

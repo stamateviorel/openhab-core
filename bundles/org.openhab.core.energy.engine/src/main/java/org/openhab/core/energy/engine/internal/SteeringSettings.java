@@ -28,7 +28,7 @@ import org.openhab.core.config.core.ConfigParser;
 @NonNullByDefault
 record SteeringSettings(double nominalVoltage, double currentStep, double powerStep, Duration setpointInterval,
         Duration setpointStopDelay, Duration setpointStartDelay, Duration switchOnDelay, Duration switchOffDelay,
-        Duration modeDwell, Duration batchMaxWait, Set<String> shadowedAlgorithms) {
+        Duration modeDwell, Duration batchMaxWait, Duration demandSatisfiedAfter, Set<String> shadowedAlgorithms) {
 
     static final String CONFIG_CURRENT_STEP = "setpointCurrentStep";
     static final String CONFIG_POWER_STEP = "setpointPowerStep";
@@ -39,11 +39,12 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
     static final String CONFIG_SWITCH_OFF_DELAY = "switchOffDelay";
     static final String CONFIG_MODE_DWELL = "modeDwell";
     static final String CONFIG_BATCH_MAX_WAIT = "batchMaxWait";
+    static final String CONFIG_DEMAND_SATISFIED_AFTER = "demandSatisfiedAfter";
 
     /** The parameters this record adds to the engine's configuration description. */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_CURRENT_STEP, CONFIG_POWER_STEP, CONFIG_SETPOINT_INTERVAL,
             CONFIG_SETPOINT_STOP_DELAY, CONFIG_SETPOINT_START_DELAY, CONFIG_SWITCH_ON_DELAY, CONFIG_SWITCH_OFF_DELAY,
-            CONFIG_MODE_DWELL, CONFIG_BATCH_MAX_WAIT);
+            CONFIG_MODE_DWELL, CONFIG_BATCH_MAX_WAIT, CONFIG_DEMAND_SATISFIED_AFTER);
 
     static final double DEFAULT_CURRENT_STEP = 1;
     static final double DEFAULT_POWER_STEP = 230;
@@ -54,6 +55,7 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
     static final Duration DEFAULT_SWITCH_OFF_DELAY = Duration.ofMinutes(5);
     static final Duration DEFAULT_MODE_DWELL = Duration.ofMinutes(15);
     static final Duration DEFAULT_BATCH_MAX_WAIT = Duration.ofHours(12);
+    static final Duration DEFAULT_DEMAND_SATISFIED_AFTER = Duration.ofMinutes(15);
 
     /** Returns the settings of a site that configured none. */
     static SteeringSettings defaults() {
@@ -72,6 +74,7 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
                 duration(properties, CONFIG_SWITCH_OFF_DELAY, 1, DEFAULT_SWITCH_OFF_DELAY),
                 duration(properties, CONFIG_MODE_DWELL, 60, DEFAULT_MODE_DWELL),
                 duration(properties, CONFIG_BATCH_MAX_WAIT, 3600, DEFAULT_BATCH_MAX_WAIT),
+                duration(properties, CONFIG_DEMAND_SATISFIED_AFTER, 60, DEFAULT_DEMAND_SATISFIED_AFTER),
                 ConfigLists.toSet(properties.get(EnergyEngineConfiguration.CONFIG_SHADOWED_ALGORITHMS)));
     }
 

@@ -269,6 +269,16 @@
 			<default>12</default>
 			<advanced>true</advanced>
 		</parameter>
+		<parameter name="demandSatisfiedAfter" type="integer" unit="min" min="0" groupName="steering">
+			<label>Demand Satisfied After</label>
+			<description>Minutes a device with a daily energy demand, such as a boiler, has to stay switched on without drawing
+				power, after it has drawn some, before the energy manager takes its demand for the day as met and stops it. A boiler
+				thermostat that cuts out when the tank is hot looks like this. Needs a measurement of the device. 0 never takes it
+				as
+				met.</description>
+			<default>15</default>
+			<advanced>true</advanced>
+		</parameter>
 		<parameter name="batteryReserveSoc" type="decimal" unit="%" min="0" max="100" groupName="battery">
 			<label>Battery Reserve</label>
 			<description>State of charge in percent below which the energy manager never discharges the battery, so that it can

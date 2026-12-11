@@ -258,4 +258,127 @@ public class DemandWindowAlgorithmTest {
 
         assertThat(evaluate(at(19), off(boiler)), is(empty()));
     }
+
+    private static ParticipantState idle(EnergyConsumer consumer) {
+        return ParticipantState.of(consumer).withReportedState("ON").withMeasuredWatts(0);
+    }
+
+    /** Runs five-minute cycles with the boiler on, drawing the given power, and returns the decisions of the last. */
+    private List<Decision> cycles(DemandWindowAlgorithm under, Instant start, int minutes, ParticipantState state) {
+        List<Decision> last = List.of();
+        for (int minute = 0; minute <= minutes; minute += 5) {
+            last = under.evaluate(EnergyContext.builder(start.plus(Duration.ofMinutes(minute)), EnergyLevel.NORMAL)
+                    .gridWatts(0).participant(state).build());
+        }
+        return last;
+    }
+
+    private static boolean switchesOff(List<Decision> decisions) {
+        return decisions.stream().anyMatch(decision -> decision.action().equals(ControlAction.off()));
+    }
+
+    @Test
+    public void aBoilerThatCutsItselfOutIsStoppedOnceItHasDrawnNothingForFifteenMinutes() {
+        EnergyConsumer boiler = boiler();
+        // it starts at 05:00, draws 2 kW for 25 minutes and then its thermostat opens
+        assertThat(cycles(algorithm, at(19), 25, on(boiler)), is(empty()));
+
+        assertThat(cycles(algorithm, at(19).plus(Duration.ofMinutes(30)), 10, idle(boiler)), is(empty()));
+        List<Decision> decisions = cycles(algorithm, at(19).plus(Duration.ofMinutes(45)), 5, idle(boiler));
+
+        assertThat(switchesOff(decisions), is(true));
+        assertThat(decisions.get(0).algorithmId(), is(DemandWindowAlgorithm.ID));
+        assertThat(decisions.get(0).reason(), containsString("is met"));
+    }
+
+    @Test
+    public void aBoilerThatDrewNothingFromTheStartIsNotTakenAsSatisfied() {
+        assertThat(switchesOff(cycles(algorithm, at(19), 90, idle(boiler()))), is(false));
+    }
+
+    @Test
+    public void aBoilerWithoutAMeasurementKeepsRunningUntilTheDeadline() {
+        EnergyConsumer boiler = boiler();
+        ParticipantState reportedOnly = ParticipantState.of(boiler).withReportedState("ON");
+
+        assertThat(switchesOff(cycles(algorithm, at(19), 110, reportedOnly)), is(false));
+    }
+
+    @Test
+    public void aBriefDipInTheDrawIsNotTheThermostat() {
+        EnergyConsumer boiler = boiler();
+        cycles(algorithm, at(19), 20, on(boiler));
+        cycles(algorithm, at(19).plus(Duration.ofMinutes(25)), 10, idle(boiler));
+
+        assertThat(switchesOff(cycles(algorithm, at(19).plus(Duration.ofMinutes(35)), 20, on(boiler))), is(false));
+        assertThat(switchesOff(cycles(algorithm, at(19).plus(Duration.ofMinutes(60)), 10, idle(boiler))), is(false));
+    }
+
+    @Test
+    public void aSatisfiedBoilerIsNotStartedAgainBeforeTheNextWindow() {
+        EnergyConsumer boiler = boiler();
+        cycles(algorithm, at(19), 25, on(boiler));
+        cycles(algorithm, at(19).plus(Duration.ofMinutes(30)), 20, idle(boiler));
+
+        // off again and 04:00 of "tomorrow's" count has not begun: nothing makes it run before 07:00
+        assertThat(evaluate(at(19).plus(Duration.ofMinutes(70)), off(boiler)), is(empty()));
+        assertThat(evaluate(at(20).plus(Duration.ofMinutes(30)), off(boiler)), is(empty()));
+        // the next window plans it again
+        assertThat(evaluate(at(24 + 19), off(boiler)), hasSize(1));
+    }
+
+    @Test
+    public void spareSolarCanStillSwitchASatisfiedBoilerOnTheSameDay() {
+        SimpleProfile profile = new SimpleProfile(new QuantityType<>(2000, Units.WATT),
+                new QuantityType<>(2000, Units.WATT), null, null, null, null, LevelGate.always());
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch", profile, 40)
+                .withDemand(Demand.kilowattHoursBy(4, LocalTime.of(7, 0)));
+        allocation.join(DefaultSurplusAlgorithm.ID);
+        cycles(algorithm, at(19), 25, on(boiler));
+        assertThat(switchesOff(cycles(algorithm, at(19).plus(Duration.ofMinutes(30)), 20, idle(boiler))), is(true));
+
+        // 06:00 is still before the deadline, there is surplus now: that is the surplus walk's own decision
+        List<Decision> decisions = allocation.allocate(
+                EnergyContext.builder(at(20), EnergyLevel.NORMAL).gridWatts(3000).participant(off(boiler)).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.on()));
+        assertThat(decisions.get(0).algorithmId(), is(DefaultSurplusAlgorithm.ID));
+    }
+
+    @Test
+    public void aBoilerHeldOnBySurplusIsNotStoppedWhileTheSurplusCoversIt() {
+        SimpleProfile profile = new SimpleProfile(new QuantityType<>(2000, Units.WATT),
+                new QuantityType<>(2000, Units.WATT), null, null, null, null, LevelGate.always());
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch", profile, 40)
+                .withDemand(Demand.kilowattHoursBy(4, LocalTime.of(7, 0)));
+        allocation.join(DefaultSurplusAlgorithm.ID);
+        cycles(algorithm, at(19), 25, on(boiler));
+        cycles(algorithm, at(19).plus(Duration.ofMinutes(30)), 20, idle(boiler));
+
+        List<Decision> decisions = allocation
+                .allocate(EnergyContext.builder(at(19).plus(Duration.ofMinutes(55)), EnergyLevel.NORMAL).gridWatts(3000)
+                        .participant(idle(boiler)).build());
+
+        assertThat(switchesOff(decisions), is(false));
+    }
+
+    @Test
+    public void theTimeCanBeConfiguredAndZeroTurnsTheDetectionOff() {
+        EnergyConsumer boiler = boiler();
+        SurplusAllocation own = new SurplusAllocation(instantSwitching());
+        DemandWindowAlgorithm slow = new DemandWindowAlgorithm(
+                SteeringSettings.fromProperties(java.util.Map.of("demandSatisfiedAfter", 40)), () -> ZoneOffset.UTC,
+                own);
+        cycles(slow, at(19), 25, on(boiler));
+        assertThat(switchesOff(cycles(slow, at(19).plus(Duration.ofMinutes(30)), 30, idle(boiler))), is(false));
+        assertThat(switchesOff(cycles(slow, at(19).plus(Duration.ofMinutes(65)), 10, idle(boiler))), is(true));
+
+        SurplusAllocation none = new SurplusAllocation(instantSwitching());
+        DemandWindowAlgorithm never = new DemandWindowAlgorithm(
+                SteeringSettings.fromProperties(java.util.Map.of("demandSatisfiedAfter", 0)), () -> ZoneOffset.UTC,
+                none);
+        cycles(never, at(19), 25, on(boiler));
+        assertThat(switchesOff(cycles(never, at(19).plus(Duration.ofMinutes(30)), 60, idle(boiler))), is(false));
+    }
 }

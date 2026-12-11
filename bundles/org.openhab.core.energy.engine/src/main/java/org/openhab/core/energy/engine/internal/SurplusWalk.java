@@ -322,11 +322,22 @@ final class SurplusWalk {
                 return EngineUnits.bookedWatts(profile);
             }
         }
+        QuantityType<Power> onThreshold = profile.onThreshold();
+        OptionalDouble threshold = onThreshold == null ? OptionalDouble.empty() : EngineUnits.watts(onThreshold);
+        if (mode == ChargeMode.AUTO && demands != null && consumer.demand() != null && claim.running()) {
+            // a device that cut itself out is not left switched on waiting for energy it will not take; surplus that
+            // covers its threshold is its own reason to stay on
+            Optional<String> met = demands.satisfied(consumer);
+            boolean surplusHolds = steerSurplus && threshold.isPresent() && available >= threshold.getAsDouble();
+            if (met.isPresent() && !surplusHolds) {
+                decisions.add(new Decision(consumer.id(), ControlAction.off(), DemandWindowAlgorithm.ID,
+                        consumer.priority(), DecisionKind.OPTIMIZATION, met.get()));
+                return claim.fixed();
+            }
+        }
         if (!steerSurplus) {
             return claim.running() ? claim.draw() : 0;
         }
-        QuantityType<Power> onThreshold = profile.onThreshold();
-        OptionalDouble threshold = onThreshold == null ? OptionalDouble.empty() : EngineUnits.watts(onThreshold);
         if (onThreshold == null || threshold.isEmpty()) {
             return claim.draw();
         }

@@ -69,20 +69,29 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
     /** The longest gap between two cycles that is booked as running time. */
     static final Duration MAX_BOOKED_GAP = Duration.ofMinutes(10);
 
+    /** The share of its booked power below which a device that is on is taken as drawing nothing. */
+    static final double IDLE_FRACTION = 0.1;
+
     private final Supplier<ZoneId> zone;
     private final SurplusAllocation allocation;
+    private volatile SteeringSettings settings;
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
 
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
-    public DemandWindowAlgorithm(@Reference TimeZoneProvider timeZoneProvider,
-            @Reference SurplusAllocation allocation) {
-        this(allocation, timeZoneProvider::getTimeZone);
+    public DemandWindowAlgorithm(@Reference TimeZoneProvider timeZoneProvider, @Reference SurplusAllocation allocation,
+            Map<String, Object> properties) {
+        this(SteeringSettings.fromProperties(properties), timeZoneProvider::getTimeZone, allocation);
     }
 
     DemandWindowAlgorithm(SurplusAllocation allocation, Supplier<ZoneId> zone) {
+        this(SteeringSettings.defaults(), zone, allocation);
+    }
+
+    DemandWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SurplusAllocation allocation) {
+        this.settings = settings;
         this.zone = zone;
         this.allocation = allocation;
         allocation.join(ID);
@@ -96,9 +105,10 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
         allocation.leave(ID);
     }
 
-    /** Accepts a changed configuration; the algorithm has none of its own, but shares the engine's pid. */
+    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
+        settings = SteeringSettings.fromProperties(properties);
     }
 
     /** Binds the plan coordinator whose objective ranking places the hours. */
@@ -145,7 +155,13 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
         } else {
             account = account.booked(now, drawOf(state, ratedWatts));
         }
+        account = account.watched(now, state, ratedWatts, settings.demandSatisfiedAfter());
         accounts.put(consumer.id(), account);
+
+        if (account.satisfied()) {
+            // the device has had all it takes today; whether solar surplus still runs it is the surplus walk's call
+            return Optional.empty();
+        }
 
         double missingWh = demand.kilowattHours() * 1000 - account.deliveredWh();
         if (missingWh <= 0 || ratedWatts <= 0) {
@@ -179,6 +195,16 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
     }
 
     @Override
+    public Optional<String> satisfied(EnergyConsumer consumer) {
+        Account account = accounts.get(consumer.id());
+        if (account == null || !account.satisfied()) {
+            return Optional.empty();
+        }
+        return Optional.of("it has drawn no power for " + Durations.describe(settings.demandSatisfiedAfter())
+                + " since it ran, so its demand until " + account.deadline() + " is met");
+    }
+
+    @Override
     public void retain(Set<String> ids) {
         accounts.keySet().retainAll(ids);
     }
@@ -191,21 +217,54 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
     }
 
     /**
-     * The energy delivered in the window that ends at one deadline.
+     * The energy delivered in the window that ends at one deadline, and whether the device has stopped taking any.
+     *
+     * @param ran whether the device drew power in this window while it was on
+     * @param idleSince since when it has been on and drawing nothing, after having run
+     * @param satisfied whether it drew nothing for long enough that its demand for this window is taken as met
      *
      * @author Stamate Viorel - Initial contribution
      */
-    private record Account(Instant deadline, double deliveredWh, @Nullable Instant lastBooked) {
+    private record Account(Instant deadline, double deliveredWh, @Nullable Instant lastBooked, boolean ran,
+            @Nullable Instant idleSince, boolean satisfied) {
+
+        Account(Instant deadline, double deliveredWh, @Nullable Instant lastBooked) {
+            this(deadline, deliveredWh, lastBooked, false, null, false);
+        }
 
         Account booked(Instant now, double watts) {
             Instant last = lastBooked;
             if (last == null) {
-                return new Account(deadline, deliveredWh, now);
+                return new Account(deadline, deliveredWh, now, ran, idleSince, satisfied);
             }
             Duration gap = Duration.between(last, now);
             double added = gap.isNegative() || gap.compareTo(MAX_BOOKED_GAP) > 0 ? 0
                     : watts * gap.toMillis() / 3_600_000.0;
-            return new Account(deadline, deliveredWh + added, now);
+            return new Account(deadline, deliveredWh + added, now, ran, idleSince, satisfied);
+        }
+
+        /**
+         * Looks at what the device draws. One that is on and measured, has drawn power and then draws next to nothing
+         * for the given time has cut itself out, as a boiler thermostat does when the tank is hot, and no energy is
+         * coming: its demand for the window is met. Without a measurement nothing can be told, so nothing changes.
+         */
+        Account watched(Instant now, ParticipantState state, double ratedWatts, Duration after) {
+            if (satisfied || after.isZero() || ratedWatts <= 0 || !state.hasMeasurement()) {
+                return this;
+            }
+            if (!state.isReportedOn()) {
+                return new Account(deadline, deliveredWh, lastBooked, ran, null, false);
+            }
+            if (state.measuredWatts() >= ratedWatts * IDLE_FRACTION) {
+                return new Account(deadline, deliveredWh, lastBooked, true, null, false);
+            }
+            if (!ran) {
+                return this;
+            }
+            Instant started = idleSince;
+            Instant since = started == null ? now : started;
+            boolean done = !now.isBefore(since.plus(after));
+            return new Account(deadline, deliveredWh, lastBooked, true, since, done);
         }
     }
 }
