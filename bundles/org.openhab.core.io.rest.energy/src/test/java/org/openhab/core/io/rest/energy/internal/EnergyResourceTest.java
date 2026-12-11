@@ -94,8 +94,13 @@ public class EnergyResourceTest {
     }
 
     private EnergyResource resource() {
-        return new EnergyResource(registry, itemRegistry, configStatusService,
-                new EnergyHistoryServiceImpl(registry, persistence, timeZoneProvider), localeService);
+        EnergyResource created = withoutHistory();
+        created.setHistoryService(new EnergyHistoryServiceImpl(registry, persistence, timeZoneProvider));
+        return created;
+    }
+
+    private EnergyResource withoutHistory() {
+        return new EnergyResource(registry, itemRegistry, configStatusService, localeService);
     }
 
     private void declare(EnergyParticipant participant, DeclarationOrigin origin, String sourceId) {
@@ -444,6 +449,23 @@ public class EnergyResourceTest {
         when(service.query(any())).thenReturn(List.of());
         when(persistence.getDefault()).thenReturn(service);
         when(registry.getParticipants()).thenReturn(List.of());
+    }
+
+    @Test
+    public void historyIsUnavailableWhileTheHistoryServiceIsAbsent() {
+        EnergyResource bare = withoutHistory();
+        assertThat(bare.getHistory("2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", null, null).getStatus(), is(503));
+        // the other endpoints do not depend on it
+        assertThat(bare.evaluate().getStatus(), is(503));
+        assertThat(bare.getParticipants(null).getStatus(), is(200));
+
+        queryableDefault();
+        EnergyHistoryServiceImpl service = new EnergyHistoryServiceImpl(registry, persistence, timeZoneProvider);
+        bare.setHistoryService(service);
+        assertThat(bare.getHistory("2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", null, null).getStatus(), is(200));
+
+        bare.unsetHistoryService(service);
+        assertThat(bare.getHistory("2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", null, null).getStatus(), is(503));
     }
 
     @Test

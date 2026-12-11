@@ -99,29 +99,28 @@ public class EnergyResource implements RESTResource {
     /** The URI path to this resource */
     public static final String PATH_ENERGY = "energy";
 
+    private static final String NO_HISTORY = "The energy history is not available";
     private static final String NO_ENGINE = "The energy engine is not available";
 
     private final EnergyParticipantRegistry registry;
     private final ItemRegistry itemRegistry;
     private final ConfigStatusService configStatusService;
-    private final EnergyHistoryService historyService;
     private final LocaleService localeService;
     private final ParticipantLabels labels;
     private final List<EnergyParticipantSource> sources = new CopyOnWriteArrayList<>();
 
     private volatile @Nullable EnergyEngineStatus engineStatus;
+    private volatile @Nullable EnergyHistoryService historyService;
 
     @Activate
     public EnergyResource( //
             final @Reference EnergyParticipantRegistry registry, //
             final @Reference ItemRegistry itemRegistry, //
             final @Reference ConfigStatusService configStatusService, //
-            final @Reference EnergyHistoryService historyService, //
             final @Reference LocaleService localeService) {
         this.registry = registry;
         this.itemRegistry = itemRegistry;
         this.configStatusService = configStatusService;
-        this.historyService = historyService;
         this.localeService = localeService;
         this.labels = new ParticipantLabels(itemRegistry::get, registry::getParticipants);
     }
@@ -133,6 +132,18 @@ public class EnergyResource implements RESTResource {
 
     protected void unsetEngineStatus(EnergyEngineStatus engineStatus) {
         this.engineStatus = null;
+    }
+
+    /**
+     * The history is a bundle of its own that restarts on its own: the resource stays up and answers 503 without it.
+     */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setHistoryService(EnergyHistoryService historyService) {
+        this.historyService = historyService;
+    }
+
+    protected void unsetHistoryService(EnergyHistoryService historyService) {
+        this.historyService = null;
     }
 
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
@@ -232,7 +243,7 @@ public class EnergyResource implements RESTResource {
     @Operation(operationId = "getEnergyHistory", summary = "Get the energy of the site per hour, day or month, in kWh.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnergyHistoryDTO.class))),
             @ApiResponse(responseCode = "400", description = "A parameter is missing or invalid, or the range is too long"),
-            @ApiResponse(responseCode = "503", description = "There is no queryable persistence service") })
+            @ApiResponse(responseCode = "503", description = "The history is not available, or there is no queryable persistence service") })
     public Response getHistory(
             @QueryParam("from") @Parameter(description = "start of the range, ISO-8601 with an offset") @Nullable String from,
             @QueryParam("to") @Parameter(description = "end of the range, ISO-8601 with an offset") @Nullable String to,
@@ -248,9 +259,13 @@ public class EnergyResource implements RESTResource {
         if (!end.isAfter(start)) {
             return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "'to' must be after 'from'");
         }
+        EnergyHistoryService history = historyService;
+        if (history == null) {
+            return JSONResponse.createErrorResponse(Status.SERVICE_UNAVAILABLE, NO_HISTORY);
+        }
         EnergyHistoryDTO dto;
         try {
-            dto = historyService.getHistory(start, end, interval == null || interval.isBlank() ? resolution : interval,
+            dto = history.getHistory(start, end, interval == null || interval.isBlank() ? resolution : interval,
                     serviceId);
         } catch (EnergyHistoryUnavailableException e) {
             return JSONResponse.createErrorResponse(Status.SERVICE_UNAVAILABLE, String.valueOf(e.getMessage()));
