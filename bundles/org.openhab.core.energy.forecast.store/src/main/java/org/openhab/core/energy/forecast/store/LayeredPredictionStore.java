@@ -67,4 +67,12 @@ public interface LayeredPredictionStore {
      * @return the series, or empty when the site configured no Item for the role or the range holds no entry
      */
     Optional<ForecastSeries> readConfigured(ForecastRole role, Instant from, Instant to);
+
+    /**
+     * Tells whether the site configured an Item for the series of a role.
+     *
+     * @param role what the series is about
+     * @return {@code true} when {@link #readConfigured} has an Item to read
+     */
+    boolean isConfigured(ForecastRole role);
 }

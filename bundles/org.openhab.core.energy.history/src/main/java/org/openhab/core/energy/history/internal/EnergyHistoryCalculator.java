@@ -105,6 +105,17 @@ class EnergyHistoryCalculator {
 
         /** Returns the stored series over the range, with the value in force at {@code from}, or empty. */
         Optional<ForecastSeries> read(Instant from, Instant to);
+
+        /** Tells whether a forecast should be there to read, which is when the site named an Item for it. */
+        default boolean expected() {
+            return true;
+        }
+    }
+
+    /** Tells whether an hour that has no forecast figure should have one, so that it is worth integrating again. */
+    boolean expectsForecast() {
+        StoredForecast reader = storedForecast;
+        return reader != null && reader.expected();
     }
 
     /** The forecast energy of a stretch of time, in kWh. */

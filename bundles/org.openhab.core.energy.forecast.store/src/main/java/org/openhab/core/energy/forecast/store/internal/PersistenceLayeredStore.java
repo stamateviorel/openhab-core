@@ -196,6 +196,11 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         return read(itemName, role, from.minus(LOOK_BACK), to);
     }
 
+    @Override
+    public boolean isConfigured(ForecastRole role) {
+        return configuration.seriesItems().containsKey(role);
+    }
+
     /** The remembered entries a write can collide with: those inside the span it writes, not the whole ledger. */
     private List<LayeredEntry> rememberedEntries(String itemName, List<LayeredEntry> incoming) {
         NavigableMap<Instant, LayeredEntry> remembered = ledger.get(itemName);

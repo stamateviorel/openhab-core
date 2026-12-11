@@ -70,6 +70,10 @@ class RolledHistory {
     /** The most hours that are integrated for a request when they should have been rolled up already. */
     static final int INLINE_LIMIT = 48;
 
+    /** How far back an hour without a forecast figure is integrated again. */
+    static final Duration FORECAST_RETRY = Duration.ofHours(24);
+
+    private static final String FORECAST_COLUMN = "solarForecast";
     private static final int SECONDS_PER_HOUR = 3600;
     private static final String CONSUMER_PREFIX = "c:";
     private static final List<String> BASE_COLUMNS = List.of("gridImport", "gridExport", "solar", "batteryCharge",
@@ -130,10 +134,26 @@ class RolledHistory {
         }
 
         /** Returns whether the chunk holds figures that are good for the hour. */
-        boolean usable(@Nullable RollupChunk chunk, long hour) {
+        boolean usable(@Nullable RollupChunk chunk, long hour, Instant now) {
             int index = (int) Math.floorMod(hour, (long) RollupChunk.HOURS);
             return chunk != null && chunk.version == VERSION && chunk.signature.equals(signature)
-                    && chunk.present[index] && chunk.priceKeys[index] == keys.at(hour);
+                    && chunk.present[index] && chunk.priceKeys[index] == keys.at(hour)
+                    && !forecastMissing(chunk, index, hour, now);
+        }
+
+        /**
+         * A recent hour that was rolled up while the forecast could not be read, as in the first moments after a
+         * restart, is integrated again; an older one is left as it is, so that an Item that never had a forecast does
+         * not cost an integration for every request.
+         */
+        private boolean forecastMissing(RollupChunk chunk, int index, long hour, Instant now) {
+            if (!calculator.expectsForecast()
+                    || (hour + 1) * SECONDS_PER_HOUR < now.minus(FORECAST_RETRY).getEpochSecond()) {
+                return false;
+            }
+            int column = chunk.columns.indexOf(FORECAST_COLUMN);
+            Double[] row = chunk.values[index];
+            return column < 0 || row == null || row[column] == null;
         }
     }
 
@@ -196,7 +216,7 @@ class RolledHistory {
             }
             long day = Math.floorDiv(piece.hour(), (long) RollupChunk.HOURS);
             RollupChunk chunk = store.get(serviceId, day);
-            if (context.usable(chunk, piece.hour()) && chunk != null) {
+            if (context.usable(chunk, piece.hour(), now) && chunk != null) {
                 figures.add(piece.bucket(), chunk, (int) Math.floorMod(piece.hour(), (long) RollupChunk.HOURS));
                 if (usedDays.add(day)) {
                     chunk.warnings.forEach(warnings::add);
@@ -497,7 +517,7 @@ class RolledHistory {
             for (int i = 0; i < RollupChunk.HOURS; i++) {
                 long hour = epochDay * RollupChunk.HOURS + i;
                 Instant end = Instant.ofEpochSecond((hour + 1) * SECONDS_PER_HOUR);
-                if (closed(end, now) && !context.usable(chunk, hour)) {
+                if (closed(end, now) && !context.usable(chunk, hour, now)) {
                     hours.add(hour);
                 }
             }

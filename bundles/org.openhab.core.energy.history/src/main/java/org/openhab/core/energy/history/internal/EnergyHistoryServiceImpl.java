@@ -168,7 +168,18 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
 
     private EnergyHistoryCalculator calculator(QueryablePersistenceService queryable, ZoneId zone) {
         return new EnergyHistoryCalculator(zone, new PersistencePowerHistory(queryable, zone), priceRegistry,
-                forecastRegistry, this::storedForecast);
+                forecastRegistry, new EnergyHistoryCalculator.StoredForecast() {
+                    @Override
+                    public Optional<ForecastSeries> read(Instant from, Instant to) {
+                        return storedForecast(from, to);
+                    }
+
+                    @Override
+                    public boolean expected() {
+                        LayeredPredictionStore store = predictionStore;
+                        return store != null && store.isConfigured(ForecastRole.SOLAR_PRODUCTION);
+                    }
+                });
     }
 
     private Optional<ForecastSeries> storedForecast(Instant from, Instant to) {

@@ -264,6 +264,42 @@ public class RolledHistoryTest {
     }
 
     @Test
+    public void anHourRolledBeforeTheForecastCouldBeReadGetsItOnceItCan() {
+        add("Pv", Instant.parse("2026-12-04T00:00:00Z"), 1000.0);
+        Instant now = Instant.parse("2026-12-04T12:00:00Z");
+        List<EnergyParticipant> pv = List.of(pv());
+        Instant from = Instant.parse("2026-12-04T09:00:00Z");
+        Instant to = Instant.parse("2026-12-04T11:00:00Z");
+
+        // the store was not bound yet: the hours are rolled up without a forecast
+        storedForecast = (start, end) -> Optional.empty();
+        assertThat(rolled().compute(pv, from, to, HistoryInterval.HOUR, now).buckets.get(0).solarForecast,
+                is(nullValue()));
+
+        storedForecast = (start, end) -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "item:F",
+                Units.WATT, now, SlotSeries.hourly(from, 2000, 4000)));
+        EnergyHistoryDTO dto = rolled().compute(pv, from, to, HistoryInterval.HOUR, now);
+
+        assertThat(dto.buckets.get(0).solarForecast, is(2.0));
+        assertThat(dto.buckets.get(1).solarForecast, is(4.0));
+    }
+
+    @Test
+    public void anOldHourWithoutAForecastIsNotIntegratedAgain() {
+        add("Pv", Instant.parse("2026-12-01T00:00:00Z"), 1000.0);
+        Instant now = Instant.parse("2026-12-04T12:00:00Z");
+        Instant from = Instant.parse("2026-12-02T09:00:00Z");
+        Instant to = Instant.parse("2026-12-02T11:00:00Z");
+        storedForecast = (start, end) -> Optional.empty();
+        rolled().compute(List.of(pv()), from, to, HistoryInterval.HOUR, now);
+        int before = reads.get();
+
+        rolled().compute(List.of(pv()), from, to, HistoryInterval.HOUR, now);
+
+        assertThat(reads.get(), is(before));
+    }
+
+    @Test
     public void theForecastOfAClosedHourIsKeptWithItsFigures() {
         add("Pv", Instant.parse("2026-12-04T00:00:00Z"), 1000.0);
         storedForecast = (from, to) -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "item:F",

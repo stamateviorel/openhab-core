@@ -348,4 +348,28 @@ public class PersistenceLayeredStoreTest {
         assertThat(report.written(), is(0));
         assertThat(store.rememberedCount(ITEM), is(0));
     }
+
+    /** A past day is read back from storage with the value in force at its start, an odd-minute point and all. */
+    @Test
+    public void aPastRangeIsReadBackFromStorage() {
+        PersistenceLayeredStore store = store(Map.of("series", java.util.List.of("solar-production=" + ITEM)));
+        Instant midnight = Instant.parse("2026-12-10T23:00:00Z");
+        double[] watts = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 79, 1264, 2471, 6768, 8226, 4169, 1483, 865, 157, 0, 0, 0, 0, 0,
+                0 };
+        org.openhab.core.items.Item item = new org.openhab.core.library.items.NumberItem(ITEM);
+        for (int i = 0; i < watts.length; i++) {
+            persistence.store(item,
+                    java.time.ZonedDateTime.ofInstant(midnight.plus(Duration.ofHours(i)), ZoneOffset.UTC),
+                    new QuantityType<>(watts[i], Units.WATT));
+        }
+        persistence.store(item,
+                java.time.ZonedDateTime.ofInstant(Instant.parse("2026-12-11T16:05:00.747Z"), ZoneOffset.UTC),
+                new QuantityType<>(157, Units.WATT));
+
+        java.util.Optional<ForecastSeries> read = store.readConfigured(ForecastRole.SOLAR_PRODUCTION, midnight,
+                midnight.plus(Duration.ofDays(1)));
+
+        assertThat(read.isPresent(), is(true));
+        assertThat(read.get().size(), is(25));
+    }
 }
