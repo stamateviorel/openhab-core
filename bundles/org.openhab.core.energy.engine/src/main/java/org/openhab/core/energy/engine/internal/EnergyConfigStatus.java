@@ -13,9 +13,11 @@
 package org.openhab.core.energy.engine.internal;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.function.BiFunction;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -72,6 +74,8 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
 
     private final Map<String, ConfigStatusMessage> messages = new ConcurrentSkipListMap<>();
 
+    private final Map<String, Map<String, String>> reported = new HashMap<>();
+
     private volatile @Nullable ConfigStatusCallback callback;
 
     @Override
@@ -91,24 +95,14 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
 
     /** Replaces the set of gaps in the declarations the engine is currently working from. */
     public void participantGaps(Map<String, String> gaps) {
-        boolean changed = messages.keySet().removeIf(key -> key.startsWith(PARTICIPANT_GAPS));
-        for (Map.Entry<String, String> gap : gaps.entrySet()) {
-            messages.put(PARTICIPANT_GAPS + gap.getKey(), ConfigStatusMessage.Builder.warning(gap.getKey())
-                    .withMessageKeySuffix(KEY_PARTICIPANT_GAP).withArguments(gap.getKey(), gap.getValue()).build());
-            changed = true;
-        }
-        announce(changed);
+        replace(PARTICIPANT_GAPS, gaps, (id, text) -> ConfigStatusMessage.Builder.warning(id)
+                .withMessageKeySuffix(KEY_PARTICIPANT_GAP).withArguments(id, text).build());
     }
 
     /** Replaces the set of conditions the engine is reporting that need nothing done. */
     public void participantNotes(Map<String, String> notes) {
-        boolean changed = messages.keySet().removeIf(key -> key.startsWith(PARTICIPANT_NOTES));
-        for (Map.Entry<String, String> note : notes.entrySet()) {
-            messages.put(PARTICIPANT_NOTES + note.getKey(), ConfigStatusMessage.Builder.information(note.getKey())
-                    .withMessageKeySuffix(KEY_PARTICIPANT_NOTE).withArguments(note.getKey(), note.getValue()).build());
-            changed = true;
-        }
-        announce(changed);
+        replace(PARTICIPANT_NOTES, notes, (id, text) -> ConfigStatusMessage.Builder.information(id)
+                .withMessageKeySuffix(KEY_PARTICIPANT_NOTE).withArguments(id, text).build());
     }
 
     /**
@@ -117,15 +111,8 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
      * that was degraded or refused, a contributed objective that was refused an id.
      */
     public void objectiveConditions(Map<String, String> conditions) {
-        boolean changed = messages.keySet().removeIf(key -> key.startsWith(OBJECTIVE_CONDITIONS));
-        for (Map.Entry<String, String> condition : conditions.entrySet()) {
-            messages.put(OBJECTIVE_CONDITIONS + condition.getKey(),
-                    ConfigStatusMessage.Builder.warning(condition.getKey())
-                            .withMessageKeySuffix(KEY_OBJECTIVE_CONDITION)
-                            .withArguments(condition.getKey(), condition.getValue()).build());
-            changed = true;
-        }
-        announce(changed);
+        replace(OBJECTIVE_CONDITIONS, conditions, (id, text) -> ConfigStatusMessage.Builder.warning(id)
+                .withMessageKeySuffix(KEY_OBJECTIVE_CONDITION).withArguments(id, text).build());
     }
 
     /**
@@ -134,13 +121,8 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
      * because the data it turns on is not forecast anywhere.
      */
     public void objectiveNotes(Map<String, String> notes) {
-        boolean changed = messages.keySet().removeIf(key -> key.startsWith(OBJECTIVE_NOTES));
-        for (Map.Entry<String, String> note : notes.entrySet()) {
-            messages.put(OBJECTIVE_NOTES + note.getKey(), ConfigStatusMessage.Builder.information(note.getKey())
-                    .withMessageKeySuffix(KEY_OBJECTIVE_NOTE).withArguments(note.getKey(), note.getValue()).build());
-            changed = true;
-        }
-        announce(changed);
+        replace(OBJECTIVE_NOTES, notes, (id, text) -> ConfigStatusMessage.Builder.information(id)
+                .withMessageKeySuffix(KEY_OBJECTIVE_NOTE).withArguments(id, text).build());
     }
 
     /**
@@ -150,31 +132,31 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
      * its role does not carry.
      */
     public void forecastConditions(Map<String, String> conditions) {
-        boolean changed = messages.keySet().removeIf(key -> key.startsWith(FORECAST_CONDITIONS));
-        for (Map.Entry<String, String> condition : conditions.entrySet()) {
-            messages.put(FORECAST_CONDITIONS + condition.getKey(),
-                    ConfigStatusMessage.Builder.warning(condition.getKey()).withMessageKeySuffix(KEY_FORECAST_CONDITION)
-                            .withArguments(condition.getKey(), condition.getValue()).build());
-            changed = true;
-        }
-        announce(changed);
+        replace(FORECAST_CONDITIONS, conditions, (id, text) -> ConfigStatusMessage.Builder.warning(id)
+                .withMessageKeySuffix(KEY_FORECAST_CONDITION).withArguments(id, text).build());
     }
 
     /** Replaces what the plan coordinator has to say about its most recent derivation. */
     public void planConditions(Map<String, String> conditions) {
-        boolean changed = messages.keySet().removeIf(key -> key.startsWith(PLAN_CONDITIONS));
-        for (Map.Entry<String, String> condition : conditions.entrySet()) {
-            messages.put(PLAN_CONDITIONS + condition.getKey(),
-                    ConfigStatusMessage.Builder.warning(condition.getKey()).withMessageKeySuffix(KEY_PLAN_CONDITION)
-                            .withArguments(condition.getKey(), condition.getValue()).build());
-            changed = true;
-        }
-        announce(changed);
+        replace(PLAN_CONDITIONS, conditions, (id, text) -> ConfigStatusMessage.Builder.warning(id)
+                .withMessageKeySuffix(KEY_PLAN_CONDITION).withArguments(id, text).build());
     }
 
-    private void announce(boolean changed) {
+    /*
+     * The planes report on every engine pass, so an unchanged set must not be announced again: each
+     * announcement is an event on the bus.
+     */
+    private synchronized void replace(String prefix, Map<String, String> entries,
+            BiFunction<String, String, ConfigStatusMessage> message) {
+        Map<String, String> current = Map.copyOf(entries);
+        if (current.equals(reported.getOrDefault(prefix, Map.of()))) {
+            return;
+        }
+        reported.put(prefix, current);
+        messages.keySet().removeIf(key -> key.startsWith(prefix));
+        current.forEach((id, text) -> messages.put(prefix + id, message.apply(id, text)));
         ConfigStatusCallback listener = callback;
-        if (changed && listener != null) {
+        if (listener != null) {
             listener.configUpdated(new EnergyConfigStatusSource());
         }
     }
