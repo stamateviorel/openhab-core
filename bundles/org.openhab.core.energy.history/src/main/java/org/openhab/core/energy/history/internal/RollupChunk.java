@@ -52,8 +52,11 @@ public class RollupChunk {
     /** The figures of each hour, in the order of the columns. */
     public Double[][] values = new Double[HOURS][];
 
-    /** What was left out of the figures, in the words of the history response. */
-    public List<String> warnings = new ArrayList<>();
+    /**
+     * What was left out of the figures of each hour, in the words of the history response; kept per hour so that an
+     * hour that is integrated again replaces what was said about it.
+     */
+    public String[][] warnings = new String[HOURS][];
 
     /** Returns a copy that can be changed while the original is read. */
     RollupChunk copy() {
@@ -68,7 +71,10 @@ public class RollupChunk {
         for (int i = 0; i < HOURS; i++) {
             copy.values[i] = values[i] == null ? null : values[i].clone();
         }
-        copy.warnings = new ArrayList<>(warnings);
+        copy.warnings = new String[HOURS][];
+        for (int i = 0; i < HOURS; i++) {
+            copy.warnings[i] = warnings[i] == null ? null : warnings[i].clone();
+        }
         return copy;
     }
 

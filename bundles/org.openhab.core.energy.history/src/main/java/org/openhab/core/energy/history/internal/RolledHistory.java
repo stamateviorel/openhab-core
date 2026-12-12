@@ -62,7 +62,7 @@ import org.openhab.core.energy.window.Slot;
 @NonNullByDefault
 class RolledHistory {
 
-    static final int VERSION = 3;
+    static final int VERSION = 4;
 
     /** How long after an hour has ended the persisted values of it are taken as complete. */
     static final Duration SETTLE = Duration.ofMinutes(5);
@@ -208,7 +208,6 @@ class RolledHistory {
         boolean[] pending = new boolean[buckets.size()];
         List<Piece> direct = new ArrayList<>();
         List<Piece> missing = new ArrayList<>();
-        Set<Long> usedDays = new TreeSet<>();
         for (Piece piece : pieces) {
             if (!piece.wholeHour() || !closed(piece.end(), now)) {
                 direct.add(piece);
@@ -217,9 +216,13 @@ class RolledHistory {
             long day = Math.floorDiv(piece.hour(), (long) RollupChunk.HOURS);
             RollupChunk chunk = store.get(serviceId, day);
             if (context.usable(chunk, piece.hour(), now) && chunk != null) {
-                figures.add(piece.bucket(), chunk, (int) Math.floorMod(piece.hour(), (long) RollupChunk.HOURS));
-                if (usedDays.add(day)) {
-                    chunk.warnings.forEach(warnings::add);
+                int index = (int) Math.floorMod(piece.hour(), (long) RollupChunk.HOURS);
+                figures.add(piece.bucket(), chunk, index);
+                String[] said = chunk.warnings[index];
+                if (said != null) {
+                    for (String message : said) {
+                        warnings.add(message);
+                    }
                 }
             } else {
                 missing.add(piece);
@@ -339,11 +342,7 @@ class RolledHistory {
             chunk.present[index] = true;
             chunk.priceKeys[index] = context.keys.at(piece.hour());
             chunk.values[index] = round(rows.get(i));
-            for (String message : kept) {
-                if (!chunk.warnings.contains(message)) {
-                    chunk.warnings.add(message);
-                }
-            }
+            chunk.warnings[index] = kept.isEmpty() ? null : kept.toArray(String[]::new);
         }
         changed.forEach((day, chunk) -> store.put(serviceId, day, chunk));
     }
@@ -399,13 +398,9 @@ class RolledHistory {
         }
 
         void add(int bucket, Double[] row) {
-            for (int i = 0; i < row.length; i++) {
-                Double value = row[i];
-                if (value != null) {
-                    sums[i][bucket] += value;
-                    known[i][bucket] = true;
-                }
-            }
+            Double[] aligned = new Double[columns.size()];
+            System.arraycopy(row, 0, aligned, 0, Math.min(row.length, aligned.length));
+            addAligned(bucket, aligned);
         }
 
         void add(int bucket, RollupChunk chunk, int hour) {
@@ -413,12 +408,34 @@ class RolledHistory {
             if (row == null) {
                 return;
             }
+            Double[] aligned = new Double[columns.size()];
             for (int i = 0; i < chunk.columns.size(); i++) {
                 int column = columns.indexOf(chunk.columns.get(i));
+                if (column >= 0) {
+                    aligned[column] = row[i];
+                }
+            }
+            addAligned(bucket, aligned);
+        }
+
+        /*
+         * Solar is held at zero per hour, not per bucket, so that a day is the sum of its hours: the inverter's own
+         * draw at night would otherwise be netted against the day's production but not against an hour's.
+         */
+        private void addAligned(int bucket, Double[] row) {
+            int solar = columns.indexOf("solar");
+            int home = columns.indexOf("home");
+            if (solar >= 0 && row[solar] instanceof Double produced && produced < 0) {
+                if (home >= 0 && row[home] instanceof Double load) {
+                    row[home] = load - produced;
+                }
+                row[solar] = 0.0;
+            }
+            for (int i = 0; i < row.length; i++) {
                 Double value = row[i];
-                if (column >= 0 && value != null) {
-                    sums[column][bucket] += value;
-                    known[column][bucket] = true;
+                if (value != null) {
+                    sums[i][bucket] += value;
+                    known[i][bucket] = true;
                 }
             }
         }

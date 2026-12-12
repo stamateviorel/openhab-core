@@ -621,13 +621,54 @@ public class RolledHistoryTest {
         rollAll(participants, "2026-11-03T00:00:00Z", "2026-11-03T00:00:00Z", NOW);
         RollupChunk chunk = chunk(day("2026-11-03T00:00:00Z"));
 
-        assertThat(chunk.warnings, hasItem("Pv: no persisted values in the range"));
-        assertThat(chunk.warnings, not(hasItem(org.hamcrest.Matchers.startsWith("No import price"))));
+        assertThat(List.of(chunk.warnings[0]), hasItem("Pv: no persisted values in the range"));
+        assertThat(List.of(chunk.warnings[0]), not(hasItem(org.hamcrest.Matchers.startsWith("No import price"))));
 
         EnergyHistoryDTO dto = rolled().compute(participants, Instant.parse("2026-11-03T00:00:00Z"),
                 Instant.parse("2026-11-04T00:00:00Z"), HistoryInterval.DAY, NOW);
         assertThat(dto.warnings, hasItem("No import price: no tariff"));
         assertThat(dto.warnings, hasItem("Pv: no persisted values in the range"));
+    }
+
+    @Test
+    public void aWarningAboutOneHourIsNotReportedForTheOtherHoursOfTheDay() {
+        add("Grid", Instant.parse("2026-11-03T00:00:00Z"), -2000.0);
+        add("Pv", Instant.parse("2026-11-03T00:00:00Z"), 0.0);
+        List<EnergyParticipant> participants = List.of(grid(), pv());
+        rollAll(participants, "2026-11-03T00:00:00Z", "2026-11-03T00:00:00Z", NOW);
+        RollupChunk chunk = chunk(day("2026-11-03T00:00:00Z"));
+        chunk.warnings[5] = new String[] { "Pv: no persisted values in the range" };
+
+        EnergyHistoryDTO others = rolled().compute(participants, Instant.parse("2026-11-03T06:00:00Z"),
+                Instant.parse("2026-11-03T12:00:00Z"), HistoryInterval.HOUR, NOW);
+        EnergyHistoryDTO withIt = rolled().compute(participants, Instant.parse("2026-11-03T05:00:00Z"),
+                Instant.parse("2026-11-03T06:00:00Z"), HistoryInterval.HOUR, NOW);
+
+        assertThat(others.warnings, not(hasItem("Pv: no persisted values in the range")));
+        assertThat(withIt.warnings, hasItem("Pv: no persisted values in the range"));
+    }
+
+    @Test
+    public void aDayIsTheSumOfItsHoursWhenTheInverterDrawsAtNight() {
+        add("Grid", Instant.parse("2026-11-03T00:00:00Z"), -1000.0);
+        add("Pv", Instant.parse("2026-11-03T00:00:00Z"), -20.0);
+        add("Pv", Instant.parse("2026-11-03T10:00:00Z"), 1500.0);
+        add("Pv", Instant.parse("2026-11-03T14:00:00Z"), -20.0);
+        List<EnergyParticipant> participants = List.of(grid(), pv());
+        rollAll(participants, "2026-11-03T00:00:00Z", "2026-11-03T00:00:00Z", NOW);
+        Instant from = Instant.parse("2026-11-03T00:00:00Z");
+        Instant to = Instant.parse("2026-11-04T00:00:00Z");
+
+        EnergyHistoryDTO day = rolled().compute(participants, from, to, HistoryInterval.DAY, NOW);
+        EnergyHistoryDTO hours = rolled().compute(participants, from, to, HistoryInterval.HOUR, NOW);
+
+        double solar = hours.buckets.stream().mapToDouble(b -> b.solar == null ? 0 : b.solar).sum();
+        double home = hours.buckets.stream().mapToDouble(b -> b.home == null ? 0 : b.home).sum();
+        double daySolar = day.buckets.stream().mapToDouble(b -> b.solar == null ? 0 : b.solar).sum();
+        double dayHome = day.buckets.stream().mapToDouble(b -> b.home == null ? 0 : b.home).sum();
+        assertThat(solar, is(closeTo(6.0, 0.0001)));
+        assertThat(daySolar, is(closeTo(solar, 0.0001)));
+        assertThat(dayHome, is(closeTo(home, 0.0001)));
     }
 
     @Test
