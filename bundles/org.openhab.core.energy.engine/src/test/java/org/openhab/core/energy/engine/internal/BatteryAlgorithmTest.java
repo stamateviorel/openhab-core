@@ -18,6 +18,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -167,10 +168,11 @@ public class BatteryAlgorithmTest {
         assertThat(decisions.get(0).priority(), is(20));
     }
 
+    /** From {@link EngineTestFixtures#T0}: one cheap hour, five ordinary ones, then six dear ones. */
     private static SlotSeries day() {
         double[] values = new double[24];
         java.util.Arrays.fill(values, 0.20);
-        java.util.Arrays.fill(values, 0, 6, 0.05);
+        values[0] = 0.05;
         java.util.Arrays.fill(values, 6, 12, 0.40);
         return SlotSeries.hourly(T0, values);
     }
@@ -184,11 +186,12 @@ public class BatteryAlgorithmTest {
         }
         BatteryAlgorithm priced = new BatteryAlgorithm(BatterySettings.fromProperties(properties));
         priced.setSeriesSources(() -> Optional.of(day()), Optional::empty);
+        priced.setLearning(flatHouseLoad(1000), new SolarForecastCorrection(), ZoneOffset.UTC);
         return priced;
     }
 
     @Test
-    public void priceAwareChargesFromTheGridInACheapHourThatSunWillNotFill() {
+    public void priceAwareChargesFromTheGridInACheapHourForTheDearOnes() {
         List<Decision> decisions = priceAware().evaluate(site(-1000, 0, 20).build());
 
         assertThat(setpoint(decisions.get(0)), is(5000.0));
@@ -196,19 +199,31 @@ public class BatteryAlgorithmTest {
     }
 
     @Test
-    public void priceAwareHoldsTheChargeButStillTakesSolar() {
-        assertThat(setpoint(priceAware("batteryCapacity", "100").evaluate(site(-1500, 0, 50).build()).get(0)),
-                is(5000.0));
-        List<Decision> holding = priceAware().evaluate(site(-1500, 0, 99).build());
+    public void priceAwareHoldsTheChargeInACheapHour() {
+        List<Decision> holding = priceAware("batteryMaxSoc", "90").evaluate(site(-1500, 0, 90).build());
+
         assertThat(setpoint(holding.get(0)), is(0.0));
         assertThat(holding.get(0).reason(), containsString("holding"));
-        assertThat(setpoint(priceAware().evaluate(site(1500, 0, 99).build()).get(0)), is(1500.0));
+    }
+
+    @Test
+    public void aPricePlanStillTakesTheSolarSurplus() {
+        assertThat(setpoint(priceAware().evaluate(site(1500, 0, 90).build()).get(0)), is(greaterThanOrEqualTo(1500.0)));
+    }
+
+    @Test
+    public void aBatteryThatCoversTheDearHoursAnywayIsNotChargedFromTheGrid() {
+        // 40 kWh of battery at 90 % holds the day of 1 kW that the prices reach
+        List<Decision> decisions = priceAware("batteryCapacity", "40").evaluate(site(-1000, 0, 90).build());
+
+        assertThat(decisions.get(0).reason(), not(containsString("grid charging")));
     }
 
     @Test
     public void selfConsumptionNeverChargesFromTheGridWhateverThePrices() {
         BatteryAlgorithm selfConsuming = new BatteryAlgorithm(BatterySettings.defaults());
         selfConsuming.setSeriesSources(() -> Optional.of(day()), Optional::empty);
+        selfConsuming.setLearning(flatHouseLoad(1000), new SolarForecastCorrection(), ZoneOffset.UTC);
 
         assertThat(setpoint(selfConsuming.evaluate(site(-1000, 0, 20).build()).get(0)), is(-1000.0));
         assertThat(
@@ -220,8 +235,17 @@ public class BatteryAlgorithmTest {
     public void priceAwareWithoutPricesIsSelfConsumption() {
         BatteryAlgorithm noPrices = new BatteryAlgorithm(
                 BatterySettings.fromProperties(Map.of("batteryStrategy", "price-aware", "batteryCapacity", "10")));
+        noPrices.setLearning(flatHouseLoad(1000), new SolarForecastCorrection(), ZoneOffset.UTC);
 
         assertThat(setpoint(noPrices.evaluate(site(-1000, 0, 20).build()).get(0)), is(-1000.0));
+    }
+
+    @Test
+    public void priceAwareWaitsUntilItHasLearnedTheHouseLoad() {
+        BatteryAlgorithm priced = priceAware();
+        priced.setLearning(new HouseLoadProfile(), new SolarForecastCorrection(), ZoneOffset.UTC);
+
+        assertThat(setpoint(priced.evaluate(site(-1000, 0, 20).build()).get(0)), is(-1000.0));
     }
 
     @Test
@@ -238,23 +262,39 @@ public class BatteryAlgorithmTest {
 
     @Test
     public void gridChargingStopsAtTheUpperLimit() {
-        BatteryAlgorithm capped = priceAware("batteryMaxSoc", "30");
+        List<Decision> decisions = priceAware("batteryMaxSoc", "30").evaluate(site(-1000, 0, 30).build());
 
-        assertThat(setpoint(capped.evaluate(site(-1000, 0, 30).build()).get(0)), is(0.0));
+        assertThat(setpoint(decisions.get(0)), is(lessThanOrEqualTo(0.0)));
+        assertThat(decisions.get(0).reason(), not(containsString("grid charging")));
     }
 
     @Test
-    public void theForecastSolarEnergyReducesGridCharging() {
+    public void theForecastSolarEnergyReplacesGridCharging() {
         BatteryAlgorithm sunny = priceAware();
-        // 4 kW for the six hours before the dear ones: 24 kWh, half of it for the battery, fills the 8 kWh it lacks
+        // 4 kW of sun for the six hours before the dear ones fills the battery for free
         sunny.setSeriesSources(() -> Optional.of(day()),
                 () -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "test", Units.WATT, T0,
                         SlotSeries.hourly(T0, 4000, 4000, 4000, 4000, 4000, 4000, 0, 0, 0, 0, 0, 0))));
 
         List<Decision> decisions = sunny.evaluate(site(-1000, 0, 20).build());
 
-        assertThat(setpoint(decisions.get(0)), is(0.0));
-        assertThat(decisions.get(0).reason(), containsString("holding"));
+        assertThat(decisions.get(0).reason(), not(containsString("grid charging")));
+    }
+
+    @Test
+    public void aForecastThatHasBeenTooHighIsScaledDown() {
+        BatteryAlgorithm sunny = priceAware();
+        SolarForecastCorrection.State learned = new SolarForecastCorrection.State();
+        learned.learned = 0.1;
+        learned.days = 5;
+        sunny.setLearning(flatHouseLoad(1000), new SolarForecastCorrection(learned), ZoneOffset.UTC);
+        sunny.setSeriesSources(() -> Optional.of(day()),
+                () -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "test", Units.WATT, T0,
+                        SlotSeries.hourly(T0, 4000, 4000, 4000, 4000, 4000, 4000, 0, 0, 0, 0, 0, 0))));
+
+        List<Decision> decisions = sunny.evaluate(site(-1000, 0, 20).build());
+
+        assertThat(decisions.get(0).reason(), containsString("grid charging"));
     }
 
     private static final Duration FIFTEEN_MINUTES = Duration.ofMinutes(15);

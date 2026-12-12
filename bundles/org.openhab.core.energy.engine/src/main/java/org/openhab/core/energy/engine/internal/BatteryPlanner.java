@@ -63,11 +63,11 @@ final class BatteryPlanner {
      * @param soc the state of charge in percent, {@code null} when unreadable
      * @param socDeclared whether the battery declares a state of charge Item
      * @param reserveItemReading the reading of the reserve Item in percent, if it has one
-     * @param price what the price plane asks of the battery
+     * @param price what the price plan asks of the battery in the slot that is going on
      * @param importBudgetWatts the most the site may import, if a budget is declared
      */
     record Input(double gridWatts, double batteryWatts, double minWatts, double maxWatts, @Nullable Double soc,
-            boolean socDeclared, OptionalDouble reserveItemReading, BatteryPriceStrategy.Request price,
+            boolean socDeclared, OptionalDouble reserveItemReading, BatteryFillPlanner.Now price,
             OptionalDouble importBudgetWatts) {
     }
 
@@ -75,17 +75,13 @@ final class BatteryPlanner {
         double following = input.batteryWatts() + input.gridWatts();
         String reason = "self-consumption, grid " + signed(input.gridWatts()) + " W, battery "
                 + signed(input.batteryWatts()) + " W";
-        switch (input.price().kind()) {
-            case CHARGE -> {
-                following = Math.max(following, input.maxWatts());
-                reason = "grid charging, " + input.price().reason();
-            }
-            case HOLD -> {
-                following = Math.max(0, following);
-                reason += ", holding, " + input.price().reason();
-            }
-            case NONE -> {
-            }
+        BatteryFillPlanner.Now price = input.price();
+        if (price.chargeWatts() > 0) {
+            following = Math.max(following, price.chargeWatts());
+            reason = "grid charging, " + price.reason();
+        } else if (Double.isFinite(price.dischargeLimitWatts())) {
+            following = Math.max(-price.dischargeLimitWatts(), following);
+            reason += ", holding, " + price.reason();
         }
         double requested = Math.max(input.minWatts(), Math.min(input.maxWatts(), following));
         BatteryLimits.Result limited = BatteryLimits.apply(requested, input.soc(), input.socDeclared(),

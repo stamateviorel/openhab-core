@@ -61,9 +61,11 @@ public class BatteryEngineCycleTest {
                 BatterySettings.fromProperties(Map.of("batteryStrategy", "price-aware", "batteryCapacity", "10")));
         double[] values = new double[24];
         Arrays.fill(values, 0.2);
-        Arrays.fill(values, 0, 6, 0.05);
+        values[0] = 0.05;
         Arrays.fill(values, 6, 12, 0.4);
         algorithm.setSeriesSources(() -> Optional.of(SlotSeries.hourly(T0, values)), Optional::empty);
+        algorithm.setLearning(EngineTestFixtures.flatHouseLoad(4000), new SolarForecastCorrection(),
+                java.time.ZoneOffset.UTC);
         engine.registerAlgorithm(algorithm);
         engine.runCycleNow();
         return sink.dispatched();

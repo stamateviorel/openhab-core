@@ -162,6 +162,19 @@ public final class EngineTestFixtures {
     }
 
     /**
+     * A house load profile that has learned the same load for every quarter of every day.
+     *
+     * @param watts the load
+     * @return the profile
+     */
+    static HouseLoadProfile flatHouseLoad(double watts) {
+        HouseLoadProfile.State state = new HouseLoadProfile.State();
+        java.util.Arrays.fill(state.watts, watts);
+        java.util.Arrays.fill(state.days, 1);
+        return new HouseLoadProfile(state);
+    }
+
+    /**
      * A clock the test moves by hand, so an acknowledgement window can expire without anything sleeping.
      *
      * @author Stamate Viorel - Initial contribution

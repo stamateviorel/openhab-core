@@ -14,6 +14,8 @@ package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.function.ToDoubleBiFunction;
 import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -40,8 +43,11 @@ import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.PriceCompositionException;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
+import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
+import org.openhab.core.storage.Storage;
+import org.openhab.core.storage.StorageService;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -64,12 +70,20 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "battery";
 
+    static final String STORAGE_NAME = "org.openhab.core.energy.battery";
+    static final String LOAD_KEY = "houseLoad";
+    static final String CORRECTION_KEY = "solarCorrection";
+
     private final BatteryWriteGuard guard = new BatteryWriteGuard();
     private final AtomicReference<@Nullable Instant> unusableSince = new AtomicReference<>();
 
     private volatile BatterySettings settings;
     private volatile Supplier<Optional<SlotSeries>> prices = Optional::empty;
     private volatile Supplier<Optional<ForecastSeries>> solar = Optional::empty;
+    private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
+    private volatile @Nullable Storage<Object> storage;
+    private volatile HouseLoadProfile load = new HouseLoadProfile();
+    private volatile SolarForecastCorrection correction = new SolarForecastCorrection();
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -109,6 +123,42 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
         solar = Optional::empty;
     }
 
+    /** Binds the time zone the house load is learned in. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setTimeZoneProvider(TimeZoneProvider provider) {
+        zone = provider::getTimeZone;
+    }
+
+    /** Unbinds the time zone provider. */
+    protected void unsetTimeZoneProvider(TimeZoneProvider provider) {
+        zone = ZoneId::systemDefault;
+    }
+
+    /** Binds the storage that keeps the learned house load and forecast correction over a restart. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setStorageService(StorageService service) {
+        Storage<Object> opened = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
+        if (opened.get(LOAD_KEY) instanceof HouseLoadProfile.State kept) {
+            load = new HouseLoadProfile(kept);
+        }
+        if (opened.get(CORRECTION_KEY) instanceof SolarForecastCorrection.State kept) {
+            correction = new SolarForecastCorrection(kept);
+        }
+        storage = opened;
+    }
+
+    /** Unbinds the storage. */
+    protected void unsetStorageService(StorageService service) {
+        storage = null;
+    }
+
+    /** Takes the learned figures of a test, and its time zone. */
+    void setLearning(HouseLoadProfile profile, SolarForecastCorrection forecastCorrection, ZoneId timeZone) {
+        load = profile;
+        correction = forecastCorrection;
+        zone = () -> timeZone;
+    }
+
     /** Takes the series of a test in place of the planes. */
     void setSeriesSources(Supplier<Optional<SlotSeries>> priceSource, Supplier<Optional<ForecastSeries>> solarSource) {
         prices = priceSource;
@@ -136,6 +186,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
             return unusableReadings(context, current);
         }
         unusableSince.set(null);
+        learn(context);
         List<Decision> decisions = new ArrayList<>();
         for (ParticipantState state : context.providers()) {
             Optional<EnergyProvider> maybeProvider = state.provider();
@@ -148,7 +199,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
             OptionalDouble reserve = reading == null ? OptionalDouble.empty() : OptionalDouble.of(reading);
             double minWatts = bound(battery.minPower(), Double.NEGATIVE_INFINITY);
             double maxWatts = bound(battery.maxPower(), Double.POSITIVE_INFINITY);
-            BatteryPriceStrategy.Request price = priceRequest(current, context, state, maxWatts);
+            BatteryFillPlanner.Now price = pricePlan(current, context, state, minWatts, maxWatts);
             BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(new BatteryPlanner.Input(
                     gridWatts.getAsDouble(), state.measuredWatts(), minWatts, maxWatts, state.stateOfCharge(),
                     battery.hasStateOfCharge(), reserve, price, context.limits().totalBudgetWatts()));
@@ -218,24 +269,57 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
         return decisions;
     }
 
+    /** Learns the house load and how far the solar forecast is off from what this cycle measured. */
+    private void learn(EnergyContext context) {
+        Instant now = context.timestamp();
+        ZoneId timeZone = zone.get();
+        boolean changed = load.observe(now, context.uncontrolledLoadWatts(), timeZone);
+        QuantityType<?> pv = context.pvPower();
+        OptionalDouble pvWatts = pv == null ? OptionalDouble.empty() : EngineUnits.watts(pv);
+        Optional<ForecastSeries> forecast = solar.get();
+        if (forecast.isPresent()) {
+            ForecastSeries series = forecast.get();
+            Instant midnight = LocalDate.ofInstant(now, timeZone).atStartOfDay(timeZone).toInstant();
+            double day = solarKwh(series, midnight, midnight.plus(Duration.ofDays(1)));
+            double watts = solarKwh(series, now, now.plusSeconds(60)) * 60_000;
+            changed |= correction.observe(now, pvWatts.isPresent() ? Math.max(0, pvWatts.getAsDouble()) : null, watts,
+                    day, timeZone);
+        }
+        Storage<Object> kept = storage;
+        if (changed && kept != null) {
+            kept.put(LOAD_KEY, load.state());
+            kept.put(CORRECTION_KEY, correction.state());
+        }
+    }
+
     /**
-     * Asks the price plane, if the site wants it. Without a state of charge the battery cannot be planned against
-     * the hours, so it is left on self-consumption.
+     * Plans the battery against the prices, if the site wants it. Without a state of charge, a capacity, prices or
+     * a day of learned house load, the battery is left on self-consumption.
      */
-    private BatteryPriceStrategy.Request priceRequest(BatterySettings current, EnergyContext context,
-            ParticipantState state, double maxWatts) {
+    private BatteryFillPlanner.Now pricePlan(BatterySettings current, EnergyContext context, ParticipantState state,
+            double minWatts, double maxWatts) {
         Double soc = state.stateOfCharge();
-        if (!current.priceAware() || soc == null) {
-            return BatteryPriceStrategy.Request.NONE;
+        Double capacity = current.capacityKwh();
+        if (!current.priceAware() || soc == null || capacity == null) {
+            return BatteryFillPlanner.Now.selfConsumption("");
         }
         Optional<SlotSeries> series = prices.get();
-        if (series.isEmpty()) {
-            return BatteryPriceStrategy.Request.NONE;
+        HouseLoadProfile profile = load;
+        if (series.isEmpty() || !profile.isReady()) {
+            return BatteryFillPlanner.Now.selfConsumption("");
         }
+        ZoneId timeZone = zone.get();
         Optional<ForecastSeries> forecast = solar.get();
-        return new BatteryPriceStrategy(current).request(context.timestamp(), series.get(),
-                forecast.isEmpty() ? null : (from, to) -> solarKwh(forecast.get(), from, to), soc,
-                Double.isFinite(maxWatts) ? Math.max(0, maxWatts) : 0);
+        SolarForecastCorrection factor = correction;
+        ToDoubleBiFunction<Instant, Instant> solarKwh = forecast.isEmpty() ? (from, to) -> 0
+                : (from, to) -> solarKwh(forecast.get(), from, to) * factor.factor(from, timeZone);
+        Double reading = context.batteryReservePercent();
+        double reserve = current
+                .effectiveReserve(reading == null ? OptionalDouble.empty() : OptionalDouble.of(reading));
+        BatteryFillPlanner.Battery battery = new BatteryFillPlanner.Battery(capacity, soc, reserve, current.maxSoc(),
+                current.efficiencyPercent(), Math.max(0, maxWatts), Math.max(0, -minWatts), current.minSpread());
+        return new BatteryFillPlanner(context.timestamp(), series.get(), current.horizon(), solarKwh,
+                (from, to) -> profile.kilowattHours(from, to, timeZone), battery).plan();
     }
 
     /** Adds up the forecast solar energy between two instants, taking the share of a slot that overlaps. */
