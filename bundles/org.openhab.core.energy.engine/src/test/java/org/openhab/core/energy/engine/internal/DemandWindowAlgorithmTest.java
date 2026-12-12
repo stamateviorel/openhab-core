@@ -273,6 +273,12 @@ public class DemandWindowAlgorithmTest {
         return last;
     }
 
+    /** One cycle of the whole walk with the house drawing 1 kW from the grid, so no surplus keeps the boiler on. */
+    private List<Decision> importing(Instant now, ParticipantState state) {
+        return allocation
+                .allocate(EnergyContext.builder(now, EnergyLevel.NORMAL).gridWatts(-1000).participant(state).build());
+    }
+
     private static boolean switchesOff(List<Decision> decisions) {
         return decisions.stream().anyMatch(decision -> decision.action().equals(ControlAction.off()));
     }
@@ -380,5 +386,29 @@ public class DemandWindowAlgorithmTest {
                 none);
         cycles(never, at(19), 25, on(boiler));
         assertThat(switchesOff(cycles(never, at(19).plus(Duration.ofMinutes(30)), 60, idle(boiler))), is(false));
+    }
+
+    @Test
+    public void aBoilerIsNotSwitchedOffBeforeTheSlotItWasStartedInEnds() {
+        // 3 kWh on 2 kW is an hour and a half: 13:00 and the cheaper 15:00 are chosen; half an hour in, an hour is
+        // left and 15:00 alone covers it, which used to hand the boiler to the surplus walk mid-slot
+        SimpleProfile profile = new SimpleProfile(new QuantityType<>(2000, Units.WATT),
+                new QuantityType<>(2000, Units.WATT), null, null, null, null, LevelGate.always());
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch", profile, 40)
+                .withDemand(Demand.kilowattHoursBy(3, LocalTime.of(7, 0)));
+        double[] values = prices(24);
+        values[3] = 5;
+        values[5] = 1;
+        ranking = SlotSeries.hourly(T0, values);
+        allocation.join(DefaultSurplusAlgorithm.ID);
+
+        assertThat(evaluate(at(3), off(boiler)), hasSize(1));
+        boolean offInTheSlot = false;
+        for (int minute = 5; minute <= 55; minute += 5) {
+            offInTheSlot |= switchesOff(importing(at(3).plus(Duration.ofMinutes(minute)), on(boiler)));
+        }
+        assertThat(offInTheSlot, is(false));
+
+        assertThat(switchesOff(importing(at(4).plus(Duration.ofMinutes(5)), on(boiler))), is(true));
     }
 }

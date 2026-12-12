@@ -76,6 +76,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
     private final SurplusAllocation allocation;
     private volatile SteeringSettings settings;
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
+    private final Map<String, Instant> slotEnds = new ConcurrentHashMap<>();
 
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
 
@@ -172,6 +173,13 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
         if (!now.isBefore(deadline.minus(needed))) {
             return Optional.of("it has to run now to deliver the missing " + missing + " by " + deadline);
         }
+        Instant slotEnd = slotEnds.get(consumer.id());
+        if (slotEnd != null && state.isReportedOn() && now.isBefore(slotEnd)) {
+            // what it delivered shrinks the remainder, which can drop the slot it is running in from the best ones
+            // before that slot ends: switching it off for the few minutes left only adds a switching cycle
+            return Optional
+                    .of("it finishes the slot it was started in, until " + slotEnd + ", for the missing " + missing);
+        }
         Optional<SlotSeries> between = ranking.get()
                 .flatMap(series -> BatchWindowAlgorithm.between(series, now, deadline));
         if (between.isEmpty()) {
@@ -189,6 +197,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
         WindowSelection selection = SelectionStrategy.bestSlots().select(series, WindowRequest.ofDuration(inCovered));
         OptionalInt current = series.indexAt(now);
         if (selection.isComplete() && current.isPresent() && selection.contains(current.getAsInt())) {
+            slotEnds.put(consumer.id(), series.slotAt(current.getAsInt()).end());
             return Optional.of("now is among the best hours before " + deadline + " for the missing " + missing);
         }
         return Optional.empty();
@@ -207,6 +216,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
     @Override
     public void retain(Set<String> ids) {
         accounts.keySet().retainAll(ids);
+        slotEnds.keySet().retainAll(ids);
     }
 
     private static double drawOf(ParticipantState state, double ratedWatts) {
