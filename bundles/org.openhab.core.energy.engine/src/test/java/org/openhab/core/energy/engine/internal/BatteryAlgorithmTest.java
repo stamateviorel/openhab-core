@@ -449,4 +449,14 @@ public class BatteryAlgorithmTest {
 
         assertThat(run(budgeted(5000, -4800, 0, 10)).get(0).kind(), is(DecisionKind.DEVICE_PROTECTION));
     }
+
+    @Test
+    public void theHouseLoadKeepsTheMeteredConsumersTheEngineLeavesAlone() {
+        EnergyContext context = context(EnergyLevel.NORMAL).uncontrolledWatts(40)
+                .participant(ParticipantState.of(simple("security", 90, 0).withHandsOff()).withMeasuredWatts(700))
+                .participant(ParticipantState.of(simple("boiler", 50, 2000)).withMeasuredWatts(2000))
+                .participant(ParticipantState.of(simple("lights", 90, 0).withHandsOff())).build();
+
+        assertThat(BatteryAlgorithm.houseLoadWatts(context), is(closeTo(740, 0.001)));
+    }
 }

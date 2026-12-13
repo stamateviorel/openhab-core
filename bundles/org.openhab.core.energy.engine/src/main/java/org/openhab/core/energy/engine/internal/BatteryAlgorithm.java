@@ -273,7 +273,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
     private void learn(EnergyContext context) {
         Instant now = context.timestamp();
         ZoneId timeZone = zone.get();
-        boolean changed = load.observe(now, context.uncontrolledLoadWatts(), timeZone);
+        boolean changed = load.observe(now, houseLoadWatts(context), timeZone);
         QuantityType<?> pv = context.pvPower();
         OptionalDouble pvWatts = pv == null ? OptionalDouble.empty() : EngineUnits.watts(pv);
         Optional<ForecastSeries> forecast = solar.get();
@@ -290,6 +290,20 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
             kept.put(LOAD_KEY, load.state());
             kept.put(CORRECTION_KEY, correction.state());
         }
+    }
+
+    /**
+     * Returns the load the battery has to cover: the draw the engine does not steer, together with the metered
+     * consumers it leaves alone, which draw the same whatever the battery plans.
+     */
+    static double houseLoadWatts(EnergyContext context) {
+        double watts = context.uncontrolledLoadWatts();
+        for (ParticipantState state : context.consumers()) {
+            if (EngineProhibitions.isHandsOff(state) && state.hasMeasurement()) {
+                watts += Math.max(0, state.measuredWatts());
+            }
+        }
+        return watts;
     }
 
     /**
