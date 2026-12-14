@@ -107,6 +107,17 @@ class BatteryFillPlannerTest {
     }
 
     @Test
+    public void theHoldLastsToTheEndOfTheSlot() {
+        // four minutes before 03:00 what is left of the slot is less than the plan used to count as anything at all
+        BatteryFillPlanner.Now now = plan(START.plus(Duration.ofMinutes(176)), prices(0.10, 0.25, 0.40),
+                constant(24, 0), constant(24, 0.5),
+                new BatteryFillPlanner.Battery(4, 100, 10, 100, 90, 3000, 3000, 0.03));
+
+        assertThat(now.dischargeLimitWatts(), is(closeTo(0, 1)));
+        assertThat(now.reason(), containsString("saving"));
+    }
+
+    @Test
     public void aFullBatteryIsHeldThroughACheapHourForADearOne() {
         // 02:00, cheap, the house draws 0.5 kWh an hour and the battery could cover the night but not the evening too
         BatteryFillPlanner.Now now = plan(START.plus(Duration.ofHours(2)), prices(0.10, 0.25, 0.40), constant(24, 0),

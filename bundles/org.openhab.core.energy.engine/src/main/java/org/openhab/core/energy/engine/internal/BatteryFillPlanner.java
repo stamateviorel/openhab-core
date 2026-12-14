@@ -84,6 +84,7 @@ final class BatteryFillPlanner {
     private final Instant now;
     private final List<Slot> slots;
     private final double[] hours;
+    private final double[] negligible;
     private final double[] solar;
     private final double[] load;
     private final Battery battery;
@@ -115,12 +116,16 @@ final class BatteryFillPlanner {
         this.slots = List.copyOf(ahead);
         int n = slots.size();
         hours = new double[n];
+        negligible = new double[n];
         solar = new double[n];
         load = new double[n];
         for (int i = 0; i < n; i++) {
             Slot slot = slots.get(i);
             Instant from = slot.start().isBefore(now) ? now : slot.start();
             hours[i] = Duration.between(from, slot.end()).toMillis() / 3_600_000.0;
+            double full = Duration.between(slot.start(), slot.end()).toMillis() / 3_600_000.0;
+            // what is left of the slot going on shrinks towards its end, and so must what counts as nothing in it
+            negligible[i] = full > 0 ? NEGLIGIBLE_KWH * Math.min(1, hours[i] / full) : NEGLIGIBLE_KWH;
             solar[i] = Math.max(0, solarKwh.applyAsDouble(from, slot.end()));
             load[i] = Math.max(0, loadKwh.applyAsDouble(from, slot.end()));
         }
@@ -203,18 +208,21 @@ final class BatteryFillPlanner {
                 headroom = Math.min(headroom, max - run.levelAfter()[s]);
                 // energy at the shortfall, after the battery's discharge losses
                 double deliverable = Math.max(0, headroom) * dischargeEfficiency;
-                if (deliverable <= NEGLIGIBLE_KWH) {
+                if (deliverable <= negligible[0]) {
                     break;
                 }
+                if (deliverable <= negligible[s]) {
+                    continue;
+                }
                 double holdCost = price(s);
-                if (run.served()[s] > NEGLIGIBLE_KWH && holdCost < best) {
+                if (run.served()[s] > negligible[s] && holdCost < best) {
                     best = holdCost;
                     source = s;
                     charge = false;
                     amount = Math.min(deliverable, run.served()[s]);
                 }
                 double chargeCost = price(s) / roundTrip;
-                if (run.chargeRoom()[s] > NEGLIGIBLE_KWH && chargeCost < best) {
+                if (run.chargeRoom()[s] > negligible[s] && chargeCost < best) {
                     best = chargeCost;
                     source = s;
                     charge = true;
@@ -225,7 +233,7 @@ final class BatteryFillPlanner {
                 continue;
             }
             amount = Math.min(amount, run.uncovered()[d]);
-            if (amount <= NEGLIGIBLE_KWH) {
+            if (amount <= negligible[source]) {
                 continue;
             }
             if (charge) {
@@ -240,15 +248,15 @@ final class BatteryFillPlanner {
 
     private Now current(Run run) {
         double bought = Math.min(gridCharge[0], gridCharge[0] > 0 ? battery.chargeWatts() / 1000 * hours[0] : 0);
-        if (bought > NEGLIGIBLE_KWH && hours[0] > 0) {
+        if (bought > negligible[0] && hours[0] > 0) {
             int until = lastNeed(0);
             return new Now(bought / hours[0] * 1000, Double.POSITIVE_INFINITY,
                     String.format(Locale.ROOT, "price %.3f, grid charging %.2f kWh in this slot for %s", price(0),
                             bought, slots.get(until).start()));
         }
         double shortfall = Math.max(0, load[0] - solar[0]);
-        if (hold[0] > NEGLIGIBLE_KWH && hours[0] > 0) {
-            double allowed = shortfall - hold[0] < NEGLIGIBLE_KWH ? 0 : shortfall - hold[0];
+        if (hold[0] > negligible[0] && hours[0] > 0) {
+            double allowed = shortfall - hold[0] < negligible[0] ? 0 : shortfall - hold[0];
             int until = lastNeed(0);
             return new Now(0, allowed / hours[0] * 1000, String.format(Locale.ROOT,
                     "price %.3f, saving %.2f kWh of the charge for %s", price(0), hold[0], slots.get(until).start()));
