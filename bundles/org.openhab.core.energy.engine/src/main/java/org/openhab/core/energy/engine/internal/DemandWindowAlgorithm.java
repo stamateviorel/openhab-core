@@ -33,6 +33,7 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.window.SelectionStrategy;
+import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.WindowRequest;
 import org.openhab.core.energy.window.WindowSelection;
@@ -71,6 +72,12 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
 
     /** The share of its booked power below which a device that is on is taken as drawing nothing. */
     static final double IDLE_FRACTION = 0.1;
+
+    /**
+     * How far above the dearest slot the plan picked a running device's current slot may be and still keep it
+     * running, as a share of that slot's value.
+     */
+    static final double KEEP_RUNNING_MARGIN = 0.05;
 
     private final Supplier<ZoneId> zone;
     private final SurplusAllocation allocation;
@@ -196,11 +203,39 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
         Duration inCovered = needed.minus(uncovered);
         WindowSelection selection = SelectionStrategy.bestSlots().select(series, WindowRequest.ofDuration(inCovered));
         OptionalInt current = series.indexAt(now);
-        if (selection.isComplete() && current.isPresent() && selection.contains(current.getAsInt())) {
-            slotEnds.put(consumer.id(), series.slotAt(current.getAsInt()).end());
+        if (!selection.isComplete() || current.isEmpty()) {
+            return Optional.empty();
+        }
+        int index = current.getAsInt();
+        if (selection.contains(index)) {
+            slotEnds.put(consumer.id(), series.slotAt(index).end());
             return Optional.of("now is among the best hours before " + deadline + " for the missing " + missing);
         }
+        if (state.isReportedOn() && nearlyAsGood(series, selection, index)) {
+            // stopping now only moves this slot's energy to the dearest slot the plan picked, for next to no gain
+            slotEnds.put(consumer.id(), series.slotAt(index).end());
+            return Optional.of("it keeps running: now is nearly as good as the best hours before " + deadline
+                    + " for the missing " + missing);
+        }
         return Optional.empty();
+    }
+
+    /** Says whether a slot is within the margin of the worst slot a selection picked. */
+    static boolean nearlyAsGood(SlotSeries series, WindowSelection selection, int index) {
+        boolean lowerIsBetter = series.sense() == SeriesSense.LOWER_IS_BETTER;
+        double worst = Double.NaN;
+        for (int picked : selection.indices()) {
+            double value = series.valueAt(picked);
+            if (Double.isNaN(worst) || (lowerIsBetter ? value > worst : value < worst)) {
+                worst = value;
+            }
+        }
+        if (Double.isNaN(worst)) {
+            return false;
+        }
+        double margin = Math.abs(worst) * KEEP_RUNNING_MARGIN;
+        double value = series.valueAt(index);
+        return lowerIsBetter ? value <= worst + margin : value >= worst - margin;
     }
 
     @Override

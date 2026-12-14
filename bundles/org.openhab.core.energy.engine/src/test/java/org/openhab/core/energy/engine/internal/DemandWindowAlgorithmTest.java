@@ -411,4 +411,35 @@ public class DemandWindowAlgorithmTest {
 
         assertThat(switchesOff(importing(at(4).plus(Duration.ofMinutes(5)), on(boiler))), is(true));
     }
+
+    @Test
+    public void aRunningBoilerIsNotStoppedForASlotThatIsNearlyAsCheap() {
+        // 3 kWh on 2 kW: 03:00 and 05:00 are picked; five minutes into 04:00 only 05:00 is still needed, and
+        // 04:00 costs 4 % more than it
+        assertThat(switchesOffFiveMinutesIntoTheSlotBetween(1.04), is(false));
+    }
+
+    @Test
+    public void aRunningBoilerIsStoppedForASlotThatIsClearlyDearer() {
+        assertThat(switchesOffFiveMinutesIntoTheSlotBetween(1.2), is(true));
+    }
+
+    private boolean switchesOffFiveMinutesIntoTheSlotBetween(double between) {
+        SimpleProfile profile = new SimpleProfile(new QuantityType<>(2000, Units.WATT),
+                new QuantityType<>(2000, Units.WATT), null, null, null, null, LevelGate.always());
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch", profile, 40)
+                .withDemand(Demand.kilowattHoursBy(3, LocalTime.of(7, 0)));
+        double[] values = prices(24);
+        values[3] = 1;
+        values[4] = between;
+        values[5] = 1;
+        ranking = SlotSeries.hourly(T0, values);
+        allocation.join(DefaultSurplusAlgorithm.ID);
+
+        assertThat(evaluate(at(3), off(boiler)), hasSize(1));
+        for (int minute = 5; minute <= 55; minute += 5) {
+            importing(at(3).plus(Duration.ofMinutes(minute)), on(boiler));
+        }
+        return switchesOff(importing(at(4).plus(Duration.ofMinutes(5)), on(boiler)));
+    }
 }
