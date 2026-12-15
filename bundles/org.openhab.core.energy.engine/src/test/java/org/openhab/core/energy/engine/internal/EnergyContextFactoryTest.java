@@ -282,4 +282,15 @@ public class EnergyContextFactoryTest {
                 is(35.0));
         assertThat(snapshot(ElectricalLimits.unlimited(), null, grid).batteryReservePercent(), is(nullValue()));
     }
+
+    @Test
+    public void aReserveItemWithoutAReadingIsReportedOnTheBattery() {
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0);
+        EnergyContextFactory.SnapshotRequest request = new EnergyContextFactory.SnapshotRequest(
+                ElectricalLimits.unlimited(), Set.of(), null, BatteryDischarge.IGNORE, "Missing_Reserve");
+
+        assertThat(factory.createSnapshot(List.of(grid, batteryWithCharge()), EnergyLevel.NORMAL, request)
+                .batteryReservePercent(), is(nullValue()));
+        assertThat(factory.readingGaps().get("battery"), containsString("Missing_Reserve"));
+    }
 }

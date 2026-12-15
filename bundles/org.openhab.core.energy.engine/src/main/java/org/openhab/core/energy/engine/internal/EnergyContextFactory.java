@@ -195,7 +195,17 @@ public class EnergyContextFactory {
         states.forEach(builder::participant);
         String reserveItem = request.batteryReserveItem();
         if (reserveItem != null) {
-            readPercent(reserveItem).ifPresent(builder::batteryReservePercent);
+            OptionalDouble reserve = readPercent(reserveItem);
+            if (reserve.isPresent()) {
+                builder.batteryReservePercent(reserve.getAsDouble());
+            } else {
+                for (ParticipantState state : states) {
+                    if (state.provider().filter(provider -> provider.role() == ProviderRole.BATTERY).isPresent()) {
+                        gap(gaps, state.id(), "its reserve Item " + reserveItem
+                                + " has no usable reading, so the configured reserve applies instead");
+                    }
+                }
+            }
         }
 
         if (gridKnown) {
