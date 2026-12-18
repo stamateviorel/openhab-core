@@ -12,6 +12,8 @@
  */
 package org.openhab.core.energy.engine.internal;
 
+import java.time.Duration;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +28,7 @@ import org.openhab.core.energy.level.LevelCounts;
 import org.openhab.core.energy.level.LevelDerivation;
 import org.openhab.core.energy.level.LevelPercentiles;
 import org.openhab.core.energy.level.SurplusEscalationPolicy;
+import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
@@ -40,7 +43,8 @@ import org.openhab.core.library.unit.Units;
  */
 @NonNullByDefault
 record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPercentiles percentiles,
-        @Nullable QuantityType<Power> encouragedFrom, @Nullable QuantityType<Power> overcapacityFrom) {
+        @Nullable QuantityType<Power> encouragedFrom, @Nullable QuantityType<Power> overcapacityFrom,
+        Map<String, Double> bandHours) {
 
     /** The number of slots each non-normal band gets when nothing is configured. */
     static final int DEFAULT_SLOTS = 4;
@@ -57,6 +61,14 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
     static final String CONFIG_BLOCKED_FRACTION = "blockedFraction";
     static final String CONFIG_ENCOURAGED_FROM = "encouragedFrom";
     static final String CONFIG_OVERCAPACITY_FROM = "overcapacityFrom";
+    static final String CONFIG_OVERCAPACITY_HOURS = "overcapacityHours";
+    static final String CONFIG_ENCOURAGED_HOURS = "encouragedHours";
+    static final String CONFIG_BLOCKED_HOURS = "blockedHours";
+
+    /** The hours alternative of each slot count; the count wins where both are set. */
+    private static final Map<String, String> HOURS_OF_SLOTS = Map.of(CONFIG_OVERCAPACITY_SLOTS,
+            CONFIG_OVERCAPACITY_HOURS, CONFIG_ENCOURAGED_SLOTS, CONFIG_ENCOURAGED_HOURS, CONFIG_BLOCKED_SLOTS,
+            CONFIG_BLOCKED_HOURS);
 
     /**
      * Every parameter this record reads, so that the configuration description and the code can be
@@ -64,7 +76,13 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
      */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_DERIVATION, CONFIG_OVERCAPACITY_SLOTS, CONFIG_ENCOURAGED_SLOTS,
             CONFIG_BLOCKED_SLOTS, CONFIG_OVERCAPACITY_FRACTION, CONFIG_ENCOURAGED_FRACTION, CONFIG_BLOCKED_FRACTION,
-            CONFIG_ENCOURAGED_FROM, CONFIG_OVERCAPACITY_FROM);
+            CONFIG_ENCOURAGED_FROM, CONFIG_OVERCAPACITY_FROM, CONFIG_OVERCAPACITY_HOURS, CONFIG_ENCOURAGED_HOURS,
+            CONFIG_BLOCKED_HOURS);
+
+    /** Takes an immutable copy of the band hours. */
+    EnergyLevelConfiguration {
+        bandHours = Map.copyOf(bandHours);
+    }
 
     /** Returns the configuration of a level plane nobody has configured. */
     static EnergyLevelConfiguration defaults() {
@@ -85,7 +103,7 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
                 text(properties, CONFIG_DERIVATION, EnergyLevelPlane.DERIVATION_FIXED_COUNTS),
                 counts(properties, rejected), percentiles(properties, rejected),
                 watts(properties, CONFIG_ENCOURAGED_FROM, rejected),
-                watts(properties, CONFIG_OVERCAPACITY_FROM, rejected));
+                watts(properties, CONFIG_OVERCAPACITY_FROM, rejected), bandHours(properties, rejected));
         config.reportUnusableSelections(rejected);
         return config;
     }
@@ -118,7 +136,56 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
         if (EnergyLevelPlane.DERIVATION_PERCENTILES.equals(derivationId.toLowerCase(Locale.ROOT))) {
             return LevelDerivation.percentiles(percentiles);
         }
-        return LevelDerivation.fixedCounts(counts);
+        if (bandHours.isEmpty()) {
+            return LevelDerivation.fixedCounts(counts);
+        }
+        return series -> LevelDerivation.fixedCounts(countsFor(series)).derive(series);
+    }
+
+    /**
+     * Returns the slot counts for a series, with a band set in hours converted at the width of its slots and rounded
+     * to whole slots.
+     */
+    LevelCounts countsFor(SlotSeries series) {
+        if (bandHours.isEmpty() || series.size() == 0) {
+            return counts;
+        }
+        Duration width = series.uniformSlotDuration()
+                .orElse(Duration.between(series.start(), series.end()).dividedBy(series.size()));
+        if (width.isZero() || width.isNegative()) {
+            return counts;
+        }
+        return LevelCounts.of(slots(CONFIG_OVERCAPACITY_SLOTS, counts.overcapacitySlots(), width),
+                slots(CONFIG_ENCOURAGED_SLOTS, counts.encouragedSlots(), width),
+                slots(CONFIG_BLOCKED_SLOTS, counts.blockedSlots(), width));
+    }
+
+    private int slots(String slotKey, int configured, Duration width) {
+        Double hours = bandHours.get(slotKey);
+        if (hours == null) {
+            return configured;
+        }
+        return (int) Math.round(hours * 3_600_000 / width.toMillis());
+    }
+
+    /** Reads the hours set for a band whose slot count is not set. */
+    private static Map<String, Double> bandHours(Map<String, Object> properties, Consumer<String> rejected) {
+        Map<String, Double> hours = new HashMap<>();
+        HOURS_OF_SLOTS.forEach((slotKey, hoursKey) -> {
+            Double value = ConfigParser.valueAs(properties.get(hoursKey), Double.class);
+            if (value == null) {
+                return;
+            }
+            if (!Double.isFinite(value) || value < 0) {
+                rejected.accept("'" + hoursKey + "' must be zero hours or more but was " + value + "; ignoring it");
+                return;
+            }
+            if (ConfigParser.valueAs(properties.get(slotKey), Integer.class) != null) {
+                return;
+            }
+            hours.put(slotKey, value);
+        });
+        return hours;
     }
 
     /** Builds the surplus escalation policy this configuration declares. */

@@ -387,23 +387,38 @@
 			<limitToOptions>true</limitToOptions>
 		</parameter>
 		<parameter name="overcapacitySlots" type="integer" min="0" groupName="bands">
-			<label>Overcapacity Slots</label>
-			<description>Number of cheapest slots that count as overcapacity. Counted in slots whatever their length: the default
-				of 4 is four hours of hourly prices but only one hour of 15-minute prices, where 16 gives the same four hours.</description>
-			<default>4</default>
+			<label>Cheapest Periods</label>
+			<description>How many of the cheapest price periods of a day count as the cheapest level (overcapacity). Counted in
+				price periods, whatever their length: 4 is four hours of hourly prices but one hour of 15-minute prices. Leave empty
+				for 4, or use Cheapest Hours to give it in hours.</description>
 		</parameter>
 		<parameter name="encouragedSlots" type="integer" min="0" groupName="bands">
-			<label>Encouraged Slots</label>
-			<description>Number of next cheapest slots that count as encouraged. Counted in slots whatever their length: the
-				default of 4 is four hours of hourly prices but only one hour of 15-minute prices, where 16 gives the same four
-				hours.</description>
-			<default>4</default>
+			<label>Good Periods</label>
+			<description>How many of the next cheapest price periods count as a good time to use energy (encouraged). Counted in
+				price periods like Cheapest Periods. Leave empty for 4, or use Good Hours to give it in hours.</description>
 		</parameter>
 		<parameter name="blockedSlots" type="integer" min="0" groupName="bands">
-			<label>Blocked Slots</label>
-			<description>Number of dearest slots that count as blocked. Counted in slots whatever their length: the default of 4
-				is four hours of hourly prices but only one hour of 15-minute prices, where 16 gives the same four hours.</description>
-			<default>4</default>
+			<label>Most Expensive Periods</label>
+			<description>How many of the dearest price periods count as a time to avoid (blocked). Counted in price periods like
+				Cheapest Periods. Leave empty for 4, or use Most Expensive Hours to give it in hours.</description>
+		</parameter>
+		<parameter name="overcapacityHours" type="decimal" unit="h" min="0" groupName="bands">
+			<label>Cheapest Hours</label>
+			<description>The same as Cheapest Periods, in hours instead of price periods, so it does not change when your prices
+				go from hourly to 15-minute. Rounded to whole price periods. Ignored when Cheapest Periods is set.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="encouragedHours" type="decimal" unit="h" min="0" groupName="bands">
+			<label>Good Hours</label>
+			<description>The same as Good Periods, in hours instead of price periods. Rounded to whole price periods. Ignored
+				when Good Periods is set.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="blockedHours" type="decimal" unit="h" min="0" groupName="bands">
+			<label>Most Expensive Hours</label>
+			<description>The same as Most Expensive Periods, in hours instead of price periods. Rounded to whole price periods.
+				Ignored when Most Expensive Periods is set.</description>
+			<advanced>true</advanced>
 		</parameter>
 		<parameter name="overcapacityFraction" type="decimal" min="0" max="1" groupName="bands">
 			<label>Overcapacity Fraction</label>
