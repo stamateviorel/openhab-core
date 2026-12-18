@@ -13,6 +13,7 @@
 package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -119,19 +120,23 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
      * Reads a configuration out of OSGi component properties, reporting anything it had to reject.
      */
     public static EnergyEngineConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
-        double budget = doubleValue(properties, CONFIG_BUDGET, Double.NaN);
-        ElectricalLimits limits = Double.isNaN(budget) ? ElectricalLimits.unlimited()
-                : ElectricalLimits.ofWatts(budget);
         Map<Integer, Double> budgets = parsePhaseBudgets(stringValue(properties, CONFIG_PHASE_BUDGETS, ""), rejected);
         double volts = nominalVoltage(properties, rejected);
         Map<Integer, String> currentItems = parsePhaseCurrentItems(
                 stringValue(properties, CONFIG_PHASE_CURRENT_ITEMS, ""), rejected);
+        double budget = doubleValue(properties, CONFIG_BUDGET, Double.NaN);
         double currentLimit = doubleValue(properties, CONFIG_PHASE_CURRENT_LIMIT, Double.NaN);
         if (Double.isFinite(currentLimit) && currentLimit > 0) {
-            for (Integer phase : currentItems.isEmpty() ? List.of(1, 2, 3) : currentItems.keySet()) {
+            Collection<Integer> phases = currentItems.isEmpty() ? List.of(1, 2, 3) : currentItems.keySet();
+            for (Integer phase : phases) {
                 budgets.putIfAbsent(phase, currentLimit * volts);
             }
+            if (Double.isNaN(budget)) {
+                budget = currentLimit * phases.size() * volts;
+            }
         }
+        ElectricalLimits limits = Double.isNaN(budget) ? ElectricalLimits.unlimited()
+                : ElectricalLimits.ofWatts(budget);
         for (Map.Entry<Integer, Double> entry : budgets.entrySet()) {
             limits = limits.withPhaseWatts(entry.getKey(), entry.getValue());
         }

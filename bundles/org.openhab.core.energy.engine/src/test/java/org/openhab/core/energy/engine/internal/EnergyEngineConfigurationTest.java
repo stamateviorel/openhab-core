@@ -120,4 +120,33 @@ public class EnergyEngineConfigurationTest {
         assertThat(SteeringSettings.fromProperties(Map.of("nominalVoltage", -230)).nominalVoltage(),
                 is(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
     }
+
+    @Test
+    public void anUnsetBudgetIsDerivedFromTheMainFuse() {
+        assertThat(read(Map.of("phaseCurrentLimit", 25)).limits().totalBudgetWatts().getAsDouble(), is(25 * 3 * 230.0));
+        assertThat(read(Map.of("phaseCurrentLimit", 40, "phaseCurrentItems", "1:Amps_L1", "nominalVoltage", 120))
+                .limits().totalBudgetWatts().getAsDouble(), is(40 * 120.0));
+        assertThat(read(Map.of()).limits().totalBudgetWatts().isPresent(), is(false));
+    }
+
+    @Test
+    public void anExplicitBudgetWinsOverTheOneDerivedFromTheMainFuse() {
+        assertThat(read(Map.of("phaseCurrentLimit", 25, "budget", 9000)).limits().totalBudgetWatts().getAsDouble(),
+                is(9000.0));
+        assertThat(read(Map.of("phaseCurrentLimit", 25, "budget", 0)).limits().totalBudgetWatts().getAsDouble(),
+                is(0.0));
+    }
+
+    /**
+     * The house's own settings: every explicit value is read as it stands.
+     */
+    @Test
+    public void theHouseConfigurationIsReadAsItStands() {
+        EnergyEngineConfiguration config = read(Map.of("budget", "36570", "nominalVoltage", "230", "phaseCurrentLimit",
+                "53", "phaseCurrentItems", "1:Amps_main_L1,2:Amps_main_L2,3:Amps_main_L3"));
+
+        assertThat(config.limits().totalBudgetWatts().getAsDouble(), is(36570.0));
+        assertThat(config.limits().phaseBudgetWatts(2).getAsDouble(), is(53 * 230.0));
+        assertThat(rejected, is(empty()));
+    }
 }

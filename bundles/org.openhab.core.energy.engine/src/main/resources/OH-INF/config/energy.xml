@@ -109,7 +109,9 @@
 		</parameter>
 		<parameter name="budget" type="decimal" unit="W" min="0" groupName="limits">
 			<label>Site Power Budget</label>
-			<description>Total power the whole site may draw, in watts. Leave empty for no total limit.</description>
+			<description>Total power the whole site may draw, in watts. Leave empty to work it out from the main fuse, as fuse
+				times number of phases times nominal phase voltage. With no main fuse set either, there is no total limit.</description>
+			<advanced>true</advanced>
 		</parameter>
 		<parameter name="phaseBudgets" type="text" groupName="limits">
 			<label>Power Budget per Phase</label>
@@ -125,12 +127,10 @@
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="phaseCurrentLimit" type="decimal" unit="A" min="0" groupName="limits">
-			<label>Current Limit per Phase</label>
-			<description>Current each phase may carry, in amperes: the main fuse or the share of it you are willing to use. It is
-				converted with the nominal phase voltage into a power budget for every phase listed under Current Reading per Phase,
-				or for all three phases when none is listed, unless Power Budget per Phase sets that phase explicitly. Leave empty
-				for no current limit.</description>
-			<advanced>true</advanced>
+			<label>Main Fuse per Phase</label>
+			<description>The rating of your main fuse in amperes, or the share of it you are willing to use. It limits every
+				phase listed under Current Reading per Phase, or all three when none is listed, unless Power Budget per Phase sets
+				that phase. When Site Power Budget is empty, it also sets that budget. Leave empty for no current limit.</description>
 		</parameter>
 		<parameter name="phaseCurrentItems" type="text" groupName="limits">
 			<label>Current Reading per Phase</label>
