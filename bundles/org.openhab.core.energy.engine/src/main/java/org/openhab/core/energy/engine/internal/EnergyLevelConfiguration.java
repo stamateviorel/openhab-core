@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -150,8 +151,9 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
         if (bandHours.isEmpty() || series.size() == 0) {
             return counts;
         }
-        Duration width = series.uniformSlotDuration()
-                .orElse(Duration.between(series.start(), series.end()).dividedBy(series.size()));
+        Optional<Duration> uniform = series.uniformSlotDuration();
+        Duration width = uniform.isPresent() ? uniform.get()
+                : Duration.between(series.start(), series.end()).dividedBy(series.size());
         if (width.isZero() || width.isNegative()) {
             return counts;
         }
