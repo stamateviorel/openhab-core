@@ -35,14 +35,21 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
+import javax.measure.quantity.Power;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.AlgorithmInfo;
 import org.openhab.core.energy.engine.Decision;
@@ -741,15 +748,23 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             if (reading != null) {
                 found.add(reading);
             }
-            if (state.phases().isEmpty() && PowerEstimator.isCurrentSteered(state)) {
+            // a device the engine only watches is never steered, so how its draw spreads over the phases decides
+            // nothing
+            boolean handsOff = EngineProhibitions.isHandsOff(state);
+            if (!handsOff && state.phases().isEmpty() && PowerEstimator.isCurrentSteered(state)) {
                 found.add("it is steered by a current and declares no phases, so it is taken to draw on three: "
                         + "declare its phases so that its current converts to the right power");
-            } else if (state.phases().isEmpty() && phaseBudgets && state.consumer().isPresent()) {
+            } else if (!handsOff && state.phases().isEmpty() && phaseBudgets && state.consumer().isPresent()) {
                 found.add("phase budgets are set and it declares no phases, so its draw is booked on every phase");
             }
+            state.provider().ifPresent(provider -> batteryCapacityGap(provider).ifPresent(found::add));
             state.consumer().ifPresent(consumer -> {
                 if (consumer.ratingIsInferred()) {
                     found.add("it declares no rated power, so its on-threshold is booked as its rating");
+                }
+                onThresholdGap(consumer).ifPresent(found::add);
+                if (!handsOff) {
+                    maximumAboveFuseGap(state, consumer, context.limits()).ifPresent(found::add);
                 }
                 if (degradedProtection(state, consumer) && state.protectionHistory().isFixable()) {
                     found.add(protectionHistoryReport(state));
@@ -766,6 +781,77 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             }
         }
         return gaps;
+    }
+
+    /** How far above its rated power a simple device's on-threshold may be before it is reported. */
+    static final double ON_THRESHOLD_RATIO = 1.5;
+
+    private Optional<String> batteryCapacityGap(EnergyProvider provider) {
+        BatterySettings settings = batteries;
+        if (provider.role() != ProviderRole.BATTERY || !provider.isControllable() || !settings.priceAware()
+                || settings.capacityKwh() != null) {
+            return Optional.empty();
+        }
+        return Optional.of("the battery strategy is price-aware but no battery capacity is set, so the battery is "
+                + "never charged from the grid: set " + BatterySettings.CONFIG_CAPACITY
+                + " (Battery Capacity, in kWh) in the energy settings");
+    }
+
+    private static Optional<String> onThresholdGap(EnergyConsumer consumer) {
+        if (!(consumer.profile() instanceof SimpleProfile simple)) {
+            return Optional.empty();
+        }
+        QuantityType<Power> threshold = simple.onThreshold();
+        QuantityType<Power> rated = simple.ratedPower();
+        if (threshold == null || rated == null) {
+            return Optional.empty();
+        }
+        OptionalDouble thresholdWatts = EngineUnits.watts(threshold);
+        OptionalDouble ratedWatts = EngineUnits.watts(rated);
+        if (thresholdWatts.isEmpty() || ratedWatts.isEmpty() || ratedWatts.getAsDouble() <= 0
+                || thresholdWatts.getAsDouble() <= ON_THRESHOLD_RATIO * ratedWatts.getAsDouble()) {
+            return Optional.empty();
+        }
+        return Optional.of("its onThreshold of " + Math.round(thresholdWatts.getAsDouble())
+                + " W is more than one and a half times its ratedPower of " + Math.round(ratedWatts.getAsDouble())
+                + " W, so it is hardly ever seen as running: set onThreshold below the power it really draws, or "
+                + "correct ratedPower");
+    }
+
+    private Optional<String> maximumAboveFuseGap(ParticipantState state, EnergyConsumer consumer,
+            ElectricalLimits limits) {
+        if (!(consumer.profile() instanceof ControllableProfile controllable)) {
+            return Optional.empty();
+        }
+        if (controllable.isCurrentBased()) {
+            OptionalDouble maxAmperes = EngineUnits.amperes(controllable.max());
+            double volts = configuration.nominalVoltage();
+            OptionalDouble fuseAmperes = (state.phases().isEmpty() ? Set.of(1, 2, 3) : state.phases()).stream()
+                    .map(limits::phaseBudgetWatts).filter(OptionalDouble::isPresent)
+                    .mapToDouble(OptionalDouble::getAsDouble).min();
+            if (maxAmperes.isEmpty() || fuseAmperes.isEmpty()
+                    || maxAmperes.getAsDouble() <= fuseAmperes.getAsDouble() / volts + EngineUnits.EXACT_EPSILON) {
+                return Optional.empty();
+            }
+            long allowed = (long) Math.floor(fuseAmperes.getAsDouble() / volts + EngineUnits.EXACT_EPSILON);
+            return Optional.of("its max of " + format(maxAmperes.getAsDouble()) + " A is above the " + allowed
+                    + " A per phase the main fuse allows, so it never gets more than that: lower max to " + allowed
+                    + " A, or check Main Fuse per Phase (phaseCurrentLimit) and Power Budget per Phase "
+                    + "(phaseBudgets)");
+        }
+        OptionalDouble maxWatts = EngineUnits.watts(controllable.max());
+        OptionalDouble budget = limits.totalBudgetWatts();
+        if (maxWatts.isEmpty() || budget.isEmpty()
+                || maxWatts.getAsDouble() <= budget.getAsDouble() + EngineUnits.EXACT_EPSILON) {
+            return Optional.empty();
+        }
+        return Optional.of("its max of " + Math.round(maxWatts.getAsDouble()) + " W is above the site power budget of "
+                + Math.round(budget.getAsDouble()) + " W, so it never gets more than that: lower max, or check Site "
+                + "Power Budget (budget) and Main Fuse per Phase (phaseCurrentLimit)");
+    }
+
+    private static String format(double value) {
+        return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
     }
 
     /**
