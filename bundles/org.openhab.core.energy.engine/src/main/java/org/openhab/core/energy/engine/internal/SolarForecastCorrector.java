@@ -144,7 +144,9 @@ public class SolarForecastCorrector {
         Instant tomorrow = midnight.plus(Duration.ofDays(1));
         double day = kilowattHours(series, midnight, tomorrow);
         double watts = kilowattHours(series, now, now.plusSeconds(60)) * 60_000;
-        if (correction.observe(now, pvWatts == null ? null : Math.max(0, pvWatts), watts, day, timeZone)) {
+        // a source that drops the hours behind it only holds the rest of the day; the watched part is added back
+        double wholeDay = Math.max(day, correction.forecastKwh(now, timeZone) + kilowattHours(series, now, tomorrow));
+        if (correction.observe(now, pvWatts == null ? null : Math.max(0, pvWatts), watts, wholeDay, timeZone)) {
             Storage<Object> kept = storage;
             if (kept != null) {
                 kept.put(STATE_KEY, correction.state());
@@ -155,10 +157,7 @@ public class SolarForecastCorrector {
         dto.learnedFactor = correction.state().learned;
         dto.learnedDays = correction.state().days;
         dto.todayActualKwh = correction.actualKwh(now, timeZone);
-        // a source that drops the hours behind it leaves only the rest of the day in the series, so the part of the
-        // day already watched is added back; the larger of the two reads keeps a source that keeps the whole day
-        dto.todayForecastKwh = Math.max(day,
-                correction.forecastKwh(now, timeZone) + kilowattHours(series, now, tomorrow));
+        dto.todayForecastKwh = wholeDay;
         ForecastSeries corrected = correct(series);
         dto.todayCorrectedKwh = Math.max(kilowattHours(corrected, midnight, tomorrow),
                 dto.todayActualKwh + kilowattHours(corrected, now, tomorrow));

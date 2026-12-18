@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.OptionalDouble;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -86,7 +87,7 @@ final class SolarForecastCorrection {
      * @param actualWatts the measured solar production, {@code null} when unknown
      * @param forecastWatts the forecast solar power at this moment
      * @param forecastDayKwh the forecast solar energy of the whole day, as the forecast says now
-     * @return whether a day was completed, which is when the state is worth saving
+     * @return whether the state is worth saving: a day was completed or a new hour began
      */
     boolean observe(Instant now, @Nullable Double actualWatts, double forecastWatts, double forecastDayKwh,
             ZoneId zone) {
@@ -101,9 +102,12 @@ final class SolarForecastCorrection {
             state.day = today;
             state.actualKwh = 0;
             state.forecastKwh = 0;
+            state.forecastDayKwh = 0;
             lastSeen = null;
         }
         Instant previous = lastSeen;
+        boolean newHour = previous != null
+                && !previous.truncatedTo(ChronoUnit.HOURS).equals(now.truncatedTo(ChronoUnit.HOURS));
         if (previous != null && lastKnown) {
             Duration gap = Duration.between(previous, now);
             if (!gap.isNegative() && gap.compareTo(LONGEST_GAP) <= 0) {
@@ -116,12 +120,13 @@ final class SolarForecastCorrection {
                 }
             }
         }
-        state.forecastDayKwh = Math.max(0, forecastDayKwh);
+        // the largest the day has been forecast at, so that a day watched only from midday is seen as a fragment
+        state.forecastDayKwh = Math.max(state.forecastDayKwh, Math.max(0, forecastDayKwh));
         lastSeen = now;
         lastKnown = actualWatts != null;
         lastActual = actualWatts == null ? 0 : actualWatts;
         lastForecast = forecastWatts;
-        return finished;
+        return finished || newHour;
     }
 
     private boolean finishDay() {

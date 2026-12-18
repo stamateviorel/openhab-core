@@ -79,6 +79,51 @@ class SolarForecastCorrectionTest {
     }
 
     @Test
+    public void aDayResumedFromTheHourlySaveIsStillLearned() {
+        SolarForecastCorrection before = new SolarForecastCorrection();
+        watch(before, DAY, Duration.ofHours(12), 0.5);
+        SolarForecastCorrection after = new SolarForecastCorrection(before.state());
+        for (Instant t = DAY.plus(Duration.ofHours(12)); t
+                .isBefore(DAY.plus(Duration.ofHours(25))); t = t.plusSeconds(60)) {
+            int hour = (int) Duration.between(DAY, t).toHours();
+            double forecast = hour >= 8 && hour < 16 ? 1000 : 0;
+            // a source that drops the hours behind it: only the rest of the day is left in it
+            double rest = Math.max(0, 16 - Math.max(8, hour)) * 1.0;
+            after.observe(t, forecast * 0.5, forecast, rest, UTC);
+        }
+
+        assertThat(after.state().days, is(1));
+        assertThat(after.state().learned, is(closeTo(0.5, 0.02)));
+    }
+
+    @Test
+    public void aNewHourAsksForTheStateToBeSaved() {
+        SolarForecastCorrection correction = new SolarForecastCorrection();
+        correction.observe(DAY.plus(Duration.ofMinutes(58)), 0.0, 0, 8, UTC);
+        boolean sameHour = correction.observe(DAY.plus(Duration.ofMinutes(59)), 0.0, 0, 8, UTC);
+        boolean nextHour = correction.observe(DAY.plus(Duration.ofMinutes(60)), 0.0, 0, 8, UTC);
+
+        assertThat(sameHour, is(false));
+        assertThat(nextHour, is(true));
+    }
+
+    @Test
+    public void aShrinkingDayForecastDoesNotMakeAPartlyWatchedDayLookWhole() {
+        SolarForecastCorrection correction = new SolarForecastCorrection();
+        // forecast at 8 kWh in the morning, then watched only from 13:00 while the source reports what is left
+        correction.observe(DAY.plus(Duration.ofHours(6)), 0.0, 0, 8, UTC);
+        for (Instant t = DAY.plus(Duration.ofHours(13)); t
+                .isBefore(DAY.plus(Duration.ofHours(25))); t = t.plusSeconds(60)) {
+            int hour = (int) Duration.between(DAY, t).toHours();
+            double forecast = hour >= 8 && hour < 16 ? 1000 : 0;
+            double rest = Math.max(0, 16 - Math.max(8, hour)) * 1.0;
+            correction.observe(t, forecast * 0.5, forecast, rest, UTC);
+        }
+
+        assertThat(correction.state().days, is(0));
+    }
+
+    @Test
     public void theRatioIsKeptWithinBounds() {
         SolarForecastCorrection correction = new SolarForecastCorrection();
         watch(correction, DAY, Duration.ofHours(14), 5);
