@@ -42,6 +42,7 @@ import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.SolarForecastDTO;
 import org.openhab.core.energy.events.StaleReadingDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.history.internal.EnergyHistoryServiceImpl;
@@ -344,6 +345,25 @@ public class EnergyResourceTest {
         assertThat(dto.lastCycle.staleReadings.getFirst().item, is("Car_Switch"));
         assertThat(dto.lastCycle.staleReadings.getFirst().allowedAgeSeconds, is(3600L));
         assertThat("the engine's own summary is left as it was", stale.label, is(""));
+    }
+
+    @Test
+    public void theSolarForecastCorrectionSurvivesTheLabelling() {
+        EnergyCycleDTO cycle = new EnergyCycleDTO();
+        StaleReadingDTO stale = new StaleReadingDTO();
+        stale.item = "PV_Power";
+        stale.participantId = "pv";
+        cycle.staleReadings.add(stale);
+        cycle.solarForecast = new SolarForecastDTO();
+        cycle.solarForecast.factor = 0.15;
+        cycle.solarForecast.todayForecastKwh = 41;
+        when(engine.getLastCycle()).thenReturn(cycle);
+        resource.setEngineStatus(engine);
+
+        EnergyStatusDTO dto = (EnergyStatusDTO) resource.getStatus().getEntity();
+
+        assertThat(dto.lastCycle.solarForecast.factor, is(0.15));
+        assertThat(dto.lastCycle.solarForecast.todayForecastKwh, is(41.0));
     }
 
     @Test

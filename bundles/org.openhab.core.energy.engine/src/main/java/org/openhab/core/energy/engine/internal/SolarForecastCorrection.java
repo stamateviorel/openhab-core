@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.OptionalDouble;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -43,6 +44,9 @@ final class SolarForecastCorrection {
     /** Before this much forecast energy has passed, today's ratio is not trusted at all, in kWh. */
     static final double MEANINGFUL_SO_FAR_KWH = 0.3;
 
+    /** How many days with production must have been watched before the highest production is trusted. */
+    static final int PEAK_DAYS = 3;
+
     private static final Duration LONGEST_GAP = Duration.ofMinutes(2);
 
     /** What is kept between restarts. */
@@ -53,6 +57,8 @@ final class SolarForecastCorrection {
         public double actualKwh;
         public double forecastKwh;
         public double forecastDayKwh;
+        public double peakWatts;
+        public int peakDays;
     }
 
     private final State state;
@@ -88,6 +94,10 @@ final class SolarForecastCorrection {
         boolean finished = false;
         if (!today.equals(state.day)) {
             finished = finishDay();
+            if (state.day != null && state.actualKwh > 0) {
+                state.peakDays = Math.min(state.peakDays + 1, 1000);
+                finished = true;
+            }
             state.day = today;
             state.actualKwh = 0;
             state.forecastKwh = 0;
@@ -100,6 +110,10 @@ final class SolarForecastCorrection {
                 double hours = gap.toMillis() / 3_600_000.0;
                 state.actualKwh += Math.max(0, lastActual) * hours / 1000;
                 state.forecastKwh += Math.max(0, lastForecast) * hours / 1000;
+                if (actualWatts != null) {
+                    // held over two readings in a row, so that a single spike of a meter does not become the peak
+                    state.peakWatts = Math.max(state.peakWatts, Math.min(lastActual, actualWatts));
+                }
             }
         }
         state.forecastDayKwh = Math.max(0, forecastDayKwh);
@@ -120,6 +134,19 @@ final class SolarForecastCorrection {
         state.learned = clamp(state.learned + (ratio - state.learned) / (state.days + 1));
         state.days = Math.min(state.days + 1, MEMORY_DAYS - 1);
         return true;
+    }
+
+    /**
+     * Returns the highest solar power measured here, once enough days with production have been watched to trust it.
+     */
+    OptionalDouble peakWatts() {
+        return state.peakDays >= PEAK_DAYS && state.peakWatts > 0 ? OptionalDouble.of(state.peakWatts)
+                : OptionalDouble.empty();
+    }
+
+    /** Returns the solar energy measured so far on the day of a moment, in kWh. */
+    double actualKwh(Instant at, ZoneId zone) {
+        return LocalDate.ofInstant(at, zone).toString().equals(state.day) ? state.actualKwh : 0;
     }
 
     /** Returns the factor the forecast of a moment is to be multiplied by. */

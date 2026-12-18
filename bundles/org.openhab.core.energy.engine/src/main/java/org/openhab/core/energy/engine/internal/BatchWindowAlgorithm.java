@@ -35,8 +35,6 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.forecast.ForecastRegistry;
-import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.CostWeights;
 import org.openhab.core.energy.window.SelectionStrategy;
@@ -126,16 +124,16 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
     }
 
     /**
-     * Binds the forecast plane whose solar forecast places the windows when no objective ranking
+     * Binds the corrected solar forecast, which places the windows when no objective ranking
      * exists.
      */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setForecastRegistry(ForecastRegistry registry) {
-        solarForecast = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION).map(ForecastSeries::values);
+    protected void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+        solarForecast = () -> corrector.corrected().map(ForecastSeries::values);
     }
 
-    /** Unbinds the forecast plane. */
-    protected void unsetForecastRegistry(ForecastRegistry registry) {
+    /** Unbinds the corrected solar forecast. */
+    protected void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
         solarForecast = Optional::empty;
     }
 

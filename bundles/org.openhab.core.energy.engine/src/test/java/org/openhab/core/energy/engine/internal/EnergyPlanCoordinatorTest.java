@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -302,6 +303,22 @@ public class EnergyPlanCoordinatorTest {
         harness.coordinator().derive();
 
         assertThat(harness.coordinator().getConditions(), hasItem(PlanDerivationCondition.SURPLUS_FORECAST_UNALIGNED));
+    }
+
+    @Test
+    public void theSurplusForecastIsTheCorrectedSolarForecast() {
+        Harness harness = new Harness(Map.of("surplusForecast", "true"));
+        harness.withSolarForecast(0, 2000, 4000);
+        SolarForecastCorrection.State learned = new SolarForecastCorrection.State();
+        learned.learned = 0.25;
+        SolarForecastCorrector corrector = new SolarForecastCorrector(new SolarForecastCorrection(learned));
+        corrector.setSources(Optional::empty, () -> HELSINKI);
+
+        harness.coordinator().setSolarForecastCorrector(corrector);
+        SlotSeries surplus = harness.coordinator().surplusForecast(EnumSet.noneOf(PlanDerivationCondition.class))
+                .orElseThrow();
+
+        assertThat(surplus.valueAt(2), is(closeTo(1000, 0.01)));
     }
 
     /**

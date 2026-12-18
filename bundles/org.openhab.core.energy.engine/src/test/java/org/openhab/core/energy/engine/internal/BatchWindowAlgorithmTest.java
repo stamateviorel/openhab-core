@@ -43,6 +43,8 @@ import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.forecast.ForecastRole;
+import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.OnOffType;
@@ -131,6 +133,24 @@ public class BatchWindowAlgorithmTest {
 
         assertThat(evaluate(at(1), 0, state), is(empty()));
         assertThat(evaluate(at(2), 0, state), hasSize(1));
+    }
+
+    @Test
+    public void theSunniestWindowIsChosenOnTheCorrectedForecast() {
+        SolarForecastCorrection.State measured = new SolarForecastCorrection.State();
+        measured.peakWatts = 4000;
+        measured.peakDays = SolarForecastCorrection.PEAK_DAYS;
+        SolarForecastCorrector corrector = new SolarForecastCorrector(new SolarForecastCorrection(measured));
+        // a 9 kW hour that this site has never produced does not outweigh two hours of 4 kW
+        corrector.setSources(() -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "test", Units.WATT, T0,
+                SlotSeries.hourly(T0, 0, 4000, 4000, 0, 9000, 0, 0, 0))), () -> ZoneOffset.UTC);
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+        solar = SlotSeries.hourly(T0, 0, 4000, 4000, 0, 9000, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+        assertThat(evaluate(at(1), 0, state), is(empty()));
+
+        algorithm.setSolarForecastCorrector(corrector);
+
+        assertThat(evaluate(at(1), 0, state), hasSize(1));
     }
 
     @Test

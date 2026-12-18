@@ -110,4 +110,28 @@ class SolarForecastCorrectionTest {
 
         assertThat(correction.factor(DAY.plus(Duration.ofHours(12)), UTC), is(1.0));
     }
+
+    @Test
+    public void theHighestProductionIsTrustedOnlyAfterAFewDays() {
+        SolarForecastCorrection correction = new SolarForecastCorrection();
+        for (int day = 0; day < SolarForecastCorrection.PEAK_DAYS; day++) {
+            assertThat(correction.peakWatts().isPresent(), is(false));
+            watch(correction, DAY.plus(Duration.ofDays(day)), Duration.ofHours(24), 0.5);
+        }
+        watch(correction, DAY.plus(Duration.ofDays(SolarForecastCorrection.PEAK_DAYS)), Duration.ofMinutes(1), 0.5);
+
+        assertThat(correction.peakWatts().getAsDouble(), is(500.0));
+    }
+
+    @Test
+    public void aSingleSpikeOfTheMeterIsNotThePeak() {
+        SolarForecastCorrection correction = new SolarForecastCorrection();
+        correction.state().peakDays = SolarForecastCorrection.PEAK_DAYS;
+        Instant noon = DAY.plus(Duration.ofHours(12));
+        correction.observe(noon, 1000.0, 1000, 8, UTC);
+        correction.observe(noon.plusSeconds(60), 65000.0, 1000, 8, UTC);
+        correction.observe(noon.plusSeconds(120), 1000.0, 1000, 8, UTC);
+
+        assertThat(correction.peakWatts().getAsDouble(), is(1000.0));
+    }
 }

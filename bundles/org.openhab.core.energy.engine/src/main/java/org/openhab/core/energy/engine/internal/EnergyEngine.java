@@ -53,12 +53,15 @@ import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.SolarForecastDTO;
 import org.openhab.core.energy.level.CurrentLevelFunction;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.persistence.registry.PersistenceServiceConfigurationRegistry;
 import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
@@ -145,6 +148,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile @Nullable EnergyConfigStatus configStatus;
     private volatile @Nullable ParticipantSnapshotSource participantSnapshotSource;
     private volatile @Nullable CurrentLevelFunction currentLevelFunction;
+    private volatile @Nullable SolarForecastCorrector solarForecastCorrector;
     private volatile @Nullable ScheduledFuture<?> cycleHandle;
     private final Set<Future<?>> queuedCycles = ConcurrentHashMap.newKeySet();
     private volatile boolean active = true;
@@ -234,6 +238,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             lastCycleAt = context.timestamp();
             Map<String, String> gaps = declarationGaps(context);
             reportDeclarationGaps(gaps, declarationNotes(context));
+            SolarForecastDTO solarForecast = observeSolar(context);
 
             List<DecisionOutcome> outcomes = new ArrayList<>();
             EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms());
@@ -264,7 +269,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             events.retainParticipants(context.participants().keySet());
             logCycle(outcome);
             events.report(outcome, gaps);
-            remember(outcome, gaps);
+            remember(outcome, gaps, solarForecast);
             return outcome;
         } finally {
             cycleLock.unlock();
@@ -284,13 +289,16 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         CycleOutcome halted = new CycleOutcome(EnergyContext.builder(clock.instant(), EnergyLevel.NORMAL).build(),
                 List.of(), gate.isShadow(), true);
         events.report(halted, Map.of());
-        remember(halted, Map.of());
+        SolarForecastCorrector corrector = solarForecastCorrector;
+        remember(halted, Map.of(), corrector == null ? null : corrector.summary());
         return halted;
     }
 
-    private void remember(CycleOutcome outcome, Map<String, String> gaps) {
+    private void remember(CycleOutcome outcome, Map<String, String> gaps, @Nullable SolarForecastDTO solarForecast) {
         lastCycle = outcome;
-        lastCycleSummary = CycleEventReporter.cycleOf(outcome, gaps);
+        EnergyCycleDTO summary = CycleEventReporter.cycleOf(outcome, gaps);
+        summary.solarForecast = solarForecast;
+        lastCycleSummary = summary;
         lastDecisionSummaries = outcome.outcomes().stream()
                 .map(decisionOutcome -> CycleEventReporter.decisionOf(decisionOutcome, outcome)).toList();
     }
@@ -560,6 +568,42 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     protected void unsetCurrentLevelFunction(CurrentLevelFunction function) {
         if (Objects.equals(currentLevelFunction, function)) {
             currentLevelFunction = null;
+        }
+    }
+
+    /** Binds the solar forecast correction, which the engine shows what the panels produce once per cycle. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+        solarForecastCorrector = corrector;
+    }
+
+    /** Unbinds the solar forecast correction. */
+    protected void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
+        if (Objects.equals(solarForecastCorrector, corrector)) {
+            solarForecastCorrector = null;
+        }
+    }
+
+    /**
+     * Shows the solar forecast correction the solar production of a cycle, before any algorithm plans with the
+     * forecast. A PV reading that is stale counts as no reading.
+     */
+    private @Nullable SolarForecastDTO observeSolar(EnergyContext context) {
+        SolarForecastCorrector corrector = solarForecastCorrector;
+        if (corrector == null) {
+            return null;
+        }
+        QuantityType<?> pv = context.pvPower();
+        OptionalDouble watts = pv == null
+                || context.staleReadings().stream().anyMatch(reading -> reading.role() == StaleReading.Role.PV)
+                        ? OptionalDouble.empty()
+                        : EngineUnits.watts(pv);
+        try {
+            return corrector.observe(context.timestamp(), watts.isPresent() ? watts.getAsDouble() : null);
+        } catch (RuntimeException e) {
+            // a forecast source is arbitrary code; it must not be able to stop the cycle
+            logger.warn("Correcting the solar forecast failed: {}", e.getMessage(), e);
+            return null;
         }
     }
 

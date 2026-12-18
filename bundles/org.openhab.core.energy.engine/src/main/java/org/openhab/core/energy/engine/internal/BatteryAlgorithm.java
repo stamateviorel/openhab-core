@@ -14,7 +14,6 @@ package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,12 +35,9 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.forecast.ForecastRegistry;
-import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.PriceCompositionException;
-import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.types.QuantityType;
@@ -72,7 +68,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
 
     static final String STORAGE_NAME = "org.openhab.core.energy.battery";
     static final String LOAD_KEY = "houseLoad";
-    static final String CORRECTION_KEY = "solarCorrection";
 
     private final BatteryWriteGuard guard = new BatteryWriteGuard();
     private final AtomicReference<@Nullable Instant> unusableSince = new AtomicReference<>();
@@ -83,7 +78,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
     private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
     private volatile @Nullable Storage<Object> storage;
     private volatile HouseLoadProfile load = new HouseLoadProfile();
-    private volatile SolarForecastCorrection correction = new SolarForecastCorrection();
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -112,14 +106,14 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
         prices = Optional::empty;
     }
 
-    /** Binds the forecast plane whose solar forecast tells how much the battery will fill by itself. */
+    /** Binds the corrected solar forecast, which tells how much the battery will fill by itself. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setForecastRegistry(ForecastRegistry registry) {
-        solar = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
+    protected void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+        solar = corrector::corrected;
     }
 
-    /** Unbinds the forecast plane. */
-    protected void unsetForecastRegistry(ForecastRegistry registry) {
+    /** Unbinds the corrected solar forecast. */
+    protected void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
         solar = Optional::empty;
     }
 
@@ -134,15 +128,12 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
         zone = ZoneId::systemDefault;
     }
 
-    /** Binds the storage that keeps the learned house load and forecast correction over a restart. */
+    /** Binds the storage that keeps the learned house load over a restart. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
         Storage<Object> opened = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
         if (opened.get(LOAD_KEY) instanceof HouseLoadProfile.State kept) {
             load = new HouseLoadProfile(kept);
-        }
-        if (opened.get(CORRECTION_KEY) instanceof SolarForecastCorrection.State kept) {
-            correction = new SolarForecastCorrection(kept);
         }
         storage = opened;
     }
@@ -152,10 +143,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
         storage = null;
     }
 
-    /** Takes the learned figures of a test, and its time zone. */
-    void setLearning(HouseLoadProfile profile, SolarForecastCorrection forecastCorrection, ZoneId timeZone) {
+    /** Takes the learned house load of a test, and its time zone. */
+    void setLearning(HouseLoadProfile profile, ZoneId timeZone) {
         load = profile;
-        correction = forecastCorrection;
         zone = () -> timeZone;
     }
 
@@ -269,26 +259,12 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
         return decisions;
     }
 
-    /** Learns the house load and how far the solar forecast is off from what this cycle measured. */
+    /** Learns the house load from what this cycle measured. */
     private void learn(EnergyContext context) {
-        Instant now = context.timestamp();
-        ZoneId timeZone = zone.get();
-        boolean changed = load.observe(now, houseLoadWatts(context), timeZone);
-        QuantityType<?> pv = context.pvPower();
-        OptionalDouble pvWatts = pv == null ? OptionalDouble.empty() : EngineUnits.watts(pv);
-        Optional<ForecastSeries> forecast = solar.get();
-        if (forecast.isPresent()) {
-            ForecastSeries series = forecast.get();
-            Instant midnight = LocalDate.ofInstant(now, timeZone).atStartOfDay(timeZone).toInstant();
-            double day = solarKwh(series, midnight, midnight.plus(Duration.ofDays(1)));
-            double watts = solarKwh(series, now, now.plusSeconds(60)) * 60_000;
-            changed |= correction.observe(now, pvWatts.isPresent() ? Math.max(0, pvWatts.getAsDouble()) : null, watts,
-                    day, timeZone);
-        }
+        boolean changed = load.observe(context.timestamp(), houseLoadWatts(context), zone.get());
         Storage<Object> kept = storage;
         if (changed && kept != null) {
             kept.put(LOAD_KEY, load.state());
-            kept.put(CORRECTION_KEY, correction.state());
         }
     }
 
@@ -324,9 +300,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
         }
         ZoneId timeZone = zone.get();
         Optional<ForecastSeries> forecast = solar.get();
-        SolarForecastCorrection factor = correction;
         ToDoubleBiFunction<Instant, Instant> solarKwh = forecast.isEmpty() ? (from, to) -> 0
-                : (from, to) -> solarKwh(forecast.get(), from, to) * factor.factor(from, timeZone);
+                : (from, to) -> SolarForecastCorrector.kilowattHours(forecast.get(), from, to);
         Double reading = context.batteryReservePercent();
         double reserve = current
                 .effectiveReserve(reading == null ? OptionalDouble.empty() : OptionalDouble.of(reading));
@@ -334,26 +309,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
                 current.efficiencyPercent(), Math.max(0, maxWatts), Math.max(0, -minWatts), current.minSpread());
         return new BatteryFillPlanner(context.timestamp(), series.get(), current.horizon(), solarKwh,
                 (from, to) -> profile.kilowattHours(from, to, timeZone), battery).plan();
-    }
-
-    /** Adds up the forecast solar energy between two instants, taking the share of a slot that overlaps. */
-    private static double solarKwh(ForecastSeries forecast, Instant from, Instant to) {
-        double total = 0;
-        try {
-            for (int i = 0; i < forecast.size(); i++) {
-                Slot slot = forecast.slotAt(i);
-                Instant start = slot.start().isAfter(from) ? slot.start() : from;
-                Instant end = slot.end().isBefore(to) ? slot.end() : to;
-                if (end.isAfter(start)) {
-                    total += forecast.energyKilowattHoursAt(i) * Duration.between(start, end).toMillis()
-                            / (double) slot.duration().toMillis();
-                }
-            }
-        } catch (IllegalStateException e) {
-            // a forecast in a unit that carries no energy says nothing about the battery
-            return 0;
-        }
-        return total;
     }
 
     private static double bound(@Nullable QuantityType<?> limit, double unbounded) {

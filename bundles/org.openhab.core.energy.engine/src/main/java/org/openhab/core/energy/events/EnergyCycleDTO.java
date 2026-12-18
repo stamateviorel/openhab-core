@@ -53,6 +53,12 @@ public class EnergyCycleDTO {
      */
     public Map<String, String> participantGaps;
 
+    /**
+     * How the solar forecast is corrected, absent when there is no solar forecast. Only the engine status carries it;
+     * the cycle event leaves it out.
+     */
+    public SolarForecastDTO solarForecast;
+
     /** Creates an empty DTO. */
     public EnergyCycleDTO() {
         timestamp = "";
@@ -74,6 +80,7 @@ public class EnergyCycleDTO {
         copy.participants = participants;
         copy.outcomes = new LinkedHashMap<>(outcomes);
         copy.participantGaps = new LinkedHashMap<>(participantGaps);
+        copy.solarForecast = solarForecast == null ? null : solarForecast.copy();
         return copy;
     }
 }

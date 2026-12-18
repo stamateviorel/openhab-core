@@ -186,7 +186,7 @@ public class BatteryAlgorithmTest {
         }
         BatteryAlgorithm priced = new BatteryAlgorithm(BatterySettings.fromProperties(properties));
         priced.setSeriesSources(() -> Optional.of(day()), Optional::empty);
-        priced.setLearning(flatHouseLoad(1000), new SolarForecastCorrection(), ZoneOffset.UTC);
+        priced.setLearning(flatHouseLoad(1000), ZoneOffset.UTC);
         return priced;
     }
 
@@ -223,7 +223,7 @@ public class BatteryAlgorithmTest {
     public void selfConsumptionNeverChargesFromTheGridWhateverThePrices() {
         BatteryAlgorithm selfConsuming = new BatteryAlgorithm(BatterySettings.defaults());
         selfConsuming.setSeriesSources(() -> Optional.of(day()), Optional::empty);
-        selfConsuming.setLearning(flatHouseLoad(1000), new SolarForecastCorrection(), ZoneOffset.UTC);
+        selfConsuming.setLearning(flatHouseLoad(1000), ZoneOffset.UTC);
 
         assertThat(setpoint(selfConsuming.evaluate(site(-1000, 0, 20).build()).get(0)), is(-1000.0));
         assertThat(
@@ -235,7 +235,7 @@ public class BatteryAlgorithmTest {
     public void priceAwareWithoutPricesIsSelfConsumption() {
         BatteryAlgorithm noPrices = new BatteryAlgorithm(
                 BatterySettings.fromProperties(Map.of("batteryStrategy", "price-aware", "batteryCapacity", "10")));
-        noPrices.setLearning(flatHouseLoad(1000), new SolarForecastCorrection(), ZoneOffset.UTC);
+        noPrices.setLearning(flatHouseLoad(1000), ZoneOffset.UTC);
 
         assertThat(setpoint(noPrices.evaluate(site(-1000, 0, 20).build()).get(0)), is(-1000.0));
     }
@@ -243,7 +243,7 @@ public class BatteryAlgorithmTest {
     @Test
     public void priceAwareWaitsUntilItHasLearnedTheHouseLoad() {
         BatteryAlgorithm priced = priceAware();
-        priced.setLearning(new HouseLoadProfile(), new SolarForecastCorrection(), ZoneOffset.UTC);
+        priced.setLearning(new HouseLoadProfile(), ZoneOffset.UTC);
 
         assertThat(setpoint(priced.evaluate(site(-1000, 0, 20).build()).get(0)), is(-1000.0));
     }
@@ -287,10 +287,12 @@ public class BatteryAlgorithmTest {
         SolarForecastCorrection.State learned = new SolarForecastCorrection.State();
         learned.learned = 0.1;
         learned.days = 5;
-        sunny.setLearning(flatHouseLoad(1000), new SolarForecastCorrection(learned), ZoneOffset.UTC);
-        sunny.setSeriesSources(() -> Optional.of(day()),
+        SolarForecastCorrector corrector = new SolarForecastCorrector(new SolarForecastCorrection(learned));
+        corrector.setSources(
                 () -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "test", Units.WATT, T0,
-                        SlotSeries.hourly(T0, 4000, 4000, 4000, 4000, 4000, 4000, 0, 0, 0, 0, 0, 0))));
+                        SlotSeries.hourly(T0, 4000, 4000, 4000, 4000, 4000, 4000, 0, 0, 0, 0, 0, 0))),
+                () -> ZoneOffset.UTC);
+        sunny.setSolarForecastCorrector(corrector);
 
         List<Decision> decisions = sunny.evaluate(site(-1000, 0, 20).build());
 

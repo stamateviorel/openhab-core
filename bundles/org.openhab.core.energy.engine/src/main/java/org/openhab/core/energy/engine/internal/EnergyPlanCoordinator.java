@@ -47,6 +47,8 @@ import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -90,6 +92,7 @@ public class EnergyPlanCoordinator {
     private volatile Set<PlanDerivationCondition> conditions = Set.of();
     private volatile @Nullable SlotSeries ranking;
     private volatile @Nullable ScheduledFuture<?> refreshHandle;
+    private volatile @Nullable SolarForecastCorrector solarCorrector;
 
     /** Creates the coordinator as OSGi activates it. */
     @Activate
@@ -127,6 +130,19 @@ public class EnergyPlanCoordinator {
     public void deactivate() {
         cancelRefresh();
         logger.debug("Energy plan coordinator deactivated");
+    }
+
+    /** Binds the solar forecast correction the surplus forecast is built on. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    public void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+        solarCorrector = corrector;
+    }
+
+    /** Unbinds the solar forecast correction; the surplus forecast then takes the solar forecast as it comes. */
+    public void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
+        if (corrector.equals(solarCorrector)) {
+            solarCorrector = null;
+        }
     }
 
     /** Returns what the last derivation had to say. */
@@ -234,12 +250,14 @@ public class EnergyPlanCoordinator {
         return assembled;
     }
 
-    private Optional<SlotSeries> surplusForecast(Set<PlanDerivationCondition> found) {
+    /** Assembles the surplus forecast from the solar and demand forecasts, without asking whether to use it. */
+    Optional<SlotSeries> surplusForecast(Set<PlanDerivationCondition> found) {
         Optional<ForecastSeries> solar = forecastRegistry.getSeries(ForecastRole.SOLAR_PRODUCTION);
         if (solar.isEmpty()) {
             return Optional.empty();
         }
-        ForecastSeries production = solar.get();
+        SolarForecastCorrector corrector = solarCorrector;
+        ForecastSeries production = corrector == null ? solar.get() : corrector.correct(solar.get());
         Optional<ForecastSeries> demand = forecastRegistry.getSeries(ForecastRole.HEATING_DEMAND);
         if (demand.isEmpty()) {
             found.add(PlanDerivationCondition.SURPLUS_FORECAST_IS_PRODUCTION_ONLY);
