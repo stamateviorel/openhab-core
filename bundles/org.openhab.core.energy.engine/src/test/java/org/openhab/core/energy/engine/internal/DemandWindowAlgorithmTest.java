@@ -36,6 +36,7 @@ import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.QuantityType;
@@ -441,5 +442,65 @@ public class DemandWindowAlgorithmTest {
             importing(at(3).plus(Duration.ofMinutes(minute)), on(boiler));
         }
         return switchesOff(importing(at(4).plus(Duration.ofMinutes(5)), on(boiler)));
+    }
+
+    private EnergyPlanDTO plan(Instant now) {
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(now, now.plus(Duration.ofHours(36)), plan);
+        return plan;
+    }
+
+    @Test
+    public void thePlannedStartIsTheFirstOfTheCheapestHours() {
+        ranking = SlotSeries.hourly(T0, prices(24, 3, 4));
+
+        assertThat(evaluate(at(0), off(boiler())), is(empty()));
+
+        EnergyPlanDTO plan = plan(at(0));
+        assertThat(plan.starts, hasSize(1));
+        EnergyPlanDTO.PlannedStart start = plan.starts.get(0);
+        assertThat(start.participantId, is("boiler"));
+        assertThat(start.algorithmId, is(DemandWindowAlgorithm.ID));
+        assertThat(start.start, is(at(3).toString()));
+        assertThat(start.latest, is(false));
+        assertThat(start.deadline, is(at(21).toString()));
+        assertThat(start.reasonCode, is(ReasonCodes.DEMAND_BEST_SLOTS));
+        assertThat(start.slots, hasSize(1));
+        assertThat(start.slots.get(0).start, is(at(3).toString()));
+        assertThat(start.slots.get(0).end, is(at(5).toString()));
+        assertThat(start.reasonParams, hasEntry("missingKWh", (Object) 4.0));
+    }
+
+    @Test
+    public void theDecisionInTheCheapHourCarriesItsFigures() {
+        ranking = SlotSeries.hourly(T0, prices(24, 3, 4));
+
+        List<Decision> decisions = evaluate(at(3), off(boiler()));
+
+        assertThat(decisions, hasSize(1));
+        Decision decision = decisions.get(0);
+        assertThat(decision.reason(), containsString("among the best hours"));
+        assertThat(decision.reasonCode(), is(ReasonCodes.DEMAND_BEST_SLOTS));
+        assertThat(decision.reasonParams(), hasEntry("rankingNow", (Object) 5.0));
+        assertThat(decision.reasonParams(), hasEntry("rankingWorstPicked", (Object) 5.0));
+        assertThat(decision.reasonParams(), hasEntry("missingKWh", (Object) 4.0));
+        assertThat(plan(at(3)).starts.get(0).start, is(at(3).toString()));
+    }
+
+    @Test
+    public void withoutPricesTheLatestStartIsPlanned() {
+        assertThat(evaluate(at(0), off(boiler())), is(empty()));
+
+        EnergyPlanDTO.PlannedStart start = plan(at(0)).starts.get(0);
+        assertThat(start.start, is(at(19).toString()));
+        assertThat(start.latest, is(true));
+        assertThat(start.reasonCode, is(ReasonCodes.DEMAND_LATEST_START));
+    }
+
+    @Test
+    public void aStartTheCyclesStoppedConfirmingDropsOutOfThePlan() {
+        evaluate(at(0), off(boiler()));
+
+        assertThat(plan(at(0).plus(PlannedStarts.STALE_AFTER).plusSeconds(1)).starts, is(empty()));
     }
 }

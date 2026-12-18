@@ -16,8 +16,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
@@ -170,8 +172,8 @@ final class SurplusWalk {
         if (reason.isEmpty()) {
             return 0;
         }
-        decisions.add(new Decision(consumer.id(), ControlAction.on(), BatchWindowAlgorithm.ID, consumer.priority(),
-                DecisionKind.OPTIMIZATION, reason.get()));
+        decisions.add(programs.detail(consumer.id()).applyTo(new Decision(consumer.id(), ControlAction.on(),
+                BatchWindowAlgorithm.ID, consumer.priority(), DecisionKind.OPTIMIZATION, reason.get())));
         LoadCurve curve = profile.loadCurve();
         double share = curve == null ? 1 : curve.samples().getFirst();
         return EngineUnits.watts(profile.ratedPower()).orElse(0) * share;
@@ -285,7 +287,8 @@ final class SurplusWalk {
             if (claim.running()) {
                 decisions.add(new Decision(consumer.id(), ControlAction.off(), DefaultSurplusAlgorithm.ID,
                         consumer.priority(), DecisionKind.LEVEL_GATE,
-                        "site level " + context.level() + " is below the declared gate"));
+                        "site level " + context.level() + " is below the declared gate")
+                        .withReasonCode(ReasonCodes.LEVEL_GATE, Map.of("level", context.level().name())));
             }
             return claim.fixed();
         }
@@ -293,7 +296,8 @@ final class SurplusWalk {
         if (mode == ChargeMode.OFF) {
             if (claim.running()) {
                 decisions.add(new Decision(consumer.id(), ControlAction.off(), DefaultSurplusAlgorithm.ID,
-                        consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is off"));
+                        consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is off")
+                        .withReasonCode(ReasonCodes.MODE_OFF, Map.of()));
             }
             return claim.fixed();
         }
@@ -305,7 +309,8 @@ final class SurplusWalk {
                 return 0;
             }
             decisions.add(new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
-                    consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is fast"));
+                    consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is fast")
+                    .withReasonCode(ReasonCodes.MODE_FAST, Map.of()));
             return EngineUnits.bookedWatts(profile);
         }
         if (mode == ChargeMode.AUTO && demands != null && consumer.demand() != null) {
@@ -317,8 +322,8 @@ final class SurplusWalk {
                 if (!claim.state().ready()) {
                     return 0;
                 }
-                decisions.add(new Decision(consumer.id(), ControlAction.on(), DemandWindowAlgorithm.ID,
-                        consumer.priority(), DecisionKind.OPTIMIZATION, planned.get()));
+                decisions.add(demands.detail(consumer.id()).applyTo(new Decision(consumer.id(), ControlAction.on(),
+                        DemandWindowAlgorithm.ID, consumer.priority(), DecisionKind.OPTIMIZATION, planned.get())));
                 return EngineUnits.bookedWatts(profile);
             }
         }
@@ -331,7 +336,8 @@ final class SurplusWalk {
             boolean surplusHolds = steerSurplus && threshold.isPresent() && available >= threshold.getAsDouble();
             if (met.isPresent() && !surplusHolds) {
                 decisions.add(new Decision(consumer.id(), ControlAction.off(), DemandWindowAlgorithm.ID,
-                        consumer.priority(), DecisionKind.OPTIMIZATION, met.get()));
+                        consumer.priority(), DecisionKind.OPTIMIZATION, met.get())
+                        .withReasonCode(ReasonCodes.DEMAND_MET, Map.of("surplusW", ReasonCodes.round(available))));
                 return claim.fixed();
             }
         }
@@ -351,7 +357,10 @@ final class SurplusWalk {
                 return 0;
             }
             decisions.add(new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
-                    consumer.priority(), DecisionKind.OPTIMIZATION, "surplus covers its threshold of " + onThreshold));
+                    consumer.priority(), DecisionKind.OPTIMIZATION, "surplus covers its threshold of " + onThreshold)
+                    .withReasonCode(ReasonCodes.SURPLUS_SWITCH_ON,
+                            Map.of("surplusW", ReasonCodes.round(available), "thresholdW",
+                                    ReasonCodes.round(threshold.getAsDouble()), "level", context.level().name())));
             // booked at what it will draw, so the consumers after it are not offered the same watts
             QuantityType<Power> rated = profile.ratedPower();
             return rated == null ? threshold.getAsDouble() : EngineUnits.watts(rated).orElse(threshold.getAsDouble());
@@ -362,8 +371,12 @@ final class SurplusWalk {
                 return claim.draw();
             }
             decisions.add(new Decision(consumer.id(), ControlAction.off(), DefaultSurplusAlgorithm.ID,
-                    consumer.priority(), DecisionKind.OPTIMIZATION, "surplus has not covered its threshold of "
-                            + onThreshold + " for " + Durations.describe(shortFor)));
+                    consumer.priority(), DecisionKind.OPTIMIZATION,
+                    "surplus has not covered its threshold of " + onThreshold + " for " + Durations.describe(shortFor))
+                    .withReasonCode(ReasonCodes.SURPLUS_SWITCH_OFF,
+                            Map.of("surplusW", ReasonCodes.round(available), "thresholdW",
+                                    ReasonCodes.round(threshold.getAsDouble()), "shortForS",
+                                    ReasonCodes.seconds(shortFor), "level", context.level().name())));
         }
         return claim.fixed();
     }
@@ -388,7 +401,8 @@ final class SurplusWalk {
             memory.forget(consumer.id());
             if (claim.running()) {
                 decisions.add(new Decision(consumer.id(), ControlAction.stop(), ControllableSurplusAlgorithm.ID,
-                        consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is off"));
+                        consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is off")
+                        .withReasonCode(ReasonCodes.MODE_OFF, Map.of()));
             }
             return 0;
         }
@@ -396,14 +410,23 @@ final class SurplusWalk {
         double target = Math.min(Math.floor(available / claim.wattsPerUnit() / step + EPSILON) * step,
                 max.getAsDouble());
         String reason = String.format(Locale.ROOT, "%.0f W of surplus is available to it", Math.max(0, available));
+        String code = ReasonCodes.SURPLUS_SETPOINT;
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("surplusW", ReasonCodes.round(Math.max(0, available)));
+        params.put("level", context.level().name());
+        String unitSuffix = currentBased ? "A" : "W";
+        params.put("min" + unitSuffix, ReasonCodes.round(min.getAsDouble()));
+        params.put("max" + unitSuffix, ReasonCodes.round(max.getAsDouble()));
         if (mode == ChargeMode.FAST) {
             memory.forget(consumer.id());
             target = max.getAsDouble();
             reason = "its mode is fast";
+            code = ReasonCodes.MODE_FAST;
         } else if (mode == ChargeMode.MINSURPLUS && target < min.getAsDouble()) {
             memory.forget(consumer.id());
             target = min.getAsDouble();
             reason = "its mode keeps it at its minimum of " + profile.min() + " on top of the surplus";
+            code = ReasonCodes.MODE_MINSURPLUS;
         } else if (target < min.getAsDouble()) {
             if (!claim.running()) {
                 memory.forget(consumer.id());
@@ -412,12 +435,16 @@ final class SurplusWalk {
             if (stops) {
                 Duration shortFor = memory.shortFor(consumer.id(), now);
                 if (shortFor.compareTo(settings.setpointStopDelay()) >= 0) {
+                    params.put("belowForS", ReasonCodes.seconds(shortFor));
+                    params.put("stopDelayS", ReasonCodes.seconds(settings.setpointStopDelay()));
                     decisions.add(new Decision(consumer.id(), ControlAction.stop(), ControllableSurplusAlgorithm.ID,
                             consumer.priority(), DecisionKind.OPTIMIZATION,
-                            stopReason(profile.min(), shortFor, settings.setpointStopDelay())));
+                            stopReason(profile.min(), shortFor, settings.setpointStopDelay()))
+                            .withReasonCode(ReasonCodes.SURPLUS_BELOW_MINIMUM_STOP, params));
                     return 0;
                 }
                 reason += ", below its minimum of " + profile.min() + " for " + Durations.describe(shortFor);
+                params.put("belowForS", ReasonCodes.seconds(shortFor));
             }
             target = min.getAsDouble();
         } else if (stops) {
@@ -438,8 +465,9 @@ final class SurplusWalk {
         }
         if (reported.isEmpty() || Math.abs(target - setpoint) > EPSILON) {
             ControlAction action = currentBased ? ControlAction.amperes(target) : ControlAction.watts(target);
+            params.put("target" + unitSuffix, ReasonCodes.round(target));
             decisions.add(new Decision(consumer.id(), action, ControllableSurplusAlgorithm.ID, consumer.priority(),
-                    DecisionKind.OPTIMIZATION, reason));
+                    DecisionKind.OPTIMIZATION, reason).withReasonCode(code, params));
         }
         return target * claim.wattsPerUnit();
     }

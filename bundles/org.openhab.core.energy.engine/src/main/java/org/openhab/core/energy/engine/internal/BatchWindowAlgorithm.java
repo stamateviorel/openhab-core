@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,6 +35,7 @@ import org.openhab.core.energy.LoadCurve;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.CostWeights;
@@ -68,7 +70,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  */
 @NonNullByDefault
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
-public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
+public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, PlanContributor {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "batch-window";
@@ -79,6 +81,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
     private final Set<String> ranThisReadiness = ConcurrentHashMap.newKeySet();
     private final Map<String, Instant> servedDeadline = new ConcurrentHashMap<>();
     private final Map<String, Instant> runDeadline = new ConcurrentHashMap<>();
+    private final PlannedStarts starts = new PlannedStarts(ID);
 
     private volatile SteeringSettings settings;
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
@@ -167,6 +170,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
                 Instant started = runDeadline.putIfAbsent(consumer.id(), deadline);
                 servedDeadline.put(consumer.id(), started == null ? deadline : started);
             }
+            starts.forget(consumer.id());
             return Optional.empty();
         }
         runDeadline.remove(consumer.id());
@@ -175,9 +179,11 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
             if (!state.ready()) {
                 readySince.remove(consumer.id());
                 ranThisReadiness.remove(consumer.id());
+                starts.forget(consumer.id());
                 return Optional.empty();
             }
             if (ranThisReadiness.contains(consumer.id()) || ranSinceReady(state)) {
+                starts.forget(consumer.id());
                 return Optional.empty();
             }
             Instant since = readySince.putIfAbsent(consumer.id(), now);
@@ -186,6 +192,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         } else {
             if (deadline != null && (deadline.equals(servedDeadline.get(consumer.id()))
                     || ranForDeadline(state, demand, profile, deadline, now))) {
+                starts.forget(consumer.id());
                 return Optional.empty();
             }
             Optional<Duration> sinceOff = state.protectionElapsed(now);
@@ -197,7 +204,14 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         OptionalDouble rated = EngineUnits.watts(profile.ratedPower());
         boolean surplusCovers = offered.isPresent() && rated.isPresent()
                 && offered.getAsDouble() >= rated.getAsDouble();
-        return startReason(now, profile, deadline, anchor, surplusCovers);
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (offered.isPresent()) {
+            params.put("surplusW", ReasonCodes.round(offered.getAsDouble()));
+        }
+        if (rated.isPresent()) {
+            params.put("ratedW", ReasonCodes.round(rated.getAsDouble()));
+        }
+        return startReason(consumer.id(), now, profile, deadline, anchor, surplusCovers, params);
     }
 
     /**
@@ -236,30 +250,79 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner {
         ranThisReadiness.retainAll(ids);
         servedDeadline.keySet().retainAll(ids);
         runDeadline.keySet().retainAll(ids);
+        starts.retain(ids);
     }
 
-    private Optional<String> startReason(Instant now, BatchProfile profile, @Nullable Instant deadline, Instant anchor,
-            boolean surplusCovers) {
+    private Optional<String> startReason(String id, Instant now, BatchProfile profile, @Nullable Instant deadline,
+            Instant anchor, boolean surplusCovers, Map<String, Object> params) {
         if (deadline == null) {
             if (surplusCovers) {
-                return Optional.of("the surplus covers its rated power of " + profile.ratedPower());
+                return started(id, now, null, "the surplus covers its rated power of " + profile.ratedPower(),
+                        ReasonCodes.PROGRAM_SURPLUS, params, List.of());
             }
             Instant latest = anchor.plus(settings.batchMaxWait());
-            return now.isBefore(latest) ? Optional.empty()
-                    : Optional.of("it has waited " + Durations.describe(settings.batchMaxWait()) + " for surplus");
+            params.put("maxWaitS", ReasonCodes.seconds(settings.batchMaxWait()));
+            if (now.isBefore(latest)) {
+                starts.plan(id,
+                        new PlannedStarts.Start(now, latest, true, null,
+                                "it waits for surplus to cover it, and starts at the latest after "
+                                        + Durations.describe(settings.batchMaxWait()),
+                                new ReasonDetail(ReasonCodes.PROGRAM_MAX_WAIT, params), List.of()));
+                return Optional.empty();
+            }
+            return started(id, now, null,
+                    "it has waited " + Durations.describe(settings.batchMaxWait()) + " for surplus",
+                    ReasonCodes.PROGRAM_MAX_WAIT, params, List.of());
         }
+        params.put("deadline", deadline.toString());
+        params.put("runtimeS", ReasonCodes.seconds(profile.runtime()));
         Instant latestStart = deadline.minus(profile.runtime());
         if (!now.isBefore(latestStart)) {
-            return Optional.of("it has to start now to finish by " + deadline);
+            return started(id, now, deadline, "it has to start now to finish by " + deadline,
+                    ReasonCodes.PROGRAM_DEADLINE, params, List.of());
         }
         Optional<Window> window = bestWindow(profile, now, deadline);
         if (window.isPresent()) {
-            return window.get().start().isAfter(now) ? Optional.empty()
-                    : Optional.of(
-                            "the best window before " + deadline + " on the " + window.get().source() + " starts now");
+            Instant start = window.get().start();
+            params.put("source", window.get().source());
+            List<Slot> run = List.of(new Slot(start, start.plus(profile.runtime()), 0));
+            if (start.isAfter(now)) {
+                starts.plan(id,
+                        new PlannedStarts.Start(now, start, false, deadline,
+                                "the best window before " + deadline + " on the " + window.get().source()
+                                        + " starts then",
+                                new ReasonDetail(ReasonCodes.PROGRAM_BEST_WINDOW, params), run));
+                return Optional.empty();
+            }
+            return started(id, now, deadline,
+                    "the best window before " + deadline + " on the " + window.get().source() + " starts now",
+                    ReasonCodes.PROGRAM_BEST_WINDOW, params, run);
         }
-        return surplusCovers ? Optional.of("the surplus covers its rated power of " + profile.ratedPower())
-                : Optional.empty();
+        if (surplusCovers) {
+            return started(id, now, deadline, "the surplus covers its rated power of " + profile.ratedPower(),
+                    ReasonCodes.PROGRAM_SURPLUS, params, List.of());
+        }
+        starts.plan(id,
+                new PlannedStarts.Start(now, latestStart, true, deadline,
+                        "nothing places it before " + deadline + ", so it starts at the latest at " + latestStart,
+                        new ReasonDetail(ReasonCodes.PROGRAM_DEADLINE, params), List.of()));
+        return Optional.empty();
+    }
+
+    private Optional<String> started(String id, Instant now, @Nullable Instant deadline, String reason, String code,
+            Map<String, Object> params, List<Slot> run) {
+        starts.startNow(id, now, deadline, reason, new ReasonDetail(code, params), run);
+        return Optional.of(reason);
+    }
+
+    @Override
+    public ReasonDetail detail(String consumerId) {
+        return starts.detail(consumerId);
+    }
+
+    @Override
+    public void contribute(Instant now, Instant until, EnergyPlanDTO plan) {
+        starts.contribute(now, until, plan);
     }
 
     private Optional<Window> bestWindow(BatchProfile profile, Instant now, Instant deadline) {

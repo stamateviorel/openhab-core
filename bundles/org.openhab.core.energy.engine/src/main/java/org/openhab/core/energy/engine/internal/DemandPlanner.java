@@ -45,6 +45,11 @@ interface DemandPlanner {
         return Optional.empty();
     }
 
+    /** Returns the code and figures behind the last reason given for the consumer, none when there is none. */
+    default ReasonDetail detail(String consumerId) {
+        return ReasonDetail.NONE;
+    }
+
     /** Forgets every consumer but the ones the last walk saw. */
     void retain(Set<String> ids);
 }

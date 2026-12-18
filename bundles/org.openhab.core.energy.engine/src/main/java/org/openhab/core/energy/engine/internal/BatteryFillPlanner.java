@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.function.ToDoubleBiFunction;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 
@@ -70,7 +71,11 @@ final class BatteryFillPlanner {
      * @param dischargeLimitWatts the most the battery may discharge, positive, or infinity for no limit
      * @param reason why, for the log line
      */
-    record Now(double chargeWatts, double dischargeLimitWatts, String reason) {
+    record Now(double chargeWatts, double dischargeLimitWatts, String reason, double priceNow, double coveredPrice) {
+
+        Now(double chargeWatts, double dischargeLimitWatts, String reason) {
+            this(chargeWatts, dischargeLimitWatts, reason, Double.NaN, Double.NaN);
+        }
 
         static Now selfConsumption(String reason) {
             return new Now(0, Double.POSITIVE_INFINITY, reason);
@@ -93,6 +98,28 @@ final class BatteryFillPlanner {
 
     private final double[] gridCharge;
     private final double[] hold;
+    private final double[] coveredValue;
+    private final double[] coveredAmount;
+    private @Nullable Run planned;
+
+    /** What the battery does in one slot of the plan. */
+    enum Mode {
+        GRID_CHARGE,
+        HOLD,
+        SELF_CONSUMPTION
+    }
+
+    /**
+     * One slot of the plan.
+     *
+     * @param energyKwh the energy charged from the grid or held back, 0 on self-consumption
+     * @param price the price of the slot
+     * @param coveredPrice the energy-weighted price of the later shortfalls this slot's energy covers, NaN for none
+     * @param socAfter the state of charge in percent the battery is expected at by the end of the slot
+     */
+    record PlannedSlot(Instant start, Instant end, Mode mode, double energyKwh, double price, double coveredPrice,
+            double socAfter) {
+    }
 
     /**
      * @param now the moment of the cycle
@@ -134,6 +161,8 @@ final class BatteryFillPlanner {
         dischargeEfficiency = Math.sqrt(roundTrip);
         gridCharge = new double[n];
         hold = new double[n];
+        coveredValue = new double[n];
+        coveredAmount = new double[n];
     }
 
     /** Makes the plan and returns what to do in the slot that is going on. */
@@ -146,11 +175,42 @@ final class BatteryFillPlanner {
                 break;
             }
         }
-        return current(simulate());
+        Run run = simulate();
+        planned = run;
+        return current(run);
+    }
+
+    /** Returns every slot of the plan {@link #plan()} made, empty when it made none. */
+    List<PlannedSlot> slots() {
+        Run run = planned;
+        if (run == null) {
+            return List.of();
+        }
+        List<PlannedSlot> result = new ArrayList<>(slots.size());
+        for (int i = 0; i < slots.size(); i++) {
+            Slot slot = slots.get(i);
+            Mode mode;
+            double energy;
+            if (run.bought()[i] > negligible[i]) {
+                mode = Mode.GRID_CHARGE;
+                energy = run.bought()[i];
+            } else if (hold[i] > negligible[i]) {
+                mode = Mode.HOLD;
+                energy = hold[i];
+            } else {
+                mode = Mode.SELF_CONSUMPTION;
+                energy = 0;
+            }
+            double covered = mode != Mode.SELF_CONSUMPTION && coveredAmount[i] > 0 ? coveredValue[i] / coveredAmount[i]
+                    : Double.NaN;
+            double soc = battery.capacityKwh() > 0 ? run.levelAfter()[i] / battery.capacityKwh() * 100 : Double.NaN;
+            result.add(new PlannedSlot(slot.start(), slot.end(), mode, energy, price(i), covered, soc));
+        }
+        return List.copyOf(result);
     }
 
     /** The fill level and the energy flows of every slot under the current plan. */
-    private record Run(double[] levelAfter, double[] uncovered, double[] served, double[] chargeRoom) {
+    private record Run(double[] levelAfter, double[] uncovered, double[] served, double[] chargeRoom, double[] bought) {
     }
 
     private Run simulate() {
@@ -159,6 +219,7 @@ final class BatteryFillPlanner {
         double[] uncovered = new double[n];
         double[] served = new double[n];
         double[] chargeRoom = new double[n];
+        double[] boughtPerSlot = new double[n];
         double min = battery.reserveSoc() / 100 * battery.capacityKwh();
         double max = battery.maxSoc() / 100 * battery.capacityKwh();
         double level = battery.soc() / 100 * battery.capacityKwh();
@@ -180,10 +241,11 @@ final class BatteryFillPlanner {
             }
             double bought = Math.min(gridCharge[i], Math.min(chargeLimit, Math.max(0, max - level) / chargeEfficiency));
             level += bought * chargeEfficiency;
+            boughtPerSlot[i] = bought;
             chargeRoom[i] = Math.max(0, chargeLimit - bought);
             levelAfter[i] = level;
         }
-        return new Run(levelAfter, uncovered, served, chargeRoom);
+        return new Run(levelAfter, uncovered, served, chargeRoom, boughtPerSlot);
     }
 
     /** Covers the dearest shortfall that can be covered from a cheaper slot, a little at a time. */
@@ -241,6 +303,8 @@ final class BatteryFillPlanner {
             } else {
                 hold[source] += amount;
             }
+            coveredValue[source] += amount * price(d);
+            coveredAmount[source] += amount;
             return true;
         }
         return false;
@@ -252,14 +316,16 @@ final class BatteryFillPlanner {
             int until = lastNeed(0);
             return new Now(bought / hours[0] * 1000, Double.POSITIVE_INFINITY,
                     String.format(Locale.ROOT, "price %.3f, grid charging %.2f kWh in this slot for %s", price(0),
-                            bought, slots.get(until).start()));
+                            bought, slots.get(until).start()),
+                    price(0), coveredPrice(0));
         }
         double shortfall = Math.max(0, load[0] - solar[0]);
         if (hold[0] > negligible[0] && hours[0] > 0) {
             double allowed = shortfall - hold[0] < negligible[0] ? 0 : shortfall - hold[0];
             int until = lastNeed(0);
             return new Now(0, allowed / hours[0] * 1000, String.format(Locale.ROOT,
-                    "price %.3f, saving %.2f kWh of the charge for %s", price(0), hold[0], slots.get(until).start()));
+                    "price %.3f, saving %.2f kWh of the charge for %s", price(0), hold[0], slots.get(until).start()),
+                    price(0), coveredPrice(0));
         }
         return Now.selfConsumption("");
     }
@@ -273,6 +339,10 @@ final class BatteryFillPlanner {
             }
         }
         return dearest;
+    }
+
+    private double coveredPrice(int index) {
+        return coveredAmount[index] > 0 ? coveredValue[index] / coveredAmount[index] : Double.NaN;
     }
 
     private double price(int index) {

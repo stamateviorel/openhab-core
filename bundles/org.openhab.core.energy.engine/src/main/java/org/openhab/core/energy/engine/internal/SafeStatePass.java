@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
@@ -105,7 +106,7 @@ public class SafeStatePass {
             Optional<ControlAction> floor = floorTarget(state, context)
                     .filter(target -> isAbove(state, decision.action(), target));
             result.add(floor.isEmpty() ? admission
-                    : new ElectricalLimitFloor.Admission(decision(state, floor.get(), reason), decision,
+                    : new ElectricalLimitFloor.Admission(decision(context, state, floor.get(), reason), decision,
                             reason + ", so the floor replaces it"));
         }
         for (ParticipantState state : context.consumers()) {
@@ -113,7 +114,7 @@ public class SafeStatePass {
                 continue;
             }
             floorOf(state, context).ifPresent(action -> result
-                    .add(new ElectricalLimitFloor.Admission(decision(state, action, reason), null, reason)));
+                    .add(new ElectricalLimitFloor.Admission(decision(context, state, action, reason), null, reason)));
         }
         return result;
     }
@@ -217,9 +218,11 @@ public class SafeStatePass {
         return Optional.of(action);
     }
 
-    private Decision decision(ParticipantState state, ControlAction action, String reason) {
+    private Decision decision(EnergyContext context, ParticipantState state, ControlAction action, String reason) {
+        List<String> stale = context.staleReadings().stream().map(StaleReading::itemName).distinct().toList();
         return new Decision(state.id(), action, ID, PRIORITY, DecisionKind.ELECTRICAL_LIMIT,
-                reason + ", so the site is frozen and floored");
+                reason + ", so the site is frozen and floored")
+                .withReasonCode(ReasonCodes.SAFE_STATE, Map.of("staleItems", stale));
     }
 
     /** Names the stale inputs, so the user can see which reading to look at. */

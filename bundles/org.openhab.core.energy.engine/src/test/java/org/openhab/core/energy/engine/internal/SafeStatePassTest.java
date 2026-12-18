@@ -214,4 +214,18 @@ public class SafeStatePassTest {
 
         assertThat(safeState.apply(context, List.of()), is(empty()));
     }
+
+    @Test
+    public void theSafeStateDecisionNamesTheStaleItems() {
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        StaleReading grid = new StaleReading("Grid_Power", "grid", StaleReading.Role.GRID, null,
+                Instant.parse("2026-12-18T10:00:00Z"), Duration.ofMinutes(2), false);
+        EnergyContext context = stale(true).staleReadings(List.of(grid))
+                .participant(ParticipantState.of(wallbox).withReportedState("32 A")).build();
+
+        Decision decision = safeState.apply(context, List.of()).getFirst().decision();
+
+        assertThat(decision.reasonCode(), is(ReasonCodes.SAFE_STATE));
+        assertThat(decision.reasonParams(), hasEntry("staleItems", (Object) List.of("Grid_Power")));
+    }
 }

@@ -629,4 +629,38 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted().get(0).decision().action(), is(ControlAction.stop()));
         assertThat(new PowerEstimator(230).loadWatts(state, ControlAction.stop()).getAsDouble(), is(0.0));
     }
+
+    @Test
+    public void theFloorsStandInCarriesTheBudgetItEnforces() {
+        EnergyConsumer heating = simple("heating", 1, 9000);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(3000)).uncontrolledWatts(0)
+                .participant(ParticipantState.of(heating).withReportedState("ON").withMeasuredWatts(9000)).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("heating", ControlAction.on(), TEST_ALGORITHM, 1)));
+
+        Decision standIn = result.admitted().get(0).decision();
+        assertThat(standIn.reasonCode(), is(ReasonCodes.ELECTRICAL_LIMIT_FLOOR));
+        assertThat(standIn.reasonParams(), hasEntry("limitW", (Object) 3000.0));
+        assertThat(standIn.reasonParams(), hasEntry("neededW", (Object) 9000.0));
+        assertThat(standIn.reasonParams(), hasEntry("headroomW", (Object) 3000.0));
+    }
+
+    @Test
+    public void aTrimmedDecisionKeepsItsCodeAndGainsTheHeadroom() {
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        ParticipantState state = ParticipantState.of(wallbox).withPhases(Set.of(1, 2, 3));
+        ElectricalLimits limits = ElectricalLimits.ofWatts(20000).withPhaseWatts(1, 3680).withPhaseWatts(2, 3680)
+                .withPhaseWatts(3, 3680);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(limits).uncontrolledWatts(2000)
+                .uncontrolledPhaseWatts(1, 2000).participant(state).build();
+        Decision sixteenAmps = Decision.of("wallbox", ControlAction.amperes(16), TEST_ALGORITHM, 1)
+                .withReasonCode("SURPLUS_SETPOINT", Map.of("surplusW", 11000.0));
+
+        Decision trimmed = floor().apply(context, List.of(sixteenAmps)).admitted().get(0).decision();
+
+        assertThat(trimmed.reasonCode(), is("SURPLUS_SETPOINT"));
+        assertThat(trimmed.reasonParams(), hasEntry("surplusW", (Object) 11000.0));
+        assertThat(trimmed.reasonParams(), hasKey("headroomW"));
+    }
 }

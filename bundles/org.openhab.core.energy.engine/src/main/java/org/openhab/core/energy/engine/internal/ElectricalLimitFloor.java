@@ -14,6 +14,7 @@ package org.openhab.core.energy.engine.internal;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -144,18 +145,19 @@ public class ElectricalLimitFloor {
                 if (action.equals(decision.action())) {
                     pass.admit(decision, null, "", trimmedWatts, state);
                 } else {
-                    pass.admit(decision.withAction(action), decision,
-                            "trimmed to fit " + format(allowed) + " W of available headroom", trimmedWatts, state);
+                    pass.admit(decision.withAction(action).withReasonParam("headroomW", ReasonCodes.round(allowed)),
+                            decision, "trimmed to fit " + format(allowed) + " W of available headroom", trimmedWatts,
+                            state);
                 }
                 continue;
             }
             String reason = "no headroom: needs " + format(watts) + " W, " + format(allowed) + " W available"
                     + ledger.exemptNote();
             if (estimator.lowers(state, decision.action())) {
-                lower(pass, decision, state, reason);
+                lower(pass, decision, state, reason, watts, allowed);
             } else {
                 pass.rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED, reason));
-                floor(pass, decision, state, reason);
+                floor(pass, decision, state, reason, watts, allowed);
             }
         }
         return new Result(pass.admitted, pass.rejected);
@@ -165,18 +167,21 @@ public class ElectricalLimitFloor {
      * Sends a reduction that does not fit through anyway, or the participant's floor in its place
      * when the floor is lower still: refusing it would leave the higher draw in place.
      */
-    private void lower(Pass pass, Decision decision, ParticipantState state, String reason) {
+    private void lower(Pass pass, Decision decision, ParticipantState state, String reason, double needed,
+            double allowed) {
         Optional<ControlAction> floor = floorAction(state, pass.context);
         if (floor.isEmpty() || floor.get().equals(decision.action())) {
             pass.admit(decision, null, "lowers the draw although it does not fit: " + reason,
                     bookedWatts(state, decision.action()).orElse(0), state);
             return;
         }
-        pass.standIn(decision, state, floor.get(), reason, "the reduction does not fit, so the floor is sent");
+        pass.standIn(decision, state, floor.get(), reason, "the reduction does not fit, so the floor is sent", needed,
+                allowed);
     }
 
     /** Sends a running participant whose decision was deferred to its floor. */
-    private void floor(Pass pass, Decision decision, ParticipantState state, String reason) {
+    private void floor(Pass pass, Decision decision, ParticipantState state, String reason, double needed,
+            double allowed) {
         if (decision.action() instanceof ControlAction.Switch onOff && !onOff.on()
                 || decision.action() instanceof ControlAction.Stop) {
             return;
@@ -190,7 +195,8 @@ public class ElectricalLimitFloor {
         }
         Optional<ControlAction> floor = floorAction(state, pass.context);
         if (floor.isPresent()) {
-            pass.standIn(decision, state, floor.get(), reason, "deferring a running participant sends it to its floor");
+            pass.standIn(decision, state, floor.get(), reason, "deferring a running participant sends it to its floor",
+                    needed, allowed);
         }
     }
 
@@ -366,9 +372,22 @@ public class ElectricalLimitFloor {
 
         /** Admits a decision the floor makes in place of another. */
         private void standIn(Decision replaced, ParticipantState state, ControlAction action, String reason,
-                String detail) {
+                String detail, double needed, double allowed) {
+            Map<String, Object> params = new LinkedHashMap<>();
+            params.put("neededW", ReasonCodes.round(needed));
+            params.put("headroomW", ReasonCodes.round(allowed));
+            context.limits().totalBudgetWatts().ifPresent(limit -> params.put("limitW", ReasonCodes.round(limit)));
+            Map<String, Object> phases = new TreeMap<>();
+            for (Integer phase : ledger.budgeted) {
+                context.limits().phaseBudgetWatts(phase)
+                        .ifPresent(budget -> phases.put(String.valueOf(phase), ReasonCodes.round(budget)));
+            }
+            if (!phases.isEmpty()) {
+                params.put("phaseBudgetW", phases);
+            }
             Decision standIn = new Decision(replaced.participantId(), action, ID, replaced.priority(),
-                    DecisionKind.ELECTRICAL_LIMIT, "deferred by the electrical limit: " + reason);
+                    DecisionKind.ELECTRICAL_LIMIT, "deferred by the electrical limit: " + reason)
+                    .withReasonCode(ReasonCodes.ELECTRICAL_LIMIT_FLOOR, params);
             // a switch-off or stop the floor sends frees what the participant was booked for
             boolean off = action instanceof ControlAction.Stop
                     || action instanceof ControlAction.Switch onOff && !onOff.on();

@@ -16,10 +16,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.function.ToDoubleBiFunction;
@@ -34,6 +37,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
@@ -61,7 +65,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  */
 @NonNullByDefault
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
-public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
+public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, PlanContributor {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "battery";
@@ -71,6 +75,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
 
     private final BatteryWriteGuard guard = new BatteryWriteGuard();
     private final AtomicReference<@Nullable Instant> unusableSince = new AtomicReference<>();
+    private final Map<String, Snapshot> plans = new ConcurrentHashMap<>();
 
     private volatile BatterySettings settings;
     private volatile Supplier<Optional<SlotSeries>> prices = Optional::empty;
@@ -171,7 +176,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
         QuantityType<?> grid = context.gridPower();
         OptionalDouble gridWatts = grid == null ? OptionalDouble.empty() : EngineUnits.watts(grid);
         BatterySettings current = settings;
-        guard.retain(context.providers().stream().map(ParticipantState::id).collect(Collectors.toSet()));
+        Set<String> ids = context.providers().stream().map(ParticipantState::id).collect(Collectors.toSet());
+        guard.retain(ids);
+        plans.keySet().retainAll(ids);
         if (gridWatts.isEmpty() || context.measurementsStale()) {
             return unusableReadings(context, current);
         }
@@ -190,14 +197,57 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
             double minWatts = bound(battery.minPower(), Double.NEGATIVE_INFINITY);
             double maxWatts = bound(battery.maxPower(), Double.POSITIVE_INFINITY);
             BatteryFillPlanner.Now price = pricePlan(current, context, state, minWatts, maxWatts);
-            BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(new BatteryPlanner.Input(
-                    gridWatts.getAsDouble(), state.measuredWatts(), minWatts, maxWatts, state.stateOfCharge(),
-                    battery.hasStateOfCharge(), reserve, price, context.limits().totalBudgetWatts()));
-            guard.admit(battery.id(), plan, context.timestamp(), current).ifPresent(
-                    admitted -> decisions.add(new Decision(battery.id(), ControlAction.watts(admitted.watts()), ID,
-                            battery.priority(), kindOf(admitted), admitted.reason())));
+            BatteryPlanner.Input input = new BatteryPlanner.Input(gridWatts.getAsDouble(), state.measuredWatts(),
+                    minWatts, maxWatts, state.stateOfCharge(), battery.hasStateOfCharge(), reserve, price,
+                    context.limits().totalBudgetWatts());
+            BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(input);
+            guard.admit(battery.id(), plan, context.timestamp(), current)
+                    .ifPresent(admitted -> decisions.add(detailOf(admitted, input)
+                            .applyTo(new Decision(battery.id(), ControlAction.watts(admitted.watts()), ID,
+                                    battery.priority(), kindOf(admitted), admitted.reason()))));
         }
         return decisions;
+    }
+
+    /** Names the reason of a plan and the figures behind it. */
+    static ReasonDetail detailOf(BatteryPlanner.Plan plan, BatteryPlanner.Input input) {
+        BatteryFillPlanner.Now price = input.price();
+        Map<String, Object> params = new LinkedHashMap<>();
+        String code;
+        if (plan.shaving()) {
+            code = ReasonCodes.BATTERY_PEAK_SHAVE;
+            putFinite(params, "importW", -input.gridWatts() - input.batteryWatts());
+            input.importBudgetWatts().ifPresent(budget -> putFinite(params, "limitW", budget));
+        } else if (price.chargeWatts() > 0) {
+            code = ReasonCodes.BATTERY_GRID_CHARGE;
+            putFinite(params, "chargeW", price.chargeWatts());
+            putFinite(params, "priceNow", price.priceNow());
+            putFinite(params, "priceCovered", price.coveredPrice());
+        } else if (Double.isFinite(price.dischargeLimitWatts())) {
+            code = ReasonCodes.BATTERY_HOLD;
+            putFinite(params, "dischargeLimitW", price.dischargeLimitWatts());
+            putFinite(params, "priceNow", price.priceNow());
+            putFinite(params, "priceCovered", price.coveredPrice());
+        } else {
+            code = ReasonCodes.BATTERY_SELF_CONSUMPTION;
+        }
+        putFinite(params, "setpointW", plan.watts());
+        putFinite(params, "gridW", input.gridWatts());
+        putFinite(params, "batteryW", input.batteryWatts());
+        Double soc = input.soc();
+        if (soc != null) {
+            putFinite(params, "soc", soc);
+        }
+        if (plan.protective() && !plan.shaving()) {
+            params.put("limitedBySoc", Boolean.TRUE);
+        }
+        return new ReasonDetail(code, params);
+    }
+
+    private static void putFinite(Map<String, Object> params, String name, double value) {
+        if (Double.isFinite(value)) {
+            params.put(name, ReasonCodes.round(value));
+        }
     }
 
     private static DecisionKind kindOf(BatteryPlanner.Plan plan) {
@@ -253,7 +303,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
             String reported = state.reportedState();
             if (reported == null || !EngineAcknowledgementTracker.reportsExactly(neutral, reported)) {
                 decisions.add(new Decision(provider.get().id(), neutral, ID, provider.get().priority(),
-                        DecisionKind.DEVICE_PROTECTION, reason));
+                        DecisionKind.DEVICE_PROTECTION, reason).withReasonCode(ReasonCodes.BATTERY_NEUTRAL, Map.of()));
             }
         }
         return decisions;
@@ -290,13 +340,23 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
             double minWatts, double maxWatts) {
         Double soc = state.stateOfCharge();
         Double capacity = current.capacityKwh();
-        if (!current.priceAware() || soc == null || capacity == null) {
-            return BatteryFillPlanner.Now.selfConsumption("");
+        Instant now = context.timestamp();
+        if (!current.priceAware()) {
+            return unplanned(state, now, soc, capacity, "planning against prices is switched off");
+        }
+        if (soc == null) {
+            return unplanned(state, now, null, capacity, "the battery reports no state of charge");
+        }
+        if (capacity == null) {
+            return unplanned(state, now, soc, null, "no battery capacity is configured");
         }
         Optional<SlotSeries> series = prices.get();
         HouseLoadProfile profile = load;
-        if (series.isEmpty() || !profile.isReady()) {
-            return BatteryFillPlanner.Now.selfConsumption("");
+        if (series.isEmpty()) {
+            return unplanned(state, now, soc, capacity, "there are no prices to plan against");
+        }
+        if (!profile.isReady()) {
+            return unplanned(state, now, soc, capacity, "the house load is still being learned");
         }
         ZoneId timeZone = zone.get();
         Optional<ForecastSeries> forecast = solar.get();
@@ -307,8 +367,91 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
                 .effectiveReserve(reading == null ? OptionalDouble.empty() : OptionalDouble.of(reading));
         BatteryFillPlanner.Battery battery = new BatteryFillPlanner.Battery(capacity, soc, reserve, current.maxSoc(),
                 current.efficiencyPercent(), Math.max(0, maxWatts), Math.max(0, -minWatts), current.minSpread());
-        return new BatteryFillPlanner(context.timestamp(), series.get(), current.horizon(), solarKwh,
-                (from, to) -> profile.kilowattHours(from, to, timeZone), battery).plan();
+        BatteryFillPlanner planner = new BatteryFillPlanner(now, series.get(), current.horizon(), solarKwh,
+                (from, to) -> profile.kilowattHours(from, to, timeZone), battery);
+        BatteryFillPlanner.Now planned = planner.plan();
+        List<BatteryFillPlanner.PlannedSlot> slots = planner.slots();
+        plans.put(state.id(), new Snapshot(now, soc, capacity, reserve, current.maxSoc(),
+                slots.isEmpty() ? "there are too few prices ahead to plan against" : null, slots));
+        return planned;
+    }
+
+    private BatteryFillPlanner.Now unplanned(ParticipantState state, Instant now, @Nullable Double soc,
+            @Nullable Double capacity, String note) {
+        plans.put(state.id(), new Snapshot(now, soc, capacity, null, null, note, List.of()));
+        return BatteryFillPlanner.Now.selfConsumption("");
+    }
+
+    @Override
+    public void contribute(Instant now, Instant until, EnergyPlanDTO plan) {
+        plans.forEach((id, snapshot) -> plan.batteries.add(snapshot.toDto(id, now, until)));
+    }
+
+    /**
+     * The plan of one battery as the last cycle made it.
+     *
+     * @param note why there is no price plan, {@code null} when there is one
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    record Snapshot(Instant plannedAt, @Nullable Double soc, @Nullable Double capacityKwh, @Nullable Double reserveSoc,
+            @Nullable Double maxSoc, @Nullable String note, List<BatteryFillPlanner.PlannedSlot> slots) {
+
+        EnergyPlanDTO.BatteryPlan toDto(String id, Instant now, Instant until) {
+            EnergyPlanDTO.BatteryPlan dto = new EnergyPlanDTO.BatteryPlan();
+            dto.participantId = id;
+            dto.plannedAt = plannedAt.toString();
+            dto.soc = rounded(soc);
+            dto.capacityKWh = rounded(capacityKwh);
+            dto.reserveSoc = rounded(reserveSoc);
+            dto.maxSoc = rounded(maxSoc);
+            dto.note = note;
+            EnergyPlanDTO.BatteryWindow window = null;
+            double energy = 0;
+            double paid = 0;
+            double covering = 0;
+            double covered = 0;
+            for (BatteryFillPlanner.PlannedSlot slot : slots) {
+                if (!slot.end().isAfter(now) || !slot.start().isBefore(until)) {
+                    continue;
+                }
+                if (window == null || !window.mode.equals(slot.mode().name())) {
+                    close(window, energy, paid, covering, covered);
+                    window = new EnergyPlanDTO.BatteryWindow();
+                    window.mode = slot.mode().name();
+                    window.start = slot.start().toString();
+                    dto.windows.add(window);
+                    energy = 0;
+                    paid = 0;
+                    covering = 0;
+                    covered = 0;
+                }
+                window.end = slot.end().toString();
+                window.targetSoc = Double.isFinite(slot.socAfter()) ? ReasonCodes.round(slot.socAfter()) : null;
+                energy += slot.energyKwh();
+                paid += slot.energyKwh() * slot.price();
+                if (Double.isFinite(slot.coveredPrice())) {
+                    covering += slot.energyKwh();
+                    covered += slot.energyKwh() * slot.coveredPrice();
+                }
+            }
+            close(window, energy, paid, covering, covered);
+            return dto;
+        }
+
+        private static void close(EnergyPlanDTO.@Nullable BatteryWindow window, double energy, double paid,
+                double covering, double covered) {
+            if (window == null || BatteryFillPlanner.Mode.SELF_CONSUMPTION.name().equals(window.mode)) {
+                return;
+            }
+            window.energyKWh = EnergyPlanServiceImpl.round(energy);
+            window.pricePaid = energy > 0 ? EnergyPlanServiceImpl.round(paid / energy) : null;
+            window.priceCovered = covering > 0 ? EnergyPlanServiceImpl.round(covered / covering) : null;
+        }
+
+        private static @Nullable Double rounded(@Nullable Double value) {
+            return value == null ? null : ReasonCodes.round(value);
+        }
     }
 
     private static double bound(@Nullable QuantityType<?> limit, double unbounded) {

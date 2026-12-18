@@ -144,7 +144,9 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                     if (excess <= EPSILON) {
                         break;
                     }
-                    Optional<Decision> decision = stage == 1 ? reduce(load, phase, excess, estimator, budgeted, current)
+                    Optional<Decision> decision = stage == 1
+                            ? reduce(load, phase, excess, budgets.getOrDefault(phase, 0.0), estimator, budgeted,
+                                    current)
                             : shed(context, load, estimator);
                     if (decision.isEmpty()) {
                         continue;
@@ -180,7 +182,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     }
 
     /** Reduces a setpoint consumer to just what removes the excess, never below its minimum. */
-    private Optional<Decision> reduce(Load load, int phase, double excess, PowerEstimator estimator,
+    private Optional<Decision> reduce(Load load, int phase, double excess, double phaseBudget, PowerEstimator estimator,
             Set<Integer> budgeted, SteeringSettings current) {
         ParticipantState state = load.state();
         EnergyConsumer consumer = state.consumer().orElseThrow();
@@ -210,8 +212,14 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         if (estimator.loadWatts(state, action).orElse(load.draw()) >= load.draw() - EPSILON) {
             return Optional.empty();
         }
-        return Optional.of(decision(state, action, "phase " + phase + " is over its budget by " + format(excess)
-                + " W, so its largest flexible load is reduced"));
+        return Optional.of(decision(state, action,
+                "phase " + phase + " is over its budget by " + format(excess)
+                        + " W, so its largest flexible load is reduced")
+                .withReasonCode(ReasonCodes.PHASE_OVERLOAD_REDUCE,
+                        Map.of("phase", phase, "excessW", ReasonCodes.round(excess), "phaseBudgetW",
+                                ReasonCodes.round(phaseBudget), "phaseBudgetA",
+                                ReasonCodes.round(phaseBudget / current.nominalVoltage()), "loadW",
+                                ReasonCodes.round(load.draw()), "targetW", ReasonCodes.round(wanted))));
     }
 
     /** Stops or switches off a load that cannot be reduced any further. */
@@ -237,7 +245,8 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                 return Optional.empty();
             }
         }
-        return Optional.of(decision(state, action, "a phase is still over its budget with everything at its minimum"));
+        return Optional.of(decision(state, action, "a phase is still over its budget with everything at its minimum")
+                .withReasonCode(ReasonCodes.PHASE_OVERLOAD_SHED, Map.of("loadW", ReasonCodes.round(load.draw()))));
     }
 
     private static Decision decision(ParticipantState state, ControlAction action, String reason) {

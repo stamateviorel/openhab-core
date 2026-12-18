@@ -42,6 +42,7 @@ import org.openhab.core.energy.LoadCurve;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -475,5 +476,47 @@ public class BatchWindowAlgorithmTest {
 
         assertThat(restarted().evaluate(EnergyContext.builder(T0.plus(Duration.ofHours(3)), EnergyLevel.NORMAL)
                 .gridWatts(0).participant(ran).build()), is(empty()));
+    }
+
+    @Test
+    public void thePlannedStartIsTheStartOfTheBestWindow() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 30, 30);
+
+        assertThat(evaluate(at(0), 0, off(dishwasher(Deadline.at(DEADLINE)))), is(empty()));
+
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(at(0), at(36), plan);
+        assertThat(plan.starts, hasSize(1));
+        EnergyPlanDTO.PlannedStart start = plan.starts.get(0);
+        assertThat(start.algorithmId, is(BatchWindowAlgorithm.ID));
+        assertThat(start.start, is(at(3).toString()));
+        assertThat(start.latest, is(false));
+        assertThat(start.reasonCode, is(ReasonCodes.PROGRAM_BEST_WINDOW));
+        assertThat(start.reasonParams, hasEntry("source", (Object) "objective ranking"));
+        assertThat(start.slots.get(0).end, is(at(5).toString()));
+    }
+
+    @Test
+    public void theStartDecisionCarriesItsFigures() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 30, 30);
+
+        List<Decision> decisions = evaluate(at(3), 0, off(dishwasher(Deadline.at(DEADLINE))));
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).reasonCode(), is(ReasonCodes.PROGRAM_BEST_WINDOW));
+        assertThat(decisions.get(0).reasonParams(), hasEntry("deadline", (Object) DEADLINE.toString()));
+        assertThat(decisions.get(0).reasonParams(), hasEntry("ratedW", (Object) 1800.0));
+    }
+
+    @Test
+    public void aProgramWithoutADeadlinePlansItsLatestStart() {
+        assertThat(evaluate(at(0), 0, off(dishwasher(null))), is(empty()));
+
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(at(0), at(36), plan);
+        assertThat(plan.starts, hasSize(1));
+        assertThat(plan.starts.get(0).latest, is(true));
+        assertThat(plan.starts.get(0).reasonCode, is(ReasonCodes.PROGRAM_MAX_WAIT));
+        assertThat(plan.starts.get(0).deadline, is(nullValue()));
     }
 }

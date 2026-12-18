@@ -33,6 +33,8 @@ public class DecisionDTO extends EnergyDecisionDTO {
         action = source.action;
         trimmedFrom = source.trimmedFrom;
         reason = source.reason;
+        reasonCode = source.reasonCode;
+        reasonParams = source.reasonParams;
         cycle = source.cycle;
         shadow = source.shadow;
         this.participantLabel = participantLabel;

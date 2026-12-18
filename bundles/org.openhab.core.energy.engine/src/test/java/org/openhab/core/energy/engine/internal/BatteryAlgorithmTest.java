@@ -34,6 +34,7 @@ import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -460,5 +461,60 @@ public class BatteryAlgorithmTest {
                 .participant(ParticipantState.of(simple("lights", 90, 0).withHandsOff())).build();
 
         assertThat(BatteryAlgorithm.houseLoadWatts(context), is(closeTo(740, 0.001)));
+    }
+
+    @Test
+    public void theGridChargeDecisionCarriesThePricesItIsMadeOn() {
+        Decision decision = priceAware().evaluate(site(-1000, 0, 20).build()).get(0);
+
+        assertThat(decision.reasonCode(), is(ReasonCodes.BATTERY_GRID_CHARGE));
+        assertThat(decision.reasonParams(), hasEntry("priceNow", (Object) 0.05));
+        assertThat((Double) decision.reasonParams().get("priceCovered"), is(greaterThan(0.05)));
+        assertThat(decision.reasonParams(), hasEntry("setpointW", (Object) 5000.0));
+        assertThat(decision.reasonParams(), hasEntry("soc", (Object) 20.0));
+    }
+
+    @Test
+    public void aSelfConsumptionDecisionCarriesTheReadings() {
+        Decision decision = run(site(1800, 1000, 50)).get(0);
+
+        assertThat(decision.reasonCode(), is(ReasonCodes.BATTERY_SELF_CONSUMPTION));
+        assertThat(decision.reasonParams(), hasEntry("gridW", (Object) 1800.0));
+        assertThat(decision.reasonParams(), hasEntry("batteryW", (Object) 1000.0));
+        assertThat(decision.reasonParams(), hasEntry("setpointW", (Object) 2800.0));
+    }
+
+    @Test
+    public void thePricePlanIsReportedAsWindows() {
+        BatteryAlgorithm priced = priceAware();
+        priced.evaluate(site(-1000, 0, 20).build());
+
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        priced.contribute(T0, T0.plus(Duration.ofHours(36)), plan);
+
+        assertThat(plan.batteries, hasSize(1));
+        EnergyPlanDTO.BatteryPlan battery = plan.batteries.get(0);
+        assertThat(battery.participantId, is("battery"));
+        assertThat(battery.note, is(nullValue()));
+        assertThat(battery.capacityKWh, is(10.0));
+        assertThat(battery.windows.get(0).mode, is("GRID_CHARGE"));
+        assertThat(battery.windows.get(0).start, is(T0.toString()));
+        assertThat(battery.windows.get(0).pricePaid, is(0.05));
+        assertThat(battery.windows.get(0).priceCovered, is(greaterThan(0.05)));
+        assertThat(battery.windows.get(0).targetSoc, is(greaterThan(20.0)));
+    }
+
+    @Test
+    public void withoutPricesThePlanSaysWhy() {
+        BatteryAlgorithm noPrices = new BatteryAlgorithm(
+                BatterySettings.fromProperties(Map.of("batteryStrategy", "price-aware", "batteryCapacity", "10")));
+        noPrices.setLearning(flatHouseLoad(1000), ZoneOffset.UTC);
+        noPrices.evaluate(site(-1000, 0, 20).build());
+
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        noPrices.contribute(T0, T0.plus(Duration.ofHours(36)), plan);
+
+        assertThat(plan.batteries.get(0).windows, is(empty()));
+        assertThat(plan.batteries.get(0).note, is("there are no prices to plan against"));
     }
 }

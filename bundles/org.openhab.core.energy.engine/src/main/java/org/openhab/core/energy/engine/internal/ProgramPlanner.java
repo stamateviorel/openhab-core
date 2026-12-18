@@ -36,6 +36,11 @@ interface ProgramPlanner {
     Optional<String> startReason(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
             BatchProfile profile, OptionalDouble offered);
 
+    /** Returns the code and figures behind the last reason given for the consumer, none when there is none. */
+    default ReasonDetail detail(String consumerId) {
+        return ReasonDetail.NONE;
+    }
+
     /** Forgets every program but the ones the last walk saw. */
     void retain(Set<String> ids);
 }

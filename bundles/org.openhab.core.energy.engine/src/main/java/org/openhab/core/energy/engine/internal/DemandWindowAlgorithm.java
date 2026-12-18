@@ -15,6 +15,9 @@ package org.openhab.core.energy.engine.internal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,9 +34,11 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.window.SelectionStrategy;
 import org.openhab.core.energy.window.SeriesSense;
+import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.WindowRequest;
 import org.openhab.core.energy.window.WindowSelection;
@@ -62,7 +67,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  */
 @NonNullByDefault
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
-public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
+public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, PlanContributor {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "demand-window";
@@ -84,6 +89,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
     private volatile SteeringSettings settings;
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
     private final Map<String, Instant> slotEnds = new ConcurrentHashMap<>();
+    private final PlannedStarts starts = new PlannedStarts(ID);
 
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
 
@@ -149,11 +155,13 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
             SimpleProfile profile) {
         Demand demand = consumer.demand();
         if (demand == null) {
+            starts.forget(consumer.id());
             return Optional.empty();
         }
         Instant now = context.timestamp();
         Instant deadline = demand.deadline().resolve(now.atZone(zone.get()));
         if (!now.isBefore(deadline)) {
+            starts.forget(consumer.id());
             return Optional.empty();
         }
         double ratedWatts = EngineUnits.bookedWatts(profile);
@@ -168,28 +176,41 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
 
         if (account.satisfied()) {
             // the device has had all it takes today; whether solar surplus still runs it is the surplus walk's call
+            starts.forget(consumer.id());
             return Optional.empty();
         }
 
         double missingWh = demand.kilowattHours() * 1000 - account.deliveredWh();
         if (missingWh <= 0 || ratedWatts <= 0) {
+            starts.forget(consumer.id());
             return Optional.empty();
         }
         Duration needed = Duration.ofMillis(Math.round(missingWh / ratedWatts * 3_600_000));
         String missing = String.format(java.util.Locale.ROOT, "%.1f kWh", missingWh / 1000);
-        if (!now.isBefore(deadline.minus(needed))) {
-            return Optional.of("it has to run now to deliver the missing " + missing + " by " + deadline);
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("missingKWh", ReasonCodes.round(missingWh / 1000));
+        params.put("deadline", deadline.toString());
+        params.put("neededS", ReasonCodes.seconds(needed));
+        Instant latestStart = deadline.minus(needed);
+        if (!now.isBefore(latestStart)) {
+            return started(consumer, now, deadline,
+                    "it has to run now to deliver the missing " + missing + " by " + deadline,
+                    ReasonCodes.DEMAND_DEADLINE, params, List.of());
         }
         Instant slotEnd = slotEnds.get(consumer.id());
         if (slotEnd != null && state.isReportedOn() && now.isBefore(slotEnd)) {
             // what it delivered shrinks the remainder, which can drop the slot it is running in from the best ones
             // before that slot ends: switching it off for the few minutes left only adds a switching cycle
-            return Optional
-                    .of("it finishes the slot it was started in, until " + slotEnd + ", for the missing " + missing);
+            params.put("slotEnd", slotEnd.toString());
+            return started(consumer, now, deadline,
+                    "it finishes the slot it was started in, until " + slotEnd + ", for the missing " + missing,
+                    ReasonCodes.DEMAND_FINISH_SLOT, params, List.of());
         }
         Optional<SlotSeries> between = ranking.get()
                 .flatMap(series -> BatchWindowAlgorithm.between(series, now, deadline));
         if (between.isEmpty()) {
+            latest(consumer, now, deadline, latestStart, "nothing ranks the hours before " + deadline
+                    + ", so it runs at the latest from " + latestStart + " for the missing " + missing, params);
             return Optional.empty();
         }
         SlotSeries series = between.get();
@@ -198,30 +219,83 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
         Duration uncovered = coveredUntil.isBefore(deadline) ? Duration.between(coveredUntil, deadline) : Duration.ZERO;
         if (uncovered.compareTo(needed) >= 0) {
             // the whole run still fits in the part nobody has priced: wait, and plan again in the next cycle
+            params.put("rankedUntil", coveredUntil.toString());
+            latest(consumer, now, deadline, latestStart,
+                    "the hours after " + coveredUntil
+                            + " are not ranked yet and still fit the run, so it runs at the latest from " + latestStart
+                            + " for the missing " + missing,
+                    params);
             return Optional.empty();
         }
         Duration inCovered = needed.minus(uncovered);
         WindowSelection selection = SelectionStrategy.bestSlots().select(series, WindowRequest.ofDuration(inCovered));
         OptionalInt current = series.indexAt(now);
         if (!selection.isComplete() || current.isEmpty()) {
+            latest(consumer, now, deadline, latestStart, "no best hours could be picked before " + deadline
+                    + ", so it runs at the latest from " + latestStart + " for the missing " + missing, params);
             return Optional.empty();
         }
         int index = current.getAsInt();
+        List<Slot> picked = picked(series, selection);
+        params.put("rankingNow", ReasonCodes.round(series.valueAt(index)));
+        double worst = worstPicked(series, selection);
+        if (!Double.isNaN(worst)) {
+            params.put("rankingWorstPicked", ReasonCodes.round(worst));
+        }
         if (selection.contains(index)) {
             slotEnds.put(consumer.id(), series.slotAt(index).end());
-            return Optional.of("now is among the best hours before " + deadline + " for the missing " + missing);
+            return started(consumer, now, deadline,
+                    "now is among the best hours before " + deadline + " for the missing " + missing,
+                    ReasonCodes.DEMAND_BEST_SLOTS, params, picked);
         }
         if (state.isReportedOn() && nearlyAsGood(series, selection, index)) {
             // stopping now only moves this slot's energy to the dearest slot the plan picked, for next to no gain
             slotEnds.put(consumer.id(), series.slotAt(index).end());
-            return Optional.of("it keeps running: now is nearly as good as the best hours before " + deadline
-                    + " for the missing " + missing);
+            return started(
+                    consumer, now, deadline, "it keeps running: now is nearly as good as the best hours before "
+                            + deadline + " for the missing " + missing,
+                    ReasonCodes.DEMAND_NEARLY_AS_GOOD, params, picked);
         }
+        Instant first = picked.isEmpty() ? latestStart : picked.getFirst().start();
+        starts.plan(consumer.id(),
+                new PlannedStarts.Start(now, first, false, deadline,
+                        "planned in the best hours before " + deadline + " for the missing " + missing,
+                        new ReasonDetail(ReasonCodes.DEMAND_BEST_SLOTS, params), picked));
         return Optional.empty();
     }
 
-    /** Says whether a slot is within the margin of the worst slot a selection picked. */
-    static boolean nearlyAsGood(SlotSeries series, WindowSelection selection, int index) {
+    private Optional<String> started(EnergyConsumer consumer, Instant now, Instant deadline, String reason, String code,
+            Map<String, Object> params, List<Slot> picked) {
+        starts.startNow(consumer.id(), now, deadline, reason, new ReasonDetail(code, params), picked);
+        return Optional.of(reason);
+    }
+
+    private void latest(EnergyConsumer consumer, Instant now, Instant deadline, Instant latestStart, String reason,
+            Map<String, Object> params) {
+        starts.plan(consumer.id(), new PlannedStarts.Start(now, latestStart, true, deadline, reason,
+                new ReasonDetail(ReasonCodes.DEMAND_LATEST_START, params), List.of()));
+    }
+
+    /** Returns the slots a selection picked, the ones that touch merged, in time order. */
+    static List<Slot> picked(SlotSeries series, WindowSelection selection) {
+        List<Slot> chosen = new ArrayList<>();
+        for (int index : selection.indices()) {
+            chosen.add(series.slotAt(index));
+        }
+        chosen.sort(Comparator.comparing(Slot::start));
+        List<Slot> merged = new ArrayList<>();
+        for (Slot slot : chosen) {
+            if (!merged.isEmpty() && merged.getLast().end().equals(slot.start())) {
+                Slot last = merged.removeLast();
+                merged.add(new Slot(last.start(), slot.end(), last.value()));
+            } else {
+                merged.add(slot);
+            }
+        }
+        return List.copyOf(merged);
+    }
+
+    private static double worstPicked(SlotSeries series, WindowSelection selection) {
         boolean lowerIsBetter = series.sense() == SeriesSense.LOWER_IS_BETTER;
         double worst = Double.NaN;
         for (int picked : selection.indices()) {
@@ -230,6 +304,23 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
                 worst = value;
             }
         }
+        return worst;
+    }
+
+    @Override
+    public ReasonDetail detail(String consumerId) {
+        return starts.detail(consumerId);
+    }
+
+    @Override
+    public void contribute(Instant now, Instant until, EnergyPlanDTO plan) {
+        starts.contribute(now, until, plan);
+    }
+
+    /** Says whether a slot is within the margin of the worst slot a selection picked. */
+    static boolean nearlyAsGood(SlotSeries series, WindowSelection selection, int index) {
+        boolean lowerIsBetter = series.sense() == SeriesSense.LOWER_IS_BETTER;
+        double worst = worstPicked(series, selection);
         if (Double.isNaN(worst)) {
             return false;
         }
@@ -252,6 +343,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner {
     public void retain(Set<String> ids) {
         accounts.keySet().retainAll(ids);
         slotEnds.keySet().retainAll(ids);
+        starts.retain(ids);
     }
 
     private static double drawOf(ParticipantState state, double ratedWatts) {

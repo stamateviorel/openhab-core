@@ -517,4 +517,16 @@ public class ControllableSurplusAlgorithmTest {
         assertThat(algorithm.evaluate(context), is(empty()));
         assertThat(onOff.evaluate(context), is(empty()));
     }
+
+    @Test
+    public void theSetpointDecisionCarriesTheSurplusItWasWorkedOutFrom() {
+        Decision decision = evaluate(5000, idle(threePhaseWallbox(10))).get(0);
+
+        assertThat(decision.reason(), is("5000 W of surplus is available to it"));
+        assertThat(decision.reasonCode(), is(ReasonCodes.SURPLUS_SETPOINT));
+        assertThat(decision.reasonParams(), hasEntry("surplusW", (Object) 5000.0));
+        assertThat(decision.reasonParams(), hasEntry("targetA", (Object) 7.0));
+        assertThat(decision.reasonParams(), hasEntry("minA", (Object) 6.0));
+        assertThat(decision.reasonParams(), hasEntry("level", (Object) "NORMAL"));
+    }
 }

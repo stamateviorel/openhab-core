@@ -12,6 +12,8 @@
  */
 package org.openhab.core.energy.events;
 
+import java.util.Map;
+
 /**
  * The payload of an {@link EnergyDecisionEvent}: one decision and what the cycle did with it.
  *
@@ -42,6 +44,19 @@ public class EnergyDecisionDTO {
 
     /** Why, in words. Never empty. */
     public String reason;
+
+    /**
+     * A stable, machine-readable name for the reason, such as {@code SURPLUS_SETPOINT}, so that a user interface can
+     * word it itself; {@code null} when the algorithm gives none. {@code reason} stays the text to show otherwise.
+     */
+    public String reasonCode;
+
+    /**
+     * The figures behind the reason, keyed by name, such as {@code surplusW} or {@code priceNow}; {@code null} when
+     * there are none. Watts end in {@code W}, amperes in {@code A}, energy in {@code KWh}, durations in {@code S};
+     * prices are per kWh in the currency of the price plane; instants are ISO-8601 strings.
+     */
+    public Map<String, Object> reasonParams;
 
     /** The instant of the snapshot the deciding cycle ran against, ISO-8601. */
     public String cycle;

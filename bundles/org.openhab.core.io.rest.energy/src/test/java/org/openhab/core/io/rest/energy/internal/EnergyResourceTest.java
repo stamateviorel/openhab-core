@@ -16,6 +16,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
@@ -39,6 +40,8 @@ import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.AlgorithmInfo;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.engine.EnergyPlanDTO;
+import org.openhab.core.energy.engine.EnergyPlanService;
 import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
@@ -581,5 +584,69 @@ public class EnergyResourceTest {
                 null);
 
         assertThat(response.getStatus(), is(400));
+    }
+
+    @Test
+    public void statusCarriesTheStructuredReasonOfADecision() {
+        EnergyDecisionDTO decision = new EnergyDecisionDTO();
+        decision.participantId = "car";
+        decision.reason = "5000 W of surplus is available to it";
+        decision.reasonCode = "SURPLUS_SETPOINT";
+        decision.reasonParams = Map.of("surplusW", 5000.0, "targetA", 7.0);
+        when(engine.getLastDecisions()).thenReturn(List.of(decision));
+        resource.setEngineStatus(engine);
+
+        DecisionDTO dto = ((EnergyStatusDTO) resource.getStatus().getEntity()).lastDecisions.get(0);
+
+        assertThat(dto.reason, is("5000 W of surplus is available to it"));
+        assertThat(dto.reasonCode, is("SURPLUS_SETPOINT"));
+        assertThat(dto.reasonParams, hasEntry("targetA", (Object) 7.0));
+        String json = new Gson().toJson(dto);
+        assertThat(json, containsString("\"reasonCode\":\"SURPLUS_SETPOINT\""));
+        assertThat(json, containsString("\"surplusW\":5000.0"));
+    }
+
+    @Test
+    public void planIsUnavailableWithoutThePlanService() {
+        assertThat(resource.getPlan(null).getStatus(), is(503));
+    }
+
+    @Test
+    public void planRefusesAnHourCountOutsideItsRange() {
+        resource.setPlanService(horizon -> new EnergyPlanDTO());
+
+        assertThat(resource.getPlan("0").getStatus(), is(400));
+        assertThat(resource.getPlan("73").getStatus(), is(400));
+        assertThat(resource.getPlan("soon").getStatus(), is(400));
+    }
+
+    @Test
+    public void planReportsTheHorizonAskedForAndNamesTheParticipants() {
+        List<Duration> asked = new java.util.ArrayList<>();
+        EnergyPlanService service = horizon -> {
+            asked.add(horizon);
+            EnergyPlanDTO plan = new EnergyPlanDTO();
+            EnergyPlanDTO.PlannedStart start = new EnergyPlanDTO.PlannedStart();
+            start.participantId = "car";
+            plan.starts.add(start);
+            EnergyPlanDTO.BatteryPlan battery = new EnergyPlanDTO.BatteryPlan();
+            battery.participantId = "gone";
+            plan.batteries.add(battery);
+            return plan;
+        };
+        EnergyConsumer car = EnergyConsumer.of("car", "Car_Switch", SimpleProfile.plain(),
+                EnergyConsumer.DEFAULT_PRIORITY);
+        when(registry.getParticipant("car")).thenReturn(car);
+        item("Car_Switch", UnDefType.NULL, "Car one");
+        resource.setPlanService(service);
+
+        Response response = resource.getPlan(null);
+        resource.getPlan("12");
+
+        assertThat(response.getStatus(), is(200));
+        EnergyPlanDTO plan = (EnergyPlanDTO) response.getEntity();
+        assertThat(plan.starts.get(0).participantLabel, is("Car one"));
+        assertThat(plan.batteries.get(0).participantLabel, is("gone"));
+        assertThat(asked, contains(Duration.ofHours(36), Duration.ofHours(12)));
     }
 }

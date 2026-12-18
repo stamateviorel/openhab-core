@@ -12,6 +12,7 @@
  */
 package org.openhab.core.io.rest.energy.internal;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
@@ -32,6 +33,8 @@ import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusService;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.engine.EnergyPlanDTO;
+import org.openhab.core.energy.engine.EnergyPlanService;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
 import org.openhab.core.energy.events.StaleReadingDTO;
@@ -101,6 +104,10 @@ public class EnergyResource implements RESTResource {
 
     private static final String NO_HISTORY = "The energy history is not available";
     private static final String NO_ENGINE = "The energy engine is not available";
+    private static final String NO_PLAN = "The energy plan is not available";
+
+    /** How far ahead {@code /plan} reports when the request does not say. */
+    static final int DEFAULT_PLAN_HOURS = 36;
 
     private final EnergyParticipantRegistry registry;
     private final ItemRegistry itemRegistry;
@@ -111,6 +118,7 @@ public class EnergyResource implements RESTResource {
 
     private volatile @Nullable EnergyEngineStatus engineStatus;
     private volatile @Nullable EnergyHistoryService historyService;
+    private volatile @Nullable EnergyPlanService planService;
 
     @Activate
     public EnergyResource( //
@@ -144,6 +152,15 @@ public class EnergyResource implements RESTResource {
 
     protected void unsetHistoryService(EnergyHistoryService historyService) {
         this.historyService = null;
+    }
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setPlanService(EnergyPlanService planService) {
+        this.planService = planService;
+    }
+
+    protected void unsetPlanService(EnergyPlanService planService) {
+        this.planService = null;
     }
 
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
@@ -285,6 +302,42 @@ public class EnergyResource implements RESTResource {
             }
         }
         return Response.ok(dto).build();
+    }
+
+    @GET
+    @Path("/plan")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "getEnergyPlan", summary = "Get what the energy management plans for the coming hours: levels and prices, battery windows, planned starts and the solar forecast.", responses = {
+            @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnergyPlanDTO.class))),
+            @ApiResponse(responseCode = "400", description = "'hours' is not a whole number from 1 to 72"),
+            @ApiResponse(responseCode = "503", description = "The energy plan is not available") })
+    public Response getPlan(
+            @QueryParam("hours") @Parameter(description = "how many hours ahead to report, 1 to 72, by default 36") @Nullable String hours) {
+        int span = DEFAULT_PLAN_HOURS;
+        if (hours != null && !hours.isBlank()) {
+            try {
+                span = Integer.parseInt(hours.trim());
+            } catch (NumberFormatException e) {
+                span = -1;
+            }
+            if (span < 1 || span > EnergyPlanService.MAX_HORIZON.toHours()) {
+                return JSONResponse.createErrorResponse(Status.BAD_REQUEST,
+                        "'hours' must be a whole number from 1 to " + EnergyPlanService.MAX_HORIZON.toHours());
+            }
+        }
+        EnergyPlanService plans = planService;
+        if (plans == null) {
+            return JSONResponse.createErrorResponse(Status.SERVICE_UNAVAILABLE, NO_PLAN);
+        }
+        EnergyPlanDTO plan = plans.getPlan(Duration.ofHours(span));
+        plan.batteries.forEach(battery -> battery.participantLabel = labelOf(battery.participantId));
+        plan.starts.forEach(start -> start.participantLabel = labelOf(start.participantId));
+        return Response.ok(plan).build();
+    }
+
+    private String labelOf(String participantId) {
+        EnergyParticipant participant = registry.getParticipant(participantId);
+        return participant == null ? participantId : labels.of(participant).label();
     }
 
     /** Reads the history without a {@code resolution}. */

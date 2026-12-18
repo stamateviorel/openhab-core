@@ -14,6 +14,7 @@ package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -129,6 +130,8 @@ class CycleEventReporter {
         dto.action = decision.action().describe();
         dto.trimmedFrom = proposed == null ? null : proposed.action().describe();
         dto.reason = decisionOutcome.detail();
+        dto.reasonCode = decision.reasonCode().isEmpty() ? null : decision.reasonCode();
+        dto.reasonParams = decision.reasonParams().isEmpty() ? null : new LinkedHashMap<>(decision.reasonParams());
         dto.cycle = outcome.context().timestamp().toString();
         dto.shadow = outcome.shadow();
         return dto;
@@ -171,7 +174,7 @@ class CycleEventReporter {
     /** Renders a decision to the string the deduplication compares. */
     private static String render(EnergyDecisionDTO decision) {
         return decision.status + "|" + decision.action + "|" + decision.trimmedFrom + "|" + decision.kind + "|"
-                + decision.priority + "|" + decision.shadow + "|" + decision.reason;
+                + decision.priority + "|" + decision.shadow + "|" + decision.reason + "|" + decision.reasonCode;
     }
 
     /**
