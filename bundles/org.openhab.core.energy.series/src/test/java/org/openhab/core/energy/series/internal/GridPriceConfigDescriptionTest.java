@@ -44,8 +44,9 @@ import org.w3c.dom.NodeList;
  * everybody, forever - Crowdin never sees a string that has no key. Three sibling planes in the engine bundle assert
  * exactly this and each asserts only its own page, which is how a whole bundle slipped through.
  * <p>
- * The two parameters with no {@code <default>} are pinned as well, because their absence is the point: a delivery day
- * is never inferred from the site's zone or from UTC, and a currency is never guessed. A default appearing under
+ * The two parameters with no {@code <default>} are pinned as well: a delivery day is never inferred from the site's
+ * zone or from UTC, and an absent currency comes from openHAB's base currency rather than a shipped value. A default
+ * appearing under
  * either later would be invisible in a diff of the Java.
  *
  * @author Stamate Viorel - Initial contribution
@@ -64,7 +65,8 @@ public class GridPriceConfigDescriptionTest {
     }
 
     /**
-     * Neither declaration about what the raw numbers mean carries a shipped value.
+     * Neither declaration about what the raw numbers mean carries a shipped value: the market zone is never guessed,
+     * and an absent currency is filled in from openHAB's base currency at run time, which a fixed default would hide.
      *
      * @throws Exception if the configuration description cannot be read
      */
@@ -74,13 +76,15 @@ public class GridPriceConfigDescriptionTest {
 
         for (String name : new String[] { GridPriceSource.CONFIG_MARKET_ZONE, GridPriceSource.CONFIG_CURRENCY }) {
             Element parameter = Objects.requireNonNull(parameters.get(name));
-            assertThat("'" + name + "' must not ship a value, because nothing can infer it",
+            assertThat("'" + name + "' must not ship a value",
                     parameter.getElementsByTagNameNS("*", "default").getLength(), is(0));
-            assertThat(text(parameter, "description"), containsString("no default"));
         }
         assertThat("the market zone says what an inferred one would cost",
                 text(Objects.requireNonNull(parameters.get(GridPriceSource.CONFIG_MARKET_ZONE)), "description"),
-                containsString("UTC"));
+                allOf(containsString("no default"), containsString("UTC")));
+        assertThat("the currency says where an absent one comes from",
+                text(Objects.requireNonNull(parameters.get(GridPriceSource.CONFIG_CURRENCY)), "description"),
+                containsString("base currency"));
     }
 
     @Test

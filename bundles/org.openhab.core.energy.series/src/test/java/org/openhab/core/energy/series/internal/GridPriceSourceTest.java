@@ -29,6 +29,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import javax.measure.Unit;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,7 @@ import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.price.PriceRole;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.items.Item;
+import org.openhab.core.library.dimension.Currency;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.StringType;
@@ -239,6 +242,40 @@ public class GridPriceSourceTest {
                 Clock.fixed(NOW, HELSINKI), configuration);
     }
 
+    private static GridPriceSource flat(Map<String, Object> configuration, Optional<Unit<Currency>> baseCurrency) {
+        return new GridPriceSource(new ItemPriceSeriesReader(new SingleService(null)), () -> HELSINKI,
+                Clock.fixed(NOW, HELSINKI), configuration, false, () -> baseCurrency);
+    }
+
+    /**
+     * Without a configured currency the prices are taken to be in openHAB's base currency.
+     */
+    @Test
+    public void anAbsentCurrencyFallsBackToTheBaseCurrency() {
+        Unit<Currency> euro = EnergyPriceUnits.currency("EUR");
+
+        EnergyPriceSeries series = flat(Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30), Optional.of(euro)).getSeries()
+                .orElseThrow();
+        EnergyPriceSeries blank = flat(
+                Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30, GridPriceSource.CONFIG_CURRENCY, " "),
+                Optional.of(euro)).getSeries().orElseThrow();
+
+        assertThat(series.currency(), is(euro));
+        assertThat(blank.currency(), is(euro));
+    }
+
+    /**
+     * A configured currency wins over the base currency.
+     */
+    @Test
+    public void aConfiguredCurrencyWinsOverTheBaseCurrency() {
+        EnergyPriceSeries series = flat(
+                Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30, GridPriceSource.CONFIG_CURRENCY, "CHF"),
+                Optional.of(EnergyPriceUnits.currency("EUR"))).getSeries().orElseThrow();
+
+        assertThat(series.currency(), is(EnergyPriceUnits.currency("CHF")));
+    }
+
     private static GridFeedInPriceSource feedIn(Map<String, Object> configuration) {
         return new GridFeedInPriceSource(new ItemPriceSeriesReader(new SingleService(null)), () -> HELSINKI,
                 Clock.fixed(NOW, HELSINKI), configuration);
@@ -266,7 +303,8 @@ public class GridPriceSourceTest {
 
     @Test
     public void aFixedPriceStillNeedsACurrencyAndTakesTheAdjustments() {
-        assertThat(flat(Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30)).getSeries().isPresent(), is(false));
+        assertThat(flat(Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30), Optional.empty()).getSeries().isPresent(),
+                is(false));
 
         EnergyPriceSeries series = flat(
                 Map.of(GridPriceSource.CONFIG_FIXED_PRICE, "0,10", GridPriceSource.CONFIG_CURRENCY, "EUR",

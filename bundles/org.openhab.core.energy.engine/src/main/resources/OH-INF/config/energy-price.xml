@@ -78,8 +78,7 @@
 		<parameter name="fixedPrice" type="decimal" groupName="source">
 			<label>Fixed Import Price</label>
 			<description>A flat price per unit of energy, as on your bill, for a contract that does not change by the hour. It is
-				used when no price item is set, and it is the complete price you pay unless you choose another price role below.
-				Needs the currency.</description>
+				used when no price item is set, and it is the complete price you pay unless you choose another price role below.</description>
 		</parameter>
 		<parameter name="persistenceService" type="text" groupName="source">
 			<label>Persistence Service</label>
@@ -116,10 +115,8 @@
 		</parameter>
 		<parameter name="currency" type="text" groupName="market">
 			<label>Currency</label>
-			<description>The three-letter currency code of the raw numbers and of the fixed prices, for example EUR. Needed as
-				soon as a price item, a fixed price or a feed-in price is set; a warning is logged when it is missing. There is no
-				default: an item carries a number and says nothing about its currency, and a guessed one would show up as a wrong
-				price. Cents are not a currency; carry the price in whole units and scale it for display.</description>
+			<description>Three-letter code of the currency the prices are in, for example EUR. Leave empty to use the base
+				currency set in the regional settings of openHAB. Cents are not a currency: use whole units.</description>
 		</parameter>
 		<parameter name="energyUnit" type="text" groupName="market">
 			<label>Raw Energy Unit</label>

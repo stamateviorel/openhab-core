@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import javax.measure.Unit;
 import javax.measure.quantity.Energy;
@@ -46,6 +47,7 @@ import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.dimension.Currency;
+import org.openhab.core.library.unit.CurrencyUnits;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.persistence.PersistenceServiceRegistry;
 import org.osgi.framework.Constants;
@@ -62,8 +64,9 @@ import org.slf4j.LoggerFactory;
  * a site configured. It is registered at {@code service.ranking = -2}, so any add-on publishing a series for the same
  * role outranks it.
  * <p>
- * The provider stays inert until the Item (or {@value #CONFIG_FIXED_PRICE}), the {@value #CONFIG_CURRENCY} and, for an
- * Item, the {@value #CONFIG_MARKET_ZONE} are set; neither the currency nor the zone is inferred. Adjustments are
+ * The provider stays inert until the Item (or {@value #CONFIG_FIXED_PRICE}) and, for an Item, the
+ * {@value #CONFIG_MARKET_ZONE} are set. Without {@value #CONFIG_CURRENCY} the prices are taken to be in openHAB's base
+ * currency, as long as one is configured; the zone is never inferred. Adjustments are
  * applied in the order named in {@value #CONFIG_PIPELINE}. Tariff windows are written
  * {@code id;months;days;from;to;amount}, for example
  * {@code winter-day;DEC,JAN,FEB;MON,TUE,WED,THU,FRI,SAT;07:00;22:00;0.06},
@@ -133,8 +136,10 @@ public class GridPriceSource implements EnergyPriceSource {
     private final TimeZoneProvider timeZoneProvider;
     private final Clock clock;
     private final boolean feedIn;
+    private final Supplier<Optional<Unit<Currency>>> baseCurrency;
 
     private volatile GridPriceConfiguration configuration = GridPriceConfiguration.unconfigured();
+    private volatile boolean currencyDeclared;
 
     @Activate
     public GridPriceSource(@Reference PersistenceServiceRegistry persistenceServices,
@@ -149,11 +154,42 @@ public class GridPriceSource implements EnergyPriceSource {
 
     GridPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
             Map<String, Object> properties, boolean feedIn) {
+        this(reader, timeZoneProvider, clock, properties, feedIn, GridPriceSource::systemBaseCurrency);
+    }
+
+    GridPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
+            Map<String, Object> properties, boolean feedIn, Supplier<Optional<Unit<Currency>>> baseCurrency) {
         this.reader = reader;
         this.timeZoneProvider = timeZoneProvider;
         this.clock = clock;
         this.feedIn = feedIn;
+        this.baseCurrency = baseCurrency;
         applyConfiguration(properties);
+    }
+
+    /**
+     * Returns the base currency openHAB is configured with (Settings, Regional Settings), empty while it has none.
+     */
+    static Optional<Unit<Currency>> systemBaseCurrency() {
+        String code = CurrencyUnits.BASE_CURRENCY.getName();
+        // "DEF" is what the unit settings report while no provider has named a currency
+        if (code == null || !code.matches("[A-Z]{3}") || "DEF".equals(code)) {
+            return Optional.empty();
+        }
+        return Optional.of(EnergyPriceUnits.currency(code));
+    }
+
+    /**
+     * Returns the currency the prices are read in: the configured one, else openHAB's base currency. A configured
+     * value that could not be read is not replaced, so a typo does not quietly price in another currency.
+     */
+    @Nullable
+    Unit<Currency> effectiveCurrency() {
+        Unit<Currency> configured = configuration.currency();
+        if (configured != null || currencyDeclared) {
+            return configured;
+        }
+        return baseCurrency.get().orElse(null);
     }
 
     @Modified
@@ -180,7 +216,7 @@ public class GridPriceSource implements EnergyPriceSource {
     public Optional<EnergyPriceSeries> getSeries() {
         GridPriceConfiguration active = configuration;
         String item = active.item();
-        Unit<Currency> currency = active.currency();
+        Unit<Currency> currency = effectiveCurrency();
         ZoneId marketZone = active.marketZone();
         Double fixed = active.fixedPrice();
         if (currency == null) {
@@ -229,8 +265,10 @@ public class GridPriceSource implements EnergyPriceSource {
     }
 
     private void applyConfiguration(Map<String, Object> properties) {
-        configuration = GridPriceConfiguration.fromProperties(feedIn ? feedInView(properties) : properties,
-                warning -> logger.warn("{}", warning));
+        Map<String, Object> view = feedIn ? feedInView(properties) : properties;
+        Object declaredCurrency = view.get(CONFIG_CURRENCY);
+        currencyDeclared = declaredCurrency != null && !declaredCurrency.toString().isBlank();
+        configuration = GridPriceConfiguration.fromProperties(view, warning -> logger.warn("{}", warning));
         if (configuration.item() == null && configuration.fixedPrice() == null) {
             if (!feedIn) {
                 logger.info("The generic grid price provider is inert; still to configure: {} or {}", CONFIG_ITEM,
@@ -239,7 +277,7 @@ public class GridPriceSource implements EnergyPriceSource {
             return;
         }
         List<String> missing = new ArrayList<>();
-        if (configuration.currency() == null) {
+        if (configuration.currency() == null && (currencyDeclared || baseCurrency.get().isEmpty())) {
             missing.add(CONFIG_CURRENCY);
         }
         if (configuration.item() != null && configuration.marketZone() == null) {
@@ -251,8 +289,8 @@ public class GridPriceSource implements EnergyPriceSource {
                     configuration.role());
         } else {
             logger.warn("The generic grid price provider is inert; still to configure: {}. An item carries bare "
-                    + "numbers and says nothing about what currency they are in or which market's day they belong "
-                    + "to, and none of the three is inferred", missing);
+                    + "numbers and says nothing about which market's day they belong to; set the currency here or a "
+                    + "base currency in the regional settings", missing);
         }
     }
 
@@ -312,7 +350,8 @@ public class GridPriceSource implements EnergyPriceSource {
         }
 
         /**
-         * Returns the configuration of a provider nobody has set up. Neither currency nor market zone has a default.
+         * Returns the configuration of a provider nobody has set up. The market zone has no default; an absent
+         * currency is filled in from openHAB's base currency when the prices are read.
          *
          * @return the unconfigured state
          */
