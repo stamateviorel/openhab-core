@@ -46,6 +46,7 @@ import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.history.dto.EnergyHistoryBucketDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryConsumerDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
+import org.openhab.core.energy.history.dto.EnergyHistorySavingsDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryTotalsDTO;
 import org.openhab.core.energy.history.dto.SolarForecastSlotDTO;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
@@ -98,6 +99,15 @@ class EnergyHistoryCalculator {
         this.forecasts = forecasts;
         this.storedForecast = storedForecast;
     }
+
+    static final String LOAD_SHIFTING_BASIS = "pricedImport x averageImportPrice - cost: the imported energy that has a "
+            + "price, at the time-weighted mean import price over the priced part of the period, less what it cost. "
+            + "Positive when the import was bought in cheaper than average slots.";
+    static final String SELF_CONSUMPTION_BASIS = "selfConsumedSolar x the import price of the hour: per hour, the solar "
+            + "production (held at zero) less the grid export, at the mean effective import price of that hour. "
+            + "Solar stored in the battery counts in the hour it was produced. Absent for a period in which an hour "
+            + "with self-consumed solar has no price, or no solar or export figure.";
+    static final String TOTAL_BASIS = "loadShifting + selfConsumption; absent unless both are there.";
 
     /** Reads the solar forecast as it was stored, for a range that may lie in the past. */
     @FunctionalInterface
@@ -220,7 +230,18 @@ class EnergyHistoryCalculator {
                             - charge.series().raw(i) + discharge.series().raw(i));
                 }
             }
-            figures.currency = priceFigures(gridImport, gridExport, run, figures, priceSetup(warnings));
+            PriceSetup setup = priceSetup(warnings);
+            figures.prices = setup;
+            figures.currency = priceFigures(gridImport, gridExport, run, figures, setup);
+            for (int i = 0; i < buckets.size(); i++) {
+                Instant lo = max(buckets.get(i).start.toInstant(), from);
+                Instant hi = min(buckets.get(i).end.toInstant(), end);
+                if (hi.isAfter(lo)) {
+                    figures.selfConsumed(i, pvProviders == null || !solar.has(i) ? null : solar.raw(i),
+                            gridExportSeries.has(i) ? gridExportSeries.raw(i) : null, lo, hi,
+                            hours(lo, hi) <= 1 + 1e-9);
+                }
+            }
         }
 
         for (EnergyParticipant participant : participants) {
@@ -285,6 +306,12 @@ class EnergyHistoryCalculator {
             out.unpricedImport = positive(figures.unpricedImport.at(i));
             out.unpricedExport = positive(figures.unpricedExport.at(i));
             out.solarForecast = figures.solarForecast.at(i);
+            Instant lo = max(bucket.start.toInstant(), from);
+            Instant hi = min(bucket.end.toInstant(), end);
+            out.saved = hi.isAfter(lo)
+                    ? savings(figures, out.gridImport, out.unpricedImport, out.cost, figures.selfConsumedSolar.at(i),
+                            figures.selfConsumedValue.at(i, figures.selfConsumedUnknown[i]), lo, hi)
+                    : null;
             final int index = i;
             figures.consumers.forEach((id, series) -> {
                 Double value = series.at(index);
@@ -321,12 +348,89 @@ class EnergyHistoryCalculator {
                 totals.consumers.put(id, value);
             }
         });
+        boolean anyUnknown = false;
+        for (boolean unknown : figures.selfConsumedUnknown) {
+            anyUnknown |= unknown;
+        }
+        totals.saved = end.isAfter(from) ? savings(figures, totals.gridImport, totals.unpricedImport, totals.cost,
+                figures.selfConsumedSolar.total(), anyUnknown ? null : figures.selfConsumedValue.total(), from, end)
+                : null;
+        dto.savingsBasis.put(EnergyHistorySavingsDTO.LOAD_SHIFTING, LOAD_SHIFTING_BASIS);
+        dto.savingsBasis.put(EnergyHistorySavingsDTO.SELF_CONSUMPTION, SELF_CONSUMPTION_BASIS);
+        dto.savingsBasis.put(EnergyHistorySavingsDTO.TOTAL, TOTAL_BASIS);
         totals.selfSufficiency = share(totals.home, totals.gridImport);
         totals.selfConsumption = share(totals.solar, totals.gridExport);
 
         dto.solarForecast = solarForecast(from, to);
         dto.warnings = warnings.messages;
         return dto;
+    }
+
+    /**
+     * Works out what a period saved, or {@code null} when nothing can be: load shifting needs the cost, the import and
+     * a price for part of the period, the self-consumption value comes worked out per hour.
+     */
+    static @Nullable EnergyHistorySavingsDTO savings(Figures figures, @Nullable Double gridImport,
+            @Nullable Double unpricedImport, @Nullable Double cost, @Nullable Double selfConsumedSolar,
+            @Nullable Double selfConsumedValue, Instant lo, Instant hi) {
+        EnergyHistorySavingsDTO saved = new EnergyHistorySavingsDTO();
+        PriceSetup setup = figures.prices;
+        if (setup != null && setup.consumption().isPresent() && gridImport != null && cost != null) {
+            double[] mean = pricedMean(setup.consumption().get().values().slots(), lo, hi);
+            if (mean[1] > 0) {
+                double priced = Math.max(0, gridImport - (unpricedImport == null ? 0 : unpricedImport));
+                saved.averageImportPrice = round(mean[0]);
+                saved.pricedImport = round(priced);
+                saved.loadShifting = round(mean[0] * priced - cost);
+            }
+        }
+        saved.selfConsumedSolar = selfConsumedSolar;
+        saved.selfConsumption = selfConsumedValue;
+        if (saved.loadShifting != null && saved.selfConsumption != null) {
+            saved.total = round(saved.loadShifting + saved.selfConsumption);
+        }
+        if (saved.loadShifting == null && saved.selfConsumption == null && saved.selfConsumedSolar == null) {
+            return null;
+        }
+        return saved;
+    }
+
+    /**
+     * Returns the time-weighted mean price over the priced part of a span and the priced hours, the latter 0 when no
+     * part of it has a price.
+     */
+    static double[] pricedMean(List<Slot> slots, Instant lo, Instant hi) {
+        double weighted = 0;
+        double pricedHours = 0;
+        for (Slot slot : slots) {
+            Instant start = max(slot.start(), lo);
+            Instant end = min(slot.end(), hi);
+            if (end.isAfter(start)) {
+                double hours = hours(start, end);
+                weighted += slot.value() * hours;
+                pricedHours += hours;
+            }
+        }
+        return new double[] { pricedHours > 0 ? weighted / pricedHours : 0, pricedHours };
+    }
+
+    /**
+     * Returns the one price in force over the whole of a span, or NaN when part of it has none or, unless
+     * {@code anyMean}, the price changes within it.
+     */
+    static double priceOver(List<Slot> slots, Instant lo, Instant hi, boolean anyMean) {
+        double[] mean = pricedMean(slots, lo, hi);
+        if (Math.abs(mean[1] - hours(lo, hi)) > 1e-9) {
+            return Double.NaN;
+        }
+        if (!anyMean) {
+            for (Slot slot : slots) {
+                if (slot.end().isAfter(lo) && slot.start().isBefore(hi) && Math.abs(slot.value() - mean[0]) > 1e-12) {
+                    return Double.NaN;
+                }
+            }
+        }
+        return mean[0];
     }
 
     /** Holds a solar figure at zero: the inverter's own draw can take a bucket below it, the energy cannot. */
@@ -771,9 +875,14 @@ class EnergyHistoryCalculator {
         Series unpricedImport;
         Series unpricedExport;
         Series solarForecast;
+        final Series selfConsumedSolar;
+        final Series selfConsumedValue;
+        final boolean[] selfConsumedUnknown;
         final Map<String, Series> consumers = new LinkedHashMap<>();
         @Nullable
         String currency;
+        @Nullable
+        PriceSetup prices;
 
         Figures(Series gridImport, Series gridExport, Series solar, Series charge, Series discharge, Series home,
                 Series cost, Series compensation) {
@@ -788,6 +897,36 @@ class EnergyHistoryCalculator {
             this.unpricedImport = new Series(cost.size());
             this.unpricedExport = new Series(cost.size());
             this.solarForecast = new Series(cost.size());
+            this.selfConsumedSolar = new Series(cost.size());
+            this.selfConsumedValue = new Series(cost.size());
+            this.selfConsumedUnknown = new boolean[cost.size()];
+        }
+
+        /**
+         * Books the solar a stretch of a bucket used on site and what it would have cost to import. Without the solar
+         * or the export figure, or a price where solar was used, the bucket's value is unknown. A stretch longer than
+         * one price slot is only valued when the price is the same all through, unless {@code anyMean}.
+         */
+        void selfConsumed(int bucket, @Nullable Double solar, @Nullable Double export, Instant lo, Instant hi,
+                boolean anyMean) {
+            if (solar == null || export == null) {
+                selfConsumedUnknown[bucket] = true;
+                return;
+            }
+            double used = Math.max(0, Math.max(0, solar) - export);
+            selfConsumedSolar.add(bucket, used);
+            if (used <= 0) {
+                selfConsumedValue.add(bucket, 0);
+                return;
+            }
+            PriceSetup setup = prices;
+            double price = setup == null || setup.consumption().isEmpty() ? Double.NaN
+                    : priceOver(setup.consumption().get().values().slots(), lo, hi, anyMean);
+            if (Double.isNaN(price)) {
+                selfConsumedUnknown[bucket] = true;
+            } else {
+                selfConsumedValue.add(bucket, used * price);
+            }
         }
 
         static Figures blank(int size) {
@@ -993,6 +1132,11 @@ class EnergyHistoryCalculator {
         @Nullable
         Double at(int index) {
             return known[index] ? round(values[index]) : null;
+        }
+
+        @Nullable
+        Double at(int index, boolean unknown) {
+            return unknown ? null : at(index);
         }
 
         @Nullable

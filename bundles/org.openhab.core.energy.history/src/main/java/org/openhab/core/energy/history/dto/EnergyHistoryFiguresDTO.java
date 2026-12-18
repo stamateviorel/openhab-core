@@ -66,4 +66,7 @@ public class EnergyHistoryFiguresDTO {
 
     /** The payment for the exported energy, in the currency of the totals. */
     public Double compensation;
+
+    /** What the site saved, see {@link EnergyHistoryDTO#savingsBasis}; absent when nothing could be worked out. */
+    public EnergyHistorySavingsDTO saved;
 }

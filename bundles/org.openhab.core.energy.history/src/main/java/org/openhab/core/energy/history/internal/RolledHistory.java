@@ -203,7 +203,7 @@ class RolledHistory {
             }
         }
 
-        Accumulator figures = new Accumulator(context.columns, buckets.size());
+        Accumulator figures = new Accumulator(context.columns, buckets.size(), context.hasGrid ? context.setup : null);
         Warnings warnings = new Warnings();
         boolean[] pending = new boolean[buckets.size()];
         List<Piece> direct = new ArrayList<>();
@@ -217,7 +217,7 @@ class RolledHistory {
             RollupChunk chunk = store.get(serviceId, day);
             if (context.usable(chunk, piece.hour(), now) && chunk != null) {
                 int index = (int) Math.floorMod(piece.hour(), (long) RollupChunk.HOURS);
-                figures.add(piece.bucket(), chunk, index);
+                figures.add(piece, chunk, index);
                 String[] said = chunk.warnings[index];
                 if (said != null) {
                     for (String message : said) {
@@ -246,7 +246,7 @@ class RolledHistory {
             Warnings runWarnings = new Warnings();
             List<Double[]> rows = integrate(context, run, runWarnings);
             for (int i = 0; i < run.size(); i++) {
-                figures.add(run.get(i).bucket(), rows.get(i));
+                figures.add(run.get(i), rows.get(i));
             }
             runWarnings.messages.stream().filter(m -> !runWarnings.setup.contains(m)).map(RolledHistory::normalise)
                     .forEach(warnings::add);
@@ -390,20 +390,23 @@ class RolledHistory {
         private final List<String> columns;
         private final double[][] sums;
         private final boolean[][] known;
+        private final Figures derived;
 
-        Accumulator(List<String> columns, int buckets) {
+        Accumulator(List<String> columns, int buckets, @Nullable PriceSetup prices) {
             this.columns = columns;
             this.sums = new double[columns.size()][buckets];
             this.known = new boolean[columns.size()][buckets];
+            this.derived = Figures.blank(buckets);
+            derived.prices = prices;
         }
 
-        void add(int bucket, Double[] row) {
+        void add(Piece piece, Double[] row) {
             Double[] aligned = new Double[columns.size()];
             System.arraycopy(row, 0, aligned, 0, Math.min(row.length, aligned.length));
-            addAligned(bucket, aligned);
+            addAligned(piece, aligned);
         }
 
-        void add(int bucket, RollupChunk chunk, int hour) {
+        void add(Piece piece, RollupChunk chunk, int hour) {
             Double[] row = chunk.values[hour];
             if (row == null) {
                 return;
@@ -415,14 +418,15 @@ class RolledHistory {
                     aligned[column] = row[i];
                 }
             }
-            addAligned(bucket, aligned);
+            addAligned(piece, aligned);
         }
 
         /*
          * Solar is held at zero per hour, not per bucket, so that a day is the sum of its hours: the inverter's own
          * draw at night would otherwise be netted against the day's production but not against an hour's.
          */
-        private void addAligned(int bucket, Double[] row) {
+        private void addAligned(Piece piece, Double[] row) {
+            int bucket = piece.bucket();
             int solar = columns.indexOf("solar");
             int home = columns.indexOf("home");
             if (solar >= 0 && row[solar] instanceof Double produced && produced < 0) {
@@ -430,6 +434,12 @@ class RolledHistory {
                     row[home] = load - produced;
                 }
                 row[solar] = 0.0;
+            }
+            if (derived.prices != null) {
+                int export = columns.indexOf("gridExport");
+                // a piece is an hour at most, so the mean price of the hour stands for the price it was used at
+                derived.selfConsumed(bucket, solar >= 0 ? row[solar] : null, export >= 0 ? row[export] : null,
+                        piece.start(), piece.end(), true);
             }
             for (int i = 0; i < row.length; i++) {
                 Double value = row[i];
@@ -460,6 +470,11 @@ class RolledHistory {
             }
             PriceSetup setup = context.setup;
             figures.currency = setup == null ? null : setup.currency();
+            figures.prices = derived.prices;
+            figures.selfConsumedSolar.merge(derived.selfConsumedSolar);
+            figures.selfConsumedValue.merge(derived.selfConsumedValue);
+            System.arraycopy(derived.selfConsumedUnknown, 0, figures.selfConsumedUnknown, 0,
+                    figures.selfConsumedUnknown.length);
             return figures;
         }
     }

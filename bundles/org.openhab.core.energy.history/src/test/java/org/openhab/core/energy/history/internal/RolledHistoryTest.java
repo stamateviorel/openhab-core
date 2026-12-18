@@ -728,4 +728,35 @@ public class RolledHistoryTest {
             return values;
         }
     }
+
+    @Test
+    public void aDayOfRolledHoursValuesItsSelfConsumedSolarHourByHour() throws PriceCompositionException {
+        Instant first = Instant.parse("2026-11-03T10:00:00Z");
+        add("Grid", first, 1000.0);
+        add("Pv", first, 3000.0);
+        add("Pv", first.plus(Duration.ofHours(2)), 0.0);
+        add("Grid", first.plus(Duration.ofHours(2)), -1000.0);
+        EnergyPriceRegistry registry = mock(EnergyPriceRegistry.class);
+        when(registry.effectiveConsumptionPrice())
+                .thenReturn(price(first, PriceDirection.CONSUMPTION, 0.20, 0.40, 0.30, 0.30));
+        when(registry.feedInPrice()).thenReturn(Optional.empty());
+        prices = registry;
+        List<EnergyParticipant> participants = List.of(grid(), pv());
+        rollAll(participants, "2026-11-03T00:00:00Z", "2026-11-03T00:00:00Z", NOW);
+        Instant from = first;
+        Instant to = first.plus(Duration.ofHours(4));
+
+        EnergyHistoryDTO byDay = rolled().compute(participants, from, to, HistoryInterval.DAY, NOW);
+        EnergyHistoryDTO byHour = rolled().compute(participants, from, to, HistoryInterval.HOUR, NOW);
+        EnergyHistoryDTO direct = calculator().compute(participants, from, to, HistoryInterval.HOUR, NOW);
+
+        assertThat(byDay.buckets.get(0).saved.selfConsumedSolar, is(4.0));
+        assertThat(byDay.buckets.get(0).saved.selfConsumption, is(1.2));
+        assertThat(byDay.totals.saved.selfConsumption, is(1.2));
+        assertThat(byHour.totals.saved.selfConsumption, is(direct.totals.saved.selfConsumption));
+        // 2 kWh bought at 0.30 against a mean of 0.30
+        assertThat(byDay.totals.saved.loadShifting, is(0.0));
+        assertThat(byHour.totals.saved.loadShifting, is(direct.totals.saved.loadShifting));
+        assertThat(byDay.totals.saved.total, is(1.2));
+    }
 }

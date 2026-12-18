@@ -879,4 +879,90 @@ public class EnergyHistoryCalculatorTest {
         assertThat(compute(HistoryInterval.DAY, "2026-06-01T00:00:00Z", "2026-09-01T00:00:00Z", grid()).buckets,
                 hasSize(greaterThan(80)));
     }
+
+    private void hourlyPrices(double... values) throws PriceCompositionException {
+        EnergyPriceRegistry registry = mock(EnergyPriceRegistry.class);
+        when(registry.effectiveConsumptionPrice()).thenReturn(EnergyPriceSeries.of(
+                Instant.parse("2026-12-04T10:00:00Z"), Duration.ofHours(1), EnergyPriceUnits.currency("EUR"),
+                Units.KILOWATT_HOUR, BRUSSELS, PriceDirection.CONSUMPTION, values));
+        when(registry.feedInPrice()).thenReturn(Optional.empty());
+        prices = registry;
+    }
+
+    @Test
+    public void importBoughtInTheCheapHourSavesAgainstTheMeanPrice() throws PriceCompositionException {
+        feed("Grid", "2026-12-04T10:00:00Z", -3000.0);
+        feed("Grid", "2026-12-04T11:00:00Z", -1000.0);
+        hourlyPrices(0.20, 0.40);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", grid());
+
+        // 4 kWh at the mean of 0.30 is 1.20; it cost 0.60 + 0.40
+        assertThat(dto.totals.cost, is(1.0));
+        assertThat(dto.totals.saved.averageImportPrice, is(0.3));
+        assertThat(dto.totals.saved.pricedImport, is(4.0));
+        assertThat(dto.totals.saved.loadShifting, is(0.2));
+        // within an hour of one price nothing can be shifted
+        assertThat(dto.buckets.get(0).saved.loadShifting, is(0.0));
+        assertThat(dto.buckets.get(1).saved.loadShifting, is(0.0));
+        assertThat(dto.totals.saved.selfConsumption, is(nullValue()));
+        assertThat(dto.totals.saved.total, is(nullValue()));
+        assertThat(dto.savingsBasis.keySet(), contains("loadShifting", "selfConsumption", "total"));
+    }
+
+    @Test
+    public void selfConsumedSolarIsValuedAtThePriceOfItsHour() throws PriceCompositionException {
+        feed("Grid", "2026-12-04T10:00:00Z", 1000.0);
+        feed("Pv", "2026-12-04T10:00:00Z", 3000.0);
+        hourlyPrices(0.20, 0.40);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", grid(),
+                pv());
+
+        assertThat(dto.buckets.get(0).saved.selfConsumedSolar, is(2.0));
+        assertThat(dto.buckets.get(0).saved.selfConsumption, is(0.4));
+        assertThat(dto.buckets.get(1).saved.selfConsumption, is(0.8));
+        assertThat(dto.totals.saved.selfConsumedSolar, is(4.0));
+        assertThat(dto.totals.saved.selfConsumption, is(1.2));
+        assertThat(dto.totals.saved.loadShifting, is(0.0));
+        assertThat(dto.totals.saved.total, is(1.2));
+    }
+
+    @Test
+    public void aLongBucketWithChangingPricesIsNotGuessedAt() throws PriceCompositionException {
+        feed("Grid", "2026-12-04T10:00:00Z", 1000.0);
+        feed("Pv", "2026-12-04T10:00:00Z", 3000.0);
+        feed("Pv", "2026-12-04T12:00:00Z", 0.0);
+        hourlyPrices(0.20, 0.40);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.DAY, "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", grid(),
+                pv());
+
+        assertThat(dto.buckets.get(0).saved.selfConsumedSolar, is(4.0));
+        assertThat(dto.buckets.get(0).saved.selfConsumption, is(nullValue()));
+        assertThat(dto.totals.saved.selfConsumption, is(nullValue()));
+    }
+
+    @Test
+    public void withoutPricesOnlyTheSelfConsumedEnergyIsThere() {
+        feed("Grid", "2026-12-04T10:00:00Z", 1000.0);
+        feed("Pv", "2026-12-04T10:00:00Z", 3000.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                pv());
+
+        assertThat(dto.totals.saved.selfConsumedSolar, is(2.0));
+        assertThat(dto.totals.saved.selfConsumption, is(nullValue()));
+        assertThat(dto.totals.saved.loadShifting, is(nullValue()));
+    }
+
+    @Test
+    public void withoutAGridNothingIsSaid() {
+        feed("Pv", "2026-12-04T10:00:00Z", 3000.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", pv());
+
+        assertThat(dto.totals.saved, is(nullValue()));
+        assertThat(dto.buckets.get(0).saved, is(nullValue()));
+    }
 }

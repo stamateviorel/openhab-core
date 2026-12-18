@@ -13,7 +13,9 @@
 package org.openhab.core.energy.history.dto;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The energy history of the site: kWh per source in buckets aligned to the local time.
@@ -54,6 +56,9 @@ public class EnergyHistoryDTO {
      * buckets (see {@code pending}) are low, and the request is worth repeating a little later.
      */
     public boolean incomplete;
+
+    /** How each figure of {@code saved} is worked out, keyed by its name. */
+    public Map<String, String> savingsBasis = new LinkedHashMap<>();
 
     /** What was left out of the figures, for example sources without data in part of the range. */
     public List<String> warnings = new ArrayList<>();
