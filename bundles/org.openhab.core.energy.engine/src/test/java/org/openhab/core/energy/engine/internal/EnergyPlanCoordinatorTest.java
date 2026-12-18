@@ -167,18 +167,44 @@ public class EnergyPlanCoordinatorTest {
     }
 
     /**
-     * An unset refresh interval is reported rather than defaulted, and the consequence is stated: nothing notices a
-     * source that quietly publishes new prices.
+     * An unset refresh interval refreshes every 15 minutes, so new day-ahead prices are picked up without anyone
+     * having to know the setting exists.
      */
     @Test
-    public void anUnsetRefreshIntervalIsReported() {
+    public void anUnsetRefreshIntervalRefreshesEveryFifteenMinutes() {
         Harness harness = new Harness();
         harness.withSpotPrices(10, 20);
 
         harness.coordinator().derive();
 
+        assertThat(harness.coordinator().getRefreshInterval(), is(Duration.ofSeconds(900)));
+        assertThat(harness.coordinator().getConditions(),
+                not(hasItem(PlanDerivationCondition.REFRESH_INTERVAL_UNCONFIGURED)));
+    }
+
+    /**
+     * An explicit 0 keeps meaning what it always meant: no periodic refresh, and the site is told.
+     */
+    @Test
+    public void anExplicitZeroRefreshIntervalTurnsTheRefreshOffAndIsReported() {
+        Harness harness = new Harness(Map.of("refreshInterval", "0"));
+        harness.withSpotPrices(10, 20);
+
+        harness.coordinator().derive();
+
+        assertThat(harness.coordinator().getRefreshInterval(), is(nullValue()));
         assertThat(harness.coordinator().getConditions(),
                 hasItem(PlanDerivationCondition.REFRESH_INTERVAL_UNCONFIGURED));
+    }
+
+    /**
+     * An explicit interval wins over the default.
+     */
+    @Test
+    public void anExplicitRefreshIntervalWinsOverTheDefault() {
+        Harness harness = new Harness(Map.of("refreshInterval", "3600"));
+
+        assertThat(harness.coordinator().getRefreshInterval(), is(Duration.ofHours(1)));
     }
 
     /**
@@ -399,7 +425,7 @@ public class EnergyPlanCoordinatorTest {
     @Test
     public void whatTheCoordinatorConcludesReachesTheReportAsASentence() throws Exception {
         EnergyConfigStatus status = new EnergyConfigStatus();
-        Harness harness = new Harness(Map.of(), Map.of(), status);
+        Harness harness = new Harness(Map.of("refreshInterval", "0"), Map.of(), status);
         harness.withSpotPrices(10, 20);
 
         harness.coordinator().derive();

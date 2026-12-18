@@ -64,23 +64,23 @@ public class PlanConfigDescriptionTest {
     }
 
     /**
-     * The refresh interval declares no default, and says what leaving it empty means.
-     * <p>
-     * Shipping a cadence would have made the plane look
-     * complete while quietly deciding how often a site talks to its price source; leaving it out makes the gap the
-     * site's to close, which is only honest if the settings page says so.
+     * The refresh interval declares the default the coordinator falls back to, and says that 0 turns the refresh
+     * off.
      *
      * @throws Exception if the configuration description cannot be read
      */
     @Test
-    public void theRefreshIntervalShipsNoDefaultAndSaysWhatItsAbsenceCosts() throws Exception {
+    public void theRefreshIntervalDeclaresTheDefaultTheCoordinatorUses() throws Exception {
         Element interval = Objects
                 .requireNonNull(declaredParameters().get(EnergyPlanCoordinator.CONFIG_REFRESH_INTERVAL));
 
-        assertThat("a shipped cadence would decide something the site should",
-                interval.getElementsByTagNameNS("*", "default").getLength(), is(0));
-        assertThat(text(interval, "description"), containsString("no default"));
-        assertThat(text(interval, "description"), containsString("re-derived only when the configuration changes"));
+        NodeList declared = interval.getElementsByTagNameNS("*", "default");
+        assertThat(declared.getLength(), is(1));
+        assertThat(Long.parseLong(declared.item(0).getTextContent().trim()),
+                is(EnergyPlanCoordinator.DEFAULT_REFRESH_INTERVAL.toSeconds()));
+        assertThat(interval.getAttribute("min"), is("0"));
+        assertThat(text(interval, "description"),
+                containsString("0 works it out again only when the configuration changes"));
     }
 
     /**

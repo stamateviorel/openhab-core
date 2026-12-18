@@ -78,6 +78,9 @@ public class EnergyPlanCoordinator {
      */
     public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_REFRESH_INTERVAL, CONFIG_SURPLUS_FORECAST);
 
+    /** How often the plan is re-derived when the site sets no {@code refreshInterval}. */
+    public static final Duration DEFAULT_REFRESH_INTERVAL = Duration.ofMinutes(15);
+
     private final Logger logger = LoggerFactory.getLogger(EnergyPlanCoordinator.class);
 
     private final EnergyPriceRegistry priceRegistry;
@@ -143,6 +146,12 @@ public class EnergyPlanCoordinator {
         if (corrector.equals(solarCorrector)) {
             solarCorrector = null;
         }
+    }
+
+    /** Returns how often the plan is re-derived, {@code null} when only a configuration change re-derives it. */
+    @Nullable
+    Duration getRefreshInterval() {
+        return refreshInterval;
     }
 
     /** Returns what the last derivation had to say. */
@@ -344,8 +353,9 @@ public class EnergyPlanCoordinator {
                         + "used at all rather than one that is really the roof figure; set the surplus forecast on "
                         + "explicitly to use it anyway";
             case REFRESH_INTERVAL_UNCONFIGURED ->
-                "no refresh interval is set, so new prices published by an already-installed source are not picked "
-                        + "up until the configuration changes";
+                "the plan refresh interval is set to 0 or to something that is not a number, so new prices published "
+                        + "by an already-installed source are not picked up until the configuration changes - remove "
+                        + "the setting for a refresh every 15 minutes, or set a number of seconds";
         };
     }
 
@@ -359,8 +369,8 @@ public class EnergyPlanCoordinator {
     }
 
     private @Nullable Duration readInterval(@Nullable Object value) {
-        if (value == null) {
-            return null;
+        if (value == null || String.valueOf(value).isBlank()) {
+            return DEFAULT_REFRESH_INTERVAL;
         }
         try {
             long seconds = Long.parseLong(String.valueOf(value).trim());

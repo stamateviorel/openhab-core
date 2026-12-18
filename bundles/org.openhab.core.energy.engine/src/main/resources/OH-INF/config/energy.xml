@@ -438,12 +438,12 @@
 			<description>Solar surplus in watts from which the current level is raised to overcapacity. Twice Encouraged From
 				when left empty.</description>
 		</parameter>
-		<parameter name="refreshInterval" type="integer" unit="s" min="1" groupName="planning">
+		<parameter name="refreshInterval" type="integer" unit="s" min="0" groupName="planning">
 			<label>Plan Refresh Interval</label>
-			<description>How often in seconds to work out the energy level plan again from the current prices, forecasts and
-				goal. There is no default. Left empty, the plan is re-derived only when the configuration changes, so new day-ahead
-				prices from an already installed source are not picked up until something else changes. The system reports this when
-				it applies.</description>
+			<description>How often, in seconds, the energy level plan is worked out again from the current prices, forecasts and
+				goal, so that new day-ahead prices are picked up. Leave empty for every 15 minutes (900 seconds). 0 works it out
+				again only when the configuration changes, which the system reports.</description>
+			<default>900</default>
 		</parameter>
 		<parameter name="surplusForecast" type="boolean" groupName="planning">
 			<label>Forecast Solar Surplus</label>
