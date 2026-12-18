@@ -17,6 +17,7 @@ import static org.hamcrest.Matchers.*;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 import javax.measure.quantity.Power;
@@ -35,6 +36,7 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
@@ -73,6 +75,20 @@ public class SafeStatePassTest {
 
         assertThat(result, hasSize(1));
         assertThat(actionFor(result, "wallbox"), is(ControlAction.amperes(6)));
+    }
+
+    @Test
+    public void theReasonNamesTheStaleReading() {
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        StaleReading grid = new StaleReading("Grid_Power", "grid", StaleReading.Role.GRID, null,
+                Instant.parse("2026-12-18T10:00:00Z"), Duration.ofMinutes(2), false);
+        EnergyContext context = stale(true).staleReadings(List.of(grid))
+                .participant(ParticipantState.of(wallbox).withReportedState("32 A")).build();
+
+        List<ElectricalLimitFloor.Admission> result = safeState.apply(context, List.of());
+
+        assertThat(result.getFirst().decision().reason(), containsString("Grid_Power"));
+        assertThat(result.getFirst().decision().reason(), containsString("2026-12-18T10:00:00Z"));
     }
 
     @Test

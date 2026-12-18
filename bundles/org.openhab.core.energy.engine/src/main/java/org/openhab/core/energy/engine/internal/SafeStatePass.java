@@ -12,12 +12,14 @@
  */
 package org.openhab.core.energy.engine.internal;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.BatchProfile;
@@ -30,6 +32,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.library.unit.Units;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,6 +89,7 @@ public class SafeStatePass {
         if (!context.measurementsStale()) {
             return floored;
         }
+        String reason = reason(context);
         Set<String> decided = new HashSet<>();
         List<ElectricalLimitFloor.Admission> result = new ArrayList<>();
         for (ElectricalLimitFloor.Admission admission : floored) {
@@ -101,15 +105,15 @@ public class SafeStatePass {
             Optional<ControlAction> floor = floorTarget(state, context)
                     .filter(target -> isAbove(state, decision.action(), target));
             result.add(floor.isEmpty() ? admission
-                    : new ElectricalLimitFloor.Admission(decision(state, floor.get()), decision,
-                            "safety input is stale, so the floor replaces it"));
+                    : new ElectricalLimitFloor.Admission(decision(state, floor.get(), reason), decision,
+                            reason + ", so the floor replaces it"));
         }
         for (ParticipantState state : context.consumers()) {
             if (decided.contains(state.id()) || EngineProhibitions.isExemptFromShedding(state)) {
                 continue;
             }
             floorOf(state, context).ifPresent(action -> result
-                    .add(new ElectricalLimitFloor.Admission(decision(state, action), null, "safety input is stale")));
+                    .add(new ElectricalLimitFloor.Admission(decision(state, action, reason), null, reason)));
         }
         return result;
     }
@@ -213,8 +217,28 @@ public class SafeStatePass {
         return Optional.of(action);
     }
 
-    private Decision decision(ParticipantState state, ControlAction action) {
+    private Decision decision(ParticipantState state, ControlAction action, String reason) {
         return new Decision(state.id(), action, ID, PRIORITY, DecisionKind.ELECTRICAL_LIMIT,
-                "a safety input is stale, so the site is frozen and floored");
+                reason + ", so the site is frozen and floored");
+    }
+
+    /** Names the stale inputs, so the user can see which reading to look at. */
+    static String reason(EnergyContext context) {
+        List<StaleReading> readings = context.staleReadings();
+        if (readings.isEmpty()) {
+            return "a safety input is stale";
+        }
+        String names = readings.stream().map(SafeStatePass::describe).distinct().collect(Collectors.joining(", "));
+        return (readings.size() == 1 ? "safety input " : "safety inputs ") + names
+                + (readings.size() == 1 ? " is stale" : " are stale");
+    }
+
+    private static String describe(StaleReading reading) {
+        String what = reading.itemName();
+        if (reading.noValue()) {
+            return what + " (no value)";
+        }
+        Instant last = reading.lastUpdate();
+        return last == null ? what + " (never updated)" : what + " (last update " + last + ")";
     }
 }
