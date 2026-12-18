@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -127,6 +128,50 @@ class SolarForecastCorrectorTest {
         assertThat(summary.factor, is(closeTo(0.25, 0.01)));
         assertThat(summary.todayCorrectedKwh, is(closeTo(2, 0.02)));
         assertThat(summary.peakWatts, is(nullValue()));
+    }
+
+    /**
+     * A forecast source that drops the hours behind it still gives the whole day's forecast, also after sunset.
+     */
+    @Test
+    public void theDaysForecastKeepsTheHoursAlreadyBehind() {
+        AtomicReference<ForecastSeries> live = new AtomicReference<>(forecast(DAY));
+        SolarForecastCorrector corrector = new SolarForecastCorrector(learned(0.5));
+        corrector.setSources(() -> Optional.of(live.get()), () -> ZoneOffset.UTC);
+        Instant noon = DAY.plus(Duration.ofHours(12));
+        for (Instant t = DAY.plus(Duration.ofHours(8)); t.isBefore(noon); t = t.plusSeconds(60)) {
+            corrector.observe(t, 250.0);
+        }
+
+        live.set(from(noon));
+        SolarForecastDTO atNoon = Objects.requireNonNull(corrector.observe(noon, 250.0));
+
+        assertThat(atNoon.todayForecastKwh, is(closeTo(8, 0.05)));
+        assertThat(atNoon.todayCorrectedKwh, is(closeTo(2, 0.05)));
+
+        Instant evening = DAY.plus(Duration.ofHours(20));
+        for (Instant t = noon.plusSeconds(60); !t.isAfter(evening); t = t.plusSeconds(60)) {
+            if (Duration.between(DAY, t).toMinutesPart() == 0) {
+                live.set(from(t));
+            }
+            corrector.observe(t, Duration.between(DAY, t).toHours() < 16 ? 250.0 : 0.0);
+        }
+
+        SolarForecastDTO atNight = Objects.requireNonNull(corrector.summary());
+        assertThat(atNight.todayForecastKwh, is(closeTo(8, 0.05)));
+        assertThat(atNight.todayCorrectedKwh, is(closeTo(atNight.todayActualKwh, 0.05)));
+        assertThat(atNight.todayActualKwh, is(closeTo(2, 0.05)));
+    }
+
+    /** The forecast from an hour to the end of the day, as a source that drops the past publishes it. */
+    private static ForecastSeries from(Instant hour) {
+        int first = (int) Duration.between(DAY, hour).toHours();
+        double[] watts = new double[24 - first];
+        for (int i = 0; i < watts.length; i++) {
+            watts[i] = first + i >= 8 && first + i < 16 ? 1000 : 0;
+        }
+        return ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "test", Units.WATT, hour,
+                SlotSeries.hourly(hour, watts));
     }
 
     @Test

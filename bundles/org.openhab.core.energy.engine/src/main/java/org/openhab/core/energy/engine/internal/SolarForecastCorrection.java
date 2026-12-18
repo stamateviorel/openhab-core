@@ -149,6 +149,11 @@ final class SolarForecastCorrection {
         return LocalDate.ofInstant(at, zone).toString().equals(state.day) ? state.actualKwh : 0;
     }
 
+    /** Returns the solar energy the forecast gave for the day of a moment up to the last observation, in kWh. */
+    double forecastKwh(Instant at, ZoneId zone) {
+        return LocalDate.ofInstant(at, zone).toString().equals(state.day) ? state.forecastKwh : 0;
+    }
+
     /** Returns the factor the forecast of a moment is to be multiplied by. */
     double factor(Instant at, ZoneId zone) {
         String day = LocalDate.ofInstant(at, zone).toString();

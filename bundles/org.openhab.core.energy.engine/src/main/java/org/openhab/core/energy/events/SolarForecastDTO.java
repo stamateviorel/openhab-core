@@ -31,10 +31,13 @@ public class SolarForecastDTO {
     /** The solar energy measured today so far, in kWh. */
     public double todayActualKwh;
 
-    /** The solar energy the forecast gives for the whole of today, as it came from the forecast source, in kWh. */
+    /**
+     * The solar energy the forecast gives for the whole of today, as it came from the forecast source, in kWh: what it
+     * gave for the hours already behind plus what it gives for the rest of the day.
+     */
     public double todayForecastKwh;
 
-    /** The same after the correction, in kWh. */
+    /** What today is expected to give: the solar energy measured so far plus the corrected forecast of the rest. */
     public double todayCorrectedKwh;
 
     /** The highest solar power measured here, which no forecast slot exceeds; absent until a few days have shown it. */

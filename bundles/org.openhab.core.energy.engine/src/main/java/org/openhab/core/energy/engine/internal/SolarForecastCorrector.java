@@ -155,8 +155,13 @@ public class SolarForecastCorrector {
         dto.learnedFactor = correction.state().learned;
         dto.learnedDays = correction.state().days;
         dto.todayActualKwh = correction.actualKwh(now, timeZone);
-        dto.todayForecastKwh = day;
-        dto.todayCorrectedKwh = kilowattHours(correct(series), midnight, tomorrow);
+        // a source that drops the hours behind it leaves only the rest of the day in the series, so the part of the
+        // day already watched is added back; the larger of the two reads keeps a source that keeps the whole day
+        dto.todayForecastKwh = Math.max(day,
+                correction.forecastKwh(now, timeZone) + kilowattHours(series, now, tomorrow));
+        ForecastSeries corrected = correct(series);
+        dto.todayCorrectedKwh = Math.max(kilowattHours(corrected, midnight, tomorrow),
+                dto.todayActualKwh + kilowattHours(corrected, now, tomorrow));
         OptionalDouble peak = correction.peakWatts();
         dto.peakWatts = peak.isPresent() ? peak.getAsDouble() : null;
         summary = dto;
