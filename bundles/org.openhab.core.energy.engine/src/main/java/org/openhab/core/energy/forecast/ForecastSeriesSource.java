@@ -44,4 +44,14 @@ public interface ForecastSeriesSource extends EnergySeriesSource<ForecastSeries>
      */
     @Override
     Optional<ForecastSeries> getSeries();
+
+    /**
+     * Returns whether this source can forecast anything on this site at all. A derivation whose input nobody
+     * forecasts cannot, and a role served only by such sources is treated as not installed rather than failing.
+     *
+     * @return {@code false} when the source has no way to produce a forecast here
+     */
+    default boolean isInstalled() {
+        return true;
+    }
 }

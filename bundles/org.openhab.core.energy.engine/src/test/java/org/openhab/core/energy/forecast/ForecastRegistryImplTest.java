@@ -172,12 +172,52 @@ public class ForecastRegistryImplTest {
      * missing data plane is to carry on and report.
      */
     @Test
-    public void aRoleNothingIsRegisteredForIsReportedRatherThanThrown() {
+    public void aRoleNothingIsInstalledForIsAFeatureNotUsedRatherThanAFailure() {
         ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+
+        assertThat(registry.getSeries(ForecastRole.WIND), is(Optional.empty()));
+        assertThat(registry.getConditions(ForecastRole.WIND), is(empty()));
+    }
+
+    @Test
+    public void anInstalledSourceWithNothingToSayIsReported() {
+        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        registry.addForecastSeriesSource(ForecastFixtures.source("dark", ForecastRole.WIND, null, 0));
 
         assertThat(registry.getSeries(ForecastRole.WIND), is(Optional.empty()));
         assertThat(registry.getConditions(ForecastRole.WIND), hasItem(ForecastPlaneCondition.SOURCE_UNAVAILABLE));
         assertThat(registry.getConditions(), hasItem(ForecastPlaneCondition.SOURCE_UNAVAILABLE));
+    }
+
+    @Test
+    public void aSourceThatCannotForecastHereCountsAsNotInstalled() {
+        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastSeriesSource empty = ForecastFixtures.source("derived", ForecastRole.WIND, null, 0);
+        registry.addForecastSeriesSource(new ForecastSeriesSource() {
+            @Override
+            public String getSourceId() {
+                return empty.getSourceId();
+            }
+
+            @Override
+            public ForecastRole getRole() {
+                return empty.getRole();
+            }
+
+            @Override
+            public Optional<ForecastSeries> getSeries() {
+                return Optional.empty();
+            }
+
+            @Override
+            public boolean isInstalled() {
+                return false;
+            }
+        });
+
+        registry.getSeries(ForecastRole.WIND);
+
+        assertThat(registry.getConditions(ForecastRole.WIND), is(empty()));
     }
 
     /**
@@ -259,6 +299,11 @@ public class ForecastRegistryImplTest {
 
         assertThat("nothing has been asked for yet, so there is nothing to say", status.getConfigStatus(), is(empty()));
 
+        registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
+
+        assertThat("a role nothing is installed for is not a problem", status.getConfigStatus(), is(empty()));
+
+        registry.addForecastSeriesSource(ForecastFixtures.source("dark", ForecastRole.SOLAR_PRODUCTION, null, -1));
         registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
 
         assertThat(status.getConfigStatus(), hasSize(1));

@@ -147,7 +147,10 @@ public class ForecastRegistryImpl implements ForecastRegistry {
             break;
         }
         if (answer.isEmpty()) {
-            reported.add(ForecastPlaneCondition.SOURCE_UNAVAILABLE);
+            // a role nothing is installed for is a feature the site does not use, not a failing source
+            if (candidates.stream().anyMatch(ForecastSeriesSource::isInstalled)) {
+                reported.add(ForecastPlaneCondition.SOURCE_UNAVAILABLE);
+            }
             answering.remove(role);
         } else {
             reportAge(answer.get(), reported);

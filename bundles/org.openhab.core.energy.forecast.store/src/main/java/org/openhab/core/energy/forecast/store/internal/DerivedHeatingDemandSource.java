@@ -194,6 +194,12 @@ public class DerivedHeatingDemandSource implements ForecastSeriesSource {
         return derived;
     }
 
+    @Override
+    public boolean isInstalled() {
+        ForecastRegistry plane = registry;
+        return plane != null && !plane.getSourceIds(ForecastRole.TEMPERATURE).isEmpty();
+    }
+
     private DerivedDemand derive() {
         ForecastRegistry plane = registry;
         Optional<ForecastSeries> temperature = plane == null ? Optional.empty()
