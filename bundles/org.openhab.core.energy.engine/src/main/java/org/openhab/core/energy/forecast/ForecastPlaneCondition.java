@@ -53,6 +53,9 @@ public enum ForecastPlaneCondition {
     /** A layered series was requested on a persistence service that cannot modify stored entries. */
     PERSISTENCE_NOT_MODIFIABLE,
 
+    /** The persistence service for a layered series is not running, for example while the system starts. */
+    PERSISTENCE_UNAVAILABLE,
+
     /** Caps are to be kept out of the prediction but no series is configured to hold them. */
     CAP_SERIES_UNCONFIGURED,
 

@@ -238,6 +238,22 @@ public class PersistenceLayeredStoreTest {
     }
 
     /**
+     * At startup the configured service can register after the first write; that is reported as not running, not as
+     * a service that cannot modify.
+     */
+    @Test
+    public void aPersistenceServiceNotRunningYetIsNotCalledUnmodifiable() {
+        PersistenceLayeredStore store = new PersistenceLayeredStore(items, new StoreFixtures.FakeServiceRegistry(null),
+                clock, Map.of("persistenceService", "influxdb"));
+
+        LayeredWriteReport report = store.apply(ITEM, SeriesLayer.BASELINE,
+                StoreFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, Units.WATT, 1000, 2000));
+
+        assertThat(report.storedAnything(), is(false));
+        assertThat(report.conditions(), contains(ForecastPlaneCondition.PERSISTENCE_UNAVAILABLE));
+    }
+
+    /**
      * A prediction series pointed at an Item that does not exist writes nothing and says which condition it is, since
      * an unresolved name and a broken service are different problems with different fixes.
      */

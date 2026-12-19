@@ -317,10 +317,16 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         if (service instanceof ModifiablePersistenceService modifiable) {
             return modifiable;
         }
+        if (service == null) {
+            conditions.add(ForecastPlaneCondition.PERSISTENCE_UNAVAILABLE);
+            logger.debug("The persistence service '{}' for the layered prediction series is not running yet",
+                    serviceId == null ? persistenceServiceRegistry.getDefaultId() : serviceId);
+            return null;
+        }
         conditions.add(ForecastPlaneCondition.PERSISTENCE_NOT_MODIFIABLE);
         logger.warn(
-                "A layered prediction series needs a persistence service that can modify what it stored; '{}' cannot, so nothing was written. Services that can: influxdb, inmemory, jdbc, mongodb",
-                service == null ? serviceId : service.getId());
+                "A layered prediction series needs a persistence service that can modify what it stored; '{}' cannot, so nothing was written",
+                service.getId());
         return null;
     }
 
