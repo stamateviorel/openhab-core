@@ -437,6 +437,22 @@ public class EnergyPlanCoordinatorTest {
         assertThat(harness.coordinator().getConditions(), is(notNullValue()));
     }
 
+    @Test
+    public void aWithheldSurplusForecastIsANoteNotAWarning() {
+        EnergyConfigStatus status = new EnergyConfigStatus();
+        Harness harness = new Harness(Map.of(), Map.of(), status);
+        harness.withSpotPrices(10, 20, 30);
+        harness.withSolarForecast(0, 2000, 4000);
+
+        harness.coordinator().derive();
+
+        ConfigStatusMessage withheld = status.getConfigStatus().stream()
+                .filter(m -> PlanDerivationCondition.SURPLUS_FORECAST_WITHHELD.name().equals(m.parameterName))
+                .findFirst().orElseThrow();
+        assertThat(withheld.type, is(ConfigStatusMessage.Type.INFORMATION));
+        assertThat(withheld.toString(), containsString(EnergyConfigStatus.KEY_PLAN_NOTE));
+    }
+
     /**
      * What the coordinator concludes reaches the surface a person reads, and reaches it as a sentence.
      * <p>

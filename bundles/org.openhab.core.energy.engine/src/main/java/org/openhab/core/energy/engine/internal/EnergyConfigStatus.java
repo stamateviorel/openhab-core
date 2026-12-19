@@ -65,12 +65,16 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
      */
     public static final String KEY_PLAN_CONDITION = "plan-condition";
 
+    /** The message key suffix of something the plan coordinator reports that needs nothing done. */
+    public static final String KEY_PLAN_NOTE = "plan-note";
+
     private static final String PARTICIPANT_GAPS = "3:";
     private static final String PARTICIPANT_NOTES = "4:";
     private static final String OBJECTIVE_CONDITIONS = "5:";
     private static final String OBJECTIVE_NOTES = "6:";
     private static final String FORECAST_CONDITIONS = "7:";
     private static final String PLAN_CONDITIONS = "8:";
+    private static final String PLAN_NOTES = "9:";
 
     private final Map<String, ConfigStatusMessage> messages = new ConcurrentSkipListMap<>();
 
@@ -140,6 +144,12 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     public void planConditions(Map<String, String> conditions) {
         replace(PLAN_CONDITIONS, conditions, (id, text) -> ConfigStatusMessage.Builder.warning(id)
                 .withMessageKeySuffix(KEY_PLAN_CONDITION).withArguments(id, text).build());
+    }
+
+    /** Replaces what the plan coordinator reports about its last derivation that needs nothing done. */
+    public void planNotes(Map<String, String> notes) {
+        replace(PLAN_NOTES, notes, (id, text) -> ConfigStatusMessage.Builder.information(id)
+                .withMessageKeySuffix(KEY_PLAN_NOTE).withArguments(id, text).build());
     }
 
     /*

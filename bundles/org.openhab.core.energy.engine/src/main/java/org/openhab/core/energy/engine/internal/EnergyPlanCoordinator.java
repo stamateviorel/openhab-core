@@ -326,10 +326,13 @@ public class EnergyPlanCoordinator {
             return;
         }
         Map<String, String> reported = new LinkedHashMap<>();
+        Map<String, String> notes = new LinkedHashMap<>();
         for (PlanDerivationCondition condition : conditions) {
-            reported.put(condition.name(), describe(condition));
+            (condition == PlanDerivationCondition.SURPLUS_FORECAST_WITHHELD ? notes : reported).put(condition.name(),
+                    describe(condition));
         }
         status.planConditions(reported);
+        status.planNotes(notes);
     }
 
     /**
