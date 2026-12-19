@@ -109,6 +109,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final Logger logger = LoggerFactory.getLogger(EnergyEngine.class);
 
     private final ScheduledExecutorService scheduler;
+    private static final String MISSING_SINK_PREFIX = "the command target '";
+    private static final Duration SINK_GRACE = Duration.ofMinutes(1);
+
     private final Clock clock;
     private final ItemStateReader itemReader;
     private final EnergyContextFactory contextFactory;
@@ -142,6 +145,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final AtomicReference<Instant> lastTriggerAt = new AtomicReference<>(Instant.EPOCH);
 
     private final AtomicReference<@Nullable String> actuationNoteReported = new AtomicReference<>();
+    private volatile @Nullable Instant sinkMissingSince;
     private final AtomicBoolean deferredTriggerPending = new AtomicBoolean();
     private final AtomicBoolean batteriesNeutralised = new AtomicBoolean();
 
@@ -1009,13 +1013,29 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             return "no command target is set, so decisions are only logged; set actuationSink to item to switch devices";
         }
         if (!actuationSinks.containsKey(selected)) {
-            return "the command target '" + selected + "' is not installed, so decisions are only logged";
+            return MISSING_SINK_PREFIX + selected + "' is not installed, so decisions are only logged";
         }
         return "";
     }
 
     private void reportActuation() {
         String note = actuationNote();
+        // the command target binds a moment after the engine and goes a moment before it; only a lasting absence
+        // is news
+        if (note.startsWith(MISSING_SINK_PREFIX)) {
+            Instant now = clock.instant();
+            Instant since = sinkMissingSince;
+            if (since == null) {
+                sinkMissingSince = now;
+                since = now;
+            }
+            if (now.isBefore(since.plus(SINK_GRACE))) {
+                logger.debug("Energy engine is not switching devices for now: {}", note);
+                return;
+            }
+        } else {
+            sinkMissingSince = null;
+        }
         if (!Objects.equals(actuationNoteReported.getAndSet(note), note)) {
             if (note.isEmpty()) {
                 logger.info("Energy engine is switching devices through the '{}' command target",
@@ -1093,6 +1113,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
         try {
             runCycleNow();
+            reportActuation();
         } catch (RuntimeException e) {
             logger.warn("Energy cycle failed: {}", e.getMessage());
             logger.debug("The energy cycle threw", e);
