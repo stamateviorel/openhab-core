@@ -121,6 +121,33 @@ public class EnergyPlanCoordinatorTest {
      * right sense rather than merely handing something over.
      */
     @Test
+    public void aPlanWithNoPricesYetIsRetriedSoonRatherThanAtTheNextRefresh() throws InterruptedException {
+        Harness harness = new Harness(Map.of("refreshInterval", "900"));
+        harness.coordinator().setRetryDelay(Duration.ofMillis(50));
+        assertThat(harness.coordinator().derive().isPresent(), is(false));
+
+        harness.withSpotPrices(10, 20, 30, 40);
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (harness.levelPlane().getPlan().size() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+
+        assertThat(harness.levelPlane().getPlan().size(), is(4));
+    }
+
+    @Test
+    public void noRetryWithoutARefreshInterval() throws InterruptedException {
+        Harness harness = new Harness(Map.of("refreshInterval", "0"));
+        harness.coordinator().setRetryDelay(Duration.ofMillis(20));
+        harness.coordinator().derive();
+
+        harness.withSpotPrices(10, 20, 30, 40);
+        Thread.sleep(200);
+
+        assertThat(harness.levelPlane().getPlan().size(), is(0));
+    }
+
+    @Test
     public void theDerivedPlanRanksTheCheapHoursBest() {
         Harness harness = new Harness();
         // a full day, because the shipped derivation cuts fixed-size bands and a four-slot series is entirely one band

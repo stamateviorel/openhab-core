@@ -95,6 +95,8 @@ public class EnergyPlanCoordinator {
     private volatile Set<PlanDerivationCondition> conditions = Set.of();
     private volatile @Nullable SlotSeries ranking;
     private volatile @Nullable ScheduledFuture<?> refreshHandle;
+    private volatile @Nullable ScheduledFuture<?> retryHandle;
+    private volatile Duration retryDelay = Duration.ofSeconds(30);
     private volatile @Nullable SolarForecastCorrector solarCorrector;
 
     /** Creates the coordinator as OSGi activates it. */
@@ -169,6 +171,9 @@ public class EnergyPlanCoordinator {
             Optional<PlannedLevelSchedule> derived = deriveWith(found);
             conditions = Set.copyOf(found);
             report();
+            if (derived.isEmpty()) {
+                scheduleRetry();
+            }
             return derived;
         } catch (RuntimeException e) {
             // a contributed objective or source is arbitrary code; it must not be able to stop the
@@ -393,11 +398,38 @@ public class EnergyPlanCoordinator {
         logger.debug("The energy level plan is re-derived every {}", Durations.describe(interval));
     }
 
+    /** Sets how soon a derivation that found nothing to derive from is tried again; a test shortens it. */
+    void setRetryDelay(Duration delay) {
+        retryDelay = delay;
+        ScheduledFuture<?> pending = retryHandle;
+        if (pending != null) {
+            pending.cancel(false);
+            retryHandle = null;
+        }
+    }
+
+    // after a restart the price sources fetch in the background, so the first derivation usually finds nothing and
+    // the plan would stay empty until the next refresh
+    private void scheduleRetry() {
+        Duration interval = refreshInterval;
+        Duration delay = retryDelay;
+        ScheduledFuture<?> pending = retryHandle;
+        if (interval == null || delay.compareTo(interval) >= 0 || (pending != null && !pending.isDone())) {
+            return;
+        }
+        retryHandle = scheduler.schedule(this::derive, delay.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
     private void cancelRefresh() {
         ScheduledFuture<?> handle = refreshHandle;
         if (handle != null) {
             handle.cancel(false);
             refreshHandle = null;
+        }
+        ScheduledFuture<?> retry = retryHandle;
+        if (retry != null) {
+            retry.cancel(false);
+            retryHandle = null;
         }
     }
 }
