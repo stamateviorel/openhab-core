@@ -291,6 +291,23 @@ public class PersistenceLayeredStoreTest {
         assertThat(read.valueAt(hour(12)).getAsDouble(), is(2200.0));
     }
 
+    @Test
+    public void aForecastABindingPersistsItselfIsAsOldAsTheItemsLastUpdate() {
+        org.openhab.core.library.items.NumberItem item = new org.openhab.core.library.items.NumberItem(ITEM);
+        item.setState(new org.openhab.core.library.types.DecimalType(0));
+        org.mockito.Mockito.when(items.get(ITEM)).thenReturn(item);
+        for (int h = 8; h < 12; h++) {
+            persistence.store(item, hour(h).atZone(ZoneOffset.UTC),
+                    new org.openhab.core.library.types.DecimalType(1000));
+        }
+        PersistenceLayeredStore store = store(Map.of());
+
+        ForecastSeries read = store.read(ITEM, ForecastRole.SOLAR_PRODUCTION, StoreFixtures.DAY_START,
+                StoreFixtures.DAY_START.plus(Duration.ofDays(1))).orElseThrow();
+
+        assertThat(read.generatedAt(), is(java.util.Objects.requireNonNull(item.getLastStateUpdate()).toInstant()));
+    }
+
     private static Instant hour(int hour) {
         return StoreFixtures.DAY_START.plus(Duration.ofHours(hour));
     }

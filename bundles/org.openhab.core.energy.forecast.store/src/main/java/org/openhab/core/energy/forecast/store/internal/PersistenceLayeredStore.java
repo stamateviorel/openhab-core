@@ -291,7 +291,13 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
 
     /** When this framework last wrote to a series; the epoch when it has not since startup. */
     private Instant newestRun(String itemName) {
-        return lastWriteAt.getOrDefault(itemName, Instant.EPOCH);
+        Instant written = lastWriteAt.getOrDefault(itemName, Instant.EPOCH);
+        // a binding that persists its own forecast writes past this store; the Item's last update is its run
+        @Nullable
+        Item item = itemRegistry.get(itemName);
+        @Nullable
+        ZonedDateTime updated = item == null ? null : item.getLastStateUpdate();
+        return updated != null && updated.toInstant().isAfter(written) ? updated.toInstant() : written;
     }
 
     private static List<LayeredEntry> entriesOf(ForecastSeries series, SeriesLayer layer) {
