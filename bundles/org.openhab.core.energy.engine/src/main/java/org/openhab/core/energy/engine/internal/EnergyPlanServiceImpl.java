@@ -54,6 +54,9 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
     private final List<PlanContributor> contributors = new CopyOnWriteArrayList<>();
 
     private volatile Supplier<PlannedLevelSchedule> levels = PlannedLevelSchedule::empty;
+    private volatile @Nullable Object levelService;
+    private volatile @Nullable Object priceService;
+    private volatile @Nullable Object forecastService;
     private volatile Supplier<Optional<EnergyPriceSeries>> prices = Optional::empty;
     private volatile Supplier<Optional<ForecastSeries>> rawSolar = Optional::empty;
     private volatile @Nullable SolarForecastCorrector corrector;
@@ -62,11 +65,16 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setLevelPublisher(PlannedLevelPublisher publisher) {
         levels = publisher::getPlan;
+        levelService = publisher;
     }
 
     /** Unbinds the level plane. */
     protected void unsetLevelPublisher(PlannedLevelPublisher publisher) {
-        levels = PlannedLevelSchedule::empty;
+        // a replacement is bound before the one it replaces is unbound
+        if (publisher.equals(levelService)) {
+            levels = PlannedLevelSchedule::empty;
+            levelService = null;
+        }
     }
 
     /** Binds the price plane. */
@@ -79,22 +87,30 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
                 return Optional.empty();
             }
         };
+        priceService = registry;
     }
 
     /** Unbinds the price plane. */
     protected void unsetPriceRegistry(EnergyPriceRegistry registry) {
-        prices = Optional::empty;
+        if (registry.equals(priceService)) {
+            prices = Optional::empty;
+            priceService = null;
+        }
     }
 
     /** Binds the forecast plane the raw solar forecast comes from. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setForecastRegistry(ForecastRegistry registry) {
         rawSolar = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
+        forecastService = registry;
     }
 
     /** Unbinds the forecast plane. */
     protected void unsetForecastRegistry(ForecastRegistry registry) {
-        rawSolar = Optional::empty;
+        if (registry.equals(forecastService)) {
+            rawSolar = Optional::empty;
+            forecastService = null;
+        }
     }
 
     /** Binds the solar forecast correction. */

@@ -79,6 +79,22 @@ public class EnergyPlanServiceImplTest {
     }
 
     @Test
+    public void aReplacedLevelPlaneLeavingDoesNotTakeTheLevelsWithIt() {
+        EnergyLevelPlane old = new EnergyLevelPlane(java.util.Map.of());
+        EnergyLevelPlane replacement = new EnergyLevelPlane(java.util.Map.of());
+        replacement.setPlan(levels());
+        service.setLevelPublisher(old);
+        service.setLevelPublisher(replacement);
+        service.unsetLevelPublisher(old);
+
+        assertThat(service.plan(T0, Duration.ofHours(3)).levels, hasSize(3));
+
+        service.unsetLevelPublisher(replacement);
+
+        assertThat(service.plan(T0, Duration.ofHours(3)).levels, is(empty()));
+    }
+
+    @Test
     public void thePlanReportsTheLevelsAheadWithTheirPrices() {
         service.setSources(EnergyPlanServiceImplTest::levels, () -> Optional.of(prices()), Optional::empty, null);
 
