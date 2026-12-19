@@ -851,4 +851,19 @@ public class GridPriceSourceTest {
 
         assertThat(provider.getSeries().isPresent(), is(false));
     }
+
+    @Test
+    public void theOrderOfFeeAndVatIsAskedForOnlyWhenItChangesThePrice() {
+        List<String> warnings = new ArrayList<>();
+        GridPriceSource.GridPriceConfiguration.fromProperties(
+                Map.of(GridPriceSource.CONFIG_VAT_PERCENT, "0", GridPriceSource.CONFIG_FIXED_FEE, "0.14"),
+                warnings::add);
+        assertThat(warnings, is(empty()));
+
+        GridPriceSource.GridPriceConfiguration.fromProperties(
+                Map.of(GridPriceSource.CONFIG_VAT_PERCENT, "21", GridPriceSource.CONFIG_FIXED_FEE, "0.14"),
+                warnings::add);
+        assertThat(warnings, hasSize(1));
+        assertThat(warnings.get(0), containsString("order"));
+    }
 }

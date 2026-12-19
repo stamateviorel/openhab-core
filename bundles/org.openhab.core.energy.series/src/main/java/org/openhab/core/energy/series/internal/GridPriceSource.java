@@ -510,7 +510,11 @@ public class GridPriceSource implements EnergyPriceSource {
             if (text(properties, CONFIG_FIXED_FEE) != null) {
                 derived.add(STEP_FEE + "=" + number(properties, CONFIG_FIXED_FEE, 0));
             }
-            if (derived.size() > 1) {
+            // only VAT against an added amount gives a different price in another order
+            boolean vat = number(properties, CONFIG_VAT_PERCENT, 0).doubleValue() != 0;
+            boolean added = number(properties, CONFIG_FIXED_FEE, 0).doubleValue() != 0
+                    || !list(properties.get(CONFIG_TARIFF_PERIODS)).isEmpty();
+            if (vat && added) {
                 onWarning.accept("No '" + CONFIG_PIPELINE + "' order was configured, so the adjustments are applied as "
                         + derived + "; state the order yourself if your bill applies them differently");
             }

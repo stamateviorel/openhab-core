@@ -212,7 +212,8 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
         preferred = Map.copyOf(selections);
         alignment = SeriesAlignment.byId(configuredAlignment == null ? "" : configuredAlignment.toString());
         if (composition.isEmpty()) {
-            logger.info("The energy price plane composes nothing yet - name the components of your effective "
+            // usual: one source already gives the complete price; a source that cannot is warned about below
+            logger.debug("The energy price plane composes nothing yet - name the components of your effective "
                     + "consumption price in '{}'; there is no shipped default", CONFIG_COMPONENTS);
             warnAboutUncomposedSources();
         } else {
