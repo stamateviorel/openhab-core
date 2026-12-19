@@ -133,6 +133,15 @@ public class EnergyPlanDTO {
          */
         public Double priceCovered;
 
+        /**
+         * The start of the earliest later hour the energy is kept for; {@code null} on self-consumption or when not
+         * known.
+         */
+        public String coveredFrom;
+
+        /** The end of the latest later hour the energy is kept for; {@code null} like {@link #coveredFrom}. */
+        public String coveredUntil;
+
         /** The state of charge the battery is expected at by the end of the window, in percent. */
         public Double targetSoc;
     }

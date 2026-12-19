@@ -434,6 +434,17 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
                     covering += slot.energyKwh();
                     covered += slot.energyKwh() * slot.coveredPrice();
                 }
+                Instant coverFrom = slot.coveredFrom();
+                Instant coverUntil = slot.coveredUntil();
+                if (coverFrom != null && coverUntil != null
+                        && !BatteryFillPlanner.Mode.SELF_CONSUMPTION.equals(slot.mode())) {
+                    if (window.coveredFrom == null || coverFrom.isBefore(Instant.parse(window.coveredFrom))) {
+                        window.coveredFrom = coverFrom.toString();
+                    }
+                    if (window.coveredUntil == null || coverUntil.isAfter(Instant.parse(window.coveredUntil))) {
+                        window.coveredUntil = coverUntil.toString();
+                    }
+                }
             }
             close(window, energy, paid, covering, covered);
             return dto;

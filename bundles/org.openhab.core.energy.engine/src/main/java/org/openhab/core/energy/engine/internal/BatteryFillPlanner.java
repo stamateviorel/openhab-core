@@ -15,6 +15,7 @@ package org.openhab.core.energy.engine.internal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -100,6 +101,8 @@ final class BatteryFillPlanner {
     private final double[] hold;
     private final double[] coveredValue;
     private final double[] coveredAmount;
+    private final int[] coveredFirst;
+    private final int[] coveredLast;
     private @Nullable Run planned;
 
     /** What the battery does in one slot of the plan. */
@@ -116,9 +119,11 @@ final class BatteryFillPlanner {
      * @param price the price of the slot
      * @param coveredPrice the energy-weighted price of the later shortfalls this slot's energy covers, NaN for none
      * @param socAfter the state of charge in percent the battery is expected at by the end of the slot
+     * @param coveredFrom the start of the first later slot this slot's energy covers, {@code null} for none
+     * @param coveredUntil the end of the last later slot this slot's energy covers, {@code null} for none
      */
     record PlannedSlot(Instant start, Instant end, Mode mode, double energyKwh, double price, double coveredPrice,
-            double socAfter) {
+            double socAfter, @Nullable Instant coveredFrom, @Nullable Instant coveredUntil) {
     }
 
     /**
@@ -163,6 +168,10 @@ final class BatteryFillPlanner {
         hold = new double[n];
         coveredValue = new double[n];
         coveredAmount = new double[n];
+        coveredFirst = new int[n];
+        coveredLast = new int[n];
+        Arrays.fill(coveredFirst, -1);
+        Arrays.fill(coveredLast, -1);
     }
 
     /** Makes the plan and returns what to do in the slot that is going on. */
@@ -204,7 +213,10 @@ final class BatteryFillPlanner {
             double covered = mode != Mode.SELF_CONSUMPTION && coveredAmount[i] > 0 ? coveredValue[i] / coveredAmount[i]
                     : Double.NaN;
             double soc = battery.capacityKwh() > 0 ? run.levelAfter()[i] / battery.capacityKwh() * 100 : Double.NaN;
-            result.add(new PlannedSlot(slot.start(), slot.end(), mode, energy, price(i), covered, soc));
+            boolean covers = mode != Mode.SELF_CONSUMPTION && coveredFirst[i] >= 0;
+            result.add(new PlannedSlot(slot.start(), slot.end(), mode, energy, price(i), covered, soc,
+                    covers ? slots.get(coveredFirst[i]).start() : null,
+                    covers ? slots.get(coveredLast[i]).end() : null));
         }
         return List.copyOf(result);
     }
@@ -305,6 +317,8 @@ final class BatteryFillPlanner {
             }
             coveredValue[source] += amount * price(d);
             coveredAmount[source] += amount;
+            coveredFirst[source] = coveredFirst[source] < 0 ? d : Math.min(coveredFirst[source], d);
+            coveredLast[source] = Math.max(coveredLast[source], d);
             return true;
         }
         return false;

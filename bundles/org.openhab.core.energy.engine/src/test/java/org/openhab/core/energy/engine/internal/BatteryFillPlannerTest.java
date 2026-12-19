@@ -206,6 +206,16 @@ class BatteryFillPlannerTest {
         assertThat(first.price(), is(0.10));
         assertThat(first.coveredPrice(), is(greaterThan(0.10)));
         assertThat(first.socAfter(), is(greaterThan(10.0)));
+        Instant from = java.util.Objects.requireNonNull(first.coveredFrom());
+        Instant until = java.util.Objects.requireNonNull(first.coveredUntil());
+        assertThat(from.isAfter(first.start()), is(true));
+        assertThat(from.isBefore(START.plus(Duration.ofHours(17))), is(false));
+        assertThat(until.isAfter(START.plus(Duration.ofHours(21))), is(false));
+        BatteryFillPlanner.PlannedSlot hold = slots.get(4);
+        assertThat(hold.mode(), is(BatteryFillPlanner.Mode.HOLD));
+        assertThat(java.util.Objects.requireNonNull(hold.coveredFrom()).isBefore(START.plus(Duration.ofHours(17))),
+                is(false));
+        assertThat(slots.get(18).coveredFrom(), is(nullValue()));
         assertThat(now.priceNow(), is(0.10));
         assertThat(now.coveredPrice(), is(first.coveredPrice()));
     }
@@ -224,13 +234,14 @@ class BatteryFillPlannerTest {
         Instant t = START;
         List<BatteryFillPlanner.PlannedSlot> slots = List.of(
                 new BatteryFillPlanner.PlannedSlot(t, t.plusSeconds(3600), BatteryFillPlanner.Mode.GRID_CHARGE, 2, 0.10,
-                        0.40, 40),
+                        0.40, 40, t.plusSeconds(14400), t.plusSeconds(18000)),
                 new BatteryFillPlanner.PlannedSlot(t.plusSeconds(3600), t.plusSeconds(7200),
-                        BatteryFillPlanner.Mode.GRID_CHARGE, 1, 0.13, 0.40, 50),
+                        BatteryFillPlanner.Mode.GRID_CHARGE, 1, 0.13, 0.40, 50, t.plusSeconds(18000),
+                        t.plusSeconds(21600)),
                 new BatteryFillPlanner.PlannedSlot(t.plusSeconds(7200), t.plusSeconds(10800),
-                        BatteryFillPlanner.Mode.SELF_CONSUMPTION, 0, 0.25, Double.NaN, 45),
+                        BatteryFillPlanner.Mode.SELF_CONSUMPTION, 0, 0.25, Double.NaN, 45, null, null),
                 new BatteryFillPlanner.PlannedSlot(t.plusSeconds(10800), t.plusSeconds(14400),
-                        BatteryFillPlanner.Mode.HOLD, 0.5, 0.20, 0.40, 45));
+                        BatteryFillPlanner.Mode.HOLD, 0.5, 0.20, 0.40, 45, t.plusSeconds(18000), t.plusSeconds(21600)));
         BatteryAlgorithm.Snapshot snapshot = new BatteryAlgorithm.Snapshot(t, 20.0, 10.0, 10.0, 100.0, null, slots);
 
         org.openhab.core.energy.engine.EnergyPlanDTO.BatteryPlan plan = snapshot.toDto("battery", t,
@@ -243,8 +254,11 @@ class BatteryFillPlannerTest {
         assertThat(plan.windows.get(0).pricePaid, is(0.11));
         assertThat(plan.windows.get(0).priceCovered, is(0.4));
         assertThat(plan.windows.get(0).targetSoc, is(50.0));
+        assertThat(plan.windows.get(0).coveredFrom, is(t.plusSeconds(14400).toString()));
+        assertThat(plan.windows.get(0).coveredUntil, is(t.plusSeconds(21600).toString()));
         assertThat(plan.windows.get(1).mode, is("SELF_CONSUMPTION"));
         assertThat(plan.windows.get(1).energyKWh, is(nullValue()));
+        assertThat(plan.windows.get(1).coveredFrom, is(nullValue()));
         assertThat(plan.windows.get(2).mode, is("HOLD"));
         assertThat(plan.windows.get(2).pricePaid, is(0.2));
     }
