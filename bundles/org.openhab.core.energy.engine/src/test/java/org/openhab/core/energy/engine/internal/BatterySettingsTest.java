@@ -40,6 +40,13 @@ public class BatterySettingsTest {
     }
 
     @Test
+    public void gridChargingIsOnUnlessSwitchedOff() {
+        assertThat(BatterySettings.defaults().gridCharge(), is(true));
+        assertThat(BatterySettings.fromProperties(Map.of("batteryGridCharge", "false")).gridCharge(), is(false));
+        assertThat(BatterySettings.fromProperties(Map.of("batteryGridCharge", false)).gridCharge(), is(false));
+    }
+
+    @Test
     public void textFromAConfigFileIsAccepted() {
         BatterySettings settings = BatterySettings.fromProperties(
                 Map.of("batteryReserveSoc", "25", "batteryMaxSoc", "90.5", "batteryReserveItem", " Backup_Reserve "));

@@ -366,7 +366,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         double reserve = current
                 .effectiveReserve(reading == null ? OptionalDouble.empty() : OptionalDouble.of(reading));
         BatteryFillPlanner.Battery battery = new BatteryFillPlanner.Battery(capacity, soc, reserve, current.maxSoc(),
-                current.efficiencyPercent(), Math.max(0, maxWatts), Math.max(0, -minWatts), current.minSpread());
+                current.efficiencyPercent(), Math.max(0, maxWatts), Math.max(0, -minWatts), current.minSpread(),
+                current.gridCharge());
         BatteryFillPlanner planner = new BatteryFillPlanner(now, series.get(), current.horizon(), solarKwh,
                 (from, to) -> profile.kilowattHours(from, to, timeZone), battery);
         BatteryFillPlanner.Now planned = planner.plan();

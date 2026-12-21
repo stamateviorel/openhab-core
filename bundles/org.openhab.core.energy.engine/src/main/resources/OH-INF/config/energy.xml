@@ -311,6 +311,13 @@
 			</options>
 			<limitToOptions>true</limitToOptions>
 		</parameter>
+		<parameter name="batteryGridCharge" type="boolean" groupName="battery">
+			<label>Charge From the Grid</label>
+			<description>Whether a price-aware battery may charge from the grid in a cheap hour. Switched off, it still holds its
+				charge through cheap hours for a dearer one, but only ever stores spare solar power. Switch it off when the inverter
+				does not follow a grid-charge command.</description>
+			<default>true</default>
+		</parameter>
 		<parameter name="batteryCapacity" type="decimal" min="0" groupName="battery">
 			<label>Battery Capacity</label>
 			<description>Usable capacity of the battery, in kWh. A price-aware battery needs it to work out how much to charge

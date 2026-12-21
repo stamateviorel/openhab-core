@@ -30,6 +30,7 @@ import org.openhab.core.config.core.ConfigParser;
  * @param maxSoc the state of charge in percent at which the engine stops charging the battery
  * @param priceAware whether the battery is also steered by the price plane: grid charging in the cheapest hours and
  *            holding its charge through cheap hours
+ * @param gridCharge whether a price-aware battery may charge from the grid; without it, it only holds its charge
  * @param capacityKwh the usable capacity, {@code null} when not configured, in which case it never charges from the
  *            grid
  * @param minSpread the least price difference per kWh between an expensive slot and a cheap one, after losses, for
@@ -46,13 +47,14 @@ import org.openhab.core.config.core.ConfigParser;
  */
 @NonNullByDefault
 record BatterySettings(double reserveSoc, @Nullable String reserveItem, double maxSoc, boolean priceAware,
-        @Nullable Double capacityKwh, double minSpread, double efficiencyPercent, Duration horizon, double setpointStep,
-        Duration minInterval, Duration neutralTimeout, double shaveMargin) {
+        boolean gridCharge, @Nullable Double capacityKwh, double minSpread, double efficiencyPercent, Duration horizon,
+        double setpointStep, Duration minInterval, Duration neutralTimeout, double shaveMargin) {
 
     static final String CONFIG_RESERVE_SOC = "batteryReserveSoc";
     static final String CONFIG_RESERVE_ITEM = "batteryReserveItem";
     static final String CONFIG_MAX_SOC = "batteryMaxSoc";
     static final String CONFIG_STRATEGY = "batteryStrategy";
+    static final String CONFIG_GRID_CHARGE = "batteryGridCharge";
     static final String CONFIG_CAPACITY = "batteryCapacity";
     static final String CONFIG_MIN_SPREAD = "batteryMinSpread";
     static final String CONFIG_EFFICIENCY = "batteryEfficiency";
@@ -70,8 +72,8 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
 
     /** The parameters this record adds to the engine's configuration description. */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_RESERVE_SOC, CONFIG_RESERVE_ITEM, CONFIG_MAX_SOC,
-            CONFIG_STRATEGY, CONFIG_CAPACITY, CONFIG_MIN_SPREAD, CONFIG_EFFICIENCY, CONFIG_HORIZON, CONFIG_STEP,
-            CONFIG_INTERVAL, CONFIG_NEUTRAL_TIMEOUT, CONFIG_SHAVE_MARGIN);
+            CONFIG_STRATEGY, CONFIG_GRID_CHARGE, CONFIG_CAPACITY, CONFIG_MIN_SPREAD, CONFIG_EFFICIENCY, CONFIG_HORIZON,
+            CONFIG_STEP, CONFIG_INTERVAL, CONFIG_NEUTRAL_TIMEOUT, CONFIG_SHAVE_MARGIN);
 
     static final double DEFAULT_RESERVE_SOC = 10;
     static final double DEFAULT_MAX_SOC = 100;
@@ -96,6 +98,7 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
                 STRATEGY_PRICE_AWARE.equals(ConfigParser
                         .valueAsOrElse(properties.get(CONFIG_STRATEGY), String.class, STRATEGY_SELF_CONSUMPTION)
                         .trim()),
+                ConfigParser.valueAsOrElse(properties.get(CONFIG_GRID_CHARGE), Boolean.class, true),
                 optionalPositive(properties, CONFIG_CAPACITY),
                 nonNegative(properties, CONFIG_MIN_SPREAD, DEFAULT_MIN_SPREAD),
                 percent(properties, CONFIG_EFFICIENCY, DEFAULT_EFFICIENCY), hours(properties),

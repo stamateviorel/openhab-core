@@ -60,9 +60,15 @@ final class BatteryFillPlanner {
      * @param chargeWatts the largest charging power
      * @param dischargeWatts the largest discharging power, positive
      * @param minSpread the smallest price difference per kWh that is worth storing energy for
+     * @param gridCharge whether the battery may be charged from the grid; without it only holding is planned
      */
     record Battery(double capacityKwh, double soc, double reserveSoc, double maxSoc, double efficiencyPercent,
-            double chargeWatts, double dischargeWatts, double minSpread) {
+            double chargeWatts, double dischargeWatts, double minSpread, boolean gridCharge) {
+
+        Battery(double capacityKwh, double soc, double reserveSoc, double maxSoc, double efficiencyPercent,
+                double chargeWatts, double dischargeWatts, double minSpread) {
+            this(capacityKwh, soc, reserveSoc, maxSoc, efficiencyPercent, chargeWatts, dischargeWatts, minSpread, true);
+        }
     }
 
     /**
@@ -296,7 +302,7 @@ final class BatteryFillPlanner {
                     amount = Math.min(deliverable, run.served()[s]);
                 }
                 double chargeCost = price(s) / roundTrip;
-                if (run.chargeRoom()[s] > negligible[s] && chargeCost < best) {
+                if (battery.gridCharge() && run.chargeRoom()[s] > negligible[s] && chargeCost < best) {
                     best = chargeCost;
                     source = s;
                     charge = true;

@@ -88,6 +88,30 @@ class BatteryFillPlannerTest {
     }
 
     @Test
+    public void withGridChargingSwitchedOffTheNightIsNeverBought() {
+        BatteryFillPlanner.Battery noGrid = new BatteryFillPlanner.Battery(10, 10, 10, 100, 90, 3000, 3000, 0.03,
+                false);
+        BatteryFillPlanner planner = new BatteryFillPlanner(START.plus(Duration.ofHours(5)),
+                SlotSeries.hourly(START, prices(0.10, 0.25, 0.40)), DAY, hourly(constant(24, 0)),
+                hourly(constant(24, 0.5)), noGrid);
+
+        assertThat(planner.plan().chargeWatts(), is(0.0));
+        assertThat(planner.slots().stream().noneMatch(slot -> slot.mode() == BatteryFillPlanner.Mode.GRID_CHARGE),
+                is(true));
+    }
+
+    @Test
+    public void withGridChargingSwitchedOffTheBatteryIsStillHeldForTheDearHours() {
+        BatteryFillPlanner.Battery noGrid = new BatteryFillPlanner.Battery(10, 60, 10, 100, 90, 3000, 3000, 0.03,
+                false);
+        BatteryFillPlanner planner = new BatteryFillPlanner(START, SlotSeries.hourly(START, prices(0.10, 0.25, 0.40)),
+                DAY, hourly(constant(24, 0)), hourly(constant(24, 0.5)), noGrid);
+        planner.plan();
+
+        assertThat(planner.slots().stream().anyMatch(slot -> slot.mode() == BatteryFillPlanner.Mode.HOLD), is(true));
+    }
+
+    @Test
     public void theNightChargeStopsWhenTheBatteryHoldsWhatTheDayNeeds() {
         // full enough for the dear evening and the day between: nothing to buy
         double[] load = constant(24, 0.3);
