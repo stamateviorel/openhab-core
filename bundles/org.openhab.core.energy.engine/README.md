@@ -18,7 +18,7 @@ Nothing has to be listed anywhere: installing the bundle adds the behaviour, rem
 | declare devices from code instead of Item metadata | `EnergyParticipantContributor` | `org.openhab.core.energy.spi` |
 | send decisions somewhere else than to Items | `ActuationSink`, chosen by its id in the setting `actuationSink` | `org.openhab.core.energy.engine` |
 | show what you planned in the plan | `PlanContributor`, next to your algorithm | `org.openhab.core.energy.engine.support` |
-| cap the grid import below the fuse | `ImportAllowance`, next to your algorithm | `org.openhab.core.energy.engine.support` |
+| tell the battery and the planners to keep the grid import under a figure | `ImportAllowance`, next to your algorithm | `org.openhab.core.energy.engine.support` |
 
 The modules that come with openHAB are built the same way and use nothing a third-party module cannot use:
 
@@ -27,7 +27,7 @@ The modules that come with openHAB are built the same way and use nothing a thir
 | `org.openhab.core.energy.engine` | `default-surplus`, `controllable-surplus`, `mode-level` | the cycle, the limits and protections, and the surplus walk every module shares |
 | `org.openhab.core.energy.planning` | `batch-window`, `demand-window` | devices that run a program or have to deliver an amount by a deadline |
 | `org.openhab.core.energy.battery` | `battery` | charging and discharging a battery on prices and forecast |
-| `org.openhab.core.energy.capacity` | `capacity-tariff` | tracking the billed demand peak, and holding the import under it when the site asks for that |
+| `org.openhab.core.energy.capacity` | `capacity-tariff` | tracking the billed demand peak, and limiting flexible loads to stay under it when the site asks for that |
 | `org.openhab.core.energy.automation` | whatever a rule registers | the `energy` preset for rules |
 | `org.openhab.core.energy.metering` | none | use and cost of gas, water and other meters; needs neither the model nor the engine |
 
@@ -45,7 +45,7 @@ Everything else is done for it, the same for every algorithm:
 1. When two algorithms speak about the same device, the stronger one wins: first by the kind of decision (an electrical limit beats a device protection, which beats a level gate, which beats an optimization), then by the priority number, lower first.
 1. A decision for a device marked hands-off is dropped.
 1. A decision that would start a device is dropped while its level gate is closed, its readiness interlock is open or its minimum off time has not passed, and a stop is dropped while its minimum on time has not passed.
-1. What does not fit the fuse, a phase or the import allowance is trimmed or dropped.
+1. What does not fit the fuse, a phase or a limit set from outside is trimmed or dropped.
 1. In shadow mode, for a device that is not handed over, and for an algorithm named in `shadowedAlgorithms`, the decision is shown and not sent.
 
 So a module proposes what would be good and leaves safety to the engine.
