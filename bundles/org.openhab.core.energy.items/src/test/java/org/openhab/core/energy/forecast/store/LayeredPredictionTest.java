@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast;
+package org.openhab.core.energy.forecast.store;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -25,6 +25,7 @@ import java.util.Objects;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
@@ -41,7 +42,7 @@ import org.openhab.core.energy.window.SlotSeries;
 @NonNullByDefault
 public class LayeredPredictionTest {
 
-    private static final Instant DAY = ForecastFixtures.DAY_START;
+    private static final Instant DAY = Instant.parse("2026-01-15T00:00:00Z");
 
     /**
      * _PV baseline refined by forecast_: a year of baseline, a forecast for the coming days, and everything the

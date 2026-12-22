@@ -10,13 +10,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast;
+package org.openhab.core.energy.forecast.store;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 
 /**
  * The outcome of a layered write: what to apply, without performing the write.

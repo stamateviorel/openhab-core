@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast;
+package org.openhab.core.energy.forecast.store.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -21,6 +21,7 @@ import javax.measure.Unit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;

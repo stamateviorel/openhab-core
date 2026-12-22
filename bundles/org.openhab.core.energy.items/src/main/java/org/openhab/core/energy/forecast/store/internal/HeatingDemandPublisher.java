@@ -26,7 +26,6 @@ import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
-import org.openhab.core.energy.forecast.ForecastTimeSeries;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.items.events.ItemEventFactory;
 import org.openhab.core.types.TimeSeries;

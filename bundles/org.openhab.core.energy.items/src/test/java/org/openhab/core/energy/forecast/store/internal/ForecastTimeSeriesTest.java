@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast;
+package org.openhab.core.energy.forecast.store.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -23,6 +23,8 @@ import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.forecast.ForecastRole;
+import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.DecimalType;
@@ -40,7 +42,8 @@ import org.openhab.core.types.TimeSeries;
 @NonNullByDefault
 public class ForecastTimeSeriesTest {
 
-    private static final Instant DAY = ForecastFixtures.DAY_START;
+    private static final Instant DAY = Instant.parse("2026-01-15T00:00:00Z");
+    private static final Instant GENERATED_AT = Instant.parse("2026-01-14T23:00:00Z");
 
     /**
      * The rule: a value is held from its own timestamp until the next one, so a series that arrives with uneven gaps
@@ -116,7 +119,9 @@ public class ForecastTimeSeriesTest {
      */
     @Test
     public void aForecastSurvivesTheRoundTripThroughTheTransport() {
-        ForecastSeries original = ForecastFixtures.solarDay();
+        ForecastSeries original = ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "fixture-solar", Units.WATT,
+                GENERATED_AT, SlotSeries.hourly(DAY, 0, 0, 0, 0, 0, 0, 0, 0, 200, 900, 2200, 4000, 4000, 4000, 3900,
+                        2600, 1200, 300, 0, 0, 0, 0, 0, 0));
 
         TimeSeries transported = ForecastTimeSeries.toTimeSeries(original, TimeSeries.Policy.ADD);
         SlotSeries returned = ForecastTimeSeries.toSlots(transported, Units.WATT, SeriesSense.HIGHER_IS_BETTER,
@@ -138,8 +143,7 @@ public class ForecastTimeSeriesTest {
      */
     @Test
     public void aSparseRefreshCarriesTheRangeItWouldReplace() {
-        ForecastSeries sparse = ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "sparse", Units.WATT,
-                ForecastFixtures.GENERATED_AT,
+        ForecastSeries sparse = ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "sparse", Units.WATT, GENERATED_AT,
                 new SlotSeries(java.util.List.of(
                         new org.openhab.core.energy.window.Slot(DAY, DAY.plus(Duration.ofHours(1)), 1000),
                         new org.openhab.core.energy.window.Slot(DAY.plus(Duration.ofHours(6)),

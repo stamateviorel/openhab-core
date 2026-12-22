@@ -19,13 +19,12 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
-import org.openhab.core.energy.forecast.SeriesLayer;
 
 /**
  * A read-write prediction series that several writers share. The arithmetic of a layered write is decided by
- * {@link org.openhab.core.energy.forecast.LayeredWritePlan} and carried out here against a modifiable persistence
+ * {@link org.openhab.core.energy.forecast.store.LayeredWritePlan} and carried out here against a modifiable persistence
  * service; a site whose service cannot modify stored entries is refused. Layer identity is held in memory only, so a
- * restart forgets which layer wrote an entry (see {@link org.openhab.core.energy.forecast.LayeredWritePolicy}).
+ * restart forgets which layer wrote an entry (see {@link org.openhab.core.energy.forecast.store.LayeredWritePolicy}).
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -36,7 +35,8 @@ public interface LayeredPredictionStore {
      * Applies one writer's values to a prediction series.
      * <p>
      * What happens where another layer holds an entry is the site's configured
-     * {@link org.openhab.core.energy.forecast.LayeredWritePolicy}; by default the newest write wins and the collision
+     * {@link org.openhab.core.energy.forecast.store.LayeredWritePolicy}; by default the newest write wins and the
+     * collision
      * is reported.
      *
      * @param itemName the Item carrying the prediction series
