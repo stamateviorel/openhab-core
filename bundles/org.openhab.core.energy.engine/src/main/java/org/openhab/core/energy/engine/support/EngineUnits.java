@@ -29,7 +29,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * Unit conversions the engine needs, kept in one place so the conversion assumptions are visible.
- * Package-private: this is an implementation detail of the engine, not part of the published API.
  *
  * @author Stamate Viorel - Initial contribution
  */
