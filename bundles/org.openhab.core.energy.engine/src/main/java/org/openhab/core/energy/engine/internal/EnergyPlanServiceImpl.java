@@ -30,6 +30,7 @@ import org.openhab.core.energy.engine.internal.support.PlanContributor;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.level.PlannedLevelPublisher;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.level.PlannedLevelSchedule.PlannedLevel;
@@ -253,7 +254,7 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         return kilowattHours == null || hours <= 0 ? null : round(kilowattHours * 1000 / hours);
     }
 
-    static double round(double value) {
+    public static double round(double value) {
         return Math.round(value * 10_000) / 10_000.0;
     }
 }

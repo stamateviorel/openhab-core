@@ -52,6 +52,8 @@ import org.openhab.core.energy.engine.internal.support.ReasonCodes;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrection;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.OnOffType;

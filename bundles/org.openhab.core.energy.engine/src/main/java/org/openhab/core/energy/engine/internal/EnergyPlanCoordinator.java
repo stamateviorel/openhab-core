@@ -33,6 +33,7 @@ import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.level.PlannedLevelPublisher;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.level.internal.PlanDerivationCondition;

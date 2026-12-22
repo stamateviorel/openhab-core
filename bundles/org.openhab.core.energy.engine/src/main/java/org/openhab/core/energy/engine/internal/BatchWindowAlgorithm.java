@@ -48,6 +48,7 @@ import org.openhab.core.energy.engine.internal.support.ReasonCodes;
 import org.openhab.core.energy.engine.internal.support.ReasonDetail;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.grid.internal.BudgetScheduler;
 import org.openhab.core.energy.grid.internal.BudgetedLoad;
 import org.openhab.core.energy.window.Slot;

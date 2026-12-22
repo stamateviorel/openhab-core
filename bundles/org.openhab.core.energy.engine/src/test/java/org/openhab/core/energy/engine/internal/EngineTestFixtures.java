@@ -36,6 +36,7 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.SimpleProfile;
+import org.openhab.core.energy.battery.internal.HouseLoadProfile;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
@@ -168,7 +169,7 @@ public final class EngineTestFixtures {
      * @param watts the load
      * @return the profile
      */
-    static HouseLoadProfile flatHouseLoad(double watts) {
+    public static HouseLoadProfile flatHouseLoad(double watts) {
         HouseLoadProfile.State state = new HouseLoadProfile.State();
         java.util.Arrays.fill(state.watts, watts);
         java.util.Arrays.fill(state.days, 1);

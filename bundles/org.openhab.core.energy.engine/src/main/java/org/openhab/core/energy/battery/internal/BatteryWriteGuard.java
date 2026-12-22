@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.battery.internal;
 
 import java.time.Instant;
 import java.util.Map;
@@ -36,7 +36,7 @@ import org.openhab.core.energy.engine.internal.support.BatterySettings;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class BatteryWriteGuard {
+public final class BatteryWriteGuard {
 
     private static final double SAME_WATTS = 0.5;
 
@@ -54,7 +54,8 @@ final class BatteryWriteGuard {
      * @param settings the step and the interval
      * @return the plan, or empty when it is too close to the last one or too soon after it
      */
-    Optional<BatteryPlanner.Plan> admit(String id, BatteryPlanner.Plan plan, Instant now, BatterySettings settings) {
+    public Optional<BatteryPlanner.Plan> admit(String id, BatteryPlanner.Plan plan, Instant now,
+            BatterySettings settings) {
         Sent last = sent.get(id);
         if (last == null || last.at().isAfter(now)) {
             return remember(id, plan, now);
@@ -71,24 +72,24 @@ final class BatteryWriteGuard {
     }
 
     /** Records that a battery was sent back to neutral. */
-    void sentNeutral(String id, Instant now) {
+    public void sentNeutral(String id, Instant now) {
         sent.put(id, new Sent(0, now));
     }
 
     /** Tells whether the last thing sent to a battery was neutral. */
-    boolean isNeutral(String id) {
+    public boolean isNeutral(String id) {
         Sent last = sent.get(id);
         return last != null && Math.abs(last.watts()) < SAME_WATTS;
     }
 
     /** Forgets every battery but the given ones. */
-    void retain(Set<String> ids) {
+    public void retain(Set<String> ids) {
         sent.keySet().retainAll(ids);
     }
 
     /** Returns what was last sent to a battery, if anything. */
     @Nullable
-    Double lastWatts(String id) {
+    public Double lastWatts(String id) {
         Sent last = sent.get(id);
         return last == null ? null : last.watts();
     }

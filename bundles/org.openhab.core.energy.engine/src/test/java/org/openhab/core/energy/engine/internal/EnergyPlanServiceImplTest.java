@@ -36,6 +36,8 @@ import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrection;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.level.PlannedLevelSchedule.PlannedLevel;
 import org.openhab.core.energy.price.EnergyPriceSeries;

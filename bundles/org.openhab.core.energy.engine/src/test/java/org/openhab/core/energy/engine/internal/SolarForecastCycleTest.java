@@ -36,6 +36,7 @@ import org.openhab.core.energy.events.dto.EnergyCycleDTO;
 import org.openhab.core.energy.events.dto.SolarForecastDTO;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.unit.Units;
 

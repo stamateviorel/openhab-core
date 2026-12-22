@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.battery.internal;
 
 import java.util.Locale;
 import java.util.OptionalDouble;
@@ -31,11 +31,11 @@ import org.openhab.core.energy.engine.internal.support.BatterySettings;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class BatteryPlanner {
+public final class BatteryPlanner {
 
     private final BatterySettings settings;
 
-    BatteryPlanner(BatterySettings settings) {
+    public BatteryPlanner(BatterySettings settings) {
         this.settings = settings;
     }
 
@@ -47,7 +47,7 @@ final class BatteryPlanner {
      * @param protective whether a protection changed the plan, which then is not held back by the write protection
      * @param shaving whether the plan discharges to keep the site's import inside its budget
      */
-    record Plan(double watts, String reason, boolean protective, boolean shaving) {
+    public record Plan(double watts, String reason, boolean protective, boolean shaving) {
 
         Plan(double watts, String reason, boolean protective) {
             this(watts, reason, protective, false);
@@ -67,12 +67,12 @@ final class BatteryPlanner {
      * @param price what the price plan asks of the battery in the slot that is going on
      * @param importBudgetWatts the most the site may import, if a budget is declared
      */
-    record Input(double gridWatts, double batteryWatts, double minWatts, double maxWatts, @Nullable Double soc,
+    public record Input(double gridWatts, double batteryWatts, double minWatts, double maxWatts, @Nullable Double soc,
             boolean socDeclared, OptionalDouble reserveItemReading, BatteryFillPlanner.Now price,
             OptionalDouble importBudgetWatts) {
     }
 
-    Plan plan(Input input) {
+    public Plan plan(Input input) {
         double following = input.batteryWatts() + input.gridWatts();
         String reason = "self-consumption, grid " + signed(input.gridWatts()) + " W, battery "
                 + signed(input.batteryWatts()) + " W";

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.battery.internal.BatteryAlgorithm;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.internal.support.BatterySettings;

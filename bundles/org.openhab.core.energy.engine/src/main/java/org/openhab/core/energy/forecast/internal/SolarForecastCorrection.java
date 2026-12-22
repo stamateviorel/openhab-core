@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.forecast.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -31,27 +31,27 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class SolarForecastCorrection {
+public final class SolarForecastCorrection {
 
-    static final double LOWEST = 0.1;
-    static final double HIGHEST = 1.5;
+    public static final double LOWEST = 0.1;
+    public static final double HIGHEST = 1.5;
 
     /** How many days the learned ratio averages over before older days start to fade. */
-    static final int MEMORY_DAYS = 10;
+    public static final int MEMORY_DAYS = 10;
 
     /** A day whose forecast was smaller than this says too little about the forecast to learn from, in kWh. */
-    static final double MEANINGFUL_DAY_KWH = 1;
+    public static final double MEANINGFUL_DAY_KWH = 1;
 
     /** Before this much forecast energy has passed, today's ratio is not trusted at all, in kWh. */
-    static final double MEANINGFUL_SO_FAR_KWH = 0.3;
+    public static final double MEANINGFUL_SO_FAR_KWH = 0.3;
 
     /** How many days with production must have been watched before the highest production is trusted. */
-    static final int PEAK_DAYS = 3;
+    public static final int PEAK_DAYS = 3;
 
     private static final Duration LONGEST_GAP = Duration.ofMinutes(2);
 
     /** What is kept between restarts. */
-    static final class State {
+    public static final class State {
         public double learned = 1;
         public int days;
         public @Nullable String day;
@@ -68,15 +68,15 @@ final class SolarForecastCorrection {
     private double lastForecast;
     private boolean lastKnown;
 
-    SolarForecastCorrection() {
+    public SolarForecastCorrection() {
         this(new State());
     }
 
-    SolarForecastCorrection(State state) {
+    public SolarForecastCorrection(State state) {
         this.state = state;
     }
 
-    State state() {
+    public State state() {
         return state;
     }
 
@@ -89,7 +89,7 @@ final class SolarForecastCorrection {
      * @param forecastDayKwh the forecast solar energy of the whole day, as the forecast says now
      * @return whether the state is worth saving: a day was completed or a new hour began
      */
-    boolean observe(Instant now, @Nullable Double actualWatts, double forecastWatts, double forecastDayKwh,
+    public boolean observe(Instant now, @Nullable Double actualWatts, double forecastWatts, double forecastDayKwh,
             ZoneId zone) {
         String today = LocalDate.ofInstant(now, zone).toString();
         boolean finished = false;
@@ -144,23 +144,23 @@ final class SolarForecastCorrection {
     /**
      * Returns the highest solar power measured here, once enough days with production have been watched to trust it.
      */
-    OptionalDouble peakWatts() {
+    public OptionalDouble peakWatts() {
         return state.peakDays >= PEAK_DAYS && state.peakWatts > 0 ? OptionalDouble.of(state.peakWatts)
                 : OptionalDouble.empty();
     }
 
     /** Returns the solar energy measured so far on the day of a moment, in kWh. */
-    double actualKwh(Instant at, ZoneId zone) {
+    public double actualKwh(Instant at, ZoneId zone) {
         return LocalDate.ofInstant(at, zone).toString().equals(state.day) ? state.actualKwh : 0;
     }
 
     /** Returns the solar energy the forecast gave for the day of a moment up to the last observation, in kWh. */
-    double forecastKwh(Instant at, ZoneId zone) {
+    public double forecastKwh(Instant at, ZoneId zone) {
         return LocalDate.ofInstant(at, zone).toString().equals(state.day) ? state.forecastKwh : 0;
     }
 
     /** Returns the factor the forecast of a moment is to be multiplied by. */
-    double factor(Instant at, ZoneId zone) {
+    public double factor(Instant at, ZoneId zone) {
         String day = LocalDate.ofInstant(at, zone).toString();
         if (!day.equals(state.day) || state.forecastKwh < MEANINGFUL_SO_FAR_KWH) {
             return state.learned;

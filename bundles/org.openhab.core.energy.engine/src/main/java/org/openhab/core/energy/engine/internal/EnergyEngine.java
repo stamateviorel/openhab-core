@@ -51,12 +51,14 @@ import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
 import org.openhab.core.energy.engine.internal.support.BatterySettings;
 import org.openhab.core.energy.engine.internal.support.DynamicReference;
 import org.openhab.core.energy.engine.internal.support.EngineUnits;
+import org.openhab.core.energy.engine.internal.support.NeutralOnStop;
 import org.openhab.core.energy.engine.internal.support.PowerEstimator;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.events.dto.EnergyCycleDTO;
 import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
 import org.openhab.core.energy.events.dto.SolarForecastDTO;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.level.CurrentLevelFunction;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.items.ItemRegistry;
@@ -393,7 +395,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         if (gate.isShadow() || !batteriesNeutralised.compareAndSet(false, true)) {
             return;
         }
-        List<BatteryAlgorithm> steering = algorithmSet.ofType(BatteryAlgorithm.class);
+        List<NeutralOnStop> steering = algorithmSet.ofType(NeutralOnStop.class);
         if (steering.isEmpty()) {
             return;
         }
@@ -401,7 +403,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             EnergyEngineConfiguration config = configuration;
             EnergyContext context = contextFactory.createSnapshot(participants(), EnergyLevel.NORMAL,
                     new EnergyContextFactory.SnapshotRequest(config.limits(), Set.of(), config.staleAfter()));
-            for (BatteryAlgorithm battery : steering) {
+            for (NeutralOnStop battery : steering) {
                 for (Decision decision : battery.neutralDecisions(context)) {
                     if (!gate.allowsWriteIgnoringStop(decision)) {
                         continue;

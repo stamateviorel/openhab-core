@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.battery.internal;
 
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -30,18 +30,18 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class HouseLoadProfile {
+public final class HouseLoadProfile {
 
-    static final int QUARTERS = 96;
+    public static final int QUARTERS = 96;
 
     /** How many days a quarter averages over before older days start to fade. */
-    static final int MEMORY_DAYS = 7;
+    public static final int MEMORY_DAYS = 7;
 
     private static final Duration QUARTER = Duration.ofMinutes(15);
     private static final Duration LONGEST_GAP = Duration.ofMinutes(2);
 
     /** What is kept between restarts. */
-    static final class State {
+    public static final class State {
         public double[] watts = new double[2 * QUARTERS];
         public int[] days = new int[2 * QUARTERS];
     }
@@ -53,16 +53,16 @@ final class HouseLoadProfile {
     private double wattSeconds;
     private double seconds;
 
-    HouseLoadProfile() {
+    public HouseLoadProfile() {
         this(new State());
     }
 
-    HouseLoadProfile(State state) {
+    public HouseLoadProfile(State state) {
         State usable = state.watts.length == 2 * QUARTERS && state.days.length == 2 * QUARTERS ? state : new State();
         this.state = usable;
     }
 
-    State state() {
+    public State state() {
         return state;
     }
 
@@ -71,7 +71,7 @@ final class HouseLoadProfile {
      *
      * @return whether a quarter was completed and learned from, which is when the state is worth saving
      */
-    boolean observe(Instant now, double watts, ZoneId zone) {
+    public boolean observe(Instant now, double watts, ZoneId zone) {
         Instant start = now.atZone(zone).truncatedTo(ChronoUnit.HOURS)
                 .plusMinutes(now.atZone(zone).getMinute() / 15 * 15L).toInstant();
         boolean learned = false;
@@ -115,7 +115,7 @@ final class HouseLoadProfile {
     }
 
     /** Tells whether a whole day's worth of quarters has been learned, enough to plan with. */
-    boolean isReady() {
+    public boolean isReady() {
         int learned = 0;
         for (int days : state.days) {
             if (days > 0) {
@@ -129,7 +129,7 @@ final class HouseLoadProfile {
      * Returns the expected house load in kWh between two instants. A quarter that has not been learned yet counts at
      * the average of those of the same kind of day that have, or of all of them.
      */
-    double kilowattHours(Instant from, Instant to, ZoneId zone) {
+    public double kilowattHours(Instant from, Instant to, ZoneId zone) {
         double total = 0;
         ZonedDateTime cursor = from.atZone(zone);
         ZonedDateTime end = to.atZone(zone);

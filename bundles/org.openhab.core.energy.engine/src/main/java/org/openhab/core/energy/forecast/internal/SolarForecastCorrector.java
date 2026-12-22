@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.forecast.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -51,12 +51,12 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 @Component(immediate = true, service = SolarForecastCorrector.class)
 public class SolarForecastCorrector {
 
-    static final String STORAGE_NAME = "org.openhab.core.energy.solarforecast";
-    static final String STATE_KEY = "correction";
+    public static final String STORAGE_NAME = "org.openhab.core.energy.solarforecast";
+    public static final String STATE_KEY = "correction";
 
     /** Where the correction was kept while the battery algorithm owned it. */
-    static final String LEGACY_STORAGE_NAME = "org.openhab.core.energy.battery";
-    static final String LEGACY_KEY = "solarCorrection";
+    public static final String LEGACY_STORAGE_NAME = "org.openhab.core.energy.battery";
+    public static final String LEGACY_KEY = "solarCorrection";
 
     private volatile Supplier<Optional<ForecastSeries>> raw = Optional::empty;
     private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
@@ -73,7 +73,7 @@ public class SolarForecastCorrector {
         this(new SolarForecastCorrection());
     }
 
-    SolarForecastCorrector(SolarForecastCorrection correction) {
+    public SolarForecastCorrector(SolarForecastCorrection correction) {
         this.correction = correction;
     }
 
@@ -133,7 +133,7 @@ public class SolarForecastCorrector {
     }
 
     /** Takes the raw forecast and time zone of a test in place of the services. */
-    void setSources(Supplier<Optional<ForecastSeries>> rawForecast, Supplier<ZoneId> timeZone) {
+    public void setSources(Supplier<Optional<ForecastSeries>> rawForecast, Supplier<ZoneId> timeZone) {
         raw = rawForecast;
         zone = timeZone;
     }
@@ -145,7 +145,7 @@ public class SolarForecastCorrector {
      * @param pvWatts the measured solar production, {@code null} when there is no usable reading
      * @return how the forecast stands now, {@code null} when there is no forecast
      */
-    synchronized @Nullable SolarForecastDTO observe(Instant now, @Nullable Double pvWatts) {
+    public synchronized @Nullable SolarForecastDTO observe(Instant now, @Nullable Double pvWatts) {
         Optional<ForecastSeries> forecast = raw.get();
         if (forecast.isEmpty()) {
             summary = null;
@@ -181,7 +181,7 @@ public class SolarForecastCorrector {
     }
 
     /** Returns how the forecast stood at the last observation, {@code null} when there was no forecast. */
-    synchronized @Nullable SolarForecastDTO summary() {
+    public synchronized @Nullable SolarForecastDTO summary() {
         SolarForecastDTO last = summary;
         return last == null ? null : last.copy();
     }
@@ -217,7 +217,7 @@ public class SolarForecastCorrector {
     }
 
     /** Adds up the forecast solar energy between two instants, taking the share of a slot that overlaps. */
-    static double kilowattHours(ForecastSeries forecast, Instant from, Instant to) {
+    public static double kilowattHours(ForecastSeries forecast, Instant from, Instant to) {
         double total = 0;
         for (int i = 0; i < forecast.size(); i++) {
             Slot slot = forecast.slotAt(i);

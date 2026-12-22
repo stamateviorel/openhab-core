@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.battery.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -40,6 +40,8 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.internal.EnergyPlanServiceImpl;
+import org.openhab.core.energy.engine.internal.EngineAcknowledgementTracker;
 import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.engine.internal.support.BatterySettings;
 import org.openhab.core.energy.engine.internal.support.DynamicReference;
@@ -47,10 +49,12 @@ import org.openhab.core.energy.engine.internal.support.EngineOwnedAlgorithm;
 import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
 import org.openhab.core.energy.engine.internal.support.EngineUnits;
 import org.openhab.core.energy.engine.internal.support.ImportAllowance;
+import org.openhab.core.energy.engine.internal.support.NeutralOnStop;
 import org.openhab.core.energy.engine.internal.support.PlanContributor;
 import org.openhab.core.energy.engine.internal.support.ReasonCodes;
 import org.openhab.core.energy.engine.internal.support.ReasonDetail;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.PriceCompositionException;
 import org.openhab.core.energy.window.SlotSeries;
@@ -76,13 +80,13 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  */
 @NonNullByDefault
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
-public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, PlanContributor {
+public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, PlanContributor, NeutralOnStop {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "battery";
 
-    static final String STORAGE_NAME = "org.openhab.core.energy.battery";
-    static final String LOAD_KEY = "houseLoad";
+    public static final String STORAGE_NAME = "org.openhab.core.energy.battery";
+    public static final String LOAD_KEY = "houseLoad";
 
     private final BatteryWriteGuard guard = new BatteryWriteGuard();
     private final AtomicReference<@Nullable Instant> unusableSince = new AtomicReference<>();
@@ -106,7 +110,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         this(BatterySettings.fromProperties(properties));
     }
 
-    BatteryAlgorithm(BatterySettings settings) {
+    public BatteryAlgorithm(BatterySettings settings) {
         this.settings = settings;
     }
 
@@ -189,13 +193,14 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     /** Takes the learned house load of a test, and its time zone. */
-    void setLearning(HouseLoadProfile profile, ZoneId timeZone) {
+    public void setLearning(HouseLoadProfile profile, ZoneId timeZone) {
         load = profile;
         zone = () -> timeZone;
     }
 
     /** Takes the series of a test in place of the planes. */
-    void setSeriesSources(Supplier<Optional<SlotSeries>> priceSource, Supplier<Optional<ForecastSeries>> solarSource) {
+    public void setSeriesSources(Supplier<Optional<SlotSeries>> priceSource,
+            Supplier<Optional<ForecastSeries>> solarSource) {
         prices = priceSource;
         solar = solarSource;
     }
@@ -261,7 +266,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     /** Names the reason of a plan and the figures behind it. */
-    static ReasonDetail detailOf(BatteryPlanner.Plan plan, BatteryPlanner.Input input) {
+    public static ReasonDetail detailOf(BatteryPlanner.Plan plan, BatteryPlanner.Input input) {
         BatteryFillPlanner.Now price = input.price();
         Map<String, Object> params = new LinkedHashMap<>();
         String code;
@@ -338,7 +343,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
      * @param context a snapshot of the participants
      * @return one decision per battery that is not at neutral
      */
-    List<Decision> neutralDecisions(EnergyContext context) {
+    @Override
+    public List<Decision> neutralDecisions(EnergyContext context) {
         return neutralDecisions(context, "the energy manager stopped, back to neutral");
     }
 
@@ -373,7 +379,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
      * Returns the load the battery has to cover: the draw the engine does not steer, together with the metered
      * consumers it leaves alone, which draw the same whatever the battery plans.
      */
-    static double houseLoadWatts(EnergyContext context) {
+    public static double houseLoadWatts(EnergyContext context) {
         double watts = context.uncontrolledLoadWatts();
         for (ParticipantState state : context.consumers()) {
             if (EngineProhibitions.isHandsOff(state) && state.hasMeasurement()) {
@@ -446,8 +452,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
      *
      * @author Stamate Viorel - Initial contribution
      */
-    record Snapshot(Instant plannedAt, @Nullable Double soc, @Nullable Double capacityKwh, @Nullable Double reserveSoc,
-            @Nullable Double maxSoc, @Nullable String note, List<BatteryFillPlanner.PlannedSlot> slots) {
+    public record Snapshot(Instant plannedAt, @Nullable Double soc, @Nullable Double capacityKwh,
+            @Nullable Double reserveSoc, @Nullable Double maxSoc, @Nullable String note,
+            List<BatteryFillPlanner.PlannedSlot> slots) {
 
         EnergyPlanDTO.BatteryPlan toDto(String id, Instant now, Instant until) {
             EnergyPlanDTO.BatteryPlan dto = new EnergyPlanDTO.BatteryPlan();

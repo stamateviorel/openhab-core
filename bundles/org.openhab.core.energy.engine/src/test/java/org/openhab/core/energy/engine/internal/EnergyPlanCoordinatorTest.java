@@ -40,6 +40,8 @@ import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.ForecastSeriesSource;
 import org.openhab.core.energy.forecast.internal.ForecastRegistryImpl;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrection;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.level.internal.PlanDerivationCondition;
 import org.openhab.core.energy.objective.CarbonSeries;

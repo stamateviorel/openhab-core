@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.battery.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -22,7 +22,7 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class BatteryLimits {
+public final class BatteryLimits {
 
     private BatteryLimits() {
     }
@@ -34,7 +34,7 @@ final class BatteryLimits {
      * @param note why it differs from the request, empty when it does not
      * @param protective whether the window changed it
      */
-    record Result(double watts, String note, boolean protective) {
+    public record Result(double watts, String note, boolean protective) {
     }
 
     /**
@@ -48,7 +48,8 @@ final class BatteryLimits {
      * @param ceiling the upper limit in percent
      * @return the setpoint to use
      */
-    static Result apply(double requested, @Nullable Double soc, boolean socDeclared, double reserve, double ceiling) {
+    public static Result apply(double requested, @Nullable Double soc, boolean socDeclared, double reserve,
+            double ceiling) {
         if (!socDeclared) {
             return new Result(requested, "", false);
         }
