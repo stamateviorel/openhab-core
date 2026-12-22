@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.surplus.internal;
 
 import java.util.List;
 
@@ -25,32 +25,32 @@ import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 
 /**
- * The built-in algorithm for on/off consumers: hand the live surplus to Simple consumers in
- * priority order, best priority first, and switch off what the surplus no longer covers. It looks
- * at one figure - current surplus, which is grid export plus the battery charging the claiming
- * consumer outranks - and shares it with the setpoint consumers of {@link
- * ControllableSurplusAlgorithm} through one {@link SurplusAllocation}, so a watt given to a
- * better-priority wallbox is not offered to a boiler as well.
+ * Steers setpoint consumers - an EV charger in amperes, a heater in watts - from the live surplus,
+ * sharing one {@link SurplusAllocation} with the on/off consumers of {@link
+ * DefaultSurplusAlgorithm}. A consumer is set to the surplus it is offered plus what it already
+ * draws, rounded down to the setpoint step and clamped to its declared bounds; a current is
+ * converted to power over the nominal voltage and the phases the consumer declares, one phase when
+ * it declares none.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 @Component(service = EnergyAlgorithm.class)
-public class DefaultSurplusAlgorithm implements EnergyAlgorithm {
+public class ControllableSurplusAlgorithm implements EnergyAlgorithm {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
-    public static final String ID = "default-surplus";
+    public static final String ID = "controllable-surplus";
 
     private final SurplusAllocation allocation;
 
     /** Creates the algorithm on an allocation of its own, with the default settings. */
-    public DefaultSurplusAlgorithm() {
+    public ControllableSurplusAlgorithm() {
         this(new SurplusAllocation(SteeringSettings.defaults()));
     }
 
     /** Creates the algorithm on the shared allocation and joins it. */
     @Activate
-    public DefaultSurplusAlgorithm(@Reference SurplusAllocation allocation) {
+    public ControllableSurplusAlgorithm(@Reference SurplusAllocation allocation) {
         this.allocation = allocation;
         allocation.join(ID);
     }

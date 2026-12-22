@@ -165,7 +165,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Starts the cycle once the component is fully constructed. */
     @Activate
-    protected void activate() {
+    public void activate() {
         active = true;
         timer.every(configuration.cycleInterval());
         logger.info("Energy management started in {} mode, evaluating every {}",
@@ -460,23 +460,23 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Binds an algorithm contributed as an OSGi service by an add-on. */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
-    protected void addAlgorithm(EnergyAlgorithm algorithm) {
+    public void addAlgorithm(EnergyAlgorithm algorithm) {
         algorithmSet.contribute(algorithm);
     }
 
     /** Unbinds a contributed algorithm. */
-    protected void removeAlgorithm(EnergyAlgorithm algorithm) {
+    public void removeAlgorithm(EnergyAlgorithm algorithm) {
         algorithmSet.withdraw(algorithm);
     }
 
     /** Binds the configuration status surface the engine reports declaration gaps to. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setConfigStatus(EnergyConfigStatus status) {
+    public void setConfigStatus(EnergyConfigStatus status) {
         configStatus = status;
     }
 
     /** Unbinds it; the engine then reports its gaps to the log alone. */
-    protected void unsetConfigStatus(EnergyConfigStatus status) {
+    public void unsetConfigStatus(EnergyConfigStatus status) {
         if (Objects.equals(configStatus, status)) {
             configStatus = null;
         }
@@ -484,12 +484,12 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Binds the event bus the engine reports its decisions on. */
     @Reference
-    protected void setEventPublisher(EventPublisher eventPublisher) {
+    public void setEventPublisher(EventPublisher eventPublisher) {
         eventPublisherRef.set(eventPublisher);
         events.setPublisher(eventPublisher);
     }
 
-    protected void unsetEventPublisher(EventPublisher eventPublisher) {
+    public void unsetEventPublisher(EventPublisher eventPublisher) {
         if (eventPublisherRef.unset(eventPublisher)) {
             events.setPublisher(null);
         }
@@ -497,12 +497,12 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Binds the source of participants. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setParticipantSnapshotSource(ParticipantSnapshotSource source) {
+    public void setParticipantSnapshotSource(ParticipantSnapshotSource source) {
         participantSnapshotSource = source;
     }
 
     /** Unbinds the source of participants; the engine then evaluates an empty site. */
-    protected void unsetParticipantSnapshotSource(ParticipantSnapshotSource source) {
+    public void unsetParticipantSnapshotSource(ParticipantSnapshotSource source) {
         if (Objects.equals(participantSnapshotSource, source)) {
             participantSnapshotSource = null;
         }
@@ -510,14 +510,14 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Binds the level plane - the function this engine calls to compute the level of a cycle. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setCurrentLevelFunction(CurrentLevelFunction function) {
+    public void setCurrentLevelFunction(CurrentLevelFunction function) {
         currentLevelFunction = function;
     }
 
     /**
      * Unbinds the level plane; the engine then computes {@link EnergyLevel#NORMAL} for every cycle.
      */
-    protected void unsetCurrentLevelFunction(CurrentLevelFunction function) {
+    public void unsetCurrentLevelFunction(CurrentLevelFunction function) {
         if (Objects.equals(currentLevelFunction, function)) {
             currentLevelFunction = null;
         }
@@ -525,12 +525,12 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Binds the solar forecast correction, which the engine shows what the panels produce once per cycle. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+    public void setSolarForecastCorrector(SolarForecastCorrector corrector) {
         solarForecastCorrector = corrector;
     }
 
     /** Unbinds the solar forecast correction. */
-    protected void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
+    public void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
         if (Objects.equals(solarForecastCorrector, corrector)) {
             solarForecastCorrector = null;
         }
@@ -561,7 +561,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Binds a contributed actuation sink. */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
-    protected void addActuationSink(ActuationSink sink) {
+    public void addActuationSink(ActuationSink sink) {
         actuation.add(sink);
         String selected = configuration.actuationSinkId();
         if (selected.isBlank() && !LoggingActuationSink.ID.equals(sink.getId())) {
@@ -573,7 +573,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /** Unbinds a contributed actuation sink; the engine falls back to logging. */
-    protected void removeActuationSink(ActuationSink sink) {
+    public void removeActuationSink(ActuationSink sink) {
         actuation.remove(sink);
         rebuildDerivedComponents();
     }

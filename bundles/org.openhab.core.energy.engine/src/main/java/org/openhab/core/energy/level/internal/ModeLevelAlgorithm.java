@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.level.internal;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -29,9 +29,9 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.EngineAcknowledgementTracker;
 import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
-import org.openhab.core.energy.level.internal.SgReadyMode;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -63,7 +63,7 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
         this(SteeringSettings.fromProperties(properties));
     }
 
-    ModeLevelAlgorithm(SteeringSettings settings) {
+    public ModeLevelAlgorithm(SteeringSettings settings) {
         this.settings = settings;
     }
 
@@ -106,7 +106,7 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
     }
 
     /** Returns the mode a site level selects out of a consumer's ordered modes. */
-    static String modeFor(ModeControllableProfile profile, EnergyLevel level) {
+    public static String modeFor(ModeControllableProfile profile, EnergyLevel level) {
         List<String> modes = profile.modes();
         if (modes.size() == SgReadyMode.values().length) {
             return modes.get(SgReadyMode.of(level).mode() - 1);

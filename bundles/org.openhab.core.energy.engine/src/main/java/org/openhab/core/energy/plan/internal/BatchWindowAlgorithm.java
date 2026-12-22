@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.plan.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -51,6 +51,7 @@ import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.grid.internal.BudgetScheduler;
 import org.openhab.core.energy.grid.internal.BudgetedLoad;
+import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.internal.CostWeights;
@@ -110,7 +111,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         this(SteeringSettings.fromProperties(properties), timeZoneProvider::getTimeZone, allocation);
     }
 
-    BatchWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SurplusAllocation allocation) {
+    public BatchWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SurplusAllocation allocation) {
         this.settings = settings;
         this.zone = zone;
         this.allocation = allocation;
@@ -173,7 +174,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         }
     }
 
-    void setSeriesSources(Supplier<Optional<SlotSeries>> objectiveRanking, Supplier<Optional<SlotSeries>> solar) {
+    public void setSeriesSources(Supplier<Optional<SlotSeries>> objectiveRanking,
+            Supplier<Optional<SlotSeries>> solar) {
         ranking = objectiveRanking;
         solarForecast = solar;
     }
@@ -440,7 +442,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
      * Returns the part of a series between two moments, its first slot cut to start at the first
      * moment so that a window may start now.
      */
-    static Optional<SlotSeries> between(SlotSeries series, Instant from, Instant to) {
+    public static Optional<SlotSeries> between(SlotSeries series, Instant from, Instant to) {
         List<Slot> slots = new ArrayList<>();
         for (Slot slot : series.slots()) {
             Instant start = slot.start().isBefore(from) ? from : slot.start();

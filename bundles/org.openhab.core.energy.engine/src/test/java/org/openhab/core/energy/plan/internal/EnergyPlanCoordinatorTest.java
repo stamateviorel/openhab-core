@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.plan.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -43,6 +43,7 @@ import org.openhab.core.energy.forecast.internal.ForecastRegistryImpl;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrection;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
+import org.openhab.core.energy.level.internal.EnergyLevelPlane;
 import org.openhab.core.energy.level.internal.PlanDerivationCondition;
 import org.openhab.core.energy.objective.CarbonSeries;
 import org.openhab.core.energy.objective.CarbonSeriesSource;

@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.plan.internal;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -28,6 +28,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.engine.internal.EnergyEngine;
 import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
 import org.openhab.core.energy.forecast.ForecastRegistry;
@@ -150,7 +151,7 @@ public class EnergyPlanCoordinator {
 
     /** Returns how often the plan is re-derived, {@code null} when only a configuration change re-derives it. */
     @Nullable
-    Duration getRefreshInterval() {
+    public Duration getRefreshInterval() {
         return refreshInterval;
     }
 
@@ -263,7 +264,7 @@ public class EnergyPlanCoordinator {
     }
 
     /** Assembles the surplus forecast from the solar and demand forecasts, without asking whether to use it. */
-    Optional<SlotSeries> surplusForecast(Set<PlanDerivationCondition> found) {
+    public Optional<SlotSeries> surplusForecast(Set<PlanDerivationCondition> found) {
         Optional<ForecastSeries> solar = forecastRegistry.getSeries(ForecastRole.SOLAR_PRODUCTION);
         if (solar.isEmpty()) {
             return Optional.empty();
@@ -400,7 +401,7 @@ public class EnergyPlanCoordinator {
     }
 
     /** Sets how soon a derivation that found nothing to derive from is tried again; a test shortens it. */
-    void setRetryDelay(Duration delay) {
+    public void setRetryDelay(Duration delay) {
         retryDelay = delay;
         ScheduledFuture<?> pending = retryHandle;
         if (pending != null) {

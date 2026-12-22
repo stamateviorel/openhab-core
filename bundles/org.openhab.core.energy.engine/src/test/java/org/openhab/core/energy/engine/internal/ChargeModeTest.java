@@ -37,6 +37,9 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.internal.support.PowerEstimator;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
+import org.openhab.core.energy.surplus.internal.ControllableSurplusAlgorithm;
+import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
+import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 import org.openhab.core.library.types.StringType;
 
 /**

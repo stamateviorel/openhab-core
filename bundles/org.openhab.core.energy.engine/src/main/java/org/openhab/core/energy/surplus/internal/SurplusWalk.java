@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.surplus.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -53,6 +53,9 @@ import org.openhab.core.energy.engine.internal.support.PowerEstimator;
 import org.openhab.core.energy.engine.internal.support.ProgramPlanner;
 import org.openhab.core.energy.engine.internal.support.ReasonCodes;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
+import org.openhab.core.energy.level.internal.ModeLevelAlgorithm;
+import org.openhab.core.energy.plan.internal.BatchWindowAlgorithm;
+import org.openhab.core.energy.plan.internal.DemandWindowAlgorithm;
 import org.openhab.core.library.types.QuantityType;
 
 /**
@@ -78,24 +81,24 @@ import org.openhab.core.library.types.QuantityType;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class SurplusWalk {
+public final class SurplusWalk {
 
     /** How long a switched load's meter may lag the switch before its reading is trusted. */
-    static final Duration SWITCH_SETTLE = Duration.ofMinutes(2);
+    public static final Duration SWITCH_SETTLE = Duration.ofMinutes(2);
 
     private final SteeringSettings settings;
     private final SetpointMemory memory;
     private final PowerEstimator estimator;
 
     /** Creates the walk. */
-    SurplusWalk(SteeringSettings settings, SetpointMemory memory) {
+    public SurplusWalk(SteeringSettings settings, SetpointMemory memory) {
         this.settings = settings;
         this.memory = memory;
         this.estimator = new PowerEstimator(settings.nominalVoltage());
     }
 
     /** Allocates the surplus of one cycle. */
-    List<Decision> allocate(EnergyContext context, boolean steerSimple, boolean steerSetpoints,
+    public List<Decision> allocate(EnergyContext context, boolean steerSimple, boolean steerSetpoints,
             @Nullable ProgramPlanner programs, boolean bookPrograms, @Nullable DemandPlanner demands) {
         List<Decision> decisions = new ArrayList<>();
         List<Claim> claims = new ArrayList<>();
@@ -493,7 +496,7 @@ final class SurplusWalk {
      * The reason of a stop: the shortfall is only checked on a cycle, so it can have lasted longer than the stop delay,
      * and the delay is named when the two read differently.
      */
-    static String stopReason(Object minimum, Duration shortFor, Duration stopDelay) {
+    public static String stopReason(Object minimum, Duration shortFor, Duration stopDelay) {
         String observed = Durations.describe(shortFor);
         String delay = Durations.describe(stopDelay);
         String reason = "the surplus has stayed below its minimum of " + minimum + " for " + observed;

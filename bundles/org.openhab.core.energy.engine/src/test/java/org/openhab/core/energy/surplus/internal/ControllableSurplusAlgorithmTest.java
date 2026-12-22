@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.surplus.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -39,6 +39,8 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.CycleOutcome;
+import org.openhab.core.energy.engine.internal.EnergyEngine;
 import org.openhab.core.energy.engine.internal.support.ReasonCodes;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;

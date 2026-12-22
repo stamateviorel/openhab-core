@@ -39,6 +39,8 @@ import org.openhab.core.energy.level.LevelCounts;
 import org.openhab.core.energy.level.LevelDerivation;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.level.SurplusEscalationPolicy;
+import org.openhab.core.energy.level.internal.EnergyLevelConfiguration;
+import org.openhab.core.energy.level.internal.EnergyLevelPlane;
 import org.openhab.core.energy.level.internal.LevelPlaneCondition;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.QuantityType;

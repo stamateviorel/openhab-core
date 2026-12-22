@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.surplus.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -31,31 +31,31 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class SetpointMemory {
+public final class SetpointMemory {
 
     private final Map<String, Instant> shortSince = new HashMap<>();
     private final Map<String, Instant> coveredSince = new HashMap<>();
 
     /** Notes that the surplus offered to a consumer is short of its minimum. */
-    Duration shortFor(String id, Instant now) {
+    public Duration shortFor(String id, Instant now) {
         coveredSince.remove(id);
         return elapsed(shortSince, id, now);
     }
 
     /** Notes that the surplus offered to a consumer covers its minimum. */
-    Duration coveredFor(String id, Instant now) {
+    public Duration coveredFor(String id, Instant now) {
         shortSince.remove(id);
         return elapsed(coveredSince, id, now);
     }
 
     /** Forgets a consumer, whose next shortfall or cover is timed afresh. */
-    void forget(String id) {
+    public void forget(String id) {
         shortSince.remove(id);
         coveredSince.remove(id);
     }
 
     /** Forgets every consumer but the given ones. */
-    void retain(Set<String> ids) {
+    public void retain(Set<String> ids) {
         shortSince.keySet().retainAll(ids);
         coveredSince.keySet().retainAll(ids);
     }

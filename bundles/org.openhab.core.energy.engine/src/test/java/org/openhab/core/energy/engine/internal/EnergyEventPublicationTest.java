@@ -41,6 +41,7 @@ import org.openhab.core.energy.events.EnergyDecisionEvent;
 import org.openhab.core.energy.events.EnergyEventFactory;
 import org.openhab.core.energy.events.dto.EnergyCycleDTO;
 import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
+import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
 import org.openhab.core.events.Event;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;

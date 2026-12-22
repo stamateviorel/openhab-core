@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.plan.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -45,6 +45,7 @@ import org.openhab.core.energy.engine.internal.support.PlanContributor;
 import org.openhab.core.energy.engine.internal.support.ReasonCodes;
 import org.openhab.core.energy.engine.internal.support.ReasonDetail;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
+import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
@@ -84,21 +85,21 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     public static final String ID = "demand-window";
 
     /** The longest gap between two cycles that is booked as running time. */
-    static final Duration MAX_BOOKED_GAP = Duration.ofMinutes(10);
+    public static final Duration MAX_BOOKED_GAP = Duration.ofMinutes(10);
 
     /** The share of its booked power below which a device that is on is taken as drawing nothing. */
-    static final double IDLE_FRACTION = 0.1;
+    public static final double IDLE_FRACTION = 0.1;
 
     /**
      * How far above the dearest slot the plan picked a running device's current slot may be and still keep it
      * running, as a share of that slot's value.
      */
-    static final double KEEP_RUNNING_MARGIN = 0.05;
+    public static final double KEEP_RUNNING_MARGIN = 0.05;
 
-    static final String STORAGE_NAME = "org.openhab.core.energy.demand";
+    public static final String STORAGE_NAME = "org.openhab.core.energy.demand";
 
     /** How much more has to be delivered before the kept count is written again, in watt-hours. */
-    static final double KEEP_STEP_WH = 100;
+    public static final double KEEP_STEP_WH = 100;
 
     private final Supplier<ZoneId> zone;
     private final SurplusAllocation allocation;
@@ -121,11 +122,11 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         this(SteeringSettings.fromProperties(properties), timeZoneProvider::getTimeZone, allocation);
     }
 
-    DemandWindowAlgorithm(SurplusAllocation allocation, Supplier<ZoneId> zone) {
+    public DemandWindowAlgorithm(SurplusAllocation allocation, Supplier<ZoneId> zone) {
         this(SteeringSettings.defaults(), zone, allocation);
     }
 
-    DemandWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SurplusAllocation allocation) {
+    public DemandWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SurplusAllocation allocation) {
         this.settings = settings;
         this.zone = zone;
         this.allocation = allocation;
@@ -174,7 +175,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         }
     }
 
-    void setRanking(Supplier<Optional<SlotSeries>> objectiveRanking) {
+    public void setRanking(Supplier<Optional<SlotSeries>> objectiveRanking) {
         ranking = objectiveRanking;
     }
 
@@ -386,7 +387,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     }
 
     /** Returns the slots a selection picked, the ones that touch merged, in time order. */
-    static List<Slot> picked(SlotSeries series, WindowSelection selection) {
+    public static List<Slot> picked(SlotSeries series, WindowSelection selection) {
         List<Slot> chosen = new ArrayList<>();
         for (int index : selection.indices()) {
             chosen.add(series.slotAt(index));
@@ -427,7 +428,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     }
 
     /** Says whether a slot is within the margin of the worst slot a selection picked. */
-    static boolean nearlyAsGood(SlotSeries series, WindowSelection selection, int index) {
+    public static boolean nearlyAsGood(SlotSeries series, WindowSelection selection, int index) {
         boolean lowerIsBetter = series.sense() == SeriesSense.LOWER_IS_BETTER;
         double worst = worstPicked(series, selection);
         if (Double.isNaN(worst)) {

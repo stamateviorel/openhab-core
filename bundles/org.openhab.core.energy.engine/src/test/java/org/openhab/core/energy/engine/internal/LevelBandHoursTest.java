@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.level.LevelCounts;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
+import org.openhab.core.energy.level.internal.EnergyLevelConfiguration;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**

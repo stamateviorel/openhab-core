@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.plan.internal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -32,13 +32,13 @@ import org.openhab.core.energy.window.Slot;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class PlannedStarts {
+public final class PlannedStarts {
 
     /**
      * How long a planned start is reported without a cycle confirming it. A consumer the planner stops being asked
      * about, because its mode changed or it left the site, drops out after this.
      */
-    static final Duration STALE_AFTER = Duration.ofMinutes(15);
+    public static final Duration STALE_AFTER = Duration.ofMinutes(15);
 
     /**
      * One planned start.
@@ -48,7 +48,7 @@ final class PlannedStarts {
      *
      * @author Stamate Viorel - Initial contribution
      */
-    record Start(Instant plannedAt, Instant start, boolean latest, @Nullable Instant deadline, String reason,
+    public record Start(Instant plannedAt, Instant start, boolean latest, @Nullable Instant deadline, String reason,
             ReasonDetail detail, List<Slot> slots) {
     }
 
@@ -56,41 +56,41 @@ final class PlannedStarts {
     private final Map<String, Start> starts = new ConcurrentHashMap<>();
     private final Map<String, ReasonDetail> details = new ConcurrentHashMap<>();
 
-    PlannedStarts(String algorithmId) {
+    public PlannedStarts(String algorithmId) {
         this.algorithmId = algorithmId;
     }
 
-    void plan(String consumerId, Start start) {
+    public void plan(String consumerId, Start start) {
         starts.put(consumerId, start);
     }
 
     /** Records why the consumer is started now, which is also its planned start. */
-    void startNow(String consumerId, Instant now, @Nullable Instant deadline, String reason, ReasonDetail detail,
+    public void startNow(String consumerId, Instant now, @Nullable Instant deadline, String reason, ReasonDetail detail,
             List<Slot> slots) {
         details.put(consumerId, detail);
         starts.put(consumerId, new Start(now, now, false, deadline, reason, detail, slots));
     }
 
-    void forget(String consumerId) {
+    public void forget(String consumerId) {
         starts.remove(consumerId);
         details.remove(consumerId);
     }
 
-    ReasonDetail detail(String consumerId) {
+    public ReasonDetail detail(String consumerId) {
         return details.getOrDefault(consumerId, ReasonDetail.NONE);
     }
 
-    void retain(Set<String> ids) {
+    public void retain(Set<String> ids) {
         starts.keySet().retainAll(ids);
         details.keySet().retainAll(ids);
     }
 
     @Nullable
-    Start get(String consumerId) {
+    public Start get(String consumerId) {
         return starts.get(consumerId);
     }
 
-    void contribute(Instant now, Instant until, EnergyPlanDTO plan) {
+    public void contribute(Instant now, Instant until, EnergyPlanDTO plan) {
         starts.forEach((id, start) -> {
             if (start.plannedAt().plus(STALE_AFTER).isBefore(now) || !start.start().isBefore(until)) {
                 return;

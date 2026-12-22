@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.level.internal;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -25,6 +25,7 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.energy.engine.internal.EnergyEngineConfiguration;
 import org.openhab.core.energy.engine.internal.common.ConfigValues;
 import org.openhab.core.energy.level.LevelCounts;
 import org.openhab.core.energy.level.LevelDerivation;
@@ -44,28 +45,28 @@ import org.openhab.core.library.unit.Units;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPercentiles percentiles,
+public record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPercentiles percentiles,
         @Nullable QuantityType<Power> encouragedFrom, @Nullable QuantityType<Power> overcapacityFrom,
         Map<String, Double> bandHours) {
 
     /** The number of slots each non-normal band gets when nothing is configured. */
-    static final int DEFAULT_SLOTS = 4;
+    public static final int DEFAULT_SLOTS = 4;
 
     /** The share of the series each non-normal band gets when nothing is configured. */
-    static final double DEFAULT_FRACTION = 1.0 / 6;
+    public static final double DEFAULT_FRACTION = 1.0 / 6;
 
-    static final String CONFIG_DERIVATION = "derivation";
-    static final String CONFIG_OVERCAPACITY_SLOTS = "overcapacitySlots";
-    static final String CONFIG_ENCOURAGED_SLOTS = "encouragedSlots";
-    static final String CONFIG_BLOCKED_SLOTS = "blockedSlots";
-    static final String CONFIG_OVERCAPACITY_FRACTION = "overcapacityFraction";
-    static final String CONFIG_ENCOURAGED_FRACTION = "encouragedFraction";
-    static final String CONFIG_BLOCKED_FRACTION = "blockedFraction";
-    static final String CONFIG_ENCOURAGED_FROM = "encouragedFrom";
-    static final String CONFIG_OVERCAPACITY_FROM = "overcapacityFrom";
-    static final String CONFIG_OVERCAPACITY_HOURS = "overcapacityHours";
-    static final String CONFIG_ENCOURAGED_HOURS = "encouragedHours";
-    static final String CONFIG_BLOCKED_HOURS = "blockedHours";
+    public static final String CONFIG_DERIVATION = "derivation";
+    public static final String CONFIG_OVERCAPACITY_SLOTS = "overcapacitySlots";
+    public static final String CONFIG_ENCOURAGED_SLOTS = "encouragedSlots";
+    public static final String CONFIG_BLOCKED_SLOTS = "blockedSlots";
+    public static final String CONFIG_OVERCAPACITY_FRACTION = "overcapacityFraction";
+    public static final String CONFIG_ENCOURAGED_FRACTION = "encouragedFraction";
+    public static final String CONFIG_BLOCKED_FRACTION = "blockedFraction";
+    public static final String CONFIG_ENCOURAGED_FROM = "encouragedFrom";
+    public static final String CONFIG_OVERCAPACITY_FROM = "overcapacityFrom";
+    public static final String CONFIG_OVERCAPACITY_HOURS = "overcapacityHours";
+    public static final String CONFIG_ENCOURAGED_HOURS = "encouragedHours";
+    public static final String CONFIG_BLOCKED_HOURS = "blockedHours";
 
     /** The hours alternative of each slot count; the count wins where both are set. */
     private static final Map<String, String> HOURS_OF_SLOTS = Map.of(CONFIG_OVERCAPACITY_SLOTS,
@@ -76,23 +77,23 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
      * Every parameter this record reads, so that the configuration description and the code can be
      * held to each other instead of drifting apart.
      */
-    static final Set<String> CONFIG_KEYS = Set.of(CONFIG_DERIVATION, CONFIG_OVERCAPACITY_SLOTS, CONFIG_ENCOURAGED_SLOTS,
-            CONFIG_BLOCKED_SLOTS, CONFIG_OVERCAPACITY_FRACTION, CONFIG_ENCOURAGED_FRACTION, CONFIG_BLOCKED_FRACTION,
-            CONFIG_ENCOURAGED_FROM, CONFIG_OVERCAPACITY_FROM, CONFIG_OVERCAPACITY_HOURS, CONFIG_ENCOURAGED_HOURS,
-            CONFIG_BLOCKED_HOURS);
+    public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_DERIVATION, CONFIG_OVERCAPACITY_SLOTS,
+            CONFIG_ENCOURAGED_SLOTS, CONFIG_BLOCKED_SLOTS, CONFIG_OVERCAPACITY_FRACTION, CONFIG_ENCOURAGED_FRACTION,
+            CONFIG_BLOCKED_FRACTION, CONFIG_ENCOURAGED_FROM, CONFIG_OVERCAPACITY_FROM, CONFIG_OVERCAPACITY_HOURS,
+            CONFIG_ENCOURAGED_HOURS, CONFIG_BLOCKED_HOURS);
 
     /** Takes an immutable copy of the band hours. */
-    EnergyLevelConfiguration {
+    public EnergyLevelConfiguration {
         bandHours = Map.copyOf(bandHours);
     }
 
     /** Returns the configuration of a level plane nobody has configured. */
-    static EnergyLevelConfiguration defaults() {
+    public static EnergyLevelConfiguration defaults() {
         return fromProperties(Map.of());
     }
 
     /** Reads a configuration out of OSGi component properties. */
-    static EnergyLevelConfiguration fromProperties(Map<String, Object> properties) {
+    public static EnergyLevelConfiguration fromProperties(Map<String, Object> properties) {
         return fromProperties(properties, rejected -> {
         });
     }
@@ -100,7 +101,7 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
     /**
      * Reads a configuration out of OSGi component properties, reporting anything it had to reject.
      */
-    static EnergyLevelConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
+    public static EnergyLevelConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
         EnergyLevelConfiguration config = new EnergyLevelConfiguration(
                 ConfigValues.text(properties, CONFIG_DERIVATION, EnergyLevelPlane.DERIVATION_FIXED_COUNTS),
                 counts(properties, rejected), percentiles(properties, rejected),
@@ -134,7 +135,7 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
     }
 
     /** Builds the derivation this configuration selects. */
-    LevelDerivation createDerivation() {
+    public LevelDerivation createDerivation() {
         if (EnergyLevelPlane.DERIVATION_PERCENTILES.equals(derivationId.toLowerCase(Locale.ROOT))) {
             return LevelDerivation.percentiles(percentiles);
         }
@@ -148,7 +149,7 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
      * Returns the slot counts for a series, with a band set in hours converted at the width of its slots and rounded
      * to whole slots.
      */
-    LevelCounts countsFor(SlotSeries series) {
+    public LevelCounts countsFor(SlotSeries series) {
         if (bandHours.isEmpty() || series.size() == 0) {
             return counts;
         }
@@ -192,7 +193,7 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
     }
 
     /** Builds the surplus escalation policy this configuration declares. */
-    SurplusEscalationPolicy createEscalation() {
+    public SurplusEscalationPolicy createEscalation() {
         QuantityType<Power> encouraged = encouragedFrom;
         if (encouraged == null) {
             return SurplusEscalationPolicy.unconfigured();

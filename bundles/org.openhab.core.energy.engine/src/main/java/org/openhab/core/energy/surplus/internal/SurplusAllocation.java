@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.surplus.internal;
 
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -26,6 +26,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.internal.support.DemandPlanner;
 import org.openhab.core.energy.engine.internal.support.ProgramPlanner;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
+import org.openhab.core.energy.plan.internal.BatchWindowAlgorithm;
+import org.openhab.core.energy.plan.internal.DemandWindowAlgorithm;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -59,7 +61,7 @@ public class SurplusAllocation {
         this(SteeringSettings.fromProperties(properties));
     }
 
-    SurplusAllocation(SteeringSettings settings) {
+    public SurplusAllocation(SteeringSettings settings) {
         this.settings = settings;
     }
 
@@ -69,38 +71,38 @@ public class SurplusAllocation {
         settings = SteeringSettings.fromProperties(properties);
     }
 
-    void join(String algorithmId) {
+    public void join(String algorithmId) {
         members.add(algorithmId);
     }
 
-    void leave(String algorithmId) {
+    public void leave(String algorithmId) {
         members.remove(algorithmId);
     }
 
     /** Joins the planner of the program consumers. */
-    void joinPrograms(ProgramPlanner planner) {
+    public void joinPrograms(ProgramPlanner planner) {
         programs = planner;
     }
 
     /** Leaves the planner of the program consumers, if it is the one that joined. */
-    void leavePrograms(ProgramPlanner planner) {
+    public void leavePrograms(ProgramPlanner planner) {
         if (planner.equals(programs)) {
             programs = null;
         }
     }
 
     /** Allocates the surplus of one cycle. */
-    void joinDemands(DemandPlanner planner) {
+    public void joinDemands(DemandPlanner planner) {
         demands = planner;
     }
 
-    void leaveDemands(DemandPlanner planner) {
+    public void leaveDemands(DemandPlanner planner) {
         if (planner.equals(demands)) {
             demands = null;
         }
     }
 
-    synchronized List<Decision> allocate(EnergyContext context) {
+    public synchronized List<Decision> allocate(EnergyContext context) {
         SteeringSettings current = settings;
         @Nullable
         ProgramPlanner planner = programs;

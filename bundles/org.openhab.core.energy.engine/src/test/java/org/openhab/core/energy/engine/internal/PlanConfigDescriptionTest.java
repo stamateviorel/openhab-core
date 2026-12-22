@@ -35,6 +35,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
+import org.openhab.core.energy.plan.internal.EnergyPlanCoordinator;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;

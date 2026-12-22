@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.plan.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -47,6 +47,8 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.internal.CycleOutcome;
+import org.openhab.core.energy.engine.internal.EnergyEngine;
 import org.openhab.core.energy.engine.internal.support.ImportAllowance;
 import org.openhab.core.energy.engine.internal.support.ReasonCodes;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
@@ -54,6 +56,9 @@ import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrection;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
+import org.openhab.core.energy.surplus.internal.ControllableSurplusAlgorithm;
+import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
+import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.OnOffType;

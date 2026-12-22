@@ -37,6 +37,7 @@ import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyAlgorithmRegistry;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.test.java.JavaTest;

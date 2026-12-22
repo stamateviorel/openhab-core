@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.level.internal;
 
 import java.time.Instant;
 import java.util.EnumSet;
@@ -30,8 +30,6 @@ import org.openhab.core.energy.level.LevelDerivation;
 import org.openhab.core.energy.level.PlannedLevelPublisher;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.level.SurplusEscalationPolicy;
-import org.openhab.core.energy.level.internal.CurrentLevelResolver;
-import org.openhab.core.energy.level.internal.LevelPlaneCondition;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;

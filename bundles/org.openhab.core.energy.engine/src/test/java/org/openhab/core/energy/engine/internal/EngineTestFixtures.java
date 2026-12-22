@@ -43,6 +43,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.level.CurrentLevelFunction;
+import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
+import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.library.types.QuantityType;
