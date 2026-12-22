@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import javax.measure.Unit;
@@ -301,29 +302,19 @@ final class SurplusWalk {
             return claim.fixed();
         }
         if (mode == ChargeMode.FAST) {
-            if (claim.running()) {
-                return claim.draw();
-            }
-            if (!claim.state().ready()) {
-                return 0;
-            }
-            decisions.add(new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
-                    consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is fast")
-                    .withReasonCode(ReasonCodes.MODE_FAST, Map.of()));
-            return EngineUnits.bookedWatts(profile);
+            return start(claim, profile, decisions,
+                    () -> new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
+                            consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is fast")
+                            .withReasonCode(ReasonCodes.MODE_FAST, Map.of()));
         }
         if (mode == ChargeMode.AUTO && demands != null && consumer.demand() != null) {
-            Optional<String> planned = demands.mustRun(context, claim.state(), consumer, profile);
+            DemandPlanner planner = demands;
+            Optional<String> planned = planner.mustRun(context, claim.state(), consumer, profile);
             if (planned.isPresent()) {
-                if (claim.running()) {
-                    return claim.draw();
-                }
-                if (!claim.state().ready()) {
-                    return 0;
-                }
-                decisions.add(demands.detail(consumer.id()).applyTo(new Decision(consumer.id(), ControlAction.on(),
-                        DemandWindowAlgorithm.ID, consumer.priority(), DecisionKind.OPTIMIZATION, planned.get())));
-                return EngineUnits.bookedWatts(profile);
+                return start(claim, profile, decisions,
+                        () -> planner.detail(consumer.id())
+                                .applyTo(new Decision(consumer.id(), ControlAction.on(), DemandWindowAlgorithm.ID,
+                                        consumer.priority(), DecisionKind.OPTIMIZATION, planned.get())));
             }
         }
         QuantityType<Power> onThreshold = profile.onThreshold();
@@ -346,8 +337,31 @@ final class SurplusWalk {
         if (onThreshold == null || threshold.isEmpty()) {
             return claim.draw();
         }
+        return bySurplus(context, claim, profile, available, decisions, onThreshold, threshold.getAsDouble());
+    }
+
+    /**
+     * Books a load that is to run: what it draws when it runs already, nothing while it is not ready, and otherwise
+     * its start.
+     */
+    private static double start(Claim claim, SimpleProfile profile, List<Decision> decisions,
+            Supplier<Decision> decision) {
+        if (claim.running()) {
+            return claim.draw();
+        }
+        if (!claim.state().ready()) {
+            return 0;
+        }
+        decisions.add(decision.get());
+        return EngineUnits.bookedWatts(profile);
+    }
+
+    /** Switches a load on once the surplus has covered its threshold long enough, and off once it has not. */
+    private double bySurplus(EnergyContext context, Claim claim, SimpleProfile profile, double available,
+            List<Decision> decisions, QuantityType<Power> onThreshold, double thresholdWatts) {
+        EnergyConsumer consumer = claim.consumer();
         Instant now = context.timestamp();
-        if (available >= threshold.getAsDouble()) {
+        if (available >= thresholdWatts) {
             Duration covered = memory.coveredFor(consumer.id(), now);
             if (claim.running()) {
                 return claim.draw();
@@ -357,12 +371,11 @@ final class SurplusWalk {
             }
             decisions.add(new Decision(consumer.id(), ControlAction.on(), DefaultSurplusAlgorithm.ID,
                     consumer.priority(), DecisionKind.OPTIMIZATION, "surplus covers its threshold of " + onThreshold)
-                    .withReasonCode(ReasonCodes.SURPLUS_SWITCH_ON,
-                            Map.of("surplusW", ReasonCodes.round(available), "thresholdW",
-                                    ReasonCodes.round(threshold.getAsDouble()), "level", context.level().name())));
+                    .withReasonCode(ReasonCodes.SURPLUS_SWITCH_ON, Map.of("surplusW", ReasonCodes.round(available),
+                            "thresholdW", ReasonCodes.round(thresholdWatts), "level", context.level().name())));
             // booked at what it will draw, so the consumers after it are not offered the same watts
             QuantityType<Power> rated = profile.ratedPower();
-            return rated == null ? threshold.getAsDouble() : EngineUnits.watts(rated).orElse(threshold.getAsDouble());
+            return rated == null ? thresholdWatts : EngineUnits.watts(rated).orElse(thresholdWatts);
         }
         Duration shortFor = memory.shortFor(consumer.id(), now);
         if (claim.running()) {
@@ -374,8 +387,8 @@ final class SurplusWalk {
                     "surplus has not covered its threshold of " + onThreshold + " for " + Durations.describe(shortFor))
                     .withReasonCode(ReasonCodes.SURPLUS_SWITCH_OFF,
                             Map.of("surplusW", ReasonCodes.round(available), "thresholdW",
-                                    ReasonCodes.round(threshold.getAsDouble()), "shortForS",
-                                    ReasonCodes.seconds(shortFor), "level", context.level().name())));
+                                    ReasonCodes.round(thresholdWatts), "shortForS", ReasonCodes.seconds(shortFor),
+                                    "level", context.level().name())));
         }
         return claim.fixed();
     }
