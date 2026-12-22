@@ -30,6 +30,11 @@ A declaration that cannot be read is left out and named under `warnings` in ever
 A counter that falls by more than a tenth is taken to have begun again from zero, as after a meter was replaced.
 A smaller fall is a corrected reading and counts as no use.
 
+A plain `Number` Item, like a pulse counter, can say what one count is with `unit`.
+
+A counter is cheap to read: one value at each edge of a period.
+A flow has to be added up from every reading in the range, so prefer a counter where the device has one, and persist a flow no more often than you need.
+
 ## Read the figures
 
 | Request | Answer |

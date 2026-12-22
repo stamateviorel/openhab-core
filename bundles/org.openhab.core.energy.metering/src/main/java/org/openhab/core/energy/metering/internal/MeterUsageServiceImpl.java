@@ -147,9 +147,10 @@ public class MeterUsageServiceImpl implements MeterUsageService {
             Figures total = new Figures();
             try {
                 double[] usage = calculator.usage(meter, spans, now);
+                double[] prices = calculator.prices(meter, spans);
                 for (int i = 0; i < usage.length; i++) {
                     Figures figures = new Figures();
-                    figures.add(usage[i], calculator.price(meter, spans.get(i).start()));
+                    figures.add(usage[i], prices[i]);
                     figures.writeTo(series.buckets.get(bucketOfSpan.get(i)));
                     total.add(figures);
                 }
@@ -192,10 +193,11 @@ public class MeterUsageServiceImpl implements MeterUsageService {
             Figures thisYear = new Figures();
             try {
                 double[] usage = calculator.usage(meter, spans, now);
+                double[] prices = calculator.prices(meter, spans);
                 for (int i = 0; i < usage.length; i++) {
                     Instant start = spans.get(i).start();
                     Figures figures = new Figures();
-                    figures.add(usage[i], calculator.price(meter, start));
+                    figures.add(usage[i], prices[i]);
                     thisYear.add(figures);
                     if (!start.isBefore(month)) {
                         thisMonth.add(figures);

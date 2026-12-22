@@ -199,27 +199,62 @@ public class MeterUsageCalculatorTest {
     }
 
     @Test
-    public void theFixedPriceIsThePriceAtAnyMoment() {
-        assertThat(calculator.price(GAS, Instant.parse("2020-01-01T00:00:00Z")), is(1.5));
+    public void aPlainNumberCountsInTheUnitTheMeterNames() {
+        MeterDeclaration pulses = new MeterDeclaration("Gas", "Gas", "gas", Reading.COUNTER, null, SIUnits.CUBIC_METRE,
+                null, null);
+        store.put("Gas", "2026-03-08T23:00:00Z", new DecimalType(100)).put("Gas", "2026-03-09T23:00:00Z",
+                new DecimalType(103.5));
+
+        double[] usage = calculator.usage(pulses, List.of(span("2026-03-09T00:00:00Z", "2026-03-10T00:00:00Z")), NOW);
+
+        assertThat(usage[0], is(closeTo(3.5, 1e-9)));
     }
 
     @Test
-    public void aPriceItemGivesThePriceItHadAtTheMoment() {
+    public void theFixedPriceIsThePriceOfEverySpan() {
+        double[] prices = calculator.prices(GAS, List.of(span("2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z"),
+                span("2026-03-09T00:00:00Z", NOW.toString())));
+
+        assertThat(prices[0], is(1.5));
+        assertThat(prices[1], is(1.5));
+    }
+
+    @Test
+    public void aPriceItemGivesThePriceItHadWhenEachSpanBegan() {
         store.put("Water_Price", "2026-01-01T00:00:00Z", new DecimalType(4)).put("Water_Price", "2026-03-01T00:00:00Z",
                 new DecimalType(5));
         states.put("Water_Price", new DecimalType(6));
 
-        assertThat(calculator.price(FLOW, Instant.parse("2026-02-01T00:00:00Z")), is(4.0));
-        assertThat(calculator.price(FLOW, Instant.parse("2026-03-02T00:00:00Z")), is(5.0));
+        double[] prices = calculator.prices(FLOW,
+                List.of(span("2025-06-01T00:00:00Z", "2025-07-01T00:00:00Z"),
+                        span("2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z"),
+                        span("2026-03-02T00:00:00Z", "2026-03-03T00:00:00Z")));
+
         // before the first persisted price the price of now is the best there is
-        assertThat(calculator.price(FLOW, Instant.parse("2025-06-01T00:00:00Z")), is(6.0));
+        assertThat(prices[0], is(6.0));
+        assertThat(prices[1], is(4.0));
+        assertThat(prices[2], is(5.0));
+    }
+
+    @Test
+    public void thePriceItemIsReadInOnePassHoweverManySpansThereAre() {
+        store.put("Water_Price", "2026-01-01T00:00:00Z", new DecimalType(4));
+
+        calculator.prices(FLOW,
+                List.of(span("2026-03-07T00:00:00Z", "2026-03-08T00:00:00Z"),
+                        span("2026-03-08T00:00:00Z", "2026-03-09T00:00:00Z"),
+                        span("2026-03-09T00:00:00Z", "2026-03-10T00:00:00Z")));
+
+        // the last price before the range, and the one page of prices inside it
+        assertThat(store.queries, is(2));
     }
 
     @Test
     public void aMeterWithoutAPriceHasNoPrice() {
         MeterDeclaration free = new MeterDeclaration("Gas", "Gas", "gas", Reading.COUNTER, null, null, null, null);
 
-        assertThat(Double.isNaN(calculator.price(free, NOW)), is(true));
+        assertThat(Double.isNaN(calculator.prices(free, List.of(span("2026-03-09T00:00:00Z", NOW.toString())))[0]),
+                is(true));
     }
 
     @Test

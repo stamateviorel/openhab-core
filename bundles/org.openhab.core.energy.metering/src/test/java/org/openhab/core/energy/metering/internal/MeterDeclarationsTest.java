@@ -87,6 +87,17 @@ public class MeterDeclarationsTest {
     }
 
     @Test
+    public void aPlainNumberCanSayWhatOneCountIs() {
+        number("Number", "Gas_Pulses", "Gas");
+
+        MeterDeclarations.Result result = read(meter("Gas_Pulses", "gas", Map.of("unit", "m³")));
+
+        assertThat(result.warnings(), is(empty()));
+        assertThat(result.meters().get(0).unit(), is(SIUnits.CUBIC_METRE));
+        assertThat(result.meters().get(0).itemUnit(), is(nullValue()));
+    }
+
+    @Test
     public void aFlowAddsUpToTheQuantityItsRateIsOf() {
         number("Number:VolumetricFlowRate", "Water_Flow", "Water flow");
 

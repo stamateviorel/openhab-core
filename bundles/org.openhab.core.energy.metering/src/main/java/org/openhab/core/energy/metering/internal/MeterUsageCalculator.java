@@ -14,9 +14,12 @@ package org.openhab.core.energy.metering.internal;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 import java.util.function.Function;
 
 import javax.measure.Unit;
@@ -86,23 +89,36 @@ final class MeterUsageCalculator {
     }
 
     /**
-     * Returns the price of one unit at a moment.
+     * Returns the price of one unit at the start of each span. The price Item is read in one pass, however many
+     * spans there are.
      *
      * @param meter the meter
-     * @param moment the moment
-     * @return the price, {@link Double#NaN} when the meter has none
+     * @param spans spans in time order
+     * @return one price per span, {@link Double#NaN} when the meter has none
+     * @throws IllegalArgumentException if the price Item has more readings in the spans than can be taken in
      */
-    double price(MeterDeclaration meter, Instant moment) {
+    double[] prices(MeterDeclaration meter, List<Span> spans) {
+        double[] prices = new double[spans.size()];
         Double fixed = meter.price();
-        if (fixed != null) {
-            return fixed;
-        }
         String priceItem = meter.priceItem();
-        if (priceItem == null) {
-            return Double.NaN;
+        if (fixed != null || priceItem == null || spans.isEmpty()) {
+            Arrays.fill(prices, fixed != null ? fixed : Double.NaN);
+            return prices;
         }
-        double then = plain(readings.at(priceItem, moment));
-        return Double.isNaN(then) ? plain(current.apply(priceItem)) : then;
+        NavigableMap<Instant, Double> changes = new TreeMap<>();
+        readings.forEach(priceItem, spans.get(0).start(), spans.get(spans.size() - 1).end(), (time, state) -> {
+            double price = plain(state);
+            if (!Double.isNaN(price)) {
+                changes.put(time, price);
+            }
+        });
+        // before the first persisted price the price of now is the best there is
+        double now = plain(current.apply(priceItem));
+        for (int i = 0; i < prices.length; i++) {
+            Map.Entry<Instant, Double> then = changes.floorEntry(spans.get(i).start());
+            prices[i] = then != null ? then.getValue() : now;
+        }
+        return prices;
     }
 
     /**

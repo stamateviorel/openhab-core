@@ -125,7 +125,10 @@ final class MeterDeclarations {
             Unit<?> parsed = UnitUtils.parseUnit(wanted.toString().trim());
             if (parsed == null) {
                 warnings.add(itemName + ": unit '" + wanted + "' is not known, using " + describe(natural));
-            } else if (natural == null || !natural.isCompatible(parsed)) {
+            } else if (natural == null) {
+                // a plain number, like a pulse counter: the unit says what one count is
+                unit = parsed;
+            } else if (!natural.isCompatible(parsed)) {
                 warnings.add(itemName + ": unit '" + wanted + "' does not fit the Item, using " + describe(natural));
             } else {
                 unit = parsed;
