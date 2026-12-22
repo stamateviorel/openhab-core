@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.grid.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -38,6 +38,7 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.internal.support.BatterySettings;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.test.storage.VolatileStorageService;
 

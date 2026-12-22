@@ -23,6 +23,7 @@ import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.engine.internal.support.BatterySettings;
 
 /**
  * What is worth writing to a battery, and when.

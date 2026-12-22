@@ -29,6 +29,7 @@ import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.internal.support.BatterySettings;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;

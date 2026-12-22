@@ -33,6 +33,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.support.BatterySettings;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 
 /**

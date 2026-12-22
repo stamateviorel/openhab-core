@@ -48,6 +48,7 @@ import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
+import org.openhab.core.energy.engine.internal.support.BatterySettings;
 import org.openhab.core.energy.engine.internal.support.DynamicReference;
 import org.openhab.core.energy.engine.internal.support.EngineUnits;
 import org.openhab.core.energy.engine.internal.support.PowerEstimator;

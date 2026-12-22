@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.grid.internal;
 
 import java.time.Instant;
 import java.time.YearMonth;
@@ -44,6 +44,7 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.internal.support.BatterySettings;
 import org.openhab.core.energy.engine.internal.support.EngineOwnedAlgorithm;
 import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
 import org.openhab.core.energy.engine.internal.support.EngineUnits;
@@ -52,12 +53,6 @@ import org.openhab.core.energy.engine.internal.support.PlanContributor;
 import org.openhab.core.energy.engine.internal.support.PowerEstimator;
 import org.openhab.core.energy.engine.internal.support.ReasonCodes;
 import org.openhab.core.energy.engine.internal.support.SteeringSettings;
-import org.openhab.core.energy.grid.internal.BucketPeakFee;
-import org.openhab.core.energy.grid.internal.CapacityBudget;
-import org.openhab.core.energy.grid.internal.CapacityTracker;
-import org.openhab.core.energy.grid.internal.MeteringSlots;
-import org.openhab.core.energy.grid.internal.PeakFeeModel;
-import org.openhab.core.energy.grid.internal.TopNAverageFee;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.storage.Storage;

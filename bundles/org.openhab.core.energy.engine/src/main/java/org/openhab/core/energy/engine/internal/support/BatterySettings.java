@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.time.Duration;
 import java.util.Map;
@@ -47,52 +47,52 @@ import org.openhab.core.energy.engine.internal.common.ConfigValues;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-record BatterySettings(double reserveSoc, @Nullable String reserveItem, double maxSoc, boolean priceAware,
+public record BatterySettings(double reserveSoc, @Nullable String reserveItem, double maxSoc, boolean priceAware,
         boolean gridCharge, @Nullable Double capacityKwh, double minSpread, double efficiencyPercent, Duration horizon,
         double setpointStep, Duration minInterval, Duration neutralTimeout, double shaveMargin) {
 
-    static final String CONFIG_RESERVE_SOC = "batteryReserveSoc";
-    static final String CONFIG_RESERVE_ITEM = "batteryReserveItem";
-    static final String CONFIG_MAX_SOC = "batteryMaxSoc";
-    static final String CONFIG_STRATEGY = "batteryStrategy";
-    static final String CONFIG_GRID_CHARGE = "batteryGridCharge";
-    static final String CONFIG_CAPACITY = "batteryCapacity";
-    static final String CONFIG_MIN_SPREAD = "batteryMinSpread";
-    static final String CONFIG_EFFICIENCY = "batteryEfficiency";
-    static final String CONFIG_HORIZON = "batteryPlanHorizon";
-    static final String CONFIG_STEP = "batterySetpointStep";
-    static final String CONFIG_INTERVAL = "batterySetpointInterval";
-    static final String CONFIG_NEUTRAL_TIMEOUT = "batteryNeutralTimeout";
-    static final String CONFIG_SHAVE_MARGIN = "batteryShaveMargin";
+    public static final String CONFIG_RESERVE_SOC = "batteryReserveSoc";
+    public static final String CONFIG_RESERVE_ITEM = "batteryReserveItem";
+    public static final String CONFIG_MAX_SOC = "batteryMaxSoc";
+    public static final String CONFIG_STRATEGY = "batteryStrategy";
+    public static final String CONFIG_GRID_CHARGE = "batteryGridCharge";
+    public static final String CONFIG_CAPACITY = "batteryCapacity";
+    public static final String CONFIG_MIN_SPREAD = "batteryMinSpread";
+    public static final String CONFIG_EFFICIENCY = "batteryEfficiency";
+    public static final String CONFIG_HORIZON = "batteryPlanHorizon";
+    public static final String CONFIG_STEP = "batterySetpointStep";
+    public static final String CONFIG_INTERVAL = "batterySetpointInterval";
+    public static final String CONFIG_NEUTRAL_TIMEOUT = "batteryNeutralTimeout";
+    public static final String CONFIG_SHAVE_MARGIN = "batteryShaveMargin";
 
     /** The strategy value that keeps to self-consumption. */
-    static final String STRATEGY_SELF_CONSUMPTION = "self-consumption";
+    public static final String STRATEGY_SELF_CONSUMPTION = "self-consumption";
 
     /** The strategy value that adds the price plane. */
-    static final String STRATEGY_PRICE_AWARE = "price-aware";
+    public static final String STRATEGY_PRICE_AWARE = "price-aware";
 
     /** The parameters this record adds to the engine's configuration description. */
-    static final Set<String> CONFIG_KEYS = Set.of(CONFIG_RESERVE_SOC, CONFIG_RESERVE_ITEM, CONFIG_MAX_SOC,
+    public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_RESERVE_SOC, CONFIG_RESERVE_ITEM, CONFIG_MAX_SOC,
             CONFIG_STRATEGY, CONFIG_GRID_CHARGE, CONFIG_CAPACITY, CONFIG_MIN_SPREAD, CONFIG_EFFICIENCY, CONFIG_HORIZON,
             CONFIG_STEP, CONFIG_INTERVAL, CONFIG_NEUTRAL_TIMEOUT, CONFIG_SHAVE_MARGIN);
 
-    static final double DEFAULT_RESERVE_SOC = 10;
-    static final double DEFAULT_MAX_SOC = 100;
-    static final double DEFAULT_MIN_SPREAD = 0.05;
-    static final double DEFAULT_EFFICIENCY = 85;
-    static final Duration DEFAULT_HORIZON = Duration.ofHours(36);
-    static final double DEFAULT_STEP = 100;
-    static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(30);
-    static final Duration DEFAULT_NEUTRAL_TIMEOUT = Duration.ofMinutes(15);
-    static final double DEFAULT_SHAVE_MARGIN = 500;
+    public static final double DEFAULT_RESERVE_SOC = 10;
+    public static final double DEFAULT_MAX_SOC = 100;
+    public static final double DEFAULT_MIN_SPREAD = 0.05;
+    public static final double DEFAULT_EFFICIENCY = 85;
+    public static final Duration DEFAULT_HORIZON = Duration.ofHours(36);
+    public static final double DEFAULT_STEP = 100;
+    public static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(30);
+    public static final Duration DEFAULT_NEUTRAL_TIMEOUT = Duration.ofMinutes(15);
+    public static final double DEFAULT_SHAVE_MARGIN = 500;
 
     /** Returns the settings of a site that configured none. */
-    static BatterySettings defaults() {
+    public static BatterySettings defaults() {
         return fromProperties(Map.of());
     }
 
     /** Reads the settings out of the engine's component properties. */
-    static BatterySettings fromProperties(Map<String, Object> properties) {
+    public static BatterySettings fromProperties(Map<String, Object> properties) {
         String item = ConfigParser.valueAsOrElse(properties.get(CONFIG_RESERVE_ITEM), String.class, "").trim();
         return new BatterySettings(ConfigValues.percent(properties, CONFIG_RESERVE_SOC, DEFAULT_RESERVE_SOC),
                 item.isEmpty() ? null : item, ConfigValues.percent(properties, CONFIG_MAX_SOC, DEFAULT_MAX_SOC),
@@ -115,7 +115,7 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
      * @param itemReading the reserve Item's reading in percent, empty when it has none
      * @return the reserve in percent
      */
-    double effectiveReserve(OptionalDouble itemReading) {
+    public double effectiveReserve(OptionalDouble itemReading) {
         return itemReading.isPresent() && itemReading.getAsDouble() >= 0 && itemReading.getAsDouble() <= 100
                 ? itemReading.getAsDouble()
                 : reserveSoc;

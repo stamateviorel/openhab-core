@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.grid.internal;
 
 import java.time.Duration;
 import java.util.Map;
@@ -19,10 +19,6 @@ import java.util.Set;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.engine.internal.common.ConfigValues;
-import org.openhab.core.energy.grid.internal.BucketPeakFee;
-import org.openhab.core.energy.grid.internal.CapacityBudget;
-import org.openhab.core.energy.grid.internal.PeakFeeModel;
-import org.openhab.core.energy.grid.internal.TopNAverageFee;
 
 /**
  * What the capacity tariff is configured to be, read once from the component properties into an immutable value.
@@ -38,28 +34,28 @@ import org.openhab.core.energy.grid.internal.TopNAverageFee;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-record CapacitySettings(Tariff tariff, boolean limit, double minimumDemandW, Duration slotLength, int peakSlots,
+public record CapacitySettings(Tariff tariff, boolean limit, double minimumDemandW, Duration slotLength, int peakSlots,
         double shedMarginW, boolean limitFast) {
 
-    static final String CONFIG_TARIFF = "capacityTariff";
-    static final String CONFIG_ACTION = "capacityAction";
-    static final String CONFIG_MINIMUM_DEMAND = "capacityMinimumDemand";
-    static final String CONFIG_SLOT_LENGTH = "capacitySlotLength";
-    static final String CONFIG_PEAK_SLOTS = "capacityPeakSlots";
-    static final String CONFIG_SHED_MARGIN = "capacityShedMargin";
-    static final String CONFIG_LIMIT_FAST = "capacityLimitFast";
+    public static final String CONFIG_TARIFF = "capacityTariff";
+    public static final String CONFIG_ACTION = "capacityAction";
+    public static final String CONFIG_MINIMUM_DEMAND = "capacityMinimumDemand";
+    public static final String CONFIG_SLOT_LENGTH = "capacitySlotLength";
+    public static final String CONFIG_PEAK_SLOTS = "capacityPeakSlots";
+    public static final String CONFIG_SHED_MARGIN = "capacityShedMargin";
+    public static final String CONFIG_LIMIT_FAST = "capacityLimitFast";
 
-    static final String ACTION_LIMIT = "limit";
-    static final String ACTION_OBSERVE = "observe";
+    public static final String ACTION_LIMIT = "limit";
+    public static final String ACTION_OBSERVE = "observe";
 
-    static final Set<String> CONFIG_KEYS = Set.of(CONFIG_TARIFF, CONFIG_ACTION, CONFIG_MINIMUM_DEMAND,
+    public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_TARIFF, CONFIG_ACTION, CONFIG_MINIMUM_DEMAND,
             CONFIG_SLOT_LENGTH, CONFIG_PEAK_SLOTS, CONFIG_SHED_MARGIN, CONFIG_LIMIT_FAST);
 
-    static final Duration DEFAULT_SLOT_LENGTH = Duration.ofMinutes(15);
-    static final int DEFAULT_PEAK_SLOTS = 3;
+    public static final Duration DEFAULT_SLOT_LENGTH = Duration.ofMinutes(15);
+    public static final int DEFAULT_PEAK_SLOTS = 3;
 
     /** How the grid operator bills the demand peak. */
-    enum Tariff {
+    public enum Tariff {
         NONE("none"),
         MONTHLY_PEAK("monthly-peak"),
         TOP_SLOTS_AVERAGE("top-slots-average");
@@ -85,12 +81,12 @@ record CapacitySettings(Tariff tariff, boolean limit, double minimumDemandW, Dur
     }
 
     /** Returns the settings of a site that configured none. */
-    static CapacitySettings defaults() {
+    public static CapacitySettings defaults() {
         return fromProperties(Map.of());
     }
 
     /** Reads the settings out of the engine's component properties. */
-    static CapacitySettings fromProperties(Map<String, Object> properties) {
+    public static CapacitySettings fromProperties(Map<String, Object> properties) {
         Tariff tariff = Tariff.of(ConfigParser.valueAsOrElse(properties.get(CONFIG_TARIFF), String.class, ""));
         boolean limit = !ACTION_OBSERVE
                 .equals(ConfigParser.valueAsOrElse(properties.get(CONFIG_ACTION), String.class, ACTION_LIMIT).trim());
@@ -105,12 +101,12 @@ record CapacitySettings(Tariff tariff, boolean limit, double minimumDemandW, Dur
     }
 
     /** Tells whether a tariff is configured at all. */
-    boolean enabled() {
+    public boolean enabled() {
         return tariff != Tariff.NONE;
     }
 
     /** Creates a fresh fee model for the configured tariff; only called when one is configured. */
-    PeakFeeModel newFee() {
+    public PeakFeeModel newFee() {
         return tariff == Tariff.TOP_SLOTS_AVERAGE ? new TopNAverageFee(peakSlots, minimumDemandW)
                 : new BucketPeakFee(minimumDemandW);
     }
