@@ -12,18 +12,14 @@
  */
 package org.openhab.core.automation.module.script.internal;
 
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
-import java.util.Map;
-import java.util.Set;
 
 import javax.script.ScriptEngine;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
-import org.openhab.core.automation.module.script.ScriptEngineFactory;
 import org.openhab.core.automation.module.script.ScriptExtensionProvider;
 
 /**
@@ -35,21 +31,33 @@ import org.openhab.core.automation.module.script.ScriptExtensionProvider;
 public class ScriptExtensionManagerTest {
 
     @Test
-    public void everyProviderLearnsOfANewEngineBeforeItsPresetsAreImported() {
+    public void everyProviderLearnsOfANewEngine() {
         ScriptExtensionManager manager = new ScriptExtensionManager();
         ScriptExtensionProvider first = mock(ScriptExtensionProvider.class);
         ScriptExtensionProvider second = mock(ScriptExtensionProvider.class);
-        when(first.getDefaultPresets()).thenReturn(Set.of());
-        when(second.getDefaultPresets()).thenReturn(Set.of());
         manager.addScriptExtensionProvider(first);
         manager.addScriptExtensionProvider(second);
-        ScriptEngineFactory factory = mock(ScriptEngineFactory.class);
         ScriptEngine engine = mock(ScriptEngine.class);
 
-        manager.importDefaultPresets(factory, engine, "rule.js");
+        manager.scriptEngineCreated(engine, "rule.js");
 
         verify(first).scriptEngineCreated("rule.js", engine);
         verify(second).scriptEngineCreated("rule.js", engine);
-        verify(factory).scopeValues(engine, Map.of());
+    }
+
+    @Test
+    public void aFailingProviderDoesNotKeepTheOthersFromLearningOfTheEngine() {
+        ScriptExtensionManager manager = new ScriptExtensionManager();
+        ScriptExtensionProvider failing = mock(ScriptExtensionProvider.class);
+        ScriptExtensionProvider other = mock(ScriptExtensionProvider.class);
+        ScriptEngine engine = mock(ScriptEngine.class);
+        doThrow(new IllegalStateException("broken")).when(failing).scriptEngineCreated("rule.js", engine);
+        manager.addScriptExtensionProvider(failing);
+        manager.addScriptExtensionProvider(other);
+
+        manager.scriptEngineCreated(engine, "rule.js");
+
+        verify(failing).scriptEngineCreated("rule.js", engine);
+        verify(other).scriptEngineCreated("rule.js", engine);
     }
 }
