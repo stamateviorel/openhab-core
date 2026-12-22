@@ -35,22 +35,14 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
-import javax.measure.quantity.Power;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.ControlAction;
-import org.openhab.core.energy.ControllableProfile;
-import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConstants;
-import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
-import org.openhab.core.energy.EnergyProvider;
-import org.openhab.core.energy.ProviderRole;
-import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.AlgorithmInfo;
 import org.openhab.core.energy.engine.Decision;
@@ -106,8 +98,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final Logger logger = LoggerFactory.getLogger(EnergyEngine.class);
 
     private final ScheduledExecutorService scheduler;
-    private static final String MISSING_SINK_PREFIX = "the command target '";
-    private static final Duration SINK_GRACE = Duration.ofMinutes(1);
 
     private final Clock clock;
     private final ItemStateReader itemReader;
@@ -115,8 +105,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final ReentrantLock cycleLock = new ReentrantLock();
     private final List<EnergyAlgorithm> contributedAlgorithms = new CopyOnWriteArrayList<>();
     private final Map<String, EnergyAlgorithm> registeredAlgorithms = new ConcurrentHashMap<>();
-    private final ActuationSink loggingSink = new LoggingActuationSink();
-    private final Map<String, ActuationSink> actuationSinks = new ConcurrentHashMap<>();
+    private final ActuationRouter actuation;
     private final Object configurationLock = new Object();
     private final RepeatedLineFilter decisionLines = new RepeatedLineFilter();
     private final CycleEventReporter events = new CycleEventReporter();
@@ -139,8 +128,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** When a triggered cycle was last submitted. */
     private final AtomicReference<Instant> lastTriggerAt = new AtomicReference<>(Instant.EPOCH);
 
-    private final AtomicReference<@Nullable String> actuationNoteReported = new AtomicReference<>();
-    private volatile @Nullable Instant sinkMissingSince;
     private final AtomicBoolean deferredTriggerPending = new AtomicBoolean();
     private final AtomicBoolean batteriesNeutralised = new AtomicBoolean();
 
@@ -178,6 +165,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         this.clock = clock;
         this.itemReader = reader;
         contextFactory = new EnergyContextFactory(reader, clock);
+        actuation = new ActuationRouter(clock);
         steering = SteeringSettings.fromProperties(properties);
         batteries = BatterySettings.fromProperties(properties);
         applyConfiguration(read(properties));
@@ -243,8 +231,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             tracker.observe(snapshot);
             EnergyContext context = refreshPending(snapshot, tracker);
             lastCycleAt = context.timestamp();
-            Map<String, String> gaps = declarationGaps(context);
-            reportDeclarationGaps(gaps, declarationNotes(context));
+            Map<String, String> gaps = new DeclarationGaps(contextFactory.readingGaps(), itemReader, batteries,
+                    configuration.nominalVoltage(), actuation.installedIds()).of(context);
+            reportDeclarationGaps(gaps, DeclarationGaps.notes(context));
             SolarForecastDTO solarForecast = observeSolar(context);
 
             List<DecisionOutcome> outcomes = new ArrayList<>();
@@ -403,7 +392,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             configuration = configuration.withShadow(shadow);
         }
         logger.info("Energy engine shadow mode {}", shadow ? "engaged" : "released");
-        reportActuation();
+        actuation.report(gate, configuration.actuationSinkId());
     }
 
     /** Tells whether the master stop is engaged. */
@@ -431,7 +420,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         } else {
             batteriesNeutralised.set(false);
         }
-        reportActuation();
+        actuation.report(gate, configuration.actuationSinkId());
     }
 
     /**
@@ -457,8 +446,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                     if (!gate.allowsWriteIgnoringStop(decision)) {
                         continue;
                     }
-                    selectedSink(context.participant(decision.participantId()).map(ParticipantState::participant)
-                            .orElse(null)).dispatch(decision, context);
+                    actuation.select(configuration.actuationSinkId(), context.participant(decision.participantId())
+                            .map(ParticipantState::participant).orElse(null)).dispatch(decision, context);
                     logger.info("Energy engine {}: sent {} to neutral", why, decision.participantId());
                 }
             }
@@ -625,7 +614,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** Binds a contributed actuation sink. */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     protected void addActuationSink(ActuationSink sink) {
-        actuationSinks.put(sink.getId(), sink);
+        actuation.add(sink);
         String selected = configuration.actuationSinkId();
         if (selected.isBlank() && !LoggingActuationSink.ID.equals(sink.getId())) {
             logger.debug(
@@ -637,7 +626,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Unbinds a contributed actuation sink; the engine falls back to logging. */
     protected void removeActuationSink(ActuationSink sink) {
-        actuationSinks.remove(sink.getId(), sink);
+        actuation.remove(sink);
         rebuildDerivedComponents();
     }
 
@@ -678,7 +667,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                     "the previous command has not been acknowledged yet");
         }
         try {
-            selectedSink(context.participant(decision.participantId()).map(ParticipantState::participant).orElse(null))
+            actuation.select(configuration.actuationSinkId(),
+                    context.participant(decision.participantId()).map(ParticipantState::participant).orElse(null))
                     .dispatch(decision, context);
         } catch (RuntimeException e) {
             logger.warn("Actuation of {} failed: {}", decision.describe(), e.getMessage());
@@ -740,161 +730,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             status.participantGaps(gaps);
             status.participantNotes(notes);
         }
-    }
-
-    /** Derives the gaps this cycle's declarations carry. */
-    private Map<String, String> declarationGaps(EnergyContext context) {
-        Map<String, String> gaps = new TreeMap<>();
-        Map<String, String> readings = contextFactory.readingGaps();
-        String site = readings.get(ElectricalLimitFloor.ID);
-        if (site != null) {
-            gaps.put(ElectricalLimitFloor.ID, site);
-        }
-        boolean phaseBudgets = !context.limits().phaseBudgets().isEmpty();
-        for (ParticipantState state : context.participants().values()) {
-            List<String> found = new ArrayList<>();
-            String reading = readings.get(state.id());
-            if (reading != null) {
-                found.add(reading);
-            }
-            // a device the engine only watches is never steered, so how its draw spreads over the phases decides
-            // nothing
-            boolean handsOff = EngineProhibitions.isHandsOff(state);
-            if (!handsOff && state.phases().isEmpty() && PowerEstimator.isCurrentSteered(state)) {
-                found.add("it is steered by a current and declares no phases, so it is taken to draw on three: "
-                        + "declare its phases so that its current converts to the right power");
-            } else if (!handsOff && state.phases().isEmpty() && phaseBudgets && state.consumer().isPresent()) {
-                found.add("phase budgets are set and it declares no phases, so its draw is booked on every phase");
-            }
-            state.provider().ifPresent(provider -> batteryCapacityGap(provider).ifPresent(found::add));
-            state.consumer().ifPresent(consumer -> {
-                if (consumer.ratingIsInferred()) {
-                    found.add("it declares no rated power, so its on-threshold is booked as its rating");
-                }
-                onThresholdGap(consumer).ifPresent(found::add);
-                if (!handsOff) {
-                    maximumAboveFuseGap(state, consumer, context.limits()).ifPresent(found::add);
-                }
-                if (degradedProtection(state, consumer) && state.protectionHistory().isFixable()) {
-                    found.add(protectionHistoryReport(state));
-                }
-                ControlUnitCheck.mismatch(consumer, itemReader.itemType(consumer.itemName())).ifPresent(found::add);
-            });
-            String sink = state.participant().sinkId();
-            if (sink != null && !sink.isBlank() && !actuationSinks.containsKey(sink)) {
-                found.add("it names the actuation sink '" + sink + "', which is not installed, so nothing is "
-                        + "dispatched for it");
-            }
-            if (!found.isEmpty()) {
-                gaps.put(state.id(), String.join("; ", found));
-            }
-        }
-        return gaps;
-    }
-
-    /** How far above its rated power a simple device's on-threshold may be before it is reported. */
-    static final double ON_THRESHOLD_RATIO = 1.5;
-
-    private Optional<String> batteryCapacityGap(EnergyProvider provider) {
-        BatterySettings settings = batteries;
-        if (provider.role() != ProviderRole.BATTERY || !provider.isControllable() || !settings.priceAware()
-                || settings.capacityKwh() != null) {
-            return Optional.empty();
-        }
-        return Optional.of("the battery strategy is price-aware but no battery capacity is set, so the battery is "
-                + "never charged from the grid: set " + BatterySettings.CONFIG_CAPACITY
-                + " (Battery Capacity, in kWh) in the energy settings");
-    }
-
-    private static Optional<String> onThresholdGap(EnergyConsumer consumer) {
-        if (!(consumer.profile() instanceof SimpleProfile simple)) {
-            return Optional.empty();
-        }
-        QuantityType<Power> threshold = simple.onThreshold();
-        QuantityType<Power> rated = simple.ratedPower();
-        if (threshold == null || rated == null) {
-            return Optional.empty();
-        }
-        OptionalDouble thresholdWatts = EngineUnits.watts(threshold);
-        OptionalDouble ratedWatts = EngineUnits.watts(rated);
-        if (thresholdWatts.isEmpty() || ratedWatts.isEmpty() || ratedWatts.getAsDouble() <= 0
-                || thresholdWatts.getAsDouble() <= ON_THRESHOLD_RATIO * ratedWatts.getAsDouble()) {
-            return Optional.empty();
-        }
-        return Optional.of("its onThreshold of " + Math.round(thresholdWatts.getAsDouble())
-                + " W is more than one and a half times its ratedPower of " + Math.round(ratedWatts.getAsDouble())
-                + " W, so it is hardly ever seen as running: set onThreshold below the power it really draws, or "
-                + "correct ratedPower");
-    }
-
-    private Optional<String> maximumAboveFuseGap(ParticipantState state, EnergyConsumer consumer,
-            ElectricalLimits limits) {
-        if (!(consumer.profile() instanceof ControllableProfile controllable)) {
-            return Optional.empty();
-        }
-        if (controllable.isCurrentBased()) {
-            OptionalDouble maxAmperes = EngineUnits.amperes(controllable.max());
-            double volts = configuration.nominalVoltage();
-            OptionalDouble fuseAmperes = (state.phases().isEmpty() ? Set.of(1, 2, 3) : state.phases()).stream()
-                    .map(limits::phaseBudgetWatts).filter(OptionalDouble::isPresent)
-                    .mapToDouble(OptionalDouble::getAsDouble).min();
-            if (maxAmperes.isEmpty() || fuseAmperes.isEmpty()
-                    || maxAmperes.getAsDouble() <= fuseAmperes.getAsDouble() / volts + EngineUnits.EXACT_EPSILON) {
-                return Optional.empty();
-            }
-            long allowed = (long) Math.floor(fuseAmperes.getAsDouble() / volts + EngineUnits.EXACT_EPSILON);
-            return Optional.of("its max of " + format(maxAmperes.getAsDouble()) + " A is above the " + allowed
-                    + " A per phase the main fuse allows, so it never gets more than that: lower max to " + allowed
-                    + " A, or check Main Fuse per Phase (phaseCurrentLimit) and Power Budget per Phase "
-                    + "(phaseBudgets)");
-        }
-        OptionalDouble maxWatts = EngineUnits.watts(controllable.max());
-        OptionalDouble budget = limits.totalBudgetWatts();
-        if (maxWatts.isEmpty() || budget.isEmpty()
-                || maxWatts.getAsDouble() <= budget.getAsDouble() + EngineUnits.EXACT_EPSILON) {
-            return Optional.empty();
-        }
-        return Optional.of("its max of " + Math.round(maxWatts.getAsDouble()) + " W is above the site power budget of "
-                + Math.round(budget.getAsDouble()) + " W, so it never gets more than that: lower max, or check Site "
-                + "Power Budget (budget) and Main Fuse per Phase (phaseCurrentLimit)");
-    }
-
-    private static String format(double value) {
-        return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
-    }
-
-    /**
-     * Derives the conditions this cycle saw that a site is meant to know about but cannot and need
-     * not fix.
-     */
-    private Map<String, String> declarationNotes(EnergyContext context) {
-        Map<String, String> notes = new TreeMap<>();
-        for (ParticipantState state : context.participants().values()) {
-            state.consumer().ifPresent(consumer -> {
-                if (degradedProtection(state, consumer) && !state.protectionHistory().isFixable()) {
-                    notes.put(state.id(), protectionHistoryReport(state));
-                }
-            });
-        }
-        return notes;
-    }
-
-    /** Tells whether this participant's declared protections are running on the fallback clock. */
-    private static boolean degradedProtection(ParticipantState state, EnergyConsumer consumer) {
-        return state.protectionHistoryUnknown() && consumer.declaresProtections();
-    }
-
-    private static String protectionHistoryReport(ParticipantState state) {
-        return switch (state.protectionHistory()) {
-            case NOT_KEPT -> "its state history is not being kept, so its protections are measured from the first "
-                    + "cycle that observed it and start over on every restart; persist that Item with "
-                    + "restoreOnStartup to close this";
-            case NO_CHANGE_YET -> "its state history is kept and holds no state change yet, so its protections are "
-                    + "measured from the first cycle that observed it until the device next changes state; there is "
-                    + "nothing to fix";
-            default -> "its state history cannot be read and the engine cannot see whether any persistence service "
-                    + "keeps it, so its protections are measured from the first cycle that observed it";
-        };
     }
 
     /**
@@ -1011,90 +846,17 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 configuration.cycleInterval(), configuration.shadow() ? "on" : "off",
                 configuration.stopped() ? "engaged" : "released", pipeline.acknowledgements().getId(),
                 configuration.actuationSinkId().isBlank() ? LoggingActuationSink.ID : configuration.actuationSinkId());
-        reportActuation();
-    }
-
-    /** Tells why the engine is not switching devices, or an empty text when it is. */
-    private String actuationNote() {
-        if (gate.isStopped()) {
-            return "the master stop is engaged";
-        }
-        if (gate.isShadow()) {
-            return "shadow mode is on, so decisions are only logged";
-        }
-        String selected = configuration.actuationSinkId();
-        if (selected.isBlank() || LoggingActuationSink.ID.equals(selected)) {
-            return "no command target is set, so decisions are only logged; set actuationSink to item to switch devices";
-        }
-        if (!actuationSinks.containsKey(selected)) {
-            return MISSING_SINK_PREFIX + selected + "' is not installed, so decisions are only logged";
-        }
-        return "";
-    }
-
-    private void reportActuation() {
-        String note = actuationNote();
-        // the command target binds a moment after the engine and goes a moment before it; only a lasting absence
-        // is news
-        if (note.startsWith(MISSING_SINK_PREFIX)) {
-            Instant now = clock.instant();
-            Instant since = sinkMissingSince;
-            if (since == null) {
-                sinkMissingSince = now;
-                since = now;
-            }
-            if (now.isBefore(since.plus(SINK_GRACE))) {
-                logger.debug("Energy engine is not switching devices for now: {}", note);
-                return;
-            }
-        } else {
-            sinkMissingSince = null;
-        }
-        if (!Objects.equals(actuationNoteReported.getAndSet(note), note)) {
-            if (note.isEmpty()) {
-                logger.info("Energy engine is switching devices through the '{}' command target",
-                        configuration.actuationSinkId());
-            } else {
-                logger.info("Energy engine is not switching devices: {}", note);
-            }
-        }
+        actuation.report(gate, configuration.actuationSinkId());
     }
 
     @Override
     public boolean isActuating() {
-        return actuationNote().isEmpty();
+        return getActuationNote().isEmpty();
     }
 
     @Override
     public String getActuationNote() {
-        return actuationNote();
-    }
-
-    /**
-     * Returns the sink one decision is dispatched through: the one the participant names, otherwise
-     * the one an operator named site-wide, otherwise the engine's own logging sink.
-     */
-    private ActuationSink selectedSink(@Nullable EnergyParticipant participant) {
-        String declared = participant == null ? null : participant.sinkId();
-        if (participant != null && declared != null && !declared.isBlank()) {
-            ActuationSink sink = actuationSinks.get(declared);
-            if (sink != null) {
-                return sink;
-            }
-            logger.warn("Participant '{}' names actuation sink '{}', which is not available; logging instead of "
-                    + "dispatching", participant.id(), declared);
-            return loggingSink;
-        }
-        String selected = configuration.actuationSinkId();
-        if (selected.isBlank()) {
-            return loggingSink;
-        }
-        ActuationSink sink = actuationSinks.get(selected);
-        if (sink != null) {
-            return sink;
-        }
-        logger.warn("Configured actuation sink '{}' is not available; logging instead of dispatching", selected);
-        return loggingSink;
+        return actuation.note(gate, configuration.actuationSinkId());
     }
 
     private AcknowledgementTracker createTracker(EnergyEngineConfiguration config) {
@@ -1127,7 +889,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
         try {
             runCycleNow();
-            reportActuation();
+            actuation.report(gate, configuration.actuationSinkId());
         } catch (RuntimeException e) {
             logger.warn("Energy cycle failed: {}", e.getMessage());
             logger.debug("The energy cycle threw", e);
