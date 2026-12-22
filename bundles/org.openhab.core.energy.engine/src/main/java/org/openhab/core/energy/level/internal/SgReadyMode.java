@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.level;
+package org.openhab.core.energy.level.internal;
 
 import java.util.Optional;
 

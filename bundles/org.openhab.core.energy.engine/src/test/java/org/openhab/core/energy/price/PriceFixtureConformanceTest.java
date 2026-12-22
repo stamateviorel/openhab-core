@@ -26,10 +26,10 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.level.FixtureCsv;
-import org.openhab.core.energy.window.SelectionStrategy;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
+import org.openhab.core.energy.window.internal.SelectionStrategy;
 
 /**
  * The price plane's conformance gate: the day-ahead vector, read through the <em>typed</em> price series

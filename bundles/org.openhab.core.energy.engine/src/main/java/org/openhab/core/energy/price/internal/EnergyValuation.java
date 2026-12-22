@@ -10,9 +10,11 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.price;
+package org.openhab.core.energy.price.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.price.EnergyPriceSeries;
+import org.openhab.core.energy.price.PriceDirection;
 
 /**
  * Values energy in both directions with one expression: {@code cost = direction.costSign() * price * energy}. An

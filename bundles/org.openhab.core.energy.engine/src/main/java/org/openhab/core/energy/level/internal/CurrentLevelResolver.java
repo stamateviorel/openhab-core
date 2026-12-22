@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.level;
+package org.openhab.core.energy.level.internal;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -20,6 +20,8 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.level.PlannedLevelSchedule;
+import org.openhab.core.energy.level.SurplusEscalationPolicy;
 import org.openhab.core.library.types.QuantityType;
 
 /**

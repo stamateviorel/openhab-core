@@ -17,4 +17,4 @@
  *
  * @author Stamate Viorel - Initial contribution
  */
-package org.openhab.core.energy.grid;
+package org.openhab.core.energy.grid.internal;

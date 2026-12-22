@@ -28,7 +28,7 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.level.SgReadyMode;
+import org.openhab.core.energy.level.internal.SgReadyMode;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;

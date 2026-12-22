@@ -10,17 +10,17 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.grid;
+package org.openhab.core.energy.grid.internal;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.SelectionStrategy;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.WindowSelection;
+import org.openhab.core.energy.window.internal.SelectionStrategy;
+import org.openhab.core.energy.window.internal.WindowSelection;
 
 /**
  * Places consumers on the best slots under a shared power budget. Loads are scheduled by priority (lower first), then

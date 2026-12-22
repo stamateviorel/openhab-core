@@ -10,13 +10,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.window;
+package org.openhab.core.energy.window.internal;
 
 import java.time.Duration;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.internal.ConsecutiveWindowSelection;
-import org.openhab.core.energy.window.internal.RankedSlotsSelection;
+import org.openhab.core.energy.window.SeriesSense;
+import org.openhab.core.energy.window.SlotSelection;
+import org.openhab.core.energy.window.SlotSeries;
 
 /**
  * Picks the slots a load should run in, either the best slots wherever they are or one uninterrupted window.

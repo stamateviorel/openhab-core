@@ -10,13 +10,13 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.grid;
+package org.openhab.core.energy.grid.internal;
 
 import java.util.List;
 import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.WindowSelection;
+import org.openhab.core.energy.window.internal.WindowSelection;
 
 /**
  * What a budget scheduler decided, load by load. A load that could not be placed in full carries a partial window.

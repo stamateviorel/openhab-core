@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.grid;
+package org.openhab.core.energy.grid.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -21,8 +21,8 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.WindowRequest;
-import org.openhab.core.energy.window.WindowSelection;
+import org.openhab.core.energy.window.internal.WindowRequest;
+import org.openhab.core.energy.window.internal.WindowSelection;
 
 /**
  * {@code grid-constraints} <em>Load balancing under a power budget</em>.

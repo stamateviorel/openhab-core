@@ -18,8 +18,6 @@ import java.util.function.Consumer;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.config.core.ConfigParser;
-import org.openhab.core.energy.objective.AbsentDataPlanePolicy;
-import org.openhab.core.energy.objective.ExportCarbonCredit;
 
 /**
  * Immutable snapshot of the objective plane configuration. An unreadable value falls back to its default and is

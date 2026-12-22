@@ -10,12 +10,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.objective;
+package org.openhab.core.energy.objective.internal;
 
 import java.util.Optional;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.objective.ObjectiveCondition;
+import org.openhab.core.energy.objective.OptimizationObjective;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**

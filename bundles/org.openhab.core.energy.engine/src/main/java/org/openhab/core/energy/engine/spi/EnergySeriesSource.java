@@ -18,7 +18,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * A place a time series comes from, whatever the series carries. Sources are registered as OSGi services and may
- * appear and disappear at any time; {@link SourceRanking} decides which of several answers.
+ * appear and disappear at any time. Of several sources for the same role the one with the highest
+ * {@link #getServiceRanking() ranking} answers; a tie goes to the lowest {@link #getSourceId() source id}.
  *
  * @param <S> the typed series this source produces
  *

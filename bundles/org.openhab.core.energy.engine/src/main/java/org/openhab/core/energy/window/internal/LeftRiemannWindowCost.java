@@ -15,11 +15,8 @@ package org.openhab.core.energy.window.internal;
 import java.time.Duration;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.CostWeights;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.WindowCost;
-import org.openhab.core.energy.window.WindowSelection;
 
 /**
  * Costs a window by charging each slot for the time {@link WindowSelection#allocation()} assigns to it, weighted by

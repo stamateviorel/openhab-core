@@ -21,10 +21,11 @@ import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
-import org.openhab.core.energy.window.SelectionStrategy;
+import org.openhab.core.energy.forecast.internal.ForecastWindows;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.WindowRequest;
-import org.openhab.core.energy.window.WindowSelection;
+import org.openhab.core.energy.window.internal.SelectionStrategy;
+import org.openhab.core.energy.window.internal.WindowRequest;
+import org.openhab.core.energy.window.internal.WindowSelection;
 import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.library.unit.Units;
 

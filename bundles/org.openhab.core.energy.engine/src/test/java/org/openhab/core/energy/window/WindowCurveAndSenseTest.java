@@ -22,6 +22,11 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.LoadCurve;
+import org.openhab.core.energy.window.internal.CostWeights;
+import org.openhab.core.energy.window.internal.SelectionStrategy;
+import org.openhab.core.energy.window.internal.WindowCost;
+import org.openhab.core.energy.window.internal.WindowRequest;
+import org.openhab.core.energy.window.internal.WindowSelection;
 
 /**
  * The shared window calculation's two extensions: a declared load curve as the costing weights, and a direction.

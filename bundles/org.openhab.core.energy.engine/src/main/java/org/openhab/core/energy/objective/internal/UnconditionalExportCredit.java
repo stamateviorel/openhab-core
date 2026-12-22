@@ -13,7 +13,6 @@
 package org.openhab.core.energy.objective.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.objective.ExportCarbonCredit;
 
 /**
  * Export-credit rule that credits every export whatever the feed-in price is.

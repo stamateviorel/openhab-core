@@ -20,7 +20,6 @@ import java.util.Map;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.objective.CarbonSeries;
-import org.openhab.core.energy.objective.ExportCarbonCredit;
 import org.openhab.core.energy.objective.ExportShare;
 import org.openhab.core.energy.objective.ObjectiveCondition;
 import org.openhab.core.energy.objective.ObjectiveInputs;

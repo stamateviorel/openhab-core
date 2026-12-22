@@ -17,12 +17,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.CostWeights;
-import org.openhab.core.energy.window.SelectionStrategy;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.WindowRequest;
-import org.openhab.core.energy.window.WindowSelection;
 
 /**
  * The non-consecutive window strategy: takes the best (or worst) available slots by rank, wherever they sit. A request

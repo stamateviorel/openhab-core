@@ -18,10 +18,10 @@ import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.config.core.ConfigParser;
-import org.openhab.core.energy.grid.BucketPeakFee;
-import org.openhab.core.energy.grid.CapacityBudget;
-import org.openhab.core.energy.grid.PeakFeeModel;
-import org.openhab.core.energy.grid.TopNAverageFee;
+import org.openhab.core.energy.grid.internal.BucketPeakFee;
+import org.openhab.core.energy.grid.internal.CapacityBudget;
+import org.openhab.core.energy.grid.internal.PeakFeeModel;
+import org.openhab.core.energy.grid.internal.TopNAverageFee;
 
 /**
  * What the capacity tariff is configured to be, read once from the component properties into an immutable value.

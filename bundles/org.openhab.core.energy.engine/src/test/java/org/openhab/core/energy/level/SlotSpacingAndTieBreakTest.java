@@ -23,12 +23,12 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyLevel;
-import org.openhab.core.energy.window.SelectionStrategy;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.WindowRequest;
-import org.openhab.core.energy.window.WindowSelection;
+import org.openhab.core.energy.window.internal.SelectionStrategy;
+import org.openhab.core.energy.window.internal.WindowRequest;
+import org.openhab.core.energy.window.internal.WindowSelection;
 
 /**
  * The behaviours the requirements demand but no scenario spells out: non-uniform and gapped series, the tie-break,

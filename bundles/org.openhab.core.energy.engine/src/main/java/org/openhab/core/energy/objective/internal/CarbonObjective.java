@@ -22,7 +22,6 @@ import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.objective.CarbonSeries;
-import org.openhab.core.energy.objective.ExportCarbonCredit;
 import org.openhab.core.energy.objective.ExportShare;
 import org.openhab.core.energy.objective.ObjectiveCondition;
 import org.openhab.core.energy.objective.ObjectiveInput;

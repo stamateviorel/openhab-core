@@ -25,14 +25,13 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.objective.ObjectiveCondition;
 import org.openhab.core.energy.objective.ObjectiveInput;
 import org.openhab.core.energy.objective.ObjectiveInputs;
-import org.openhab.core.energy.objective.ObjectiveResolution;
 import org.openhab.core.energy.objective.OptimizationObjective;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.WindowRequest;
 import org.openhab.core.energy.window.internal.RankedSlotsSelection;
+import org.openhab.core.energy.window.internal.WindowRequest;
 import org.openhab.core.library.unit.CurrencyUnits;
 import org.openhab.core.library.unit.Units;
 

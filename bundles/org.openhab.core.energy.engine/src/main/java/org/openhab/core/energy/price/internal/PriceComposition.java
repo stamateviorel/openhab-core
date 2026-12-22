@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.price;
+package org.openhab.core.energy.price.internal;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +19,12 @@ import javax.measure.Unit;
 import javax.measure.quantity.Energy;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.price.EnergyPriceSeries;
+import org.openhab.core.energy.price.EnergyPriceUnits;
+import org.openhab.core.energy.price.PriceComponent;
+import org.openhab.core.energy.price.PriceCompositionException;
+import org.openhab.core.energy.price.PricePlaneCondition;
+import org.openhab.core.energy.price.SeriesAlignment;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 

@@ -22,9 +22,9 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.level.PlannedLevelSchedule.PlannedLevel;
-import org.openhab.core.energy.window.SelectionStrategy;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
+import org.openhab.core.energy.window.internal.SelectionStrategy;
 
 /**
  * The conformance gate: the three acceptance vectors of the {@code energy-levels} capability, reproduced slot by

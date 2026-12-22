@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.grid;
+package org.openhab.core.energy.grid.internal;
 
 import java.time.Duration;
 import java.time.Instant;

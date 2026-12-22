@@ -31,7 +31,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.engine.internal.Durations;
 import org.openhab.core.energy.engine.internal.EnergyConfigStatus;
-import org.openhab.core.energy.engine.spi.SourceRanking;
+import org.openhab.core.energy.engine.internal.SourceRanking;
 import org.openhab.core.energy.forecast.ForecastDerivation;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRegistry;

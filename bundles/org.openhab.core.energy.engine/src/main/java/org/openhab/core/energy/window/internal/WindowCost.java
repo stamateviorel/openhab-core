@@ -10,10 +10,10 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.window;
+package org.openhab.core.energy.window.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.internal.LeftRiemannWindowCost;
+import org.openhab.core.energy.window.SlotSeries;
 
 /**
  * The costing calculation shared by all window selections: {@code cost(window, weights)}. The result is in the

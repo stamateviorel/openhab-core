@@ -10,11 +10,11 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.grid;
+package org.openhab.core.energy.grid.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.CostWeights;
-import org.openhab.core.energy.window.WindowRequest;
+import org.openhab.core.energy.window.internal.CostWeights;
+import org.openhab.core.energy.window.internal.WindowRequest;
 
 /**
  * One consumer asking for time under a shared power budget.

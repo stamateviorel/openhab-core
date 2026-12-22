@@ -10,13 +10,15 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.window;
+package org.openhab.core.energy.window.internal;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.window.SlotSelection;
+import org.openhab.core.energy.window.SlotSeries;
 
 /**
  * What a {@link SelectionStrategy} answered: the slots it chose, what was asked for, how much of it was granted and

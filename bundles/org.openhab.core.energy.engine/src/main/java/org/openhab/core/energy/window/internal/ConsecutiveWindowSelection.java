@@ -17,14 +17,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.CostWeights;
-import org.openhab.core.energy.window.SelectionStrategy;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.WindowRequest;
-import org.openhab.core.energy.window.WindowSelection;
 
 /**
  * The consecutive window strategy: finds the best (or worst) uninterrupted run of slots. Candidates start on slot

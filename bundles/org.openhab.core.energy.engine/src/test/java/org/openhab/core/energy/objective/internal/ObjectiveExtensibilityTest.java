@@ -30,7 +30,6 @@ import org.openhab.core.energy.engine.internal.EnergyEngine;
 import org.openhab.core.energy.objective.ObjectiveCondition;
 import org.openhab.core.energy.objective.ObjectiveInput;
 import org.openhab.core.energy.objective.ObjectiveInputs;
-import org.openhab.core.energy.objective.ObjectiveResolution;
 import org.openhab.core.energy.objective.OptimizationObjective;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSelection;

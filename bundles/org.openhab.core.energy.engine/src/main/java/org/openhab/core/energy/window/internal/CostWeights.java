@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.window;
+package org.openhab.core.energy.window.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.LoadCurve;

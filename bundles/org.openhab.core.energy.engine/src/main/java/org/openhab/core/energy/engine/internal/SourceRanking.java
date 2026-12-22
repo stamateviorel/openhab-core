@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.spi;
+package org.openhab.core.energy.engine.internal;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.engine.spi.EnergySeriesSource;
 
 /**
  * Decides which of several sources for the same role answers: the highest {@code service.ranking} wins, ties are
