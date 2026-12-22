@@ -295,7 +295,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void whatThePlaneSettledForReachesTheReportAUserReads() {
-        org.openhab.core.energy.engine.support.EnergyConfigStatus status = new org.openhab.core.energy.engine.support.EnergyConfigStatus();
+        org.openhab.core.energy.engine.internal.EnergyConfigStatus status = new org.openhab.core.energy.engine.internal.EnergyConfigStatus();
         ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
         registry.setEnergyConfigStatus(status);
 

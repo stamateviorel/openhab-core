@@ -52,8 +52,11 @@
     <module>org.openhab.core.audio</module>
     <module>org.openhab.core.energy</module>
     <module>org.openhab.core.energy.automation</module>
+    <module>org.openhab.core.energy.battery</module>
+    <module>org.openhab.core.energy.capacity</module>
     <module>org.openhab.core.energy.engine</module>
     <module>org.openhab.core.energy.items</module>
+    <module>org.openhab.core.energy.planning</module>
     <module>org.openhab.core.ephemeris</module>
     <module>org.openhab.core.id</module>
     <module>org.openhab.core.persistence</module>

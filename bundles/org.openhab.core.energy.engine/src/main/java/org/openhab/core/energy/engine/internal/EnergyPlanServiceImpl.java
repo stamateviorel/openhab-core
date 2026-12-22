@@ -71,19 +71,19 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         this(Clock.systemUTC());
     }
 
-    EnergyPlanServiceImpl(Clock clock) {
+    public EnergyPlanServiceImpl(Clock clock) {
         this.clock = clock;
     }
 
     /** Binds the level plane whose planned schedule is reported. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setLevelPublisher(PlannedLevelPublisher publisher) {
+    public void setLevelPublisher(PlannedLevelPublisher publisher) {
         levels = publisher::getPlan;
         levelService = publisher;
     }
 
     /** Unbinds the level plane. */
-    protected void unsetLevelPublisher(PlannedLevelPublisher publisher) {
+    public void unsetLevelPublisher(PlannedLevelPublisher publisher) {
         // a replacement is bound before the one it replaces is unbound
         if (publisher.equals(levelService)) {
             levels = PlannedLevelSchedule::empty;
@@ -93,7 +93,7 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
 
     /** Binds the price plane. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setPriceRegistry(EnergyPriceRegistry registry) {
+    public void setPriceRegistry(EnergyPriceRegistry registry) {
         prices = () -> {
             try {
                 return Optional.of(registry.effectiveConsumptionPrice().toEnergyUnit(Units.KILOWATT_HOUR));
@@ -105,7 +105,7 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
     }
 
     /** Unbinds the price plane. */
-    protected void unsetPriceRegistry(EnergyPriceRegistry registry) {
+    public void unsetPriceRegistry(EnergyPriceRegistry registry) {
         if (registry.equals(priceService)) {
             prices = Optional::empty;
             priceService = null;
@@ -114,13 +114,13 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
 
     /** Binds the forecast plane the raw solar forecast comes from. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setForecastRegistry(ForecastRegistry registry) {
+    public void setForecastRegistry(ForecastRegistry registry) {
         rawSolar = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
         forecastService = registry;
     }
 
     /** Unbinds the forecast plane. */
-    protected void unsetForecastRegistry(ForecastRegistry registry) {
+    public void unsetForecastRegistry(ForecastRegistry registry) {
         if (registry.equals(forecastService)) {
             rawSolar = Optional::empty;
             forecastService = null;
@@ -129,12 +129,12 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
 
     /** Binds the solar forecast correction. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setSolarForecastCorrector(SolarForecastCorrector solarCorrector) {
+    public void setSolarForecastCorrector(SolarForecastCorrector solarCorrector) {
         corrector = solarCorrector;
     }
 
     /** Unbinds the solar forecast correction. */
-    protected void unsetSolarForecastCorrector(SolarForecastCorrector solarCorrector) {
+    public void unsetSolarForecastCorrector(SolarForecastCorrector solarCorrector) {
         if (solarCorrector.equals(corrector)) {
             corrector = null;
         }
@@ -142,22 +142,23 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
 
     /** Binds an algorithm; only the ones that plan ahead have anything to add. */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
-    protected void addAlgorithm(EnergyAlgorithm algorithm) {
+    public void addAlgorithm(EnergyAlgorithm algorithm) {
         if (algorithm instanceof PlanContributor contributor) {
             contributors.add(contributor);
         }
     }
 
     /** Unbinds an algorithm. */
-    protected void removeAlgorithm(EnergyAlgorithm algorithm) {
+    public void removeAlgorithm(EnergyAlgorithm algorithm) {
         if (algorithm instanceof PlanContributor contributor) {
             contributors.remove(contributor);
         }
     }
 
     /** Takes the sources of a test in place of the services. */
-    void setSources(Supplier<PlannedLevelSchedule> levelSource, Supplier<Optional<EnergyPriceSeries>> priceSource,
-            Supplier<Optional<ForecastSeries>> solarSource, @Nullable SolarForecastCorrector solarCorrector) {
+    public void setSources(Supplier<PlannedLevelSchedule> levelSource,
+            Supplier<Optional<EnergyPriceSeries>> priceSource, Supplier<Optional<ForecastSeries>> solarSource,
+            @Nullable SolarForecastCorrector solarCorrector) {
         levels = levelSource;
         prices = priceSource;
         rawSolar = solarSource;
@@ -169,7 +170,7 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         return plan(clock.instant(), horizon);
     }
 
-    EnergyPlanDTO plan(Instant now, Duration horizon) {
+    public EnergyPlanDTO plan(Instant now, Duration horizon) {
         Duration span = horizon.isNegative() ? Duration.ZERO
                 : horizon.compareTo(MAX_HORIZON) > 0 ? MAX_HORIZON : horizon;
         Instant until = now.plus(span);
@@ -206,7 +207,7 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
     }
 
     /** Returns the time-weighted mean of the prices over a span, or {@code null} where part of it has no price. */
-    static @Nullable Double meanPrice(List<Slot> slots, Instant from, Instant to) {
+    public static @Nullable Double meanPrice(List<Slot> slots, Instant from, Instant to) {
         double weighted = 0;
         long covered = 0;
         for (Slot slot : slots) {

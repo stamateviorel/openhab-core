@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.EnergyConstants;
-import org.openhab.core.energy.engine.support.EnergyConfigStatus;
+import org.openhab.core.energy.engine.internal.EnergyConfigStatus;
 import org.openhab.core.energy.engine.support.SourceRanking;
 import org.openhab.core.energy.objective.CarbonSeries;
 import org.openhab.core.energy.objective.CarbonSeriesSource;

@@ -32,8 +32,8 @@ import org.openhab.core.energy.engine.BatteryDischarge;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.engine.internal.allocation.SurplusAllocation;
 import org.openhab.core.energy.surplus.internal.ControllableSurplusAlgorithm;
+import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 
 /**
  * Whether a discharging home battery counts against the surplus a consumer may claim.

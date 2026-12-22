@@ -74,7 +74,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         this.settings = SteeringSettings.fromProperties(properties);
     }
 
-    PhaseOverloadAlgorithm(SteeringSettings settings) {
+    public PhaseOverloadAlgorithm(SteeringSettings settings) {
         this.settings = settings;
     }
 

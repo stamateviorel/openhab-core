@@ -34,7 +34,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyConstants;
-import org.openhab.core.energy.engine.support.EnergyConfigStatus;
 import org.openhab.core.energy.level.internal.EnergyPlanCoordinator;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;

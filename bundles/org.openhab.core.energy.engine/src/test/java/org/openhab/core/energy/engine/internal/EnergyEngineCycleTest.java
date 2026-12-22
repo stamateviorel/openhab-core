@@ -49,7 +49,6 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
-import org.openhab.core.energy.engine.support.EnergyConfigStatus;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;

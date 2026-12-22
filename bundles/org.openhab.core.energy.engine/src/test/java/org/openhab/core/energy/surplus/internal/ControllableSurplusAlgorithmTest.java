@@ -41,8 +41,6 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.internal.CycleOutcome;
 import org.openhab.core.energy.engine.internal.EnergyEngine;
-import org.openhab.core.energy.engine.internal.allocation.SurplusAllocation;
-import org.openhab.core.energy.engine.internal.allocation.SurplusWalk;
 import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;

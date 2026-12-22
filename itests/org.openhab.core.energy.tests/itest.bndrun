@@ -5,7 +5,10 @@ Fragment-Host: org.openhab.core.energy.engine
 
 -runrequires: \
 	bnd.identity;id='org.openhab.core.energy.tests',\
-	bnd.identity;id='org.openhab.core.energy.items'
+	bnd.identity;id='org.openhab.core.energy.items',\
+	bnd.identity;id='org.openhab.core.energy.planning',\
+	bnd.identity;id='org.openhab.core.energy.battery',\
+	bnd.identity;id='org.openhab.core.energy.capacity'
 
 #
 # The -runbundles list is written by the resolver (mvn -DwithResolver package), not by hand.
@@ -53,8 +56,11 @@ Fragment-Host: org.openhab.core.energy.engine
 	org.openhab.core;version='[5.3.0,5.3.1)',\
 	org.openhab.core.config.core;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy;version='[5.3.0,5.3.1)',\
+	org.openhab.core.energy.battery;version='[5.3.0,5.3.1)',\
+	org.openhab.core.energy.capacity;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.engine;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.items;version='[5.3.0,5.3.1)',\
+	org.openhab.core.energy.planning;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.tests;version='[5.3.0,5.3.1)',\
 	org.openhab.core.persistence;version='[5.3.0,5.3.1)',\
 	org.openhab.core.test;version='[5.3.0,5.3.1)',\

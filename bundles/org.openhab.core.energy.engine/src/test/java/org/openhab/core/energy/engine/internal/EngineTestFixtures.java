@@ -36,15 +36,14 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.SimpleProfile;
-import org.openhab.core.energy.battery.internal.HouseLoadProfile;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
-import org.openhab.core.energy.engine.internal.allocation.SurplusAllocation;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.engine.support.SteeringSettings;
 import org.openhab.core.energy.level.CurrentLevelFunction;
 import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
+import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.library.types.QuantityType;
@@ -163,19 +162,6 @@ public final class EngineTestFixtures {
      */
     public static EnergyContext.Builder context(EnergyLevel level) {
         return EnergyContext.builder(T0, level);
-    }
-
-    /**
-     * A house load profile that has learned the same load for every quarter of every day.
-     *
-     * @param watts the load
-     * @return the profile
-     */
-    public static HouseLoadProfile flatHouseLoad(double watts) {
-        HouseLoadProfile.State state = new HouseLoadProfile.State();
-        java.util.Arrays.fill(state.watts, watts);
-        java.util.Arrays.fill(state.days, 1);
-        return new HouseLoadProfile(state);
     }
 
     /**

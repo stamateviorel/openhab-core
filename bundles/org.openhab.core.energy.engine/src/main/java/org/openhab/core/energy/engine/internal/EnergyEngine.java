@@ -50,7 +50,6 @@ import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.engine.support.BatterySettings;
 import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.DynamicReference;
-import org.openhab.core.energy.engine.support.EnergyConfigStatus;
 import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.energy.engine.support.NeutralOnStop;
 import org.openhab.core.energy.engine.support.PowerEstimator;
