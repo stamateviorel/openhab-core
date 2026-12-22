@@ -40,6 +40,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.engine.ActuationSink;
+import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.history.EnergyHistoryService;
 import org.openhab.core.energy.level.PlannedLevelPublisher;
@@ -87,6 +88,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
 
     private static final String ITEMS_BUNDLE = "org.openhab.core.energy.items";
     private static final String[] ENERGY_BUNDLES = { "org.openhab.core.energy", "org.openhab.core.energy.engine",
+            "org.openhab.core.energy.planning", "org.openhab.core.energy.battery", "org.openhab.core.energy.capacity",
             ITEMS_BUNDLE };
 
     private static final String PRICE_PID = "org.openhab.core.energy.price";
@@ -137,6 +139,20 @@ public class EnergyOSGiTest extends JavaOSGiTest {
                     "bundle missing from the runtime: " + symbolicName);
             assertThat(symbolicName + " did not reach ACTIVE", bundle.getState(), is(Bundle.ACTIVE));
         }
+    }
+
+    /**
+     * A module is a bundle of its own that only registers algorithms. Asserted here because it is the one thing a
+     * unit test cannot show: that the module resolves against the packages the engine exports and that its
+     * components come up on the engine's configuration, which another bundle owns.
+     */
+    @Test
+    public void theModulesAddTheirAlgorithmsToTheEngine() {
+        List<String> ids = getServices(EnergyAlgorithm.class, reference -> true).stream().map(EnergyAlgorithm::getId)
+                .toList();
+
+        assertThat(ids, hasItems("default-surplus", "controllable-surplus", "mode-level", "batch-window",
+                "demand-window", "battery", "capacity-tariff"));
     }
 
     /**
