@@ -39,6 +39,7 @@ import org.openhab.core.automation.module.script.LockableScriptEngine;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.ProviderRole;
@@ -51,7 +52,6 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.OverrideInfo;
-import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 
 /**
  * What a script can ask of the engine, and that it cannot leave anything behind when it is unloaded.

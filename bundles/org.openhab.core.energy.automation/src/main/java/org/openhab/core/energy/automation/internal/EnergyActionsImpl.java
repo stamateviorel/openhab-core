@@ -31,6 +31,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.PowerProfile;
@@ -44,7 +45,6 @@ import org.openhab.core.energy.events.dto.EnergyCycleDTO;
 import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
-import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 
 /**
  * The {@link EnergyActions} one script gets. It remembers the algorithms its script registered so that they go when the

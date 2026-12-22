@@ -11,7 +11,8 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * The declaration plane: how participants get into the system, and who wins when two sources disagree.
+ * The declaration plane: what a source of participants implements, and who wins when two sources disagree. The
+ * registry that callers read is {@link org.openhab.core.energy.EnergyParticipantRegistry}.
  *
  * @author Stamate Viorel - Initial contribution
  */

@@ -16,8 +16,8 @@ import java.util.Collection;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
-import org.openhab.core.energy.spi.EnergyParticipantRegistry;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;

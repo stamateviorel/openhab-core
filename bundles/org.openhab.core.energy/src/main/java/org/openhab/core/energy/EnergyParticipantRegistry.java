@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.spi;
+package org.openhab.core.energy;
 
 import java.util.Collection;
 import java.util.List;
@@ -18,9 +18,7 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.Registry;
-import org.openhab.core.energy.EnergyConsumer;
-import org.openhab.core.energy.EnergyParticipant;
-import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.spi.ParticipantDeclaration;
 
 /**
  * The single place the engine asks which energy participants exist. The inherited {@link Registry} methods expose every
