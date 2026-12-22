@@ -27,4 +27,10 @@ interface ImportAllowance {
 
     /** Returns the most the site should import right now in watts, empty when nothing limits it. */
     OptionalDouble allowedImportWatts(EnergyContext context);
+
+    /**
+     * Returns the import in watts that the loads a planner places should stay under together, empty when nothing
+     * limits it or nothing is allowed yet.
+     */
+    OptionalDouble plannedImportWatts();
 }

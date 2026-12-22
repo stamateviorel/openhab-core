@@ -21,9 +21,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -518,5 +520,93 @@ public class BatchWindowAlgorithmTest {
         assertThat(plan.starts.get(0).latest, is(true));
         assertThat(plan.starts.get(0).reasonCode, is(ReasonCodes.PROGRAM_MAX_WAIT));
         assertThat(plan.starts.get(0).deadline, is(nullValue()));
+    }
+
+    private static EnergyConsumer washer() {
+        return EnergyConsumer.of("wash", "Wash_Start", BatchProfile.flat(2000, RUNTIME), 70)
+                .withDemand(Demand.of(new QuantityType<>(1.5, Units.KILOWATT_HOUR), Deadline.at(DEADLINE)));
+    }
+
+    private void limitPlannedImportTo(double watts) {
+        algorithm.setImportAllowance(new ImportAllowance() {
+            @Override
+            public OptionalDouble allowedImportWatts(EnergyContext context) {
+                return OptionalDouble.empty();
+            }
+
+            @Override
+            public OptionalDouble plannedImportWatts() {
+                return OptionalDouble.of(watts);
+            }
+        });
+    }
+
+    /** Evaluates the dishwasher and the washing machine together and returns the planned start of each. */
+    private Map<String, EnergyPlanDTO.PlannedStart> plannedStarts(Instant now, ParticipantState dish) {
+        EnergyContext context = EnergyContext.builder(now, EnergyLevel.NORMAL).gridWatts(0).participant(dish)
+                .participant(off(washer())).build();
+        algorithm.evaluate(context);
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(now, at(36), plan);
+        Map<String, EnergyPlanDTO.PlannedStart> byId = new HashMap<>();
+        plan.starts.forEach(start -> byId.put(start.participantId, start));
+        return byId;
+    }
+
+    @Test
+    public void withoutAnImportBudgetTwoProgramsTakeTheSameBestWindow() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 20, 20);
+
+        Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
+
+        assertThat(starts.get("dish").start, is(at(3).toString()));
+        assertThat(starts.get("wash").start, is(at(3).toString()));
+        assertThat(starts.get("wash").reasonParams, not(hasKey("budgetW")));
+    }
+
+    @Test
+    public void underAnImportBudgetTheWorsePriorityProgramTakesTheNextBestWindowWithRoom() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 20, 20);
+        limitPlannedImportTo(3000);
+
+        Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
+
+        assertThat(starts.get("dish").start, is(at(3).toString()));
+        assertThat(starts.get("wash").start, is(at(6).toString()));
+        assertThat(starts.get("wash").reasonParams, hasEntry("budgetW", (Object) 3000.0));
+    }
+
+    @Test
+    public void programsThatFitUnderTheImportBudgetTogetherShareTheBestWindow() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 20, 20);
+        limitPlannedImportTo(4000);
+
+        Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
+
+        assertThat(starts.get("dish").start, is(at(3).toString()));
+        assertThat(starts.get("wash").start, is(at(3).toString()));
+    }
+
+    @Test
+    public void aRunningProgramHoldsItsHoursOfTheImportBudget() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 20, 20);
+        limitPlannedImportTo(3000);
+        ParticipantState running = ParticipantState.of(dishwasher(Deadline.at(DEADLINE))).withReportedState("ON")
+                .withLastChangedAt(at(3));
+
+        Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(3), running);
+
+        assertThat(starts.get("wash").start, is(at(6).toString()));
+    }
+
+    @Test
+    public void aProgramTooLargeForTheImportBudgetStillMeetsItsDeadline() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 20, 20);
+        limitPlannedImportTo(1000);
+
+        Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
+
+        assertThat(starts.get("dish").start, is(at(6).toString()));
+        assertThat(starts.get("dish").latest, is(true));
     }
 }

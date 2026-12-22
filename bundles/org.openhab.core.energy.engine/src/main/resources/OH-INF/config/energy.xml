@@ -400,7 +400,8 @@
 		<parameter name="capacityAction" type="text" groupName="capacity">
 			<label>When a New Peak Comes</label>
 			<description>Limit lets the battery carry the difference and then limits flexible loads, the least important first,
-				until the metering slot ends. Observe only tracks the peak and shows it.</description>
+				until the metering slot ends. Programs with a deadline are then also planned so that together they stay under the
+				peak. Observe only tracks the peak and shows it.</description>
 			<default>limit</default>
 			<options>
 				<option value="limit">Limit loads to keep the peak</option>

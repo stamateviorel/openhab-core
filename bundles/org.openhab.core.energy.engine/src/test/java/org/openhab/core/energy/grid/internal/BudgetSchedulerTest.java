@@ -14,6 +14,7 @@ package org.openhab.core.energy.grid.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
 import java.util.List;
@@ -114,5 +115,25 @@ public class BudgetSchedulerTest {
         assertThat(plan.assignments(), hasSize(1));
         assertThat(plan.windowFor("furnace").orElseThrow().isEmpty(), is(true));
         assertThat(plan.isComplete(), is(false));
+    }
+
+    /** One load is placed around what other loads already hold: on the best slot with room, not on the best slot. */
+    @Test
+    public void aSingleLoadIsPlacedAroundWhatIsAlreadyBooked() {
+        SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 5, 1, 2);
+        BudgetedLoad boiler = BudgetedLoad.declared("boiler", 3_000, 1, WindowRequest.ofSlots(1));
+        BudgetScheduler scheduler = new BudgetScheduler();
+
+        assertThat(scheduler.place(prices, 10_000, boiler, new double[] { 0, 9_000, 0 }).indices(), is(List.of(2)));
+        assertThat(scheduler.place(prices, 10_000, boiler, new double[] { 0, 6_000, 0 }).indices(), is(List.of(1)));
+    }
+
+    @Test
+    public void theBookingsHaveToBeOnePerSlot() {
+        SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 5, 1, 2);
+        BudgetedLoad boiler = BudgetedLoad.declared("boiler", 3_000, 1, WindowRequest.ofSlots(1));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new BudgetScheduler().place(prices, 10_000, boiler, new double[] { 0, 0 }));
     }
 }

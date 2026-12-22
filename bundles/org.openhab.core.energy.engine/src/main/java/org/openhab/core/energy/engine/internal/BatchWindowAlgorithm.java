@@ -40,6 +40,8 @@ import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.grid.internal.BudgetScheduler;
+import org.openhab.core.energy.grid.internal.BudgetedLoad;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.internal.CostWeights;
@@ -86,6 +88,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     private final PlannedStarts starts = new PlannedStarts(ID);
     private final DynamicReference<EnergyPlanCoordinator> planCoordinatorRef = new DynamicReference<>();
     private final DynamicReference<SolarForecastCorrector> solarForecastCorrectorRef = new DynamicReference<>();
+    private final DynamicReference<ImportAllowance> importAllowanceRef = new DynamicReference<>();
 
     private volatile SteeringSettings settings;
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
@@ -117,6 +120,17 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = SteeringSettings.fromProperties(properties);
+    }
+
+    /** Binds the import allowance the planned programs have to share. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setImportAllowance(ImportAllowance allowance) {
+        importAllowanceRef.set(allowance);
+    }
+
+    /** Unbinds the import allowance. */
+    protected void unsetImportAllowance(ImportAllowance allowance) {
+        importAllowanceRef.unset(allowance);
     }
 
     /** Binds the plan coordinator whose objective ranking places the windows. */
@@ -221,7 +235,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         if (rated.isPresent()) {
             params.put("ratedW", ReasonCodes.round(rated.getAsDouble()));
         }
-        return startReason(consumer.id(), now, profile, deadline, anchor, surplusCovers, params);
+        Program program = new Program(consumer, profile, deadline == null ? null : budgetFor(context, consumer));
+        return startReason(program, now, deadline, anchor, surplusCovers, params);
     }
 
     /**
@@ -263,8 +278,10 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         starts.retain(ids);
     }
 
-    private Optional<String> startReason(String id, Instant now, BatchProfile profile, @Nullable Instant deadline,
-            Instant anchor, boolean surplusCovers, Map<String, Object> params) {
+    private Optional<String> startReason(Program program, Instant now, @Nullable Instant deadline, Instant anchor,
+            boolean surplusCovers, Map<String, Object> params) {
+        String id = program.consumer().id();
+        BatchProfile profile = program.profile();
         if (deadline == null) {
             if (surplusCovers) {
                 return started(id, now, null, "the surplus covers its rated power of " + profile.ratedPower(),
@@ -291,10 +308,14 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
             return started(id, now, deadline, "it has to start now to finish by " + deadline,
                     ReasonCodes.PROGRAM_DEADLINE, params, List.of());
         }
-        Optional<Window> window = bestWindow(profile, now, deadline);
+        Optional<Window> window = bestWindow(program, now, deadline);
         if (window.isPresent()) {
             Instant start = window.get().start();
             params.put("source", window.get().source());
+            Budget budget = program.budget();
+            if (budget != null) {
+                params.put("budgetW", ReasonCodes.round(budget.watts()));
+            }
             List<Slot> run = List.of(new Slot(start, start.plus(profile.runtime()), 0));
             if (start.isAfter(now)) {
                 starts.plan(id,
@@ -335,23 +356,71 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         starts.contribute(now, until, plan);
     }
 
-    private Optional<Window> bestWindow(BatchProfile profile, Instant now, Instant deadline) {
-        Optional<Window> byObjective = bestWindow(ranking.get(), "objective ranking", profile, now, deadline);
-        return byObjective.isPresent() ? byObjective
-                : bestWindow(solarForecast.get(), "solar forecast", profile, now, deadline);
+    /**
+     * Returns what a shared import budget leaves this program: the budget, and what the programs ranked before it
+     * already hold of it. Null when nothing limits the import.
+     */
+    private @Nullable Budget budgetFor(EnergyContext context, EnergyConsumer consumer) {
+        ImportAllowance allowance = importAllowanceRef.get();
+        OptionalDouble limit = allowance == null ? OptionalDouble.empty() : allowance.plannedImportWatts();
+        if (limit.isEmpty()) {
+            return null;
+        }
+        Instant now = context.timestamp();
+        List<Slot> held = new ArrayList<>();
+        for (ParticipantState other : context.participants().values()) {
+            EnergyConsumer ranked = other.consumer().orElse(null);
+            if (ranked == null || !(ranked.profile() instanceof BatchProfile program)
+                    || !ranksBefore(ranked, consumer)) {
+                continue;
+            }
+            double watts = EngineUnits.watts(program.ratedPower()).orElse(0);
+            if (other.isReportedOn()) {
+                Instant since = other.lastChangedAt();
+                Instant end = (since == null ? now : since).plus(program.runtime());
+                if (end.isAfter(now)) {
+                    held.add(new Slot(now, end, watts));
+                }
+            } else {
+                PlannedStarts.Start planned = starts.get(ranked.id());
+                if (planned != null) {
+                    planned.slots().forEach(slot -> held.add(new Slot(slot.start(), slot.end(), watts)));
+                }
+            }
+        }
+        return new Budget(limit.getAsDouble(), held);
     }
 
-    private static Optional<Window> bestWindow(Optional<SlotSeries> source, String name, BatchProfile profile,
-            Instant now, Instant deadline) {
+    /** Tells whether one program is placed before another: by priority, then by id. */
+    private static boolean ranksBefore(EnergyConsumer first, EnergyConsumer second) {
+        return first.priority() != second.priority() ? first.priority() < second.priority()
+                : first.id().compareTo(second.id()) < 0;
+    }
+
+    private Optional<Window> bestWindow(Program program, Instant now, Instant deadline) {
+        Optional<Window> byObjective = bestWindow(ranking.get(), "objective ranking", program, now, deadline);
+        return byObjective.isPresent() ? byObjective
+                : bestWindow(solarForecast.get(), "solar forecast", program, now, deadline);
+    }
+
+    private static Optional<Window> bestWindow(Optional<SlotSeries> source, String name, Program program, Instant now,
+            Instant deadline) {
+        BatchProfile profile = program.profile();
+        Budget budget = program.budget();
         Optional<SlotSeries> between = source.flatMap(series -> between(series, now, deadline));
         if (between.isEmpty()) {
             return Optional.empty();
         }
         SlotSeries series = between.get();
         LoadCurve curve = profile.loadCurve();
-        WindowSelection selection = SelectionStrategy.bestConsecutiveWindow().select(series,
-                WindowRequest.ofDuration(profile.runtime()),
-                curve == null ? CostWeights.flat() : CostWeights.ofCurve(curve));
+        WindowRequest request = WindowRequest.ofDuration(profile.runtime());
+        CostWeights weights = curve == null ? CostWeights.flat() : CostWeights.ofCurve(curve);
+        SelectionStrategy strategy = SelectionStrategy.bestConsecutiveWindow();
+        WindowSelection selection = budget == null ? strategy.select(series, request, weights)
+                : new BudgetScheduler(strategy).place(series, budget.watts(),
+                        new BudgetedLoad(program.consumer().id(), EngineUnits.watts(profile.ratedPower()).orElse(0),
+                                program.consumer().priority(), request, weights, BudgetedLoad.PowerFigure.DECLARED),
+                        budget.heldIn(series));
         if (!selection.isComplete() || selection.isEmpty()) {
             return Optional.empty();
         }
@@ -379,6 +448,41 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
      *
      * @author Stamate Viorel - Initial contribution
      */
+    /**
+     * A program to place.
+     *
+     * @param budget the import budget it shares with the others, null when nothing limits the import
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    private record Program(EnergyConsumer consumer, BatchProfile profile, @Nullable Budget budget) {
+    }
+
+    /**
+     * A shared import budget as one program sees it.
+     *
+     * @param watts the import the planned programs should stay under together
+     * @param held what the programs ranked before this one hold of it, as spans carrying watts
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    private record Budget(double watts, List<Slot> held) {
+
+        /** Returns the watts held in each slot of a series. */
+        double[] heldIn(SlotSeries series) {
+            double[] booked = new double[series.size()];
+            for (int index = 0; index < booked.length; index++) {
+                Slot slot = series.slotAt(index);
+                for (Slot span : held) {
+                    if (span.start().isBefore(slot.end()) && slot.start().isBefore(span.end())) {
+                        booked[index] += span.value();
+                    }
+                }
+            }
+            return booked;
+        }
+    }
+
     private record Window(Instant start, String source) {
     }
 }

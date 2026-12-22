@@ -186,6 +186,23 @@ public class CapacityTariffAlgorithm
     }
 
     @Override
+    public OptionalDouble plannedImportWatts() {
+        CapacitySettings current = settings;
+        if (!current.enabled() || !current.limit()) {
+            return OptionalDouble.empty();
+        }
+        synchronized (lock) {
+            CapacityTracker tracked = tracker;
+            if (tracked == null || !current.equals(trackedWith)) {
+                return OptionalDouble.empty();
+            }
+            // with nothing allowed yet every hour costs the same, so there is nothing to share out
+            double threshold = threshold(tracked, current);
+            return Double.isFinite(threshold) && threshold > 0 ? OptionalDouble.of(threshold) : OptionalDouble.empty();
+        }
+    }
+
+    @Override
     public List<Decision> evaluate(EnergyContext context) {
         CapacitySettings current = settings;
         if (!current.enabled()) {

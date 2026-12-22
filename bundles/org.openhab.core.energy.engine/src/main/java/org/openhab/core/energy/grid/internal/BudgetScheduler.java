@@ -52,9 +52,7 @@ public class BudgetScheduler {
      * @throws IllegalArgumentException if the budget is not a finite magnitude
      */
     public BudgetPlan schedule(SlotSeries series, double budgetW, List<BudgetedLoad> loads) {
-        if (!Double.isFinite(budgetW) || budgetW < 0) {
-            throw new IllegalArgumentException("budgetW must be a finite magnitude but was " + budgetW);
-        }
+        requireMagnitude(budgetW);
         List<BudgetedLoad> ordered = new ArrayList<>(loads);
         ordered.sort(Comparator.comparingInt(BudgetedLoad::priority).thenComparing(BudgetedLoad::participantId));
 
@@ -63,8 +61,7 @@ public class BudgetScheduler {
         List<String> gaps = new ArrayList<>();
 
         for (BudgetedLoad load : ordered) {
-            SlotSelection closed = slotsThatCannotCarry(booked, load.powerW(), budgetW);
-            WindowSelection window = strategy.select(series, load.request(), closed, load.weights());
+            WindowSelection window = place(series, budgetW, load, booked);
             for (int index : window.indices()) {
                 booked[index] += load.powerW();
             }
@@ -74,6 +71,32 @@ public class BudgetScheduler {
             }
         }
         return new BudgetPlan(assignments, gaps);
+    }
+
+    /**
+     * Places one load on the slots that still have room for it.
+     *
+     * @param series the ranked series to place it on, cheapest-first by its own sense
+     * @param budgetW the total the slots may carry at once, as an unsigned magnitude in watts
+     * @param load the load to place
+     * @param bookedW what each slot of the series already carries, in watts
+     * @return the window, incomplete when no window with room covers the request
+     * @throws IllegalArgumentException if the budget is not a finite magnitude, or the bookings are not one per slot
+     */
+    public WindowSelection place(SlotSeries series, double budgetW, BudgetedLoad load, double[] bookedW) {
+        requireMagnitude(budgetW);
+        if (bookedW.length != series.size()) {
+            throw new IllegalArgumentException(
+                    "bookedW must have one figure per slot (" + series.size() + ") but has " + bookedW.length);
+        }
+        return strategy.select(series, load.request(), slotsThatCannotCarry(bookedW, load.powerW(), budgetW),
+                load.weights());
+    }
+
+    private static void requireMagnitude(double budgetW) {
+        if (!Double.isFinite(budgetW) || budgetW < 0) {
+            throw new IllegalArgumentException("budgetW must be a finite magnitude but was " + budgetW);
+        }
     }
 
     private static SlotSelection slotsThatCannotCarry(double[] booked, double powerW, double budgetW) {

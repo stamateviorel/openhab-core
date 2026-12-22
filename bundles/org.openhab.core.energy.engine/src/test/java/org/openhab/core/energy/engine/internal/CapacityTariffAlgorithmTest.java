@@ -162,6 +162,21 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
+    public void plannedLoadsGetABudgetOnlyWhereTheSiteLimits() {
+        CapacityTariffAlgorithm limits = algorithm(Map.of());
+        assertThat(limits.plannedImportWatts(), is(OptionalDouble.empty()));
+        fiveKilowattPeak(limits);
+        assertThat(limits.plannedImportWatts(), is(OptionalDouble.empty()));
+        limits.evaluate(site(15, 5000));
+        assertThat(limits.plannedImportWatts().getAsDouble(), is(closeTo(4700, 1)));
+
+        CapacityTariffAlgorithm observes = algorithm(Map.of("capacityAction", "observe"));
+        fiveKilowattPeak(observes);
+        observes.evaluate(site(15, 5000));
+        assertThat(observes.plannedImportWatts(), is(OptionalDouble.empty()));
+    }
+
+    @Test
     public void fastModeIsLeftAloneUnlessTheSiteSaysOtherwise() {
         CapacityTariffAlgorithm keeps = algorithm(Map.of());
         fiveKilowattPeak(keeps);
