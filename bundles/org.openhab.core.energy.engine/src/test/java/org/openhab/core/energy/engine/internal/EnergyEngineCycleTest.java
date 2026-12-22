@@ -27,6 +27,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -44,6 +46,7 @@ import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
+import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.library.types.DecimalType;
@@ -178,6 +181,56 @@ public class EnergyEngineCycleTest {
         engine.setStopped(false);
         assertThat(engine.runCycleNow().applied(), hasSize(1));
         assertThat(sink.dispatched(), hasSize(2));
+    }
+
+    @Test
+    public void aCommandSentWhileTheConfigurationChangesIsNotSentAgain() throws InterruptedException {
+        CountDownLatch sending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        List<Decision> sent = new CopyOnWriteArrayList<>();
+        ActuationSink slow = new ActuationSink() {
+            @Override
+            public String getId() {
+                return "recording";
+            }
+
+            @Override
+            public void dispatch(Decision decision, EnergyContext context) {
+                sent.add(decision);
+                sending.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        Map<String, Object> configuration = withRecordingSink(Map.of("shadow", false));
+        reader.put("wallbox_Current", new DecimalType(10));
+        EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, configuration);
+        engine.setParticipantSnapshotSource(new FixedParticipants(wallbox("wallbox", 1, 6, 32)));
+        engine.addActuationSink(slow);
+        engine.activate();
+        engine.registerAlgorithm("charger", 1,
+                context -> List.of(Decision.of("wallbox", ControlAction.amperes(16), "charger", 1)));
+
+        Thread cycle = new Thread(engine::runCycleNow);
+        cycle.start();
+        assertThat(sending.await(10, TimeUnit.SECONDS), is(true));
+        Thread reconfigure = new Thread(() -> engine.modified(configuration));
+        reconfigure.start();
+        // the change either waits for the cycle or has gone through: in both cases it met the cycle mid-send
+        for (int tries = 0; tries < 500 && reconfigure.getState() != Thread.State.WAITING
+                && reconfigure.getState() != Thread.State.TERMINATED; tries++) {
+            Thread.sleep(10);
+        }
+        release.countDown();
+        cycle.join(10_000);
+        reconfigure.join(10_000);
+
+        clock.advance(Duration.ofSeconds(30));
+        assertThat(engine.runCycleNow().withStatus(DecisionStatus.SUPPRESSED), hasSize(1));
+        assertThat(sent, hasSize(1));
     }
 
     @Test

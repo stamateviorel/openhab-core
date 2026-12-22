@@ -126,16 +126,15 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final DynamicReference<EventPublisher> eventPublisherRef = new DynamicReference<>();
 
     private final EvaluationPass evaluationPass = new EvaluationPass();
-    private volatile SafeStatePass safeState = new SafeStatePass();
-    private volatile EngineEnforcedParticipantGuard participantGuard = new EngineEnforcedParticipantGuard();
     private final AtomicLong rejectedDecisions = new AtomicLong();
 
     private volatile EnergyEngineConfiguration configuration = EnergyEngineConfiguration.defaults();
-    private volatile ElectricalLimitFloor limitFloor = new ElectricalLimitFloor(
-            new PowerEstimator(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
     private final ActuationGate gate = new ActuationGate(true, false, Set.of(), Set.of());
-    private volatile AcknowledgementTracker acknowledgements = new EngineAcknowledgementTracker(
-            EnergyEngineConfiguration.DEFAULT_ACK_WINDOW, false);
+    /** Replaced only while {@link #cycleLock} is held, so a cycle runs on one pipeline from start to end. */
+    private volatile CyclePipeline pipeline = new CyclePipeline(
+            new ElectricalLimitFloor(new PowerEstimator(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE)),
+            new EngineEnforcedParticipantGuard(), new SafeStatePass(),
+            new EngineAcknowledgementTracker(EnergyEngineConfiguration.DEFAULT_ACK_WINDOW, false));
     private volatile Instant lastCycleAt = Instant.EPOCH;
     private volatile @Nullable CycleOutcome lastCycle;
     private volatile @Nullable EnergyCycleDTO lastCycleSummary;
@@ -232,7 +231,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         cycleLock.lock();
         try {
             EnergyEngineConfiguration config = configuration;
-            AcknowledgementTracker tracker = acknowledgements;
+            CyclePipeline active = pipeline;
+            AcknowledgementTracker tracker = active.acknowledgements();
             ActuationGate activeGate = gate;
 
             if (activeGate.isStopped()) {
@@ -255,7 +255,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             List<DecisionOutcome> outcomes = new ArrayList<>();
             EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms());
             outcomes.addAll(evaluated.discarded());
-            EngineEnforcedParticipantGuard guard = participantGuard;
+            EngineEnforcedParticipantGuard guard = active.participantGuard();
             // what is withheld, shadowed or suppressed is decided before anything is booked, so a
             // decision that will not be sent neither claims nor frees headroom
             List<Decision> sendable = new ArrayList<>();
@@ -268,12 +268,12 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                     sendable.add(winner);
                 }
             }
-            ElectricalLimitFloor.Result floored = limitFloor.apply(context, sendable, (decision,
+            ElectricalLimitFloor.Result floored = active.limitFloor().apply(context, sendable, (decision,
                     replaced) -> mayWrite(activeGate, decision, replaced) && !tracker.isSuppressed(decision, context));
             outcomes.addAll(floored.rejected());
 
-            for (ElectricalLimitFloor.Admission admission : safeState.apply(context, floored.admitted())) {
-                outcomes.add(dispatch(admission, context, activeGate, tracker));
+            for (ElectricalLimitFloor.Admission admission : active.safeState().apply(context, floored.admitted())) {
+                outcomes.add(dispatch(admission, context, activeGate, active));
             }
             CycleOutcome outcome = new CycleOutcome(context, outcomes, activeGate.isShadow(), activeGate.isStopped());
             count(outcome);
@@ -422,7 +422,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             gate.setStopped(stopped);
             configuration = configuration.withStopped(stopped);
             if (stopped) {
-                acknowledgements.reset();
+                pipeline.acknowledgements().reset();
             }
         }
         logger.info("Energy engine master stop {}", stopped ? "engaged" : "released");
@@ -647,9 +647,10 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      * unacknowledged, and otherwise dispatched through the selected sink and recorded.
      */
     private DecisionOutcome dispatch(ElectricalLimitFloor.Admission admission, EnergyContext context,
-            ActuationGate activeGate, AcknowledgementTracker tracker) {
+            ActuationGate activeGate, CyclePipeline active) {
+        AcknowledgementTracker tracker = active.acknowledgements();
         Decision decision = admission.decision();
-        Optional<String> veto = participantGuard.veto(decision, context);
+        Optional<String> veto = active.participantGuard().veto(decision, context);
         if (veto.isPresent()) {
             logger.debug("Withholding {}: {}", decision.describe(), veto.get());
             return new DecisionOutcome(decision, admission.original(), DecisionStatus.WITHHELD, veto.get());
@@ -983,15 +984,24 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private void rebuildDerivedComponents(EnergyEngineConfiguration effective) {
         SteeringSettings steps = steering;
         PowerEstimator estimator = new PowerEstimator(effective.nominalVoltage());
-        limitFloor = new ElectricalLimitFloor(estimator, steps.currentStep(), steps.powerStep());
-        participantGuard = new EngineEnforcedParticipantGuard(estimator);
-        safeState = new SafeStatePass(estimator);
         gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                 effective.shadowedParticipants());
-        AcknowledgementTracker previous = acknowledgements;
         AcknowledgementTracker tracker = createTracker(effective);
-        tracker.adopt(previous);
-        acknowledgements = tracker;
+        // a running cycle still records what it sends on the tracker it started with: wait for it, so that
+        // nothing it records is missing from what the new tracker takes over
+        cycleLock.lock();
+        try {
+            tracker.adopt(pipeline.acknowledgements());
+            pipeline = new CyclePipeline(new ElectricalLimitFloor(estimator, steps.currentStep(), steps.powerStep()),
+                    new EngineEnforcedParticipantGuard(estimator), new SafeStatePass(estimator), tracker);
+        } finally {
+            cycleLock.unlock();
+        }
+    }
+
+    /** What a cycle runs its decisions through, built together from one configuration. */
+    private record CyclePipeline(ElectricalLimitFloor limitFloor, EngineEnforcedParticipantGuard participantGuard,
+            SafeStatePass safeState, AcknowledgementTracker acknowledgements) {
     }
 
     private void logConfiguration() {
@@ -999,7 +1009,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 "Energy engine configured: cycle every {}, shadow {}, master stop {}, acknowledgement handling '{}', "
                         + "actuation sink '{}'",
                 configuration.cycleInterval(), configuration.shadow() ? "on" : "off",
-                configuration.stopped() ? "engaged" : "released", acknowledgements.getId(),
+                configuration.stopped() ? "engaged" : "released", pipeline.acknowledgements().getId(),
                 configuration.actuationSinkId().isBlank() ? LoggingActuationSink.ID : configuration.actuationSinkId());
         reportActuation();
     }
