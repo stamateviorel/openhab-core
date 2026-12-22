@@ -151,6 +151,18 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     }
 
     /**
+     * Returns this snapshot with other participant states.
+     *
+     * @param states the participant states, by participant id
+     * @return the snapshot with these states
+     */
+    public EnergyContext withParticipants(Map<String, ParticipantState> states) {
+        return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
+                uncontrolledPhaseLoad, states, limits, measurementsStale, batteryDischarge, measuredPhases,
+                batteryReservePercent, staleReadings);
+    }
+
+    /**
      * Starts building a snapshot.
      *
      * @param timestamp the moment the snapshot is taken

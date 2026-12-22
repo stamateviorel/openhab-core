@@ -712,10 +712,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         if (!changed) {
             return context;
         }
-        return new EnergyContext(context.timestamp(), context.level(), context.gridPower(), context.pvPower(),
-                context.batteryPower(), context.uncontrolledLoad(), context.uncontrolledPhaseLoad(), updated,
-                context.limits(), context.measurementsStale(), context.batteryDischarge(), context.measuredPhases(),
-                context.batteryReservePercent(), context.staleReadings());
+        return context.withParticipants(updated);
     }
 
     /** Installs a configuration, preserving anything an operator engaged at runtime. */
