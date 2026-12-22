@@ -11,8 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * Components of the forecast storage package; the public surface is
- * {@link org.openhab.core.energy.forecast.store.internal.LayeredPredictionStore}.
+ * The forecast store: prediction series that several writers share, and the forecast sources read from Items.
  *
  * @author Stamate Viorel - Initial contribution
  */
