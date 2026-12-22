@@ -26,7 +26,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.EnergyConstants;
-import org.openhab.core.energy.engine.internal.common.SourceRanking;
+import org.openhab.core.energy.engine.support.SourceRanking;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceSource;

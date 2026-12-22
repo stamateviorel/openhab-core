@@ -26,7 +26,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.engine.internal.EnergyEngineConfiguration;
-import org.openhab.core.energy.engine.internal.common.ConfigValues;
+import org.openhab.core.energy.engine.support.ConfigValues;
 import org.openhab.core.energy.level.LevelCounts;
 import org.openhab.core.energy.level.LevelDerivation;
 import org.openhab.core.energy.level.LevelPercentiles;

@@ -36,11 +36,11 @@ import org.openhab.core.energy.level.internal.CurrentLevelResolver;
 import org.openhab.core.energy.level.internal.SgReadyMode;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.CostWeights;
-import org.openhab.core.energy.window.internal.SelectionStrategy;
-import org.openhab.core.energy.window.internal.WindowCost;
-import org.openhab.core.energy.window.internal.WindowRequest;
-import org.openhab.core.energy.window.internal.WindowSelection;
+import org.openhab.core.energy.window.selection.CostWeights;
+import org.openhab.core.energy.window.selection.SelectionStrategy;
+import org.openhab.core.energy.window.selection.WindowCost;
+import org.openhab.core.energy.window.selection.WindowRequest;
+import org.openhab.core.energy.window.selection.WindowSelection;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 

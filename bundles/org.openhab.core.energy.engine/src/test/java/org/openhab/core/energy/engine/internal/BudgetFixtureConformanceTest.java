@@ -32,7 +32,7 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.engine.internal.support.PowerEstimator;
+import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.energy.level.FixtureCsv;
 
 /**

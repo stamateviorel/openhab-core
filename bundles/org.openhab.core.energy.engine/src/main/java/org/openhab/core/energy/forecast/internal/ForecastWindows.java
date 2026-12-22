@@ -16,9 +16,9 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSelection;
-import org.openhab.core.energy.window.internal.SelectionStrategy;
-import org.openhab.core.energy.window.internal.WindowRequest;
-import org.openhab.core.energy.window.internal.WindowSelection;
+import org.openhab.core.energy.window.selection.SelectionStrategy;
+import org.openhab.core.energy.window.selection.WindowRequest;
+import org.openhab.core.energy.window.selection.WindowSelection;
 
 /**
  * Window searches over a {@link ForecastSeries}, delegating to the shared {@link SelectionStrategy}.

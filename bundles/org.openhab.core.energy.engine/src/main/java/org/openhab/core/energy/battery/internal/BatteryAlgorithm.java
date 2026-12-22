@@ -40,21 +40,20 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
-import org.openhab.core.energy.engine.internal.EnergyPlanServiceImpl;
-import org.openhab.core.energy.engine.internal.EngineAcknowledgementTracker;
-import org.openhab.core.energy.engine.internal.common.Durations;
-import org.openhab.core.energy.engine.internal.support.BatterySettings;
-import org.openhab.core.energy.engine.internal.support.DynamicReference;
-import org.openhab.core.energy.engine.internal.support.EngineOwnedAlgorithm;
-import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
-import org.openhab.core.energy.engine.internal.support.EngineUnits;
-import org.openhab.core.energy.engine.internal.support.ImportAllowance;
-import org.openhab.core.energy.engine.internal.support.NeutralOnStop;
-import org.openhab.core.energy.engine.internal.support.PlanContributor;
-import org.openhab.core.energy.engine.internal.support.ReasonCodes;
-import org.openhab.core.energy.engine.internal.support.ReasonDetail;
+import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.CorrectedSolarForecast;
+import org.openhab.core.energy.engine.support.Durations;
+import org.openhab.core.energy.engine.support.DynamicReference;
+import org.openhab.core.energy.engine.support.EngineOwnedAlgorithm;
+import org.openhab.core.energy.engine.support.EngineProhibitions;
+import org.openhab.core.energy.engine.support.EngineUnits;
+import org.openhab.core.energy.engine.support.ForecastEnergy;
+import org.openhab.core.energy.engine.support.ImportAllowance;
+import org.openhab.core.energy.engine.support.NeutralOnStop;
+import org.openhab.core.energy.engine.support.PlanContributor;
+import org.openhab.core.energy.engine.support.ReasonCodes;
+import org.openhab.core.energy.engine.support.ReasonDetail;
 import org.openhab.core.energy.forecast.ForecastSeries;
-import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.PriceCompositionException;
 import org.openhab.core.energy.window.SlotSeries;
@@ -99,7 +98,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private volatile @Nullable Storage<Object> storage;
     private volatile @Nullable ImportAllowance importAllowance;
     private final DynamicReference<EnergyPriceRegistry> priceRegistryRef = new DynamicReference<>();
-    private final DynamicReference<SolarForecastCorrector> solarForecastCorrectorRef = new DynamicReference<>();
+    private final DynamicReference<CorrectedSolarForecast> solarForecastCorrectorRef = new DynamicReference<>();
     private final DynamicReference<TimeZoneProvider> timeZoneProviderRef = new DynamicReference<>();
     private final DynamicReference<StorageService> storageServiceRef = new DynamicReference<>();
     private volatile HouseLoadProfile load = new HouseLoadProfile();
@@ -136,13 +135,13 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
 
     /** Binds the corrected solar forecast, which tells how much the battery will fill by itself. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
-    protected void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+    protected void setCorrectedSolarForecast(CorrectedSolarForecast corrector) {
         solarForecastCorrectorRef.set(corrector);
         solar = corrector::corrected;
     }
 
     /** Unbinds the corrected solar forecast. */
-    protected void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
+    protected void unsetCorrectedSolarForecast(CorrectedSolarForecast corrector) {
         if (solarForecastCorrectorRef.unset(corrector)) {
             solar = Optional::empty;
         }
@@ -358,7 +357,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             }
             ControlAction neutral = ControlAction.watts(0);
             String reported = state.reportedState();
-            if (reported == null || !EngineAcknowledgementTracker.reportsExactly(neutral, reported)) {
+            if (reported == null || !EngineUnits.reportsExactly(neutral, reported)) {
                 decisions.add(new Decision(provider.get().id(), neutral, ID, provider.get().priority(),
                         DecisionKind.DEVICE_PROTECTION, reason).withReasonCode(ReasonCodes.BATTERY_NEUTRAL, Map.of()));
             }
@@ -418,7 +417,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         ZoneId timeZone = zone.get();
         Optional<ForecastSeries> forecast = solar.get();
         ToDoubleBiFunction<Instant, Instant> solarKwh = forecast.isEmpty() ? (from, to) -> 0
-                : (from, to) -> SolarForecastCorrector.kilowattHours(forecast.get(), from, to);
+                : (from, to) -> ForecastEnergy.kilowattHours(forecast.get(), from, to);
         Double reading = context.batteryReservePercent();
         double reserve = current
                 .effectiveReserve(reading == null ? OptionalDouble.empty() : OptionalDouble.of(reading));
@@ -514,9 +513,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             if (window == null || BatteryFillPlanner.Mode.SELF_CONSUMPTION.name().equals(window.mode)) {
                 return;
             }
-            window.energyKWh = EnergyPlanServiceImpl.round(energy);
-            window.pricePaid = energy > 0 ? EnergyPlanServiceImpl.round(paid / energy) : null;
-            window.priceCovered = covering > 0 ? EnergyPlanServiceImpl.round(covered / covering) : null;
+            window.energyKWh = PlanContributor.round(energy);
+            window.pricePaid = energy > 0 ? PlanContributor.round(paid / energy) : null;
+            window.priceCovered = covering > 0 ? PlanContributor.round(covered / covering) : null;
         }
 
         private static @Nullable Double rounded(@Nullable Double value) {

@@ -34,7 +34,7 @@ import org.openhab.core.energy.objective.OptimizationObjective;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.RankedSlotsSelection;
+import org.openhab.core.energy.window.selection.RankedSlotsSelection;
 
 /**
  * The <em>Objective extensibility</em> requirement: a contributed objective is selectable and plans under the same

@@ -12,7 +12,8 @@
  */
 
 /**
- * The surplus module: what the site would otherwise export is shared out over the flexible consumers by priority.
+ * The surplus module: the algorithms that let the shared walk hand what the site would otherwise export to the
+ * switched and the setpoint consumers.
  *
  * @author Stamate Viorel - Initial contribution
  */

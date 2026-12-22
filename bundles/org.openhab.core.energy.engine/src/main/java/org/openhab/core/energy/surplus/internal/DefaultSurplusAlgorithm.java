@@ -18,7 +18,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
-import org.openhab.core.energy.engine.internal.support.SteeringSettings;
+import org.openhab.core.energy.engine.support.AlgorithmIds;
+import org.openhab.core.energy.engine.support.SharedAllocation;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
@@ -29,7 +30,7 @@ import org.osgi.service.component.annotations.Reference;
  * priority order, best priority first, and switch off what the surplus no longer covers. It looks
  * at one figure - current surplus, which is grid export plus the battery charging the claiming
  * consumer outranks - and shares it with the setpoint consumers of {@link
- * ControllableSurplusAlgorithm} through one {@link SurplusAllocation}, so a watt given to a
+ * ControllableSurplusAlgorithm} through one {@link SharedAllocation}, so a watt given to a
  * better-priority wallbox is not offered to a boiler as well.
  *
  * @author Stamate Viorel - Initial contribution
@@ -39,18 +40,13 @@ import org.osgi.service.component.annotations.Reference;
 public class DefaultSurplusAlgorithm implements EnergyAlgorithm {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
-    public static final String ID = "default-surplus";
+    public static final String ID = AlgorithmIds.DEFAULT_SURPLUS;
 
-    private final SurplusAllocation allocation;
-
-    /** Creates the algorithm on an allocation of its own, with the default settings. */
-    public DefaultSurplusAlgorithm() {
-        this(new SurplusAllocation(SteeringSettings.defaults()));
-    }
+    private final SharedAllocation allocation;
 
     /** Creates the algorithm on the shared allocation and joins it. */
     @Activate
-    public DefaultSurplusAlgorithm(@Reference SurplusAllocation allocation) {
+    public DefaultSurplusAlgorithm(@Reference SharedAllocation allocation) {
         this.allocation = allocation;
         allocation.join(ID);
     }

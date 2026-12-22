@@ -24,7 +24,9 @@ import java.util.function.Supplier;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.energy.engine.internal.support.DynamicReference;
+import org.openhab.core.energy.engine.support.CorrectedSolarForecast;
+import org.openhab.core.energy.engine.support.DynamicReference;
+import org.openhab.core.energy.engine.support.ForecastEnergy;
 import org.openhab.core.energy.events.dto.SolarForecastDTO;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
@@ -48,8 +50,8 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = SolarForecastCorrector.class)
-public class SolarForecastCorrector {
+@Component(immediate = true, service = { SolarForecastCorrector.class, CorrectedSolarForecast.class })
+public class SolarForecastCorrector implements CorrectedSolarForecast {
 
     public static final String STORAGE_NAME = "org.openhab.core.energy.solarforecast";
     public static final String STATE_KEY = "correction";
@@ -155,10 +157,11 @@ public class SolarForecastCorrector {
         ZoneId timeZone = zone.get();
         Instant midnight = LocalDate.ofInstant(now, timeZone).atStartOfDay(timeZone).toInstant();
         Instant tomorrow = midnight.plus(Duration.ofDays(1));
-        double day = kilowattHours(series, midnight, tomorrow);
-        double watts = kilowattHours(series, now, now.plusSeconds(60)) * 60_000;
+        double day = ForecastEnergy.kilowattHours(series, midnight, tomorrow);
+        double watts = ForecastEnergy.kilowattHours(series, now, now.plusSeconds(60)) * 60_000;
         // a source that drops the hours behind it only holds the rest of the day; the watched part is added back
-        double wholeDay = Math.max(day, correction.forecastKwh(now, timeZone) + kilowattHours(series, now, tomorrow));
+        double wholeDay = Math.max(day,
+                correction.forecastKwh(now, timeZone) + ForecastEnergy.kilowattHours(series, now, tomorrow));
         if (correction.observe(now, pvWatts == null ? null : Math.max(0, pvWatts), watts, wholeDay, timeZone)) {
             Storage<Object> kept = storage;
             if (kept != null) {
@@ -172,8 +175,8 @@ public class SolarForecastCorrector {
         dto.todayActualKwh = correction.actualKwh(now, timeZone);
         dto.todayForecastKwh = wholeDay;
         ForecastSeries corrected = correct(series);
-        dto.todayCorrectedKwh = Math.max(kilowattHours(corrected, midnight, tomorrow),
-                dto.todayActualKwh + kilowattHours(corrected, now, tomorrow));
+        dto.todayCorrectedKwh = Math.max(ForecastEnergy.kilowattHours(corrected, midnight, tomorrow),
+                dto.todayActualKwh + ForecastEnergy.kilowattHours(corrected, now, tomorrow));
         OptionalDouble peak = correction.peakWatts();
         dto.peakWatts = peak.isPresent() ? peak.getAsDouble() : null;
         summary = dto;
@@ -186,7 +189,7 @@ public class SolarForecastCorrector {
         return last == null ? null : last.copy();
     }
 
-    /** Returns the corrected solar forecast, empty when the forecast plane has none. */
+    @Override
     public Optional<ForecastSeries> corrected() {
         return raw.get().map(this::correct);
     }
@@ -205,7 +208,7 @@ public class SolarForecastCorrector {
             Slot slot = forecast.slotAt(i);
             double factor = correction.factor(slot.start(), timeZone);
             if (peak.isPresent()) {
-                double kwh = energyOf(forecast, i);
+                double kwh = ForecastEnergy.energyOf(forecast, i);
                 double highest = peak.getAsDouble() * slot.duration().toMillis() / 3_600_000_000.0;
                 if (kwh > 0 && kwh * factor > highest) {
                     factor = highest / kwh;
@@ -214,29 +217,5 @@ public class SolarForecastCorrector {
             slots.add(new Slot(slot.start(), slot.end(), slot.value() * factor));
         }
         return forecast.withValues(new SlotSeries(slots, forecast.values().sense()));
-    }
-
-    /** Adds up the forecast solar energy between two instants, taking the share of a slot that overlaps. */
-    public static double kilowattHours(ForecastSeries forecast, Instant from, Instant to) {
-        double total = 0;
-        for (int i = 0; i < forecast.size(); i++) {
-            Slot slot = forecast.slotAt(i);
-            Instant start = slot.start().isAfter(from) ? slot.start() : from;
-            Instant end = slot.end().isBefore(to) ? slot.end() : to;
-            if (end.isAfter(start)) {
-                total += energyOf(forecast, i) * Duration.between(start, end).toMillis()
-                        / (double) slot.duration().toMillis();
-            }
-        }
-        return total;
-    }
-
-    private static double energyOf(ForecastSeries forecast, int index) {
-        try {
-            return forecast.energyKilowattHoursAt(index);
-        } catch (IllegalStateException e) {
-            // a forecast in a unit that carries no energy says nothing about how much the sun gives
-            return 0;
-        }
     }
 }

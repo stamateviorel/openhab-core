@@ -26,7 +26,7 @@ import org.openhab.core.energy.objective.ExportShare;
 import org.openhab.core.energy.objective.ObjectiveInputs;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.RankedSlotsSelection;
+import org.openhab.core.energy.window.selection.RankedSlotsSelection;
 
 /**
  * The acceptance day, rerun under a carbon objective - task 3.2 of the objectives change: "rerun

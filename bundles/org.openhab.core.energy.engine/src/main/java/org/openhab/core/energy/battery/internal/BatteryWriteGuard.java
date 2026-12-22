@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.energy.engine.internal.support.BatterySettings;
+import org.openhab.core.energy.engine.support.BatterySettings;
 
 /**
  * Keeps the setpoint written to a battery from changing on every wobble of the grid reading. A change is let through

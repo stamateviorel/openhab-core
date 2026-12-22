@@ -29,9 +29,9 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.engine.internal.EngineAcknowledgementTracker;
-import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
-import org.openhab.core.energy.engine.internal.support.SteeringSettings;
+import org.openhab.core.energy.engine.support.EngineProhibitions;
+import org.openhab.core.energy.engine.support.EngineUnits;
+import org.openhab.core.energy.engine.support.SteeringSettings;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -91,7 +91,7 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
             ControlAction target = ControlAction.mode(modeFor(profile, context.level()));
             String reported = state.reportedState();
             if (reported != null) {
-                if (EngineAcknowledgementTracker.reportsExactly(target, reported)) {
+                if (EngineUnits.reportsExactly(target, reported)) {
                     continue;
                 }
                 Optional<Duration> held = state.protectionElapsed(context.timestamp());

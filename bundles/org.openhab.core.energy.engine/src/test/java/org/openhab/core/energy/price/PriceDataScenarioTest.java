@@ -33,7 +33,7 @@ import org.openhab.core.energy.price.internal.EnergyValuation;
 import org.openhab.core.energy.price.internal.PriceComposition;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.SelectionStrategy;
+import org.openhab.core.energy.window.selection.SelectionStrategy;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.types.TimeSeries;

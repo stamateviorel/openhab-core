@@ -27,7 +27,7 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.engine.internal.support.EngineUnits;
+import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.library.types.QuantityType;
 
 /**

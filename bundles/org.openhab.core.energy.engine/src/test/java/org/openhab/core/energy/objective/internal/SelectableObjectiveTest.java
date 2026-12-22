@@ -30,8 +30,8 @@ import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.RankedSlotsSelection;
-import org.openhab.core.energy.window.internal.WindowRequest;
+import org.openhab.core.energy.window.selection.RankedSlotsSelection;
+import org.openhab.core.energy.window.selection.WindowRequest;
 import org.openhab.core.library.unit.CurrencyUnits;
 import org.openhab.core.library.unit.Units;
 

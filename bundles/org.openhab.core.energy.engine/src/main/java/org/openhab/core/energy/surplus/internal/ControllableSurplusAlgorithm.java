@@ -18,7 +18,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
-import org.openhab.core.energy.engine.internal.support.SteeringSettings;
+import org.openhab.core.energy.engine.support.AlgorithmIds;
+import org.openhab.core.energy.engine.support.SharedAllocation;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
@@ -26,7 +27,7 @@ import org.osgi.service.component.annotations.Reference;
 
 /**
  * Steers setpoint consumers - an EV charger in amperes, a heater in watts - from the live surplus,
- * sharing one {@link SurplusAllocation} with the on/off consumers of {@link
+ * sharing one {@link SharedAllocation} with the on/off consumers of {@link
  * DefaultSurplusAlgorithm}. A consumer is set to the surplus it is offered plus what it already
  * draws, rounded down to the setpoint step and clamped to its declared bounds; a current is
  * converted to power over the nominal voltage and the phases the consumer declares, one phase when
@@ -39,18 +40,13 @@ import org.osgi.service.component.annotations.Reference;
 public class ControllableSurplusAlgorithm implements EnergyAlgorithm {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
-    public static final String ID = "controllable-surplus";
+    public static final String ID = AlgorithmIds.CONTROLLABLE_SURPLUS;
 
-    private final SurplusAllocation allocation;
-
-    /** Creates the algorithm on an allocation of its own, with the default settings. */
-    public ControllableSurplusAlgorithm() {
-        this(new SurplusAllocation(SteeringSettings.defaults()));
-    }
+    private final SharedAllocation allocation;
 
     /** Creates the algorithm on the shared allocation and joins it. */
     @Activate
-    public ControllableSurplusAlgorithm(@Reference SurplusAllocation allocation) {
+    public ControllableSurplusAlgorithm(@Reference SharedAllocation allocation) {
         this.allocation = allocation;
         allocation.join(ID);
     }

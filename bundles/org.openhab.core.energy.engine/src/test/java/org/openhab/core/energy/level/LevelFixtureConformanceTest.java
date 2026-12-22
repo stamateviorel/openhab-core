@@ -24,7 +24,7 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.level.PlannedLevelSchedule.PlannedLevel;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.SelectionStrategy;
+import org.openhab.core.energy.window.selection.SelectionStrategy;
 
 /**
  * The conformance gate: the three acceptance vectors of the {@code energy-levels} capability, reproduced slot by

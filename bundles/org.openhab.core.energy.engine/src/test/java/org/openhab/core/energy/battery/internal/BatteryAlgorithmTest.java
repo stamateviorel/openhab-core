@@ -37,8 +37,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.internal.EngineTestFixtures;
-import org.openhab.core.energy.engine.internal.support.BatterySettings;
-import org.openhab.core.energy.engine.internal.support.ReasonCodes;
+import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrection;
@@ -298,7 +298,7 @@ public class BatteryAlgorithmTest {
                 () -> Optional.of(ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "test", Units.WATT, T0,
                         SlotSeries.hourly(T0, 4000, 4000, 4000, 4000, 4000, 4000, 0, 0, 0, 0, 0, 0))),
                 () -> ZoneOffset.UTC);
-        sunny.setSolarForecastCorrector(corrector);
+        sunny.setCorrectedSolarForecast(corrector);
 
         List<Decision> decisions = sunny.evaluate(site(-1000, 0, 20).build());
 

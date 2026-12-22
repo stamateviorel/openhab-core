@@ -26,9 +26,9 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.SelectionStrategy;
-import org.openhab.core.energy.window.internal.WindowRequest;
-import org.openhab.core.energy.window.internal.WindowSelection;
+import org.openhab.core.energy.window.selection.SelectionStrategy;
+import org.openhab.core.energy.window.selection.WindowRequest;
+import org.openhab.core.energy.window.selection.WindowSelection;
 
 /**
  * The behaviours the requirements demand but no scenario spells out: non-uniform and gapped series, the tie-break,

@@ -25,7 +25,7 @@ import org.openhab.core.energy.objective.ObjectiveInputs;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSelection;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.RankedSlotsSelection;
+import org.openhab.core.energy.window.selection.RankedSlotsSelection;
 import org.openhab.core.library.unit.Units;
 
 /**

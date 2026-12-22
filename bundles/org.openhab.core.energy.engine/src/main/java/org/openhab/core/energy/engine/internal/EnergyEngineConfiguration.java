@@ -26,7 +26,8 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.engine.BatteryDischarge;
-import org.openhab.core.energy.engine.internal.common.ConfigValues;
+import org.openhab.core.energy.engine.support.ConfigValues;
+import org.openhab.core.energy.engine.support.SteeringSettings;
 import org.openhab.core.energy.util.ConfigLists;
 
 /**
@@ -54,11 +55,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     public static final Duration DEFAULT_TRIGGER_DEBOUNCE = Duration.ofSeconds(5);
 
     /** The nominal phase voltage used when none is configured. */
-    public static final double DEFAULT_NOMINAL_VOLTAGE = 230;
-
-    /** The lowest and highest nominal phase voltage accepted. */
-    static final double MIN_NOMINAL_VOLTAGE = 50;
-    static final double MAX_NOMINAL_VOLTAGE = 500;
+    public static final double DEFAULT_NOMINAL_VOLTAGE = SteeringSettings.DEFAULT_NOMINAL_VOLTAGE;
 
     /**
      * How old a grid reading may be when the site sets no {@code staleAfter}: long enough for a
@@ -77,11 +74,11 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final String CONFIG_ACK_WINDOW = "ackWindow";
     static final String CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS = "ackSuppressChangedCommands";
     static final String CONFIG_ACTUATION_SINK = "actuationSink";
-    public static final String CONFIG_SHADOWED_ALGORITHMS = "shadowedAlgorithms";
+    static final String CONFIG_SHADOWED_ALGORITHMS = SteeringSettings.CONFIG_SHADOWED_ALGORITHMS;
     static final String CONFIG_SHADOWED_PARTICIPANTS = "shadowedParticipants";
     static final String CONFIG_BUDGET = "budget";
     static final String CONFIG_PHASE_BUDGETS = "phaseBudgets";
-    static final String CONFIG_NOMINAL_VOLTAGE = "nominalVoltage";
+    static final String CONFIG_NOMINAL_VOLTAGE = SteeringSettings.CONFIG_NOMINAL_VOLTAGE;
     static final String CONFIG_STALE_AFTER = "staleAfter";
     static final String CONFIG_BATTERY_DISCHARGE = "batteryDischarge";
     static final String CONFIG_PHASE_CURRENT_ITEMS = "phaseCurrentItems";
@@ -126,7 +123,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
      */
     public static EnergyEngineConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
         Map<Integer, Double> budgets = parsePhaseBudgets(stringValue(properties, CONFIG_PHASE_BUDGETS, ""), rejected);
-        double volts = nominalVoltage(properties, rejected);
+        double volts = SteeringSettings.nominalVoltage(properties, rejected);
         Map<Integer, String> currentItems = parsePhaseCurrentItems(
                 stringValue(properties, CONFIG_PHASE_CURRENT_ITEMS, ""), rejected);
         double budget = doubleValue(properties, CONFIG_BUDGET, Double.NaN);
@@ -191,18 +188,6 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         rejected.accept("ignoring '" + value + "' in the '" + CONFIG_BATTERY_DISCHARGE
                 + "' configuration: expected ignore, subtract or priority");
         return BatteryDischarge.IGNORE;
-    }
-
-    /** Reads the nominal phase voltage, falling back to the default outside the accepted range. */
-    public static double nominalVoltage(Map<String, Object> properties, Consumer<String> rejected) {
-        double volts = doubleValue(properties, CONFIG_NOMINAL_VOLTAGE, DEFAULT_NOMINAL_VOLTAGE);
-        if (Double.isFinite(volts) && volts >= MIN_NOMINAL_VOLTAGE && volts <= MAX_NOMINAL_VOLTAGE) {
-            return volts;
-        }
-        rejected.accept("ignoring '" + properties.get(CONFIG_NOMINAL_VOLTAGE) + "' in the '" + CONFIG_NOMINAL_VOLTAGE
-                + "' configuration: expected a phase voltage between " + (int) MIN_NOMINAL_VOLTAGE + " and "
-                + (int) MAX_NOMINAL_VOLTAGE + " V, using " + (int) DEFAULT_NOMINAL_VOLTAGE + " V");
-        return DEFAULT_NOMINAL_VOLTAGE;
     }
 
     private static boolean booleanValue(Map<String, Object> properties, String key, boolean fallback) {

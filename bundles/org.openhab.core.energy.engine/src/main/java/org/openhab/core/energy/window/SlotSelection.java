@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.TreeSet;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.window.internal.SelectionStrategy;
+import org.openhab.core.energy.window.selection.SelectionStrategy;
 
 /**
  * A set of chosen slot indices into a {@link SlotSeries}, as returned by a {@link SelectionStrategy}. The indices are

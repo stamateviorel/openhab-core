@@ -17,7 +17,7 @@ import java.util.OptionalDouble;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.energy.engine.internal.support.BatterySettings;
+import org.openhab.core.energy.engine.support.BatterySettings;
 
 /**
  * Works out what one battery should do this cycle. A setpoint is signed watts with positive meaning charging, so

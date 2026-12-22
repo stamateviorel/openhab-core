@@ -13,7 +13,7 @@
 
 package org.openhab.core.energy.engine.internal;
 
-import org.openhab.core.energy.plan.internal.EnergyPlanCoordinator;
+import org.openhab.core.energy.level.internal.EnergyPlanCoordinator;
 import static java.util.Objects.requireNonNull;
 import static org.hamcrest.CoreMatchers.*;
 import static org.hamcrest.MatcherAssert.assertThat;

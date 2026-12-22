@@ -25,9 +25,9 @@ import org.openhab.core.energy.forecast.internal.ForecastWindows;
 import org.openhab.core.energy.forecast.internal.HeatingDemandDerivation;
 import org.openhab.core.energy.forecast.internal.HeatingDemandParameters;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.energy.window.internal.SelectionStrategy;
-import org.openhab.core.energy.window.internal.WindowRequest;
-import org.openhab.core.energy.window.internal.WindowSelection;
+import org.openhab.core.energy.window.selection.SelectionStrategy;
+import org.openhab.core.energy.window.selection.WindowRequest;
+import org.openhab.core.energy.window.selection.WindowSelection;
 import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.library.unit.Units;
 

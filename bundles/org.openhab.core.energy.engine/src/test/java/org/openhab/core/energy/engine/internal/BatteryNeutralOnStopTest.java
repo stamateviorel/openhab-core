@@ -29,7 +29,7 @@ import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.battery.internal.BatteryAlgorithm;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
-import org.openhab.core.energy.engine.internal.support.BatterySettings;
+import org.openhab.core.energy.engine.support.BatterySettings;
 
 /**
  * A battery the engine steers goes back to neutral when the engine stops, and only then.

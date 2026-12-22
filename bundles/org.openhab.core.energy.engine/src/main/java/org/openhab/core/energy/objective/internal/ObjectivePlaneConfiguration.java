@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.engine.internal.common.ConfigValues;
+import org.openhab.core.energy.engine.support.ConfigValues;
 
 /**
  * Immutable snapshot of the objective plane configuration. An unreadable value falls back to its default and is

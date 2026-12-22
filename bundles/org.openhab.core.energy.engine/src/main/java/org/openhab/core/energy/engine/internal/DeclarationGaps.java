@@ -31,10 +31,10 @@ import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.engine.internal.support.BatterySettings;
-import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
-import org.openhab.core.energy.engine.internal.support.EngineUnits;
-import org.openhab.core.energy.engine.internal.support.PowerEstimator;
+import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.EngineProhibitions;
+import org.openhab.core.energy.engine.support.EngineUnits;
+import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.library.types.QuantityType;
 
 /**

@@ -16,12 +16,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
-
-import javax.measure.Unit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -30,10 +26,8 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.engine.internal.common.Durations;
-import org.openhab.core.energy.engine.internal.support.EngineUnits;
-import org.openhab.core.library.types.QuantityType;
-import org.openhab.core.library.unit.Units;
+import org.openhab.core.energy.engine.support.Durations;
+import org.openhab.core.energy.engine.support.EngineUnits;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -81,7 +75,7 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
      * the same unit-aware comparison the acknowledgement window uses and with no tolerance band.
      */
     public static boolean reportsExactly(ControlAction action, String reportedState) {
-        return matches(action, reportedState, null);
+        return EngineUnits.reportsExactly(action, reportedState);
     }
 
     @Override
@@ -98,7 +92,7 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
             ParticipantState state = context.participants().get(participantId);
             AcknowledgementTerms terms = termsFor(state);
             String reported = state == null ? null : state.reportedState();
-            if (reported != null && matches(outstanding.action(), reported, terms.tolerance())) {
+            if (reported != null && EngineUnits.reports(outstanding.action(), reported, terms.tolerance())) {
                 pending.remove(participantId);
                 logger.trace("Participant '{}' acknowledged {}", participantId, outstanding.action().describe());
             } else if (now.isAfter(outstanding.sentAt().plus(terms.window()))) {
@@ -172,37 +166,6 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
      * Tests whether a reported state matches a command, under a unit-aware comparison and an
      * optional absolute tolerance band.
      */
-    private static boolean matches(ControlAction action, String reported, @Nullable QuantityType<?> tolerance) {
-        return switch (action) {
-            case ControlAction.Switch on -> reported.trim().equalsIgnoreCase(on.on() ? "ON" : "OFF");
-            case ControlAction.SetMode mode -> reported.trim().equalsIgnoreCase(mode.mode());
-            case ControlAction.SetPower power ->
-                matches(reported, EngineUnits.watts(power.power()), Units.WATT, bandIn(tolerance, EngineUnits::watts));
-            case ControlAction.SetCurrent current -> matches(reported, EngineUnits.amperes(current.current()),
-                    Units.AMPERE, bandIn(tolerance, EngineUnits::amperes));
-            case ControlAction.Stop stop -> EngineUnits.isZero(reported);
-            case ControlAction.Hold hold -> true;
-        };
-    }
-
-    /** Converts a declared tolerance band into the unit the comparison is made in. */
-    private static @Nullable Double bandIn(@Nullable QuantityType<?> band,
-            Function<QuantityType<?>, OptionalDouble> conversion) {
-        if (band == null) {
-            return null;
-        }
-        OptionalDouble converted = conversion.apply(band);
-        return converted.isPresent() ? converted.getAsDouble() : null;
-    }
-
-    /** Compares a reported state against a commanded figure. */
-    private static boolean matches(String reported, OptionalDouble commanded, Unit<?> unit,
-            @Nullable Double tolerance) {
-        OptionalDouble observed = EngineUnits.parse(reported, unit);
-        return commanded.isPresent() && observed.isPresent()
-                && EngineUnits.acknowledges(observed.getAsDouble(), commanded.getAsDouble(), tolerance);
-    }
-
     /**
      * One outstanding command.
      *
