@@ -20,7 +20,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public class BucketPeakFee implements PeakFeeModel {
+class BucketPeakFee implements PeakFeeModel {
 
     private final double minimumBillableDemandW;
 
@@ -31,7 +31,7 @@ public class BucketPeakFee implements PeakFeeModel {
      *            none
      * @throws IllegalArgumentException if the floor is negative or not finite
      */
-    public BucketPeakFee(double minimumBillableDemandW) {
+    BucketPeakFee(double minimumBillableDemandW) {
         if (!Double.isFinite(minimumBillableDemandW) || minimumBillableDemandW < 0) {
             throw new IllegalArgumentException(
                     "minimumBillableDemandW must be a finite magnitude but was " + minimumBillableDemandW);
@@ -63,7 +63,7 @@ public class BucketPeakFee implements PeakFeeModel {
     }
 
     /** Returns the largest slot recorded this period, before the minimum billable demand is applied. */
-    public double recordedPeakW() {
+    double recordedPeakW() {
         return periodPeakW;
     }
 }

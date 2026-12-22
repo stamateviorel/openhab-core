@@ -42,10 +42,10 @@ import org.openhab.core.energy.window.SlotSeries;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public final class BatteryFillPlanner {
+final class BatteryFillPlanner {
 
     /** Below this much energy a source or a shortfall is not worth planning for, in kWh. */
-    public static final double NEGLIGIBLE_KWH = 0.05;
+    static final double NEGLIGIBLE_KWH = 0.05;
 
     private static final int MAX_STEPS = 2000;
 
@@ -62,7 +62,7 @@ public final class BatteryFillPlanner {
      * @param minSpread the smallest price difference per kWh that is worth storing energy for
      * @param gridCharge whether the battery may be charged from the grid; without it only holding is planned
      */
-    public record Battery(double capacityKwh, double soc, double reserveSoc, double maxSoc, double efficiencyPercent,
+    record Battery(double capacityKwh, double soc, double reserveSoc, double maxSoc, double efficiencyPercent,
             double chargeWatts, double dischargeWatts, double minSpread, boolean gridCharge) {
 
         Battery(double capacityKwh, double soc, double reserveSoc, double maxSoc, double efficiencyPercent,
@@ -78,8 +78,7 @@ public final class BatteryFillPlanner {
      * @param dischargeLimitWatts the most the battery may discharge, positive, or infinity for no limit
      * @param reason why, for the log line
      */
-    public record Now(double chargeWatts, double dischargeLimitWatts, String reason, double priceNow,
-            double coveredPrice) {
+    record Now(double chargeWatts, double dischargeLimitWatts, String reason, double priceNow, double coveredPrice) {
 
         Now(double chargeWatts, double dischargeLimitWatts, String reason) {
             this(chargeWatts, dischargeLimitWatts, reason, Double.NaN, Double.NaN);
@@ -113,7 +112,7 @@ public final class BatteryFillPlanner {
     private @Nullable Run planned;
 
     /** What the battery does in one slot of the plan. */
-    public enum Mode {
+    enum Mode {
         GRID_CHARGE,
         HOLD,
         SELF_CONSUMPTION
@@ -129,8 +128,8 @@ public final class BatteryFillPlanner {
      * @param coveredFrom the start of the first later slot this slot's energy covers, {@code null} for none
      * @param coveredUntil the end of the last later slot this slot's energy covers, {@code null} for none
      */
-    public record PlannedSlot(Instant start, Instant end, Mode mode, double energyKwh, double price,
-            double coveredPrice, double socAfter, @Nullable Instant coveredFrom, @Nullable Instant coveredUntil) {
+    record PlannedSlot(Instant start, Instant end, Mode mode, double energyKwh, double price, double coveredPrice,
+            double socAfter, @Nullable Instant coveredFrom, @Nullable Instant coveredUntil) {
     }
 
     /**
@@ -141,9 +140,8 @@ public final class BatteryFillPlanner {
      * @param loadKwh the forecast house load between two instants, leaving out what the engine steers
      * @param battery the battery
      */
-    public BatteryFillPlanner(Instant now, SlotSeries prices, Duration horizon,
-            ToDoubleBiFunction<Instant, Instant> solarKwh, ToDoubleBiFunction<Instant, Instant> loadKwh,
-            Battery battery) {
+    BatteryFillPlanner(Instant now, SlotSeries prices, Duration horizon, ToDoubleBiFunction<Instant, Instant> solarKwh,
+            ToDoubleBiFunction<Instant, Instant> loadKwh, Battery battery) {
         this.now = now;
         this.battery = battery;
         Instant end = now.plus(horizon);
@@ -183,7 +181,7 @@ public final class BatteryFillPlanner {
     }
 
     /** Makes the plan and returns what to do in the slot that is going on. */
-    public Now plan() {
+    Now plan() {
         if (slots.size() < 2 || !slots.get(0).covers(now) || battery.capacityKwh() <= 0) {
             return Now.selfConsumption("");
         }
@@ -198,7 +196,7 @@ public final class BatteryFillPlanner {
     }
 
     /** Returns every slot of the plan {@link #plan()} made, empty when it made none. */
-    public List<PlannedSlot> slots() {
+    List<PlannedSlot> slots() {
         Run run = planned;
         if (run == null) {
             return List.of();

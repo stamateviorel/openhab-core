@@ -29,16 +29,16 @@ import org.openhab.core.energy.window.selection.WindowSelection;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public class BudgetScheduler {
+class BudgetScheduler {
 
     private final SelectionStrategy strategy;
 
     /** Creates a scheduler placing each load on its best consecutive window. */
-    public BudgetScheduler() {
+    BudgetScheduler() {
         this(SelectionStrategy.consecutiveWindow());
     }
 
-    public BudgetScheduler(SelectionStrategy strategy) {
+    BudgetScheduler(SelectionStrategy strategy) {
         this.strategy = strategy;
     }
 
@@ -51,7 +51,7 @@ public class BudgetScheduler {
      * @return the plan, with one assignment per load offered
      * @throws IllegalArgumentException if the budget is not a finite magnitude
      */
-    public BudgetPlan schedule(SlotSeries series, double budgetW, List<BudgetedLoad> loads) {
+    BudgetPlan schedule(SlotSeries series, double budgetW, List<BudgetedLoad> loads) {
         requireMagnitude(budgetW);
         List<BudgetedLoad> ordered = new ArrayList<>(loads);
         ordered.sort(Comparator.comparingInt(BudgetedLoad::priority).thenComparing(BudgetedLoad::participantId));
@@ -83,7 +83,7 @@ public class BudgetScheduler {
      * @return the window, incomplete when no window with room covers the request
      * @throws IllegalArgumentException if the budget is not a finite magnitude, or the bookings are not one per slot
      */
-    public WindowSelection place(SlotSeries series, double budgetW, BudgetedLoad load, double[] bookedW) {
+    WindowSelection place(SlotSeries series, double budgetW, BudgetedLoad load, double[] bookedW) {
         requireMagnitude(budgetW);
         if (bookedW.length != series.size()) {
             throw new IllegalArgumentException(

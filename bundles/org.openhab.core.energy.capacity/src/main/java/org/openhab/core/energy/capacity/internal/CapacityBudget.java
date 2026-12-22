@@ -25,24 +25,24 @@ import org.openhab.core.energy.engine.support.CapacitySettings;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public record CapacityBudget(PeakFeeModel fee, double shedMarginW) {
+record CapacityBudget(PeakFeeModel fee, double shedMarginW) {
 
     /** The margin used when a site configures none, in watts. */
-    public static final double DEFAULT_SHED_MARGIN_W = CapacitySettings.DEFAULT_SHED_MARGIN_W;
+    static final double DEFAULT_SHED_MARGIN_W = CapacitySettings.DEFAULT_SHED_MARGIN_W;
 
     /**
      * Validates the margin.
      *
      * @throws IllegalArgumentException if the margin is negative or not finite
      */
-    public CapacityBudget {
+    CapacityBudget {
         if (!Double.isFinite(shedMarginW) || shedMarginW < 0) {
             throw new IllegalArgumentException("shedMarginW must be a finite magnitude but was " + shedMarginW);
         }
     }
 
     /** Creates a budget with the default margin. */
-    public static CapacityBudget withDefaultMargin(PeakFeeModel fee) {
+    static CapacityBudget withDefaultMargin(PeakFeeModel fee) {
         return new CapacityBudget(fee, DEFAULT_SHED_MARGIN_W);
     }
 
@@ -51,7 +51,7 @@ public record CapacityBudget(PeakFeeModel fee, double shedMarginW) {
      *
      * @return the threshold
      */
-    public double shedThresholdW() {
+    double shedThresholdW() {
         return Math.max(fee.allowanceW() - shedMarginW, 0);
     }
 
@@ -61,12 +61,12 @@ public record CapacityBudget(PeakFeeModel fee, double shedMarginW) {
      * @param projectionW the projection from {@link CapacityTracker#projectionW()}
      * @return {@code true} if it exceeds the threshold
      */
-    public boolean shouldShed(double projectionW) {
+    boolean shouldShed(double projectionW) {
         return Double.isFinite(projectionW) && Math.abs(projectionW) > shedThresholdW();
     }
 
     /** Returns how far over the threshold a projection sits, or zero when it is under. */
-    public double overshootW(double projectionW) {
+    double overshootW(double projectionW) {
         if (!Double.isFinite(projectionW)) {
             return 0;
         }

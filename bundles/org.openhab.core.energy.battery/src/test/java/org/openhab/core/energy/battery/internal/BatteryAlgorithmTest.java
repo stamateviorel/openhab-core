@@ -45,6 +45,7 @@ import org.openhab.core.energy.forecast.internal.SolarForecastCorrection;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.unit.Units;
+import org.openhab.core.test.storage.VolatileStorageService;
 
 /**
  * Self-consumption and the charge window of a home battery.
@@ -72,6 +73,46 @@ public class BatteryAlgorithmTest {
 
     private static double setpoint(Decision decision) {
         return ((ControlAction.SetPower) decision.action()).power().doubleValue();
+    }
+
+    private static VolatileStorageService storageHolding(double watts) {
+        VolatileStorageService service = new VolatileStorageService();
+        service.getStorage(BatteryAlgorithm.STORAGE_NAME).put(BatteryAlgorithm.LOAD_KEY,
+                BatteryTestFixtures.flatHouseLoad(watts).state());
+        return service;
+    }
+
+    @Test
+    public void theFirstStorageBoundHandsOverWhatWasLearnedBeforeARestart() {
+        algorithm.setStorageService(storageHolding(500));
+
+        assertThat(algorithm.learnedLoad().state().watts[0], is(500.0));
+    }
+
+    /**
+     * The storage may come up after the first cycles of a start. What those few cycles learned must not win over the
+     * week the storage holds.
+     */
+    @Test
+    public void aStorageThatComesLateStillHandsOverWhatItHolds() {
+        algorithm.setLearning(BatteryTestFixtures.flatHouseLoad(1000), ZoneOffset.UTC);
+
+        algorithm.setStorageService(storageHolding(500));
+
+        assertThat(algorithm.learnedLoad().state().watts[0], is(500.0));
+    }
+
+    @Test
+    public void aStorageThatComesBackKeepsWhatWasLearnedInMemory() {
+        VolatileStorageService first = storageHolding(500);
+        algorithm.setStorageService(first);
+        HouseLoadProfile learned = BatteryTestFixtures.flatHouseLoad(1000);
+        algorithm.setLearning(learned, ZoneOffset.UTC);
+
+        algorithm.unsetStorageService(first);
+        algorithm.setStorageService(storageHolding(500));
+
+        assertThat(algorithm.learnedLoad(), is(sameInstance(learned)));
     }
 
     @Test

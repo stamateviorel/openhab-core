@@ -36,7 +36,7 @@ import org.openhab.core.energy.engine.support.BatterySettings;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public final class BatteryWriteGuard {
+final class BatteryWriteGuard {
 
     private static final double SAME_WATTS = 0.5;
 
@@ -54,8 +54,7 @@ public final class BatteryWriteGuard {
      * @param settings the step and the interval
      * @return the plan, or empty when it is too close to the last one or too soon after it
      */
-    public Optional<BatteryPlanner.Plan> admit(String id, BatteryPlanner.Plan plan, Instant now,
-            BatterySettings settings) {
+    Optional<BatteryPlanner.Plan> admit(String id, BatteryPlanner.Plan plan, Instant now, BatterySettings settings) {
         Sent last = sent.get(id);
         if (last == null || last.at().isAfter(now)) {
             return remember(id, plan, now);
@@ -72,24 +71,24 @@ public final class BatteryWriteGuard {
     }
 
     /** Records that a battery was sent back to neutral. */
-    public void sentNeutral(String id, Instant now) {
+    void sentNeutral(String id, Instant now) {
         sent.put(id, new Sent(0, now));
     }
 
     /** Tells whether the last thing sent to a battery was neutral. */
-    public boolean isNeutral(String id) {
+    boolean isNeutral(String id) {
         Sent last = sent.get(id);
         return last != null && Math.abs(last.watts()) < SAME_WATTS;
     }
 
     /** Forgets every battery but the given ones. */
-    public void retain(Set<String> ids) {
+    void retain(Set<String> ids) {
         sent.keySet().retainAll(ids);
     }
 
     /** Returns what was last sent to a battery, if anything. */
     @Nullable
-    public Double lastWatts(String id) {
+    Double lastWatts(String id) {
         Sent last = sent.get(id);
         return last == null ? null : last.watts();
     }

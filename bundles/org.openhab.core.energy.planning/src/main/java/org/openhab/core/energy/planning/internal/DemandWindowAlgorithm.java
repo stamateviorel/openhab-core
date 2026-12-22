@@ -84,24 +84,24 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, PlanContributor {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
-    public static final String ID = AlgorithmIds.DEMAND_WINDOW;
+    static final String ID = AlgorithmIds.DEMAND_WINDOW;
 
     /** The longest gap between two cycles that is booked as running time. */
-    public static final Duration MAX_BOOKED_GAP = Duration.ofMinutes(10);
+    static final Duration MAX_BOOKED_GAP = Duration.ofMinutes(10);
 
     /** The share of its booked power below which a device that is on is taken as drawing nothing. */
-    public static final double IDLE_FRACTION = 0.1;
+    static final double IDLE_FRACTION = 0.1;
 
     /**
      * How far above the dearest slot the plan picked a running device's current slot may be and still keep it
      * running, as a share of that slot's value.
      */
-    public static final double KEEP_RUNNING_MARGIN = 0.05;
+    static final double KEEP_RUNNING_MARGIN = 0.05;
 
-    public static final String STORAGE_NAME = "org.openhab.core.energy.demand";
+    static final String STORAGE_NAME = "org.openhab.core.energy.demand";
 
     /** How much more has to be delivered before the kept count is written again, in watt-hours. */
-    public static final double KEEP_STEP_WH = 100;
+    static final double KEEP_STEP_WH = 100;
 
     private final Supplier<ZoneId> zone;
     private final SharedAllocation allocation;
@@ -124,11 +124,11 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         this(SteeringSettings.fromProperties(properties), timeZoneProvider::getTimeZone, allocation);
     }
 
-    public DemandWindowAlgorithm(SharedAllocation allocation, Supplier<ZoneId> zone) {
+    DemandWindowAlgorithm(SharedAllocation allocation, Supplier<ZoneId> zone) {
         this(SteeringSettings.defaults(), zone, allocation);
     }
 
-    public DemandWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SharedAllocation allocation) {
+    DemandWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SharedAllocation allocation) {
         this.settings = settings;
         this.zone = zone;
         this.allocation = allocation;
@@ -177,7 +177,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         }
     }
 
-    public void setRanking(Supplier<Optional<SlotSeries>> objectiveRanking) {
+    void setRanking(Supplier<Optional<SlotSeries>> objectiveRanking) {
         ranking = objectiveRanking;
     }
 
@@ -389,7 +389,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     }
 
     /** Returns the slots a selection picked, the ones that touch merged, in time order. */
-    public static List<Slot> picked(SlotSeries series, WindowSelection selection) {
+    static List<Slot> picked(SlotSeries series, WindowSelection selection) {
         List<Slot> chosen = new ArrayList<>();
         for (int index : selection.indices()) {
             chosen.add(series.slotAt(index));
@@ -430,7 +430,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     }
 
     /** Says whether a slot is within the margin of the worst slot a selection picked. */
-    public static boolean nearlyAsGood(SlotSeries series, WindowSelection selection, int index) {
+    static boolean nearlyAsGood(SlotSeries series, WindowSelection selection, int index) {
         boolean lowerIsBetter = series.sense() == SeriesSense.LOWER_IS_BETTER;
         double worst = worstPicked(series, selection);
         if (Double.isNaN(worst)) {
@@ -465,6 +465,13 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         return state.isReportedOn() ? ratedWatts : 0;
     }
 
+    /** The count of one window as it is stored. */
+    static final class Kept {
+        public @Nullable String deadline;
+        public double deliveredWh;
+        public boolean satisfied;
+    }
+
     /**
      * The energy delivered in the window that ends at one deadline, and whether the device has stopped taking any.
      *
@@ -474,13 +481,6 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
      *
      * @author Stamate Viorel - Initial contribution
      */
-    /** The count of one window as it is stored. */
-    public static final class Kept {
-        public @Nullable String deadline;
-        public double deliveredWh;
-        public boolean satisfied;
-    }
-
     private record Account(Instant deadline, double deliveredWh, @Nullable Instant lastBooked, boolean ran,
             @Nullable Instant idleSince, boolean satisfied) {
 

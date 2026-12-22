@@ -25,7 +25,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public class TopNAverageFee implements PeakFeeModel {
+class TopNAverageFee implements PeakFeeModel {
 
     private final int slotsAveraged;
     private final double minimumBillableDemandW;
@@ -36,7 +36,7 @@ public class TopNAverageFee implements PeakFeeModel {
      * @param minimumBillableDemandW the tariff's minimum billable demand as an unsigned magnitude in watts, or zero
      * @throws IllegalArgumentException if the count is not positive, or the floor is negative or not finite
      */
-    public TopNAverageFee(int slotsAveraged, double minimumBillableDemandW) {
+    TopNAverageFee(int slotsAveraged, double minimumBillableDemandW) {
         if (slotsAveraged < 1) {
             throw new IllegalArgumentException("slotsAveraged must be at least 1 but was " + slotsAveraged);
         }
@@ -86,7 +86,7 @@ public class TopNAverageFee implements PeakFeeModel {
     }
 
     /** Returns the period's highest slots, largest first, at most as many as the fee averages. */
-    public List<Double> recordedHighestW() {
+    List<Double> recordedHighestW() {
         return List.copyOf(highest);
     }
 }

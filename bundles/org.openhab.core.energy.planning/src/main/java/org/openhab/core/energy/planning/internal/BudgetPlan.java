@@ -27,7 +27,7 @@ import org.openhab.core.energy.window.selection.WindowSelection;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public record BudgetPlan(List<Assignment> assignments, List<String> declarationGaps) {
+record BudgetPlan(List<Assignment> assignments, List<String> declarationGaps) {
 
     /**
      * One load's place in the plan.
@@ -35,22 +35,22 @@ public record BudgetPlan(List<Assignment> assignments, List<String> declarationG
      * @param load the load as offered
      * @param window the slots it was given, which may be empty or partial
      */
-    public record Assignment(BudgetedLoad load, WindowSelection window) {
+    record Assignment(BudgetedLoad load, WindowSelection window) {
     }
 
-    public BudgetPlan {
+    BudgetPlan {
         assignments = List.copyOf(assignments);
         declarationGaps = List.copyOf(declarationGaps);
     }
 
     /** Returns the window a participant was given, or empty if it was not offered to this plan. */
-    public Optional<WindowSelection> windowFor(String participantId) {
+    Optional<WindowSelection> windowFor(String participantId) {
         return assignments.stream().filter(a -> a.load().participantId().equals(participantId)).map(Assignment::window)
                 .findFirst();
     }
 
     /** Returns whether every load was placed in full. */
-    public boolean isComplete() {
+    boolean isComplete() {
         return assignments.stream().allMatch(a -> a.window().isComplete());
     }
 }

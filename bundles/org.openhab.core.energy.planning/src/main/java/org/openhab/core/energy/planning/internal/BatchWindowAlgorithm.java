@@ -87,7 +87,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, PlanContributor {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
-    public static final String ID = AlgorithmIds.BATCH_WINDOW;
+    static final String ID = AlgorithmIds.BATCH_WINDOW;
 
     private final Supplier<ZoneId> zone;
     private final SharedAllocation allocation;
@@ -111,7 +111,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         this(SteeringSettings.fromProperties(properties), timeZoneProvider::getTimeZone, allocation);
     }
 
-    public BatchWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SharedAllocation allocation) {
+    BatchWindowAlgorithm(SteeringSettings settings, Supplier<ZoneId> zone, SharedAllocation allocation) {
         this.settings = settings;
         this.zone = zone;
         this.allocation = allocation;
@@ -174,8 +174,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         }
     }
 
-    public void setSeriesSources(Supplier<Optional<SlotSeries>> objectiveRanking,
-            Supplier<Optional<SlotSeries>> solar) {
+    void setSeriesSources(Supplier<Optional<SlotSeries>> objectiveRanking, Supplier<Optional<SlotSeries>> solar) {
         ranking = objectiveRanking;
         solarForecast = solar;
     }
@@ -442,7 +441,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
      * Returns the part of a series between two moments, its first slot cut to start at the first
      * moment so that a window may start now.
      */
-    public static Optional<SlotSeries> between(SlotSeries series, Instant from, Instant to) {
+    static Optional<SlotSeries> between(SlotSeries series, Instant from, Instant to) {
         List<Slot> slots = new ArrayList<>();
         for (Slot slot : series.slots()) {
             Instant start = slot.start().isBefore(from) ? from : slot.start();

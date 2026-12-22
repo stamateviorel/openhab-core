@@ -21,7 +21,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public interface PeakFeeModel {
+interface PeakFeeModel {
 
     /**
      * Returns what this period would be billed on if it ended now.

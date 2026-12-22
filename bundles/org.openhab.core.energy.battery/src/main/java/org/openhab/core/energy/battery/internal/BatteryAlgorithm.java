@@ -82,10 +82,10 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, PlanContributor, NeutralOnStop {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
-    public static final String ID = "battery";
+    static final String ID = "battery";
 
-    public static final String STORAGE_NAME = "org.openhab.core.energy.battery";
-    public static final String LOAD_KEY = "houseLoad";
+    static final String STORAGE_NAME = "org.openhab.core.energy.battery";
+    static final String LOAD_KEY = "houseLoad";
 
     private final BatteryWriteGuard guard = new BatteryWriteGuard();
     private final AtomicReference<@Nullable Instant> unusableSince = new AtomicReference<>();
@@ -102,6 +102,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private final DynamicReference<TimeZoneProvider> timeZoneProviderRef = new DynamicReference<>();
     private final DynamicReference<StorageService> storageServiceRef = new DynamicReference<>();
     private volatile HouseLoadProfile load = new HouseLoadProfile();
+    private volatile boolean restored;
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -109,7 +110,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         this(BatterySettings.fromProperties(properties));
     }
 
-    public BatteryAlgorithm(BatterySettings settings) {
+    BatteryAlgorithm(BatterySettings settings) {
         this.settings = settings;
     }
 
@@ -178,9 +179,12 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     protected void setStorageService(StorageService service) {
         storageServiceRef.set(service);
         Storage<Object> opened = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
-        if (opened.get(LOAD_KEY) instanceof HouseLoadProfile.State kept) {
+        // only the first storage hands its state over: after that the memory is the newer of the two, and a storage
+        // that comes back (its bundle was restarted) is written from it
+        if (!restored && opened.get(LOAD_KEY) instanceof HouseLoadProfile.State kept) {
             load = new HouseLoadProfile(kept);
         }
+        restored = true;
         storage = opened;
     }
 
@@ -191,15 +195,19 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         }
     }
 
+    /** Returns the house load learned so far. */
+    HouseLoadProfile learnedLoad() {
+        return load;
+    }
+
     /** Takes the learned house load of a test, and its time zone. */
-    public void setLearning(HouseLoadProfile profile, ZoneId timeZone) {
+    void setLearning(HouseLoadProfile profile, ZoneId timeZone) {
         load = profile;
         zone = () -> timeZone;
     }
 
     /** Takes the series of a test in place of the planes. */
-    public void setSeriesSources(Supplier<Optional<SlotSeries>> priceSource,
-            Supplier<Optional<ForecastSeries>> solarSource) {
+    void setSeriesSources(Supplier<Optional<SlotSeries>> priceSource, Supplier<Optional<ForecastSeries>> solarSource) {
         prices = priceSource;
         solar = solarSource;
     }
@@ -265,7 +273,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     /** Names the reason of a plan and the figures behind it. */
-    public static ReasonDetail detailOf(BatteryPlanner.Plan plan, BatteryPlanner.Input input) {
+    static ReasonDetail detailOf(BatteryPlanner.Plan plan, BatteryPlanner.Input input) {
         BatteryFillPlanner.Now price = input.price();
         Map<String, Object> params = new LinkedHashMap<>();
         String code;
@@ -378,7 +386,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
      * Returns the load the battery has to cover: the draw the engine does not steer, together with the metered
      * consumers it leaves alone, which draw the same whatever the battery plans.
      */
-    public static double houseLoadWatts(EnergyContext context) {
+    static double houseLoadWatts(EnergyContext context) {
         double watts = context.uncontrolledLoadWatts();
         for (ParticipantState state : context.consumers()) {
             if (EngineProhibitions.isHandsOff(state) && state.hasMeasurement()) {
@@ -451,9 +459,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
      *
      * @author Stamate Viorel - Initial contribution
      */
-    public record Snapshot(Instant plannedAt, @Nullable Double soc, @Nullable Double capacityKwh,
-            @Nullable Double reserveSoc, @Nullable Double maxSoc, @Nullable String note,
-            List<BatteryFillPlanner.PlannedSlot> slots) {
+    record Snapshot(Instant plannedAt, @Nullable Double soc, @Nullable Double capacityKwh, @Nullable Double reserveSoc,
+            @Nullable Double maxSoc, @Nullable String note, List<BatteryFillPlanner.PlannedSlot> slots) {
 
         EnergyPlanDTO.BatteryPlan toDto(String id, Instant now, Instant until) {
             EnergyPlanDTO.BatteryPlan dto = new EnergyPlanDTO.BatteryPlan();

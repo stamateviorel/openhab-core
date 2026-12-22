@@ -31,7 +31,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public record MeteringSlots(ZoneId zone, Duration slotLength) {
+record MeteringSlots(ZoneId zone, Duration slotLength) {
 
     private static final Duration HOUR = Duration.ofHours(1);
 
@@ -41,7 +41,7 @@ public record MeteringSlots(ZoneId zone, Duration slotLength) {
      * @throws IllegalArgumentException if the slot length is not a positive whole number of minutes that divides an
      *             hour exactly
      */
-    public MeteringSlots {
+    MeteringSlots {
         if (slotLength.isZero() || slotLength.isNegative()) {
             throw new IllegalArgumentException("slotLength must be positive but was " + slotLength);
         }
@@ -55,24 +55,24 @@ public record MeteringSlots(ZoneId zone, Duration slotLength) {
     }
 
     /** Returns 15-minute slots in the given zone. */
-    public static MeteringSlots quarterHourly(ZoneId zone) {
+    static MeteringSlots quarterHourly(ZoneId zone) {
         return new MeteringSlots(zone, Duration.ofMinutes(15));
     }
 
     /** Returns the inclusive start of the metering interval containing {@code at}. */
-    public Instant startOf(Instant at) {
+    Instant startOf(Instant at) {
         ZonedDateTime local = at.atZone(zone).truncatedTo(ChronoUnit.MINUTES);
         long minutes = slotLength.toMinutes();
         return local.withMinute((int) (local.getMinute() / minutes * minutes)).toInstant();
     }
 
     /** Returns the exclusive end of the metering interval containing {@code at}. */
-    public Instant endOf(Instant at) {
+    Instant endOf(Instant at) {
         return startOf(at).plus(slotLength);
     }
 
     /** Returns whether two instants fall in the same metering interval. */
-    public boolean sameSlot(Instant a, Instant b) {
+    boolean sameSlot(Instant a, Instant b) {
         return startOf(a).equals(startOf(b));
     }
 }

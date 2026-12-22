@@ -22,7 +22,7 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public final class BatteryLimits {
+final class BatteryLimits {
 
     private BatteryLimits() {
     }
@@ -34,7 +34,7 @@ public final class BatteryLimits {
      * @param note why it differs from the request, empty when it does not
      * @param protective whether the window changed it
      */
-    public record Result(double watts, String note, boolean protective) {
+    record Result(double watts, String note, boolean protective) {
     }
 
     /**
@@ -48,8 +48,7 @@ public final class BatteryLimits {
      * @param ceiling the upper limit in percent
      * @return the setpoint to use
      */
-    public static Result apply(double requested, @Nullable Double soc, boolean socDeclared, double reserve,
-            double ceiling) {
+    static Result apply(double requested, @Nullable Double soc, boolean socDeclared, double reserve, double ceiling) {
         if (!socDeclared) {
             return new Result(requested, "", false);
         }

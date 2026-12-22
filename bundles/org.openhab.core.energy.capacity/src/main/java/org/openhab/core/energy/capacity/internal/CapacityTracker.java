@@ -25,7 +25,7 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public class CapacityTracker {
+class CapacityTracker {
 
     private final MeteringSlots slots;
     private final PeakFeeModel fee;
@@ -36,7 +36,7 @@ public class CapacityTracker {
     private double lastW;
     private double accumulatedWattSeconds;
 
-    public CapacityTracker(MeteringSlots slots, PeakFeeModel fee) {
+    CapacityTracker(MeteringSlots slots, PeakFeeModel fee) {
         this.slots = slots;
         this.fee = fee;
     }
@@ -47,7 +47,7 @@ public class CapacityTracker {
      * @param at when it was read
      * @param importW the import at that moment in watts; the sign is discarded
      */
-    public void observe(Instant at, double importW) {
+    void observe(Instant at, double importW) {
         if (!Double.isFinite(importW)) {
             return;
         }
@@ -83,7 +83,7 @@ public class CapacityTracker {
      *
      * @return the projection, or the last reading itself when no slot has begun
      */
-    public double projectionW() {
+    double projectionW() {
         Instant start = slotStart;
         Instant previous = lastAt;
         if (start == null || previous == null) {
@@ -100,7 +100,7 @@ public class CapacityTracker {
      * @param targetAverageW the slot average to land on, in watts
      * @return the draw in watts, never negative; infinite before the first reading or when the slot is closing
      */
-    public double allowedDrawW(double targetAverageW) {
+    double allowedDrawW(double targetAverageW) {
         Instant start = slotStart;
         Instant previous = lastAt;
         if (start == null || previous == null) {
@@ -119,24 +119,26 @@ public class CapacityTracker {
      *
      * @param kept the period the fee model holds
      */
-    public void resumePeriod(YearMonth kept) {
+    void resumePeriod(YearMonth kept) {
         if (period == null) {
             period = kept;
         }
     }
 
     /** Returns the billing period of the last reading, or null before the first reading. */
-    public @Nullable YearMonth period() {
+    @Nullable
+    YearMonth period() {
         return period;
     }
 
     /** Returns the fee model this tracker commits closed slots to. */
-    public PeakFeeModel fee() {
+    PeakFeeModel fee() {
         return fee;
     }
 
     /** Returns the start of the slot being integrated, or null before the first reading. */
-    public @Nullable Instant slotStart() {
+    @Nullable
+    Instant slotStart() {
         return slotStart;
     }
 
