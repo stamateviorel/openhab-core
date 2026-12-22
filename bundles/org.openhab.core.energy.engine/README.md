@@ -17,8 +17,8 @@ Nothing has to be listed anywhere: installing the bundle adds the behaviour, rem
 | bring a forecast in (solar, load, temperature) | `ForecastSeriesSource` | `org.openhab.core.energy.forecast` |
 | declare devices from code instead of Item metadata | `EnergyParticipantContributor` | `org.openhab.core.energy.spi` |
 | send decisions somewhere else than to Items | `ActuationSink`, chosen by its id in the setting `actuationSink` | `org.openhab.core.energy.engine` |
-| show what you planned in the plan | `PlanContributor`, next to your algorithm | `org.openhab.core.energy.engine.support` |
-| tell the battery and the planners to keep the grid import under a figure | `ImportAllowance`, next to your algorithm | `org.openhab.core.energy.engine.support` |
+| show what you planned in the plan | `PlanContributor`, implemented by your algorithm class | `org.openhab.core.energy.engine.support` |
+| tell the battery and the program planner to keep the grid import under a figure | `ImportAllowance`, registered next to your algorithm | `org.openhab.core.energy.engine.support` |
 
 The modules that come with openHAB are built the same way and use nothing a third-party module cannot use:
 
@@ -44,7 +44,8 @@ Everything else is done for it, the same for every algorithm:
 
 1. When two algorithms speak about the same device, the stronger one wins: first by the kind of decision (an electrical limit beats a device protection, which beats a level gate, which beats an optimization), then by the priority number, lower first.
 1. A decision for a device marked hands-off is dropped.
-1. A decision that would start a device is dropped while its level gate is closed, its readiness interlock is open or its minimum off time has not passed, and a stop is dropped while its minimum on time has not passed.
+1. A decision that would start a device is dropped while its level gate is closed or its readiness interlock is open.
+1. An on/off device that declares a minimum on or off time is kept in its state until that time has passed, by a protection decision that outranks every optimization.
 1. What does not fit the fuse, a phase or a limit set from outside is trimmed or dropped.
 1. In shadow mode, for a device that is not handed over, and for an algorithm named in `shadowedAlgorithms`, the decision is shown and not sent.
 
@@ -52,7 +53,7 @@ So a module proposes what would be good and leaves safety to the engine.
 A decision from a module is normally an `OPTIMIZATION`.
 A module that claims a stronger kind is checked against what the device itself declares, and the decision is demoted when the declaration does not back it.
 
-Priorities in use: the protections sit at 0, the capacity tariff at 10, the built-in algorithms at 100.
+Priorities in use: an override set by a rule or over REST sits at -1000, the protections at 0, the capacity tariff at 10, the built-in algorithms at 100.
 A module that should win over the surplus algorithms picks a number below 100, one that should only fill what they leave picks one above.
 
 ## A module in full
@@ -219,5 +220,5 @@ These fit the same interfaces and are open for whoever needs them:
 
 - Steering a generator: the role exists and is counted, nothing starts or stops one.
 - Bidirectional charging: a car that feeds back is a battery to the model, the charger side is missing.
-- Devices that negotiate over EEBus or SG Ready: a participant contributor per protocol.
+- Devices that negotiate over EEBus: a participant contributor per protocol. SG Ready is covered as far as mapping the energy level onto the four modes of a four-mode device; anything beyond that is not built.
 - Heat pumps beyond a level signal: a planner that knows the building.

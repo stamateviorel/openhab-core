@@ -2,7 +2,7 @@
 
 Adds the `capacity-tariff` algorithm to the energy engine, for sites that are billed on their highest average grid import.
 
-It adds the grid import up over each metering interval, keeps the peaks of the billing period over a restart and reports the running average, the peak so far and what it costs under the configured tariff: the highest interval of the month, or the average of the highest few.
+It adds the grid import up over each metering interval, keeps the peaks of the billing period over a restart and reports the projected average of the interval in progress, the peak billed so far and the import still allowed without raising it. The billed peak follows the configured tariff: the highest interval of the month, or the average of the highest few.
 
 What it does when the interval in progress would end above the peak that is already billed is the site's choice (`capacityAction`):
 
