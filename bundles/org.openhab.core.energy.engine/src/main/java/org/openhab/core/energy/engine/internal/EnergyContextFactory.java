@@ -50,6 +50,7 @@ import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.types.State;
+import org.openhab.core.types.UnDefType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -110,9 +111,12 @@ public class EnergyContextFactory {
      * readings it took.
      */
     public EnergyContext createSnapshot(Collection<EnergyParticipant> participants, LevelResolver level,
-            SnapshotRequest request) {
+            SnapshotRequest asked) {
         Instant now = clock.instant();
+        Map<String, List<String>> limitGaps = new TreeMap<>();
+        SnapshotRequest request = withOutsideLimit(asked, limitGaps);
         SiteReadings site = new SiteReadings(now, request);
+        limitGaps.forEach((id, texts) -> texts.forEach(text -> gap(site.gaps, id, text)));
         List<ParticipantState> states = new ArrayList<>();
         for (EnergyParticipant participant : participants) {
             Set<Integer> phases = phasesOf(participant);
@@ -422,6 +426,35 @@ public class EnergyContextFactory {
     }
 
     /** Reads a state of charge in percent, empty when the Item has no usable reading between 0 and 100. */
+    /**
+     * Lowers the total budget to what the limit Item carries. An Item without a value sets no limit; a value that is
+     * not a power, or is negative, is reported and sets none either.
+     */
+    private SnapshotRequest withOutsideLimit(SnapshotRequest request, Map<String, List<String>> gaps) {
+        String item = request.limitItem();
+        if (item == null) {
+            return request;
+        }
+        State state = reader.readState(item);
+        if (state == null || state instanceof UnDefType) {
+            return request;
+        }
+        OptionalDouble watts = state instanceof QuantityType<?> quantity ? EngineUnits.watts(quantity)
+                : state instanceof DecimalType decimal ? OptionalDouble.of(decimal.doubleValue())
+                        : OptionalDouble.empty();
+        if (watts.isEmpty() || watts.getAsDouble() < 0) {
+            gap(gaps, DeclarationGaps.SITE, "the limit Item " + item + " holds " + state
+                    + ", which is not a power of zero or more, so no outside limit applies");
+            return request;
+        }
+        ElectricalLimits limits = request.limits().cappedAt(watts.getAsDouble());
+        if (!limits.equals(request.limits())) {
+            gap(gaps, DeclarationGaps.SITE, "a limit of " + Math.round(watts.getAsDouble()) + " W set from outside by "
+                    + item + " is in force");
+        }
+        return request.withLimits(limits);
+    }
+
     private OptionalDouble readPercent(String itemName) {
         State state = reader.readState(itemName);
         double value;
@@ -668,7 +701,22 @@ public class EnergyContextFactory {
      */
     public record SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,
             @Nullable Duration staleAfter, BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems,
-            @Nullable Duration phaseCurrentStaleAfter, double nominalVoltage, @Nullable String batteryReserveItem) {
+            @Nullable Duration phaseCurrentStaleAfter, double nominalVoltage, @Nullable String batteryReserveItem,
+            @Nullable String limitItem) {
+
+        /** Creates a request without an Item that carries a limit imposed from outside. */
+        public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
+                BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems,
+                @Nullable Duration phaseCurrentStaleAfter, double nominalVoltage, @Nullable String batteryReserveItem) {
+            this(limits, pendingParticipants, staleAfter, batteryDischarge, phaseCurrentItems, phaseCurrentStaleAfter,
+                    nominalVoltage, batteryReserveItem, null);
+        }
+
+        /** Returns a copy with other limits. */
+        SnapshotRequest withLimits(ElectricalLimits other) {
+            return new SnapshotRequest(other, pendingParticipants, staleAfter, batteryDischarge, phaseCurrentItems,
+                    phaseCurrentStaleAfter, nominalVoltage, batteryReserveItem, limitItem);
+        }
 
         /** Creates a request that leaves a battery discharge out of the surplus. */
         public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,

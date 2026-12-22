@@ -157,6 +157,25 @@ public class EnergyEngineCycleTest {
         assertThat(outcome.withStatus(DecisionStatus.DEFERRED).get(0).participantId(), is("boiler"));
     }
 
+    @Test
+    public void aLimitSetFromOutsideIsEnforcedLikeTheBudget() {
+        EnergyConsumer heating = simple("heating", 1, 9000);
+        EnergyConsumer boiler = simple("boiler", 2, 3000);
+        reader.putWatts("Grid_Power", 12000).putWatts("Grid_Limit", 10000);
+        EnergyEngine engine = engine(Map.of("limitItem", "Grid_Limit"), grid, heating, boiler);
+        engine.addAlgorithm(instantSurplus());
+
+        CycleOutcome limited = engine.runCycleNow();
+
+        assertThat(limited.shadowed(), hasSize(1));
+        assertThat(limited.shadowed().get(0).participantId(), is("heating"));
+        assertThat(limited.withStatus(DecisionStatus.DEFERRED).get(0).participantId(), is("boiler"));
+
+        reader.put("Grid_Limit", UnDefType.UNDEF);
+
+        assertThat(engine.runCycleNow().withStatus(DecisionStatus.DEFERRED), is(empty()));
+    }
+
     /**
      * The master stop halts the whole engine, not just its writes: a cycle started while it is engaged takes no
      * snapshot, invokes no algorithm and therefore produces no decision at all. Releasing it resumes normal

@@ -209,7 +209,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             EnergyContext snapshot = contextFactory.createSnapshot(participants(), this::currentLevel,
                     new EnergyContextFactory.SnapshotRequest(config.limits(), tracker.pendingParticipants(),
                             config.staleAfter(), config.batteryDischarge(), config.phaseCurrentItems(),
-                            config.phaseCurrentStaleAfter(), config.nominalVoltage(), batteries.reserveItem()));
+                            config.phaseCurrentStaleAfter(), config.nominalVoltage(), batteries.reserveItem(),
+                            config.limitItem()));
             tracker.observe(snapshot);
             EnergyContext context = refreshPending(snapshot, tracker);
             lastCycleAt = context.timestamp();

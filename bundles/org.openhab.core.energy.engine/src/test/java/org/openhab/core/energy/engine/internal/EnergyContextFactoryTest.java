@@ -37,6 +37,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.types.StringType;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.types.UnDefType;
 
@@ -76,6 +77,46 @@ public class EnergyContextFactoryTest {
         assertThat(context.uncontrolledPhaseWatts(1), is(3000.0));
         assertThat(context.uncontrolledPhaseWatts(2), is(0.0));
         assertThat(context.uncontrolledLoadWatts(), is(3000.0));
+    }
+
+    private EnergyContext limited(ElectricalLimits limits) {
+        return factory.createSnapshot(List.of(grid), EnergyLevel.NORMAL, new EnergyContextFactory.SnapshotRequest(
+                limits, Set.of(), null, BatteryDischarge.IGNORE, Map.of(), null, 230, null, "Grid_Limit"));
+    }
+
+    @Test
+    public void aLimitSetFromOutsideLowersTheSiteBudgetAndIsReported() {
+        reader.putWatts("Grid_Power", -1000).put("Grid_Limit", QuantityType.valueOf("4.2 kW"));
+
+        assertThat(limited(ElectricalLimits.ofWatts(30000).withPhaseWatts(1, 5750)).limits(),
+                is(ElectricalLimits.ofWatts(4200).withPhaseWatts(1, 5750)));
+        assertThat(factory.readingGaps().get(DeclarationGaps.SITE), containsString("4200 W set from outside"));
+        assertThat(limited(ElectricalLimits.unlimited()).limits().totalBudgetWatts().getAsDouble(), is(4200.0));
+    }
+
+    @Test
+    public void aLimitSetFromOutsideAboveTheBudgetChangesNothing() {
+        reader.putWatts("Grid_Power", -1000).putWatts("Grid_Limit", 50000);
+
+        assertThat(limited(ElectricalLimits.ofWatts(30000)).limits(), is(ElectricalLimits.ofWatts(30000)));
+        assertThat(factory.readingGaps().get(DeclarationGaps.SITE), is(nullValue()));
+    }
+
+    @Test
+    public void aLimitItemWithoutAValueSetsNoLimitAndOneThatIsNotAPowerIsReported() {
+        reader.putWatts("Grid_Power", -1000).put("Grid_Limit", UnDefType.UNDEF);
+
+        assertThat(limited(ElectricalLimits.unlimited()).limits().isUnlimited(), is(true));
+        assertThat(factory.readingGaps().get(DeclarationGaps.SITE), is(nullValue()));
+
+        reader.put("Grid_Limit", new StringType("dimmed"));
+
+        assertThat(limited(ElectricalLimits.unlimited()).limits().isUnlimited(), is(true));
+        assertThat(factory.readingGaps().get(DeclarationGaps.SITE), containsString("not a power"));
+
+        reader.putWatts("Grid_Limit", -5);
+
+        assertThat(limited(ElectricalLimits.unlimited()).limits().isUnlimited(), is(true));
     }
 
     @Test

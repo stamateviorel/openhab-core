@@ -137,6 +137,14 @@
 				phase listed under Current Reading per Phase, or all three when none is listed, unless Power Budget per Phase sets
 				that phase. When Site Power Budget is empty, it also sets that budget. Leave empty for no current limit.</description>
 		</parameter>
+		<parameter name="limitItem" type="text" groupName="limits">
+			<label>Outside Power Limit</label>
+			<description>An item carrying a power limit that is set from outside, in watts: a signal of your grid operator that
+				dims the connection, or a limit a rule sets. While the item holds a value, the site may draw no more than the lower
+				of it and the Site Power Budget, and flexible loads are held back to stay under it. An item without a value sets no
+				limit. Leave empty when nothing limits you from outside.</description>
+			<advanced>true</advanced>
+		</parameter>
 		<parameter name="phaseCurrentItems" type="text" groupName="limits">
 			<label>Current Reading per Phase</label>
 			<description>Items reporting the current the site draws from the grid on each phase, in amperes, written as

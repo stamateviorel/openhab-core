@@ -103,6 +103,19 @@ public record ElectricalLimits(@Nullable QuantityType<Power> totalBudget,
         return new ElectricalLimits(totalBudget, budgets);
     }
 
+    /**
+     * Returns a copy whose total budget is the lower of the present one and the given power, the per-phase budgets
+     * unchanged.
+     *
+     * @param watts the power the site may draw in total, in watts
+     * @throws IllegalArgumentException if the power is negative
+     */
+    public ElectricalLimits cappedAt(double watts) {
+        OptionalDouble present = totalBudgetWatts();
+        return present.isPresent() && present.getAsDouble() <= watts ? this
+                : new ElectricalLimits(new QuantityType<>(watts, Units.WATT), phaseBudgets);
+    }
+
     /** Tests whether any limit at all is declared. */
     public boolean isUnlimited() {
         return totalBudget == null && phaseBudgets.isEmpty();

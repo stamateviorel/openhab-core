@@ -58,6 +58,16 @@ public class EnergyEngineConfigurationTest {
     }
 
     @Test
+    public void theLimitItemIsReadAndABlankOneIsNone() {
+        assertThat(read(Map.of("limitItem", " Grid_Limit ")).limitItem(), is("Grid_Limit"));
+        assertThat(read(Map.of("limitItem", " ")).limitItem(), is(nullValue()));
+        assertThat(read(Map.of()).limitItem(), is(nullValue()));
+        assertThat(read(Map.of()).withShadow(false).withStopped(true).limitItem(), is(nullValue()));
+        assertThat(read(Map.of("limitItem", "Grid_Limit")).withShadow(false).withStopped(true).limitItem(),
+                is("Grid_Limit"));
+    }
+
+    @Test
     public void aMalformedPhaseBudgetIsReportedAndTheOthersStillApply() {
         EnergyEngineConfiguration config = read(Map.of("phaseBudgets", "1:5750,2:oops,3:5750"));
 

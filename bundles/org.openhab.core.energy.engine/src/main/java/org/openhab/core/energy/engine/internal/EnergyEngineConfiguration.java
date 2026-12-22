@@ -41,7 +41,8 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         Duration triggerDebounce, Duration ackWindow, boolean ackSuppressChangedCommands, String ackHandlingId,
         String actuationSinkId, Set<String> shadowedAlgorithms, Set<String> shadowedParticipants,
         ElectricalLimits limits, double nominalVoltage, @Nullable Duration staleAfter,
-        BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems, Duration phaseCurrentStaleAfter) {
+        BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems, Duration phaseCurrentStaleAfter,
+        @Nullable String limitItem) {
 
     /** The cadence the engine falls back to. */
     public static final Duration DEFAULT_CYCLE_INTERVAL = Duration.ofMinutes(1);
@@ -86,6 +87,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final String CONFIG_PHASE_CURRENT_ITEMS = "phaseCurrentItems";
     static final String CONFIG_PHASE_CURRENT_LIMIT = "phaseCurrentLimit";
     static final String CONFIG_PHASE_CURRENT_STALE_AFTER = "phaseCurrentStaleAfter";
+    static final String CONFIG_LIMIT_ITEM = "limitItem";
 
     /**
      * Every parameter this record reads, so that the configuration description and the code can be
@@ -95,7 +97,8 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
             CONFIG_TRIGGER_DEBOUNCE, CONFIG_ACK_HANDLING, CONFIG_ACK_WINDOW, CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS,
             CONFIG_ACTUATION_SINK, CONFIG_SHADOWED_ALGORITHMS, CONFIG_SHADOWED_PARTICIPANTS, CONFIG_BUDGET,
             CONFIG_PHASE_BUDGETS, CONFIG_NOMINAL_VOLTAGE, CONFIG_STALE_AFTER, CONFIG_BATTERY_DISCHARGE,
-            CONFIG_PHASE_CURRENT_ITEMS, CONFIG_PHASE_CURRENT_LIMIT, CONFIG_PHASE_CURRENT_STALE_AFTER);
+            CONFIG_PHASE_CURRENT_ITEMS, CONFIG_PHASE_CURRENT_LIMIT, CONFIG_PHASE_CURRENT_STALE_AFTER,
+            CONFIG_LIMIT_ITEM);
 
     /** Takes immutable copies of the collection-valued parameters. */
     public EnergyEngineConfiguration {
@@ -142,6 +145,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         for (Map.Entry<Integer, Double> entry : budgets.entrySet()) {
             limits = limits.withPhaseWatts(entry.getKey(), entry.getValue());
         }
+        String limitItem = stringValue(properties, CONFIG_LIMIT_ITEM, "");
         Duration staleAfter = properties.get(CONFIG_STALE_AFTER) == null ? null
                 : ConfigValues.duration(properties, CONFIG_STALE_AFTER, 1, 0, DEFAULT_SAFETY_STALE_AFTER);
         return new EnergyEngineConfiguration(booleanValue(properties, CONFIG_SHADOW, true),
@@ -155,7 +159,8 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
                 ConfigLists.toSet(properties.get(CONFIG_SHADOWED_ALGORITHMS)),
                 ConfigLists.toSet(properties.get(CONFIG_SHADOWED_PARTICIPANTS)), limits, volts, staleAfter,
                 batteryDischarge(properties, rejected), currentItems, ConfigValues.duration(properties,
-                        CONFIG_PHASE_CURRENT_STALE_AFTER, 1, 0, DEFAULT_PHASE_CURRENT_STALE_AFTER));
+                        CONFIG_PHASE_CURRENT_STALE_AFTER, 1, 0, DEFAULT_PHASE_CURRENT_STALE_AFTER),
+                limitItem.isBlank() ? null : limitItem.trim());
     }
 
     /**
@@ -165,14 +170,16 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     public EnergyEngineConfiguration withShadow(boolean newShadow) {
         return new EnergyEngineConfiguration(newShadow, stopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
-                limits, nominalVoltage, staleAfter, batteryDischarge, phaseCurrentItems, phaseCurrentStaleAfter);
+                limits, nominalVoltage, staleAfter, batteryDischarge, phaseCurrentItems, phaseCurrentStaleAfter,
+                limitItem);
     }
 
     /** Returns a copy of this configuration with a different master-stop flag. */
     public EnergyEngineConfiguration withStopped(boolean newStopped) {
         return new EnergyEngineConfiguration(shadow, newStopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
-                limits, nominalVoltage, staleAfter, batteryDischarge, phaseCurrentItems, phaseCurrentStaleAfter);
+                limits, nominalVoltage, staleAfter, batteryDischarge, phaseCurrentItems, phaseCurrentStaleAfter,
+                limitItem);
     }
 
     private static BatteryDischarge batteryDischarge(Map<String, Object> properties, Consumer<String> rejected) {
