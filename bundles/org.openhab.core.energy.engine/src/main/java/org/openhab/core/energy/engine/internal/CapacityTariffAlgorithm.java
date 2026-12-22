@@ -380,8 +380,7 @@ public class CapacityTariffAlgorithm
             }
         }
         // the least important load first, and of equal ones the largest
-        candidates.sort(Comparator
-                .<ParticipantState> comparingInt(state -> -state.consumer().map(EnergyConsumer::priority).orElse(0))
+        candidates.sort(Comparator.<ParticipantState> comparingInt(state -> -state.participant().priority())
                 .thenComparingDouble(state -> -estimator.currentDrawWatts(state)).thenComparing(ParticipantState::id));
         double remaining = excess;
         for (int stage = 1; stage <= 2 && remaining > EngineUnits.EPSILON; stage++) {

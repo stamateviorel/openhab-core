@@ -24,6 +24,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
@@ -553,15 +554,19 @@ public class BatchWindowAlgorithmTest {
         return byId;
     }
 
+    private static EnergyPlanDTO.PlannedStart planned(Map<String, EnergyPlanDTO.PlannedStart> starts, String id) {
+        return Objects.requireNonNull(starts.get(id), id);
+    }
+
     @Test
     public void withoutAnImportBudgetTwoProgramsTakeTheSameBestWindow() {
         ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 20, 20);
 
         Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
 
-        assertThat(starts.get("dish").start, is(at(3).toString()));
-        assertThat(starts.get("wash").start, is(at(3).toString()));
-        assertThat(starts.get("wash").reasonParams, not(hasKey("budgetW")));
+        assertThat(planned(starts, "dish").start, is(at(3).toString()));
+        assertThat(planned(starts, "wash").start, is(at(3).toString()));
+        assertThat(planned(starts, "wash").reasonParams, not(hasKey("budgetW")));
     }
 
     @Test
@@ -571,9 +576,9 @@ public class BatchWindowAlgorithmTest {
 
         Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
 
-        assertThat(starts.get("dish").start, is(at(3).toString()));
-        assertThat(starts.get("wash").start, is(at(6).toString()));
-        assertThat(starts.get("wash").reasonParams, hasEntry("budgetW", (Object) 3000.0));
+        assertThat(planned(starts, "dish").start, is(at(3).toString()));
+        assertThat(planned(starts, "wash").start, is(at(6).toString()));
+        assertThat(planned(starts, "wash").reasonParams, hasEntry("budgetW", (Object) 3000.0));
     }
 
     @Test
@@ -583,8 +588,8 @@ public class BatchWindowAlgorithmTest {
 
         Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
 
-        assertThat(starts.get("dish").start, is(at(3).toString()));
-        assertThat(starts.get("wash").start, is(at(3).toString()));
+        assertThat(planned(starts, "dish").start, is(at(3).toString()));
+        assertThat(planned(starts, "wash").start, is(at(3).toString()));
     }
 
     @Test
@@ -596,7 +601,7 @@ public class BatchWindowAlgorithmTest {
 
         Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(3), running);
 
-        assertThat(starts.get("wash").start, is(at(6).toString()));
+        assertThat(planned(starts, "wash").start, is(at(6).toString()));
     }
 
     @Test
@@ -606,7 +611,7 @@ public class BatchWindowAlgorithmTest {
 
         Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
 
-        assertThat(starts.get("dish").start, is(at(6).toString()));
-        assertThat(starts.get("dish").latest, is(true));
+        assertThat(planned(starts, "dish").start, is(at(6).toString()));
+        assertThat(planned(starts, "dish").latest, is(true));
     }
 }
