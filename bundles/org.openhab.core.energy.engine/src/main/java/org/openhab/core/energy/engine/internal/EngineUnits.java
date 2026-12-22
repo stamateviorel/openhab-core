@@ -39,6 +39,9 @@ final class EngineUnits {
      */
     static final double EXACT_EPSILON = 1e-9;
 
+    /** The difference below which two watt or ampere figures count as the same. */
+    static final double EPSILON = 1e-6;
+
     private EngineUnits() {
     }
 

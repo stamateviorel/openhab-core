@@ -68,8 +68,6 @@ public class SafeStatePass {
      */
     public static final int PRIORITY = 0;
 
-    private static final double EPSILON = 1e-6;
-
     private final Logger logger = LoggerFactory.getLogger(SafeStatePass.class);
 
     private final PowerEstimator estimator;
@@ -173,7 +171,8 @@ public class SafeStatePass {
         }
         OptionalDouble load = estimator.loadWatts(state, action);
         OptionalDouble floorLoad = estimator.loadWatts(state, floor);
-        return load.isEmpty() || floorLoad.isEmpty() || load.getAsDouble() > floorLoad.getAsDouble() + EPSILON;
+        return load.isEmpty() || floorLoad.isEmpty()
+                || load.getAsDouble() > floorLoad.getAsDouble() + EngineUnits.EPSILON;
     }
 
     /**

@@ -73,8 +73,6 @@ import org.openhab.core.library.unit.Units;
 @NonNullByDefault
 final class SurplusWalk {
 
-    private static final double EPSILON = 1e-6;
-
     /** How long a switched load's meter may lag the switch before its reading is trusted. */
     static final Duration SWITCH_SETTLE = Duration.ofMinutes(2);
 
@@ -219,7 +217,8 @@ final class SurplusWalk {
             boolean currentBased = profile.isCurrentBased();
             double wattsPerUnit = currentBased ? settings.nominalVoltage() * estimator.phaseCount(state) : 1;
             OptionalDouble setpoint = EngineProhibitions.reportedSetpoint(state, profile);
-            boolean running = setpoint.isPresent() ? setpoint.getAsDouble() > EPSILON : state.measuredWatts() > EPSILON;
+            boolean running = setpoint.isPresent() ? setpoint.getAsDouble() > EngineUnits.EPSILON
+                    : state.measuredWatts() > EngineUnits.EPSILON;
             double draw = !running ? 0
                     : state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : setpoint.orElse(0) * wattsPerUnit;
             double minimum = EngineUnits.convert(profile.min(), currentBased ? Units.AMPERE : Units.WATT).orElse(0)
@@ -256,7 +255,7 @@ final class SurplusWalk {
             ModeControllableProfile profile) {
         if (state.commandPending()) {
             Claim pending = pending(state, consumer, profile);
-            return pending.draw() > EPSILON ? Optional.of(pending) : Optional.empty();
+            return pending.draw() > EngineUnits.EPSILON ? Optional.of(pending) : Optional.empty();
         }
         if (!state.ready()) {
             return Optional.empty();
@@ -276,7 +275,8 @@ final class SurplusWalk {
             }
         }
         double rise = Math.max(0, target.getAsDouble() - current);
-        return rise > EPSILON ? Optional.of(new Claim(state, consumer, profile, true, rise, rise, rise, 1, 1, false))
+        return rise > EngineUnits.EPSILON
+                ? Optional.of(new Claim(state, consumer, profile, true, rise, rise, rise, 1, 1, false))
                 : Optional.empty();
     }
 
@@ -408,7 +408,7 @@ final class SurplusWalk {
             return 0;
         }
         boolean stops = EngineProhibitions.stopsBelowMinimum(claim.state(), profile);
-        double target = Math.min(Math.floor(available / claim.wattsPerUnit() / step + EPSILON) * step,
+        double target = Math.min(Math.floor(available / claim.wattsPerUnit() / step + EngineUnits.EPSILON) * step,
                 max.getAsDouble());
         String reason = String.format(Locale.ROOT, "%.0f W of surplus is available to it", Math.max(0, available));
         String code = ReasonCodes.SURPLUS_SETPOINT;
@@ -455,16 +455,16 @@ final class SurplusWalk {
                 return min.getAsDouble() * claim.wattsPerUnit();
             }
         }
-        boolean outOfBounds = reported.isPresent() && (setpoint > max.getAsDouble() + EPSILON
-                || (claim.running() && setpoint < min.getAsDouble() - EPSILON));
-        if (reported.isPresent() && !outOfBounds && (Math.abs(target - setpoint) < step - EPSILON
+        boolean outOfBounds = reported.isPresent() && (setpoint > max.getAsDouble() + EngineUnits.EPSILON
+                || (claim.running() && setpoint < min.getAsDouble() - EngineUnits.EPSILON));
+        if (reported.isPresent() && !outOfBounds && (Math.abs(target - setpoint) < step - EngineUnits.EPSILON
                 || tooSoon(context, claim.state()) && !(mode == ChargeMode.FAST && !claim.running()))) {
             target = setpoint;
         }
-        if (!claim.running() && target <= EPSILON) {
+        if (!claim.running() && target <= EngineUnits.EPSILON) {
             return 0;
         }
-        if (reported.isEmpty() || Math.abs(target - setpoint) > EPSILON) {
+        if (reported.isEmpty() || Math.abs(target - setpoint) > EngineUnits.EPSILON) {
             ControlAction action = currentBased ? ControlAction.amperes(target) : ControlAction.watts(target);
             params.put("target" + unitSuffix, ReasonCodes.round(target));
             decisions.add(new Decision(consumer.id(), action, ControllableSurplusAlgorithm.ID, consumer.priority(),

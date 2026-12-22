@@ -35,7 +35,6 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.library.unit.Units;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -60,8 +59,6 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "phase-overload";
-
-    private static final double EPSILON = 1e-6;
 
     private volatile SteeringSettings settings;
 
@@ -126,7 +123,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             if (state.hasMeasurement() && !state.phases().isEmpty()) {
                 book(used, estimator, state, draw, budgeted);
             }
-            if (draw > EPSILON) {
+            if (draw > EngineUnits.EPSILON) {
                 loads.add(new Load(state, draw));
             }
         }
@@ -135,14 +132,14 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         for (int stage = 1; stage <= 2; stage++) {
             for (Integer phase : overloaded(used, budgets)) {
                 List<Load> onPhase = new ArrayList<>(loads);
-                onPhase.removeIf(load -> load.draw() <= EPSILON);
+                onPhase.removeIf(load -> load.draw() <= EngineUnits.EPSILON);
                 onPhase.removeIf(
                         load -> estimator.phaseShares(1, load.state(), budgeted).getOrDefault(phase, 0.0) <= 0);
                 onPhase.sort(Comparator.<Load> comparingDouble(load -> -load.draw())
                         .thenComparing(load -> load.state().id()));
                 for (Load load : onPhase) {
                     double excess = excessOf(used, budgets, phase);
-                    if (excess <= EPSILON) {
+                    if (excess <= EngineUnits.EPSILON) {
                         break;
                     }
                     Optional<Decision> decision = stage == 1
@@ -165,8 +162,9 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     }
 
     private static List<Integer> overloaded(Map<Integer, Double> used, Map<Integer, Double> budgets) {
-        return budgets.keySet().stream().filter(phase -> excessOf(used, budgets, phase) > EPSILON).sorted(Comparator
-                .<Integer> comparingDouble(phase -> -excessOf(used, budgets, phase)).thenComparing(phase -> phase))
+        return budgets.keySet().stream().filter(phase -> excessOf(used, budgets, phase) > EngineUnits.EPSILON)
+                .sorted(Comparator.<Integer> comparingDouble(phase -> -excessOf(used, budgets, phase))
+                        .thenComparing(phase -> phase))
                 .toList();
     }
 
@@ -186,31 +184,17 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     private Optional<Decision> reduce(Load load, int phase, double excess, double phaseBudget, PowerEstimator estimator,
             Set<Integer> budgeted, SteeringSettings current) {
         ParticipantState state = load.state();
-        EnergyConsumer consumer = state.consumer().orElseThrow();
-        if (!(consumer.profile() instanceof ControllableProfile profile)) {
-            return Optional.empty();
-        }
         double share = estimator.phaseShares(1, state, budgeted).getOrDefault(phase, 0.0);
-        OptionalDouble minimum = estimator.minimumLoadWatts(state);
-        if (share <= 0 || minimum.isEmpty()) {
+        if (share <= 0) {
             return Optional.empty();
         }
-        double wanted = Math.max(minimum.getAsDouble(), load.draw() - excess / share);
-        if (wanted >= load.draw() - EPSILON) {
+        Optional<PowerEstimator.Lowered> lowered = estimator.lower(state, load.draw(), excess / share, current);
+        if (lowered.isEmpty()) {
             return Optional.empty();
         }
-        ControlAction action;
-        if (profile.isCurrentBased()) {
-            double wattsPerAmpere = estimator.nominalVoltage() * estimator.phaseCount(state);
-            double step = current.currentStep();
-            double amperes = Math.floor(wanted / wattsPerAmpere / step + EPSILON) * step;
-            double min = EngineUnits.convert(profile.min(), Units.AMPERE).orElse(0);
-            action = ControlAction.amperes(Math.max(min, amperes));
-        } else {
-            double step = current.powerStep();
-            action = ControlAction.watts(Math.max(minimum.getAsDouble(), Math.floor(wanted / step + EPSILON) * step));
-        }
-        if (estimator.loadWatts(state, action).orElse(load.draw()) >= load.draw() - EPSILON) {
+        ControlAction action = lowered.get().action();
+        double wanted = lowered.get().targetWatts();
+        if (estimator.loadWatts(state, action).orElse(load.draw()) >= load.draw() - EngineUnits.EPSILON) {
             return Optional.empty();
         }
         return Optional.of(decision(state, action,
@@ -238,7 +222,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             }
             case ModeControllableProfile modes -> {
                 action = ControlAction.mode(modes.mostRestricted());
-                if (estimator.loadWatts(state, action).orElse(load.draw()) >= load.draw() - EPSILON) {
+                if (estimator.loadWatts(state, action).orElse(load.draw()) >= load.draw() - EngineUnits.EPSILON) {
                     return Optional.empty();
                 }
             }

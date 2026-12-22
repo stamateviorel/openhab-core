@@ -52,7 +52,6 @@ import org.openhab.core.energy.grid.internal.PeakFeeModel;
 import org.openhab.core.energy.grid.internal.TopNAverageFee;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.types.QuantityType;
-import org.openhab.core.library.unit.Units;
 import org.openhab.core.storage.Storage;
 import org.openhab.core.storage.StorageService;
 import org.osgi.service.component.annotations.Activate;
@@ -85,8 +84,6 @@ public class CapacityTariffAlgorithm
 
     static final String STORAGE_NAME = "org.openhab.core.energy.capacity";
     static final String STATE_KEY = "period";
-
-    private static final double EPSILON = 1e-6;
 
     private final Object lock = new Object();
 
@@ -213,7 +210,7 @@ public class CapacityTariffAlgorithm
             double allowed = tracked.allowedDrawW(threshold(tracked, current));
             double excess = importW - allowed - spareDischargeWatts(context);
             caps.keySet().removeIf(id -> context.participant(id).filter(state -> mayLimit(state, current)).isEmpty());
-            if (excess > EPSILON) {
+            if (excess > EngineUnits.EPSILON) {
                 limit(context, current, excess, tracked);
             }
             return List.copyOf(caps.values());
@@ -360,7 +357,8 @@ public class CapacityTariffAlgorithm
         PowerEstimator estimator = new PowerEstimator(steering.nominalVoltage());
         List<ParticipantState> candidates = new ArrayList<>();
         for (ParticipantState state : context.consumers()) {
-            if (mayLimit(state, current) && !state.commandPending() && estimator.currentDrawWatts(state) > EPSILON) {
+            if (mayLimit(state, current) && !state.commandPending()
+                    && estimator.currentDrawWatts(state) > EngineUnits.EPSILON) {
                 candidates.add(state);
             }
         }
@@ -369,53 +367,26 @@ public class CapacityTariffAlgorithm
                 .<ParticipantState> comparingInt(state -> -state.consumer().map(EnergyConsumer::priority).orElse(0))
                 .thenComparingDouble(state -> -estimator.currentDrawWatts(state)).thenComparing(ParticipantState::id));
         double remaining = excess;
-        for (int stage = 1; stage <= 2 && remaining > EPSILON; stage++) {
+        for (int stage = 1; stage <= 2 && remaining > EngineUnits.EPSILON; stage++) {
             for (ParticipantState state : candidates) {
-                if (remaining <= EPSILON) {
+                if (remaining <= EngineUnits.EPSILON) {
                     break;
                 }
                 double draw = estimator.currentDrawWatts(state);
-                Optional<ControlAction> action = stage == 1 ? reduce(state, draw, remaining, estimator)
+                Optional<ControlAction> action = stage == 1
+                        ? estimator.lower(state, draw, remaining, steering).map(PowerEstimator.Lowered::action)
                         : shed(context, state, draw, estimator);
                 if (action.isEmpty()) {
                     continue;
                 }
                 double after = estimator.loadWatts(state, action.get()).orElse(draw);
-                if (after >= draw - EPSILON) {
+                if (after >= draw - EngineUnits.EPSILON) {
                     continue;
                 }
                 remaining -= draw - after;
                 caps.put(state.id(), decision(state, action.get(), excess, tracked, current));
             }
         }
-    }
-
-    /** Lowers a setpoint load just enough, never below its minimum. */
-    private Optional<ControlAction> reduce(ParticipantState state, double draw, double excess,
-            PowerEstimator estimator) {
-        EnergyConsumer consumer = state.consumer().orElseThrow();
-        if (!(consumer.profile() instanceof ControllableProfile profile)) {
-            return Optional.empty();
-        }
-        OptionalDouble minimum = estimator.minimumLoadWatts(state);
-        if (minimum.isEmpty()) {
-            return Optional.empty();
-        }
-        double wanted = Math.max(minimum.getAsDouble(), draw - excess);
-        if (wanted >= draw - EPSILON) {
-            return Optional.empty();
-        }
-        SteeringSettings current = steering;
-        if (profile.isCurrentBased()) {
-            double wattsPerAmpere = estimator.nominalVoltage() * estimator.phaseCount(state);
-            double step = current.currentStep();
-            double amperes = Math.floor(wanted / wattsPerAmpere / step + EPSILON) * step;
-            double min = EngineUnits.convert(profile.min(), Units.AMPERE).orElse(0);
-            return Optional.of(ControlAction.amperes(Math.max(min, amperes)));
-        }
-        double step = current.powerStep();
-        return Optional
-                .of(ControlAction.watts(Math.max(minimum.getAsDouble(), Math.floor(wanted / step + EPSILON) * step)));
     }
 
     /** Stops or switches off a load that cannot be lowered any further. */

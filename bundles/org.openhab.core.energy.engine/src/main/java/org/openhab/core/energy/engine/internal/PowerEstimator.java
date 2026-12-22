@@ -33,6 +33,7 @@ import org.openhab.core.energy.SignConvention;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
 
 /**
  * Answers the one question the electrical-limit floor needs: how much site load would this action
@@ -57,8 +58,6 @@ public class PowerEstimator {
 
     /** The phase count assumed for a current-steered consumer that declares none. */
     public static final int UNDECLARED_CURRENT_PHASES = 3;
-
-    private static final double EPSILON = 1e-6;
 
     /**
      * Returns the number of phases the participant draws on: the declared ones, three for a
@@ -102,7 +101,7 @@ public class PowerEstimator {
      * above zero, or a mode other than its most restricted one that draws power.
      */
     public boolean isRunning(ParticipantState state) {
-        if (state.hasMeasurement() && currentLoadWatts(state) > EPSILON) {
+        if (state.hasMeasurement() && currentLoadWatts(state) > EngineUnits.EPSILON) {
             return true;
         }
         Optional<EnergyConsumer> consumer = state.consumer();
@@ -111,11 +110,12 @@ public class PowerEstimator {
         }
         return switch (consumer.get().profile()) {
             case ControllableProfile controllable ->
-                EngineProhibitions.reportedSetpoint(state, controllable).orElse(0) > EPSILON || state.isReportedOn();
+                EngineProhibitions.reportedSetpoint(state, controllable).orElse(0) > EngineUnits.EPSILON
+                        || state.isReportedOn();
             case ModeControllableProfile modes ->
                 reportedMode(state, modes).filter(mode -> !mode.equalsIgnoreCase(modes.mostRestricted()))
                         .flatMap(modes::drawOf).map(EngineUnits::watts).filter(OptionalDouble::isPresent)
-                        .filter(draw -> draw.getAsDouble() > EPSILON).isPresent();
+                        .filter(draw -> draw.getAsDouble() > EngineUnits.EPSILON).isPresent();
             default -> state.isReportedOn();
         };
     }
@@ -152,7 +152,7 @@ public class PowerEstimator {
             return byPosition.getAsInt() <= 0;
         }
         OptionalDouble estimate = loadWatts(state, action);
-        return estimate.isPresent() && estimate.getAsDouble() <= currentDrawWatts(state) + EPSILON;
+        return estimate.isPresent() && estimate.getAsDouble() <= currentDrawWatts(state) + EngineUnits.EPSILON;
     }
 
     /** Tells whether an action takes a running participant below the draw it has now. */
@@ -168,7 +168,7 @@ public class PowerEstimator {
             return byPosition.getAsInt() < 0;
         }
         OptionalDouble estimate = loadWatts(state, action);
-        return estimate.isPresent() && estimate.getAsDouble() < currentDrawWatts(state) - EPSILON;
+        return estimate.isPresent() && estimate.getAsDouble() < currentDrawWatts(state) - EngineUnits.EPSILON;
     }
 
     /**
@@ -282,5 +282,51 @@ public class PowerEstimator {
 
     private static OptionalDouble scale(OptionalDouble value, double factor) {
         return value.isPresent() ? OptionalDouble.of(value.getAsDouble() * factor) : OptionalDouble.empty();
+    }
+
+    /**
+     * A lower setpoint for a load and the draw it aims at.
+     *
+     * @param action the setpoint to command
+     * @param targetWatts the draw that was asked for, before it was put on the step grid
+     */
+    record Lowered(ControlAction action, double targetWatts) {
+    }
+
+    /**
+     * Returns the setpoint that takes the given power off a setpoint load: on the step grid, never below the load's
+     * minimum. Empty when the load takes no setpoint, its minimum is unknown, or nothing can be taken off.
+     *
+     * @param state the load
+     * @param draw what the load draws now, in watts
+     * @param reduction how much is to come off, in watts
+     * @param steering the step sizes
+     * @return the lower setpoint
+     */
+    Optional<Lowered> lower(ParticipantState state, double draw, double reduction, SteeringSettings steering) {
+        EnergyConsumer consumer = state.consumer().orElseThrow();
+        if (!(consumer.profile() instanceof ControllableProfile profile)) {
+            return Optional.empty();
+        }
+        OptionalDouble minimum = minimumLoadWatts(state);
+        if (minimum.isEmpty()) {
+            return Optional.empty();
+        }
+        double wanted = Math.max(minimum.getAsDouble(), draw - reduction);
+        if (wanted >= draw - EngineUnits.EPSILON) {
+            return Optional.empty();
+        }
+        if (profile.isCurrentBased()) {
+            double wattsPerAmpere = nominalVoltage() * phaseCount(state);
+            double step = steering.currentStep();
+            double amperes = Math.floor(wanted / wattsPerAmpere / step + EngineUnits.EPSILON) * step;
+            double min = EngineUnits.convert(profile.min(), Units.AMPERE).orElse(0);
+            return Optional.of(new Lowered(ControlAction.amperes(Math.max(min, amperes)), wanted));
+        }
+        double step = steering.powerStep();
+        return Optional.of(new Lowered(
+                ControlAction
+                        .watts(Math.max(minimum.getAsDouble(), Math.floor(wanted / step + EngineUnits.EPSILON) * step)),
+                wanted));
     }
 }
