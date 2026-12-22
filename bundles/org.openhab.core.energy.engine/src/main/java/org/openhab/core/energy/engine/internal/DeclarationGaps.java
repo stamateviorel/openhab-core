@@ -42,6 +42,9 @@ import org.openhab.core.library.types.QuantityType;
 @NonNullByDefault
 final class DeclarationGaps {
 
+    /** The key a gap of the site as a whole is filed under; the same word the limit floor signs its decisions with. */
+    static final String SITE = ElectricalLimitFloor.ID;
+
     /** How far above its rated power a simple device's on-threshold may be before it is reported. */
     static final double ON_THRESHOLD_RATIO = 1.5;
 
@@ -70,9 +73,9 @@ final class DeclarationGaps {
     /** Derives the gaps this cycle's declarations carry. */
     Map<String, String> of(EnergyContext context) {
         Map<String, String> gaps = new TreeMap<>();
-        String site = readings.get(ElectricalLimitFloor.ID);
+        String site = readings.get(SITE);
         if (site != null) {
-            gaps.put(ElectricalLimitFloor.ID, site);
+            gaps.put(SITE, site);
         }
         boolean phaseBudgets = !context.limits().phaseBudgets().isEmpty();
         for (ParticipantState state : context.participants().values()) {

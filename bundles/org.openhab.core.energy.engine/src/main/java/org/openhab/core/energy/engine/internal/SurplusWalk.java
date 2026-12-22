@@ -189,7 +189,7 @@ final class SurplusWalk {
                 return Optional.of(pending(state, consumer, profile));
             }
             if (!state.isReportedOn()) {
-                return Optional.of(new Claim(state, consumer, profile, false, 0, 0, 0, 1, 1, false));
+                return Optional.of(Claim.idle(state, consumer, profile, false));
             }
             QuantityType<Power> threshold = profile.onThreshold();
             double reflected = state.hasMeasurement() ? state.measuredWatts()
@@ -198,11 +198,10 @@ final class SurplusWalk {
             double draw = settling(context, state) ? Math.max(reflected, estimator.ratedLoadWatts(state).orElse(0))
                     : reflected;
             boolean held = EngineProhibitions.protectionHolding(state, context).isPresent();
-            return Optional
-                    .of(new Claim(state, consumer, profile, true, reflected, draw, held ? draw : 0, 1, 1, false));
+            return Optional.of(Claim.switchedOn(state, consumer, profile, reflected, draw, held ? draw : 0));
         }
         if (consumer.profile() instanceof BatchProfile profile) {
-            return Optional.of(new Claim(state, consumer, profile, state.isReportedOn(), 0, 0, 0, 1, 1, false));
+            return Optional.of(Claim.idle(state, consumer, profile, state.isReportedOn()));
         }
         if (consumer.profile() instanceof ModeControllableProfile profile) {
             return modeClaim(context, state, consumer, profile);
@@ -237,7 +236,7 @@ final class SurplusWalk {
         double now = estimator.currentDrawWatts(state);
         double commanded = command == null ? now : estimator.loadWatts(state, command).orElse(now);
         double rise = Math.max(0, commanded - now);
-        return new Claim(state, consumer, profile, estimator.isRunning(state), rise, rise, rise, 1, 1, true);
+        return Claim.rising(state, consumer, profile, estimator.isRunning(state), rise, true);
     }
 
     /** Tells whether a switched load changed so recently that its meter may not show it yet. */
@@ -274,8 +273,7 @@ final class SurplusWalk {
             }
         }
         double rise = Math.max(0, target.getAsDouble() - current);
-        return rise > EngineUnits.EPSILON
-                ? Optional.of(new Claim(state, consumer, profile, true, rise, rise, rise, 1, 1, false))
+        return rise > EngineUnits.EPSILON ? Optional.of(Claim.rising(state, consumer, profile, true, rise, false))
                 : Optional.empty();
     }
 
@@ -507,6 +505,23 @@ final class SurplusWalk {
      */
     private record Claim(ParticipantState state, EnergyConsumer consumer, PowerProfile profile, boolean running,
             double reflected, double draw, double fixed, double wattsPerUnit, double step, boolean pending) {
+
+        /** A load that draws nothing the walk could take back. */
+        static Claim idle(ParticipantState state, EnergyConsumer consumer, PowerProfile profile, boolean running) {
+            return new Claim(state, consumer, profile, running, 0, 0, 0, 1, 1, false);
+        }
+
+        /** A switched load that is on: what the grid reading shows of it, what it draws and what it must keep. */
+        static Claim switchedOn(ParticipantState state, EnergyConsumer consumer, PowerProfile profile, double reflected,
+                double draw, double fixed) {
+            return new Claim(state, consumer, profile, true, reflected, draw, fixed, 1, 1, false);
+        }
+
+        /** A load on its way up by {@code rise} watts, none of which can be taken back. */
+        static Claim rising(ParticipantState state, EnergyConsumer consumer, PowerProfile profile, boolean running,
+                double rise, boolean pending) {
+            return new Claim(state, consumer, profile, running, rise, rise, rise, 1, 1, pending);
+        }
 
         /**
          * Returns what switching it off would add to the export: the draw the grid reading shows less what it keeps.

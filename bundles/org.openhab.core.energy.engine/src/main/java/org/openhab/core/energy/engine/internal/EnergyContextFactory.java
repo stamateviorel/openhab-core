@@ -99,7 +99,7 @@ public class EnergyContextFactory {
 
     /**
      * Returns what the last snapshot found wrong with the readings it took, by participant id; a
-     * site-wide condition is filed under {@link ElectricalLimitFloor#ID}.
+     * site-wide condition is filed under {@link DeclarationGaps#SITE}.
      */
     public Map<String, String> readingGaps() {
         return lastGaps;
@@ -263,9 +263,8 @@ public class EnergyContextFactory {
             logger.debug("No usable grid reading in this cycle; the engine degrades to a safe state");
         } else if (!site.request.limits().isUnlimited()) {
             noGridProvider = true;
-            gap(site.gaps, ElectricalLimitFloor.ID,
-                    "electrical limits are configured but no grid provider is declared, "
-                            + "so the site load is unknown and every load increase is refused");
+            gap(site.gaps, DeclarationGaps.SITE, "electrical limits are configured but no grid provider is declared, "
+                    + "so the site load is unknown and every load increase is refused");
         }
         if (site.pvKnown) {
             builder.pvWatts(site.pvWatts);
@@ -323,7 +322,7 @@ public class EnergyContextFactory {
         if (currentItem != null) {
             OptionalDouble amperes = readAmperes(currentItem);
             Duration age = request.phaseCurrentStaleAfter();
-            StaleReading found = staleOf(grids.isEmpty() ? ElectricalLimitFloor.ID : grids.getFirst().id(), currentItem,
+            StaleReading found = staleOf(grids.isEmpty() ? DeclarationGaps.SITE : grids.getFirst().id(), currentItem,
                     StaleReading.Role.PHASE_CURRENT, phase, amperes, now,
                     age != null ? (age.isZero() ? null : age) : maxAgeOf(request, true));
             if (found != null) {
@@ -337,7 +336,7 @@ public class EnergyContextFactory {
             }
         }
         if (!read && !stale) {
-            gap(gaps, grids.isEmpty() ? ElectricalLimitFloor.ID : grids.getFirst().id(),
+            gap(gaps, grids.isEmpty() ? DeclarationGaps.SITE : grids.getFirst().id(),
                     "a budget is set for phase " + phase
                             + " but no grid reading of that phase is declared, so the whole uncontrolled load is "
                             + "assumed on it");
