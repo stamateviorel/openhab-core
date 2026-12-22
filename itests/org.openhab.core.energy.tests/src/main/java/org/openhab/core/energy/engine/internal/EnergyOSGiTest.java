@@ -84,9 +84,9 @@ import org.osgi.service.cm.ConfigurationAdmin;
 @NonNullByDefault
 public class EnergyOSGiTest extends JavaOSGiTest {
 
+    private static final String ITEMS_BUNDLE = "org.openhab.core.energy.items";
     private static final String[] ENERGY_BUNDLES = { "org.openhab.core.energy", "org.openhab.core.energy.engine",
-            "org.openhab.core.energy.series", "org.openhab.core.energy.forecast.store",
-            "org.openhab.core.energy.publish", "org.openhab.core.energy.actuation" };
+            ITEMS_BUNDLE };
 
     private static final String PRICE_PID = "org.openhab.core.energy.price";
     private static final String PUBLISH_PROVIDER = "org.openhab.core.energy.publish.internal.EnergyItemProvider";
@@ -181,7 +181,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
 
     /**
      * The whole chain, with no bundle stood in for: an Item's future prices sitting in a persistence service, read by
-     * the {@code series} bundle's Item-backed source, composed by the registry in the engine bundle, and installed as
+     * the items bundle's Item-backed source, composed by the registry in the engine bundle, and installed as
      * a level plan on the level plane.
      * <p>
      * The persistence service is a test implementation because core ships no store - rrd4j and InfluxDB live in
@@ -209,8 +209,8 @@ public class EnergyOSGiTest extends JavaOSGiTest {
      * The no-write invariant, asserted against the running framework rather than against the source.
      * <p>
      * The engine is not merely disciplined about not writing to an Item - OSGi has not wired it to the package that
-     * builds Item events, so there is no call it could make. The publishing companion is wired to exactly that
-     * package, which is what makes the contrast meaningful: this is a real boundary, not an absence of code.
+     * builds Item events, so there is no call it could make. The items bundle is wired to exactly that package,
+     * which is what makes the contrast meaningful: this is a real boundary, not an absence of code.
      */
     @Test
     public void theEngineIsNotEvenWiredToThePackageThatWritesItems() {
@@ -218,12 +218,8 @@ public class EnergyOSGiTest extends JavaOSGiTest {
                 is(false));
         assertThat("the engine is wired to the Item event package", wiredToItemEvents("org.openhab.core.energy.engine"),
                 is(false));
-        assertThat("the price series bundle is wired to the Item event package",
-                wiredToItemEvents("org.openhab.core.energy.series"), is(false));
-        assertThat("the publishing companion should be the bundle that may write",
-                wiredToItemEvents("org.openhab.core.energy.publish"), is(true));
-        assertThat("the Item sink should be the bundle that may command",
-                wiredToItemEvents("org.openhab.core.energy.actuation"), is(true));
+        assertThat("the items bundle should be the one that may write and command", wiredToItemEvents(ITEMS_BUNDLE),
+                is(true));
     }
 
     /**
@@ -253,7 +249,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
     public void thePublishingCompanionContributesNothingByDefault() {
         ItemRegistry items = requireNonNull(getService(ItemRegistry.class));
         assertThat(items, is(notNullValue()));
-        assertThat(requireNonNull(findBundle("org.openhab.core.energy.publish")).getState(), is(Bundle.ACTIVE));
+        assertThat(requireNonNull(findBundle(ITEMS_BUNDLE)).getState(), is(Bundle.ACTIVE));
 
         // absence cannot be waited for: wait until the provider is registered, which is when it would have published
         waitForAssert(() -> assertThat(
@@ -266,7 +262,7 @@ public class EnergyOSGiTest extends JavaOSGiTest {
     }
 
     /**
-     * The history bundle is wired to the persistence registry and the participant registry, so its service is there.
+     * The items bundle is wired to the persistence registry and the participant registry, so its service is there.
      */
     @Test
     public void theHistoryServiceIsRegistered() {

@@ -29,7 +29,7 @@ import org.osgi.service.component.annotations.Component;
  * Creates the two event types this bundle publishes, and re-creates them from a topic and a JSON
  * payload when they come back off the bus. The factory is registered as an {@code EventFactory}
  * service for the second half of that: without it an event that has crossed the bus arrives as an
- * opaque payload, and a subscriber - the {@code org.openhab.core.energy.publish} bundle above all -
+ * opaque payload, and a subscriber - the {@code org.openhab.core.energy.publish} package above all -
  * could not read a level or an outcome out of it.
  *
  * @author Stamate Viorel - Initial contribution

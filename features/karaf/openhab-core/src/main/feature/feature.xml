@@ -239,11 +239,7 @@
 		<feature>openhab-core-base</feature>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.engine/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.series/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.forecast.store/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.history/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.publish/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.actuation/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.items/${project.version}</bundle>
 	</feature>
 
 	<feature name="openhab-core-energy-automation" version="${project.version}">
