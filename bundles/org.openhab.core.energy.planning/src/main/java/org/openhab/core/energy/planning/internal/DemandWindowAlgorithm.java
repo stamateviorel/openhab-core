@@ -42,7 +42,6 @@ import org.openhab.core.energy.engine.support.DemandPlanner;
 import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.DynamicReference;
 import org.openhab.core.energy.engine.support.EngineUnits;
-import org.openhab.core.energy.engine.support.MovedStoredClasses;
 import org.openhab.core.energy.engine.support.ObjectiveRanking;
 import org.openhab.core.energy.engine.support.PlanContributor;
 import org.openhab.core.energy.engine.support.ReasonCodes;
@@ -168,9 +167,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
         storageService = service;
-        Storage<Object> opened = MovedStoredClasses.open(service, STORAGE_NAME, getClass(), Kept.class);
-        MovedStoredClasses.rewriteAll(opened);
-        storage = opened;
+        storage = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
     }
 
     protected void unsetStorageService(StorageService service) {

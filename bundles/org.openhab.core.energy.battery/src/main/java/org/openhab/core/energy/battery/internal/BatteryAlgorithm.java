@@ -49,7 +49,6 @@ import org.openhab.core.energy.engine.support.EngineProhibitions;
 import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.energy.engine.support.ForecastEnergy;
 import org.openhab.core.energy.engine.support.ImportAllowance;
-import org.openhab.core.energy.engine.support.MovedStoredClasses;
 import org.openhab.core.energy.engine.support.NeutralOnStop;
 import org.openhab.core.energy.engine.support.PlanContributor;
 import org.openhab.core.energy.engine.support.ReasonCodes;
@@ -178,10 +177,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
         storageServiceRef.set(service);
-        Storage<Object> opened = MovedStoredClasses.open(service, STORAGE_NAME, getClass(),
-                HouseLoadProfile.State.class);
-        // only this key: the file still holds an entry of the solar forecast correction, which the engine owns
-        MovedStoredClasses.rewrite(opened, LOAD_KEY);
+        Storage<Object> opened = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
         if (opened.get(LOAD_KEY) instanceof HouseLoadProfile.State kept) {
             load = new HouseLoadProfile(kept);
         }

@@ -50,7 +50,6 @@ import org.openhab.core.energy.engine.support.EngineOwnedAlgorithm;
 import org.openhab.core.energy.engine.support.EngineProhibitions;
 import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.energy.engine.support.ImportAllowance;
-import org.openhab.core.energy.engine.support.MovedStoredClasses;
 import org.openhab.core.energy.engine.support.PlanContributor;
 import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.energy.engine.support.ReasonCodes;
@@ -146,9 +145,7 @@ public class CapacityTariffAlgorithm
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
         storageService = service;
-        Storage<Object> opened = MovedStoredClasses.open(service, STORAGE_NAME, getClass(), State.class);
-        MovedStoredClasses.rewrite(opened, STATE_KEY);
-        storage = opened;
+        storage = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
         synchronized (lock) {
             tracker = null;
         }

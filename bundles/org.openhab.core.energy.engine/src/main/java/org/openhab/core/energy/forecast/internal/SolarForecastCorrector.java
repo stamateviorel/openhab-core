@@ -27,7 +27,6 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.engine.support.CorrectedSolarForecast;
 import org.openhab.core.energy.engine.support.DynamicReference;
 import org.openhab.core.energy.engine.support.ForecastEnergy;
-import org.openhab.core.energy.engine.support.MovedStoredClasses;
 import org.openhab.core.energy.events.dto.SolarForecastDTO;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
@@ -112,14 +111,10 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
         storageServiceRef.set(service);
-        Storage<Object> opened = MovedStoredClasses.open(service, STORAGE_NAME, getClass(),
-                SolarForecastCorrection.State.class);
-        MovedStoredClasses.rewrite(opened, STATE_KEY);
+        Storage<Object> opened = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
         Object kept = opened.get(STATE_KEY);
         if (kept == null) {
-            kept = MovedStoredClasses
-                    .open(service, LEGACY_STORAGE_NAME, getClass(), SolarForecastCorrection.State.class)
-                    .get(LEGACY_KEY);
+            kept = service.getStorage(LEGACY_STORAGE_NAME, getClass().getClassLoader()).get(LEGACY_KEY);
             if (kept instanceof SolarForecastCorrection.State) {
                 opened.put(STATE_KEY, kept);
             }
