@@ -66,7 +66,7 @@ public class EnergyHistoryCalculatorTest {
     private final Map<String, List<EnergySample>> meters = new HashMap<>();
     private @Nullable EnergyPriceRegistry prices;
     private @Nullable ForecastRegistry forecasts;
-    private EnergyHistoryCalculator.@Nullable StoredForecast storedForecast;
+    private @Nullable StoredForecast storedForecast;
 
     private void feed(String item, String time, @Nullable Double watts) {
         List<PowerSample> list = samples.getOrDefault(item, new ArrayList<>());

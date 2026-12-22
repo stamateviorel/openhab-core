@@ -36,11 +36,6 @@ import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
-import org.openhab.core.energy.history.internal.EnergyHistoryCalculator.Bucket;
-import org.openhab.core.energy.history.internal.EnergyHistoryCalculator.Figures;
-import org.openhab.core.energy.history.internal.EnergyHistoryCalculator.PriceSetup;
-import org.openhab.core.energy.history.internal.EnergyHistoryCalculator.Series;
-import org.openhab.core.energy.history.internal.EnergyHistoryCalculator.Warnings;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.window.Slot;
 
@@ -104,8 +99,8 @@ class RolledHistory {
         final List<String> columns = new ArrayList<>(BASE_COLUMNS);
         final String signature;
         final boolean hasGrid;
-        final Warnings setupWarnings = new Warnings();
-        final @Nullable PriceSetup setup;
+        final HistoryWarnings setupWarnings = new HistoryWarnings();
+        final @Nullable HistoryPrices setup;
         private final PriceKeys keys;
 
         Context(Collection<EnergyParticipant> participants) {
@@ -186,25 +181,25 @@ class RolledHistory {
     EnergyHistoryDTO compute(Collection<EnergyParticipant> participants, Instant from, Instant to,
             HistoryInterval interval, Instant now) {
         EnergyHistoryCalculator.validate(from, to, interval);
-        List<Bucket> buckets = calculator.buckets(from, to, interval);
+        List<HistoryBucket> buckets = calculator.buckets(from, to, interval);
         Instant end = to.isAfter(now) ? now : to;
         Context context = new Context(participants);
 
         List<Piece> pieces = new ArrayList<>();
         for (int i = 0; i < buckets.size(); i++) {
-            Instant lo = max(buckets.get(i).start().toInstant(), from);
-            Instant hi = min(buckets.get(i).end().toInstant(), end);
+            Instant lo = HistoryMath.max(buckets.get(i).start().toInstant(), from);
+            Instant hi = HistoryMath.min(buckets.get(i).end().toInstant(), end);
             Instant at = lo;
             while (at.isBefore(hi)) {
                 long nextHour = (Math.floorDiv(at.getEpochSecond(), SECONDS_PER_HOUR) + 1) * SECONDS_PER_HOUR;
-                Instant stop = min(Instant.ofEpochSecond(nextHour), hi);
+                Instant stop = HistoryMath.min(Instant.ofEpochSecond(nextHour), hi);
                 pieces.add(new Piece(i, at, stop));
                 at = stop;
             }
         }
 
         Accumulator figures = new Accumulator(context.columns, buckets.size(), context.hasGrid ? context.setup : null);
-        Warnings warnings = new Warnings();
+        HistoryWarnings warnings = new HistoryWarnings();
         boolean[] pending = new boolean[buckets.size()];
         List<Piece> direct = new ArrayList<>();
         List<Piece> missing = new ArrayList<>();
@@ -243,7 +238,7 @@ class RolledHistory {
         }
 
         for (List<Piece> run : runs(direct)) {
-            Warnings runWarnings = new Warnings();
+            HistoryWarnings runWarnings = new HistoryWarnings();
             List<Double[]> rows = integrate(context, run, runWarnings);
             for (int i = 0; i < run.size(); i++) {
                 figures.add(run.get(i), rows.get(i));
@@ -254,7 +249,7 @@ class RolledHistory {
         }
         context.setupWarnings.messages.forEach(warnings::addSetup);
 
-        Figures out = figures.toFigures(context);
+        HistoryFigures out = figures.toFigures(context);
         EnergyHistoryDTO dto = calculator.toDto(participants, out, buckets, from, to, end, interval, warnings);
         dto.incomplete = incomplete;
         for (int i = 0; i < buckets.size(); i++) {
@@ -281,19 +276,19 @@ class RolledHistory {
     }
 
     /** Integrates the persisted values over pieces that touch, one row of figures for each. */
-    private List<Double[]> integrate(Context context, List<Piece> run, Warnings warnings) {
-        List<Bucket> buckets = new ArrayList<>();
+    private List<Double[]> integrate(Context context, List<Piece> run, HistoryWarnings warnings) {
+        List<HistoryBucket> buckets = new ArrayList<>();
         for (Piece piece : run) {
-            buckets.add(new Bucket(piece.start().atZone(zone), piece.end().atZone(zone)));
+            buckets.add(new HistoryBucket(piece.start().atZone(zone), piece.end().atZone(zone)));
         }
         Instant from = run.get(0).start();
         Instant end = run.get(run.size() - 1).end();
-        Figures figures = calculator.figures(context.participants, buckets, from, end, warnings);
+        HistoryFigures figures = calculator.figures(context.participants, buckets, from, end, warnings);
         List<Double[]> rows = new ArrayList<>();
         for (int i = 0; i < run.size(); i++) {
             Double[] row = new Double[context.columns.size()];
             for (int column = 0; column < row.length; column++) {
-                Series series = series(figures, context.columns.get(column));
+                BucketSeries series = series(figures, context.columns.get(column));
                 row[column] = series != null && series.has(i) ? series.raw(i) : null;
             }
             rows.add(row);
@@ -301,7 +296,7 @@ class RolledHistory {
         return rows;
     }
 
-    private static @Nullable Series series(Figures figures, String column) {
+    private static @Nullable BucketSeries series(HistoryFigures figures, String column) {
         return switch (column) {
             case "gridImport" -> figures.gridImport;
             case "gridExport" -> figures.gridExport;
@@ -319,7 +314,7 @@ class RolledHistory {
     }
 
     /** Keeps the rows of the whole hours of a run that have ended, and are not going to change. */
-    private void store(Context context, List<Piece> run, List<Double[]> rows, Warnings warnings, Instant now) {
+    private void store(Context context, List<Piece> run, List<Double[]> rows, HistoryWarnings warnings, Instant now) {
         List<String> kept = new ArrayList<>();
         warnings.messages.stream().filter(m -> !warnings.setup.contains(m)).map(RolledHistory::normalise).forEach(m -> {
             if (!kept.contains(m)) {
@@ -376,27 +371,19 @@ class RolledHistory {
         return matcher.matches() ? matcher.group(1) + ": span(s) without a known value" : message;
     }
 
-    private static Instant max(Instant a, Instant b) {
-        return a.isAfter(b) ? a : b;
-    }
-
-    private static Instant min(Instant a, Instant b) {
-        return a.isBefore(b) ? a : b;
-    }
-
     /** The figures of the buckets, summed from rows and from kept hours. */
     private static final class Accumulator {
 
         private final List<String> columns;
         private final double[][] sums;
         private final boolean[][] known;
-        private final Figures derived;
+        private final HistoryFigures derived;
 
-        Accumulator(List<String> columns, int buckets, @Nullable PriceSetup prices) {
+        Accumulator(List<String> columns, int buckets, @Nullable HistoryPrices prices) {
             this.columns = columns;
             this.sums = new double[columns.size()][buckets];
             this.known = new boolean[columns.size()][buckets];
-            this.derived = Figures.blank(buckets);
+            this.derived = HistoryFigures.blank(buckets);
             derived.prices = prices;
         }
 
@@ -450,12 +437,12 @@ class RolledHistory {
             }
         }
 
-        Figures toFigures(Context context) {
+        HistoryFigures toFigures(Context context) {
             int size = sums.length == 0 ? 0 : sums[0].length;
-            Figures figures = Figures.blank(size);
+            HistoryFigures figures = HistoryFigures.blank(size);
             for (int column = 0; column < columns.size(); column++) {
                 String name = columns.get(column);
-                Series series = name.startsWith(CONSUMER_PREFIX) ? new Series(size) : series(figures, name);
+                BucketSeries series = name.startsWith(CONSUMER_PREFIX) ? new BucketSeries(size) : series(figures, name);
                 if (series == null) {
                     continue;
                 }
@@ -468,7 +455,7 @@ class RolledHistory {
                     figures.consumers.put(name.substring(CONSUMER_PREFIX.length()), series);
                 }
             }
-            PriceSetup setup = context.setup;
+            HistoryPrices setup = context.setup;
             figures.currency = setup == null ? null : setup.currency();
             figures.prices = derived.prices;
             figures.selfConsumedSolar.merge(derived.selfConsumedSolar);
@@ -486,7 +473,7 @@ class RolledHistory {
         private final List<Slot> feedIn;
         private final int currency;
 
-        PriceKeys(@Nullable PriceSetup setup) {
+        PriceKeys(@Nullable HistoryPrices setup) {
             if (setup == null) {
                 consumption = List.of();
                 feedIn = List.of();
@@ -586,7 +573,7 @@ class RolledHistory {
                 Instant start = Instant.ofEpochSecond(hour * SECONDS_PER_HOUR);
                 run.add(new Piece(run.size(), start, start.plusSeconds(SECONDS_PER_HOUR)));
             }
-            Warnings warnings = new Warnings();
+            HistoryWarnings warnings = new HistoryWarnings();
             List<Double[]> rows = integrate(context, run, warnings);
             store(context, run, rows, warnings, now);
         }

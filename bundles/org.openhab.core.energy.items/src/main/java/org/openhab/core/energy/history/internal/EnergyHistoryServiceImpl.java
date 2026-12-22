@@ -158,8 +158,8 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
             } else {
                 dto = calculator.compute(registry.getParticipants(), from, to, bucketWidth, Instant.now());
             }
-            dto.from = EnergyHistoryCalculator.iso(from.atZone(zone));
-            dto.to = EnergyHistoryCalculator.iso(to.atZone(zone));
+            dto.from = HistoryResponse.iso(from.atZone(zone));
+            dto.to = HistoryResponse.iso(to.atZone(zone));
         } catch (DateTimeException e) {
             throw new IllegalArgumentException(e.getMessage(), e);
         }
@@ -169,7 +169,7 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
 
     private EnergyHistoryCalculator calculator(QueryablePersistenceService queryable, ZoneId zone) {
         return new EnergyHistoryCalculator(zone, new PersistencePowerHistory(queryable, zone), priceRegistry,
-                forecastRegistry, new EnergyHistoryCalculator.StoredForecast() {
+                forecastRegistry, new StoredForecast() {
                     @Override
                     public Optional<ForecastSeries> read(Instant from, Instant to) {
                         return storedForecast(from, to);

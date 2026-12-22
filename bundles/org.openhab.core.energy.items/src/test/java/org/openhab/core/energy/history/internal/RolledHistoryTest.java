@@ -73,7 +73,7 @@ public class RolledHistoryTest {
     private final List<Long> requestedDays = new ArrayList<>();
     private RollupStore store = new RollupStore(null);
     private @Nullable EnergyPriceRegistry prices;
-    private EnergyHistoryCalculator.@Nullable StoredForecast storedForecast;
+    private @Nullable StoredForecast storedForecast;
 
     private final PowerHistory history = new PowerHistory() {
         @Override
