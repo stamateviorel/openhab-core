@@ -196,19 +196,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
             return Optional.empty();
         }
         double ratedWatts = EngineUnits.bookedWatts(profile);
-        Account account = accounts.get(consumer.id());
-        if (account == null) {
-            account = restored(consumer.id(), deadline, now);
-        }
-        if (account == null || !account.deadline().equals(deadline)) {
-            account = new Account(deadline, 0, now);
-        } else {
-            account = account.booked(now, drawOf(state, ratedWatts));
-        }
-        account = account.watched(now, state, ratedWatts, settings.demandSatisfiedAfter());
-        accounts.put(consumer.id(), account);
-        keep(consumer.id(), account);
-
+        Account account = book(consumer.id(), state, deadline, now, ratedWatts);
         if (account.satisfied()) {
             // the device has had all it takes today; whether solar surplus still runs it is the surplus walk's call
             starts.forget(consumer.id());
@@ -220,14 +208,10 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
             starts.forget(consumer.id());
             return Optional.empty();
         }
-        Duration needed = Duration.ofMillis(Math.round(missingWh / ratedWatts * 3_600_000));
-        String missing = String.format(java.util.Locale.ROOT, "%.1f kWh", missingWh / 1000);
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("missingKWh", ReasonCodes.round(missingWh / 1000));
-        params.put("deadline", deadline.toString());
-        params.put("neededS", ReasonCodes.seconds(needed));
-        Instant latestStart = deadline.minus(needed);
-        if (!now.isBefore(latestStart)) {
+        Run run = Run.of(now, deadline, missingWh, ratedWatts);
+        String missing = run.missing();
+        Map<String, Object> params = run.params();
+        if (!now.isBefore(run.latestStart())) {
             return started(consumer, now, deadline,
                     "it has to run now to deliver the missing " + missing + " by " + deadline,
                     ReasonCodes.DEMAND_DEADLINE, params, List.of());
@@ -241,6 +225,58 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
                     "it finishes the slot it was started in, until " + slotEnd + ", for the missing " + missing,
                     ReasonCodes.DEMAND_FINISH_SLOT, params, List.of());
         }
+        return inBestHours(consumer, state, run);
+    }
+
+    /** Counts what the device has had in this window so far, and keeps the count. */
+    private Account book(String id, ParticipantState state, Instant deadline, Instant now, double ratedWatts) {
+        Account account = accounts.get(id);
+        if (account == null) {
+            account = restored(id, deadline, now);
+        }
+        if (account == null || !account.deadline().equals(deadline)) {
+            account = new Account(deadline, 0, now);
+        } else {
+            account = account.booked(now, drawOf(state, ratedWatts));
+        }
+        account = account.watched(now, state, ratedWatts, settings.demandSatisfiedAfter());
+        accounts.put(id, account);
+        keep(id, account);
+        return account;
+    }
+
+    /**
+     * What is still to run before the deadline.
+     *
+     * @param now the moment of the cycle
+     * @param deadline when the demand has to be met
+     * @param needed how long the device still has to run
+     * @param latestStart the last moment a run of that length can start
+     * @param missing the missing energy as text
+     * @param params the reason parameters, filled in as the decision is made
+     */
+    private record Run(Instant now, Instant deadline, Duration needed, Instant latestStart, String missing,
+            Map<String, Object> params) {
+
+        static Run of(Instant now, Instant deadline, double missingWh, double ratedWatts) {
+            Duration needed = Duration.ofMillis(Math.round(missingWh / ratedWatts * 3_600_000));
+            Map<String, Object> params = new LinkedHashMap<>();
+            params.put("missingKWh", ReasonCodes.round(missingWh / 1000));
+            params.put("deadline", deadline.toString());
+            params.put("neededS", ReasonCodes.seconds(needed));
+            return new Run(now, deadline, needed, deadline.minus(needed),
+                    String.format(java.util.Locale.ROOT, "%.1f kWh", missingWh / 1000), params);
+        }
+    }
+
+    /** Starts the device when now is among the best hours left, and plans its start otherwise. */
+    private Optional<String> inBestHours(EnergyConsumer consumer, ParticipantState state, Run run) {
+        Instant now = run.now();
+        Instant deadline = run.deadline();
+        Instant latestStart = run.latestStart();
+        Duration needed = run.needed();
+        String missing = run.missing();
+        Map<String, Object> params = run.params();
         Optional<SlotSeries> between = ranking.get()
                 .flatMap(series -> BatchWindowAlgorithm.between(series, now, deadline));
         if (between.isEmpty()) {
