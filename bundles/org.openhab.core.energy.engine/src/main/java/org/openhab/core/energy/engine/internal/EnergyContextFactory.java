@@ -112,140 +112,186 @@ public class EnergyContextFactory {
     public EnergyContext createSnapshot(Collection<EnergyParticipant> participants, LevelResolver level,
             SnapshotRequest request) {
         Instant now = clock.instant();
+        SiteReadings site = new SiteReadings(now, request);
         List<ParticipantState> states = new ArrayList<>();
-        Map<String, List<String>> gaps = new TreeMap<>();
-        Set<Integer> budgeted = request.limits().phaseBudgets().keySet();
-
-        double pvWatts = 0;
-        double batteryWatts = 0;
-        double gridWatts = 0;
-        boolean gridKnown = false;
-        boolean pvKnown = false;
-        boolean batteryKnown = false;
-        boolean noGridProvider = false;
-        List<StaleReading> staleReadings = new ArrayList<>();
-        double steeredWatts = 0;
-        Map<Integer, Double> steeredPhaseWatts = new HashMap<>();
-        List<EnergyProvider> grids = new ArrayList<>();
-
         for (EnergyParticipant participant : participants) {
             Set<Integer> phases = phasesOf(participant);
             boolean pending = request.pendingParticipants().contains(participant.id());
-            switch (participant) {
-                case EnergyProvider provider -> {
-                    OptionalDouble reading = normalise(readWatts(provider.id(), provider.itemName(), gaps),
-                            provider.invert());
-                    addStale(staleReadings, staleOf(provider.id(), provider.itemName(), roleOf(provider.role()), null,
-                            reading, now, maxAgeOf(provider, request, provider.role() == ProviderRole.GRID)));
-                    if (provider.role() == ProviderRole.GRID) {
-                        grids.add(provider);
-                    }
-                    if (reading.isPresent()) {
-                        switch (provider.role()) {
-                            case GRID -> {
-                                gridWatts += reading.getAsDouble();
-                                gridKnown = true;
-                            }
-                            case PV -> {
-                                pvWatts += reading.getAsDouble();
-                                pvKnown = true;
-                            }
-                            case BATTERY -> {
-                                batteryWatts += reading.getAsDouble();
-                                batteryKnown = true;
-                            }
-                        }
-                    }
-                    states.add(providerState(provider, reading, phases, pending));
-                }
-                case EnergyConsumer consumer -> {
-                    String measureItem = consumer.measureItemName();
-                    OptionalDouble measured = OptionalDouble.empty();
-                    if (measureItem != null) {
-                        measured = readWatts(consumer.id(), measureItem, gaps);
-                        if (isUnreadable(measureItem, measured)
-                                || isStale(measureItem, now, maxAgeOf(consumer, request, false))) {
-                            gap(gaps, consumer.id(), "its measurement " + measureItem + " has no current reading, "
-                                    + "so its draw is counted in the uncontrolled load instead");
-                            measured = OptionalDouble.empty();
-                        }
-                    }
-                    if (measured.isPresent()) {
-                        double draw = Math.max(0, measured.getAsDouble());
-                        steeredWatts += draw;
-                        for (Integer phase : phases) {
-                            steeredPhaseWatts.merge(phase, draw / phases.size(), Double::sum);
-                        }
-                    }
-                    states.add(consumerState(consumer, measured, phases, pending, now, gaps));
-                }
-            }
+            states.add(switch (participant) {
+                case EnergyProvider provider -> readProvider(provider, phases, pending, site);
+                case EnergyConsumer consumer -> readConsumer(consumer, phases, pending, site);
+            });
         }
-
         firstObserved.keySet().retainAll(states.stream().map(ParticipantState::id).toList());
 
-        // This is the same site-wide figure EnergyContext.surplusWatts() reports; it has to be
-        // computed here as well because the level is resolved while the snapshot is still being
-        // assembled.
-        double battery = batteryKnown ? batteryWatts : 0;
-        double counted = battery > 0 || request.batteryDischarge() == BatteryDischarge.SUBTRACT ? battery : 0;
-        OptionalDouble surplus = gridKnown ? OptionalDouble.of(Math.max(0, gridWatts + counted))
-                : OptionalDouble.empty();
-        EnergyContext.Builder builder = EnergyContext.builder(now, level.resolve(now, surplus)).limits(request.limits())
-                .batteryDischarge(request.batteryDischarge());
+        EnergyContext.Builder builder = EnergyContext.builder(now, level.resolve(now, site.surplus()))
+                .limits(request.limits()).batteryDischarge(request.batteryDischarge());
         states.forEach(builder::participant);
-        String reserveItem = request.batteryReserveItem();
-        if (reserveItem != null) {
-            OptionalDouble reserve = readPercent(reserveItem);
-            if (reserve.isPresent()) {
-                builder.batteryReservePercent(reserve.getAsDouble());
-            } else {
-                for (ParticipantState state : states) {
-                    if (state.provider().filter(provider -> provider.role() == ProviderRole.BATTERY).isPresent()) {
-                        gap(gaps, state.id(), "its reserve Item " + reserveItem
-                                + " has no usable reading, so the configured reserve applies instead");
-                    }
+        readReserve(builder, states, site);
+        boolean noGridProvider = fileTotals(builder, site);
+        filePhaseLoads(builder, site);
+
+        Map<String, String> joined = new TreeMap<>();
+        site.gaps.forEach((id, found) -> joined.put(id, String.join("; ", found)));
+        lastGaps = Map.copyOf(joined);
+        reportStaleChange(site.staleReadings, now);
+        boolean stale = !site.staleReadings.isEmpty() || noGridProvider || (!site.gridKnown && !site.grids.isEmpty());
+        return builder.measurementsStale(stale).staleReadings(site.staleReadings).build();
+    }
+
+    /** What one snapshot has read so far, and what it found wrong with the readings. */
+    private static final class SiteReadings {
+        final Instant now;
+        final SnapshotRequest request;
+        final Map<String, List<String>> gaps = new TreeMap<>();
+        final List<StaleReading> staleReadings = new ArrayList<>();
+        final List<EnergyProvider> grids = new ArrayList<>();
+        final Map<Integer, Double> steeredPhaseWatts = new HashMap<>();
+        double pvWatts;
+        double batteryWatts;
+        double gridWatts;
+        double steeredWatts;
+        boolean pvKnown;
+        boolean batteryKnown;
+        boolean gridKnown;
+
+        SiteReadings(Instant now, SnapshotRequest request) {
+            this.now = now;
+            this.request = request;
+        }
+
+        void provider(EnergyProvider provider, OptionalDouble reading) {
+            if (provider.role() == ProviderRole.GRID) {
+                grids.add(provider);
+            }
+            if (reading.isEmpty()) {
+                return;
+            }
+            switch (provider.role()) {
+                case GRID -> {
+                    gridWatts += reading.getAsDouble();
+                    gridKnown = true;
+                }
+                case PV -> {
+                    pvWatts += reading.getAsDouble();
+                    pvKnown = true;
+                }
+                case BATTERY -> {
+                    batteryWatts += reading.getAsDouble();
+                    batteryKnown = true;
                 }
             }
         }
 
-        if (gridKnown) {
-            builder.gridWatts(gridWatts);
-        } else if (!grids.isEmpty()) {
+        void steered(double draw, Set<Integer> phases) {
+            steeredWatts += draw;
+            for (Integer phase : phases) {
+                steeredPhaseWatts.merge(phase, draw / phases.size(), Double::sum);
+            }
+        }
+
+        /**
+         * The same site-wide figure {@link EnergyContext#surplusWatts()} reports. It is worked out here as well
+         * because the level is resolved while the snapshot is still being put together.
+         */
+        OptionalDouble surplus() {
+            double battery = batteryKnown ? batteryWatts : 0;
+            double counted = battery > 0 || request.batteryDischarge() == BatteryDischarge.SUBTRACT ? battery : 0;
+            return gridKnown ? OptionalDouble.of(Math.max(0, gridWatts + counted)) : OptionalDouble.empty();
+        }
+
+        /** The load nobody steers, zero while the grid reading is unknown. */
+        double uncontrolledWatts() {
+            return gridKnown
+                    ? Math.max(0, SignConvention.siteLoadWatts(pvWatts, batteryWatts, gridWatts) - steeredWatts)
+                    : 0;
+        }
+    }
+
+    private ParticipantState readProvider(EnergyProvider provider, Set<Integer> phases, boolean pending,
+            SiteReadings site) {
+        OptionalDouble reading = normalise(readWatts(provider.id(), provider.itemName(), site.gaps), provider.invert());
+        addStale(site.staleReadings, staleOf(provider.id(), provider.itemName(), roleOf(provider.role()), null, reading,
+                site.now, maxAgeOf(provider, site.request, provider.role() == ProviderRole.GRID)));
+        site.provider(provider, reading);
+        return providerState(provider, reading, phases, pending);
+    }
+
+    private ParticipantState readConsumer(EnergyConsumer consumer, Set<Integer> phases, boolean pending,
+            SiteReadings site) {
+        String measureItem = consumer.measureItemName();
+        OptionalDouble measured = OptionalDouble.empty();
+        if (measureItem != null) {
+            measured = readWatts(consumer.id(), measureItem, site.gaps);
+            if (isUnreadable(measureItem, measured)
+                    || isStale(measureItem, site.now, maxAgeOf(consumer, site.request, false))) {
+                gap(site.gaps, consumer.id(), "its measurement " + measureItem + " has no current reading, "
+                        + "so its draw is counted in the uncontrolled load instead");
+                measured = OptionalDouble.empty();
+            }
+        }
+        if (measured.isPresent()) {
+            site.steered(Math.max(0, measured.getAsDouble()), phases);
+        }
+        return consumerState(consumer, measured, phases, pending, site.now, site.gaps);
+    }
+
+    private void readReserve(EnergyContext.Builder builder, List<ParticipantState> states, SiteReadings site) {
+        String reserveItem = site.request.batteryReserveItem();
+        if (reserveItem == null) {
+            return;
+        }
+        OptionalDouble reserve = readPercent(reserveItem);
+        if (reserve.isPresent()) {
+            builder.batteryReservePercent(reserve.getAsDouble());
+            return;
+        }
+        for (ParticipantState state : states) {
+            if (state.provider().filter(provider -> provider.role() == ProviderRole.BATTERY).isPresent()) {
+                gap(site.gaps, state.id(), "its reserve Item " + reserveItem
+                        + " has no usable reading, so the configured reserve applies instead");
+            }
+        }
+    }
+
+    /** Files the site totals; tells whether limits are configured without a grid provider to check them against. */
+    private boolean fileTotals(EnergyContext.Builder builder, SiteReadings site) {
+        boolean noGridProvider = false;
+        if (site.gridKnown) {
+            builder.gridWatts(site.gridWatts);
+        } else if (!site.grids.isEmpty()) {
             logger.debug("No usable grid reading in this cycle; the engine degrades to a safe state");
-        } else if (!request.limits().isUnlimited()) {
+        } else if (!site.request.limits().isUnlimited()) {
             noGridProvider = true;
-            gap(gaps, ElectricalLimitFloor.ID, "electrical limits are configured but no grid provider is declared, "
-                    + "so the site load is unknown and every load increase is refused");
+            gap(site.gaps, ElectricalLimitFloor.ID,
+                    "electrical limits are configured but no grid provider is declared, "
+                            + "so the site load is unknown and every load increase is refused");
         }
-        if (pvKnown) {
-            builder.pvWatts(pvWatts);
+        if (site.pvKnown) {
+            builder.pvWatts(site.pvWatts);
         }
-        if (batteryKnown) {
-            builder.batteryWatts(batteryWatts);
+        if (site.batteryKnown) {
+            builder.batteryWatts(site.batteryWatts);
         }
-        double uncontrolled = 0;
-        if (gridKnown) {
-            double siteLoad = SignConvention.siteLoadWatts(pvWatts, batteryWatts, gridWatts);
-            uncontrolled = Math.max(0, siteLoad - steeredWatts);
-            builder.uncontrolledWatts(uncontrolled);
+        if (site.gridKnown) {
+            builder.uncontrolledWatts(site.uncontrolledWatts());
         }
-        for (Integer phase : budgeted) {
-            PhaseReading reading = phaseImport(grids, phase, now, request, gaps, staleReadings);
+        return noGridProvider;
+    }
+
+    private void filePhaseLoads(EnergyContext.Builder builder, SiteReadings site) {
+        double uncontrolled = site.uncontrolledWatts();
+        for (Integer phase : site.request.limits().phaseBudgets().keySet()) {
+            PhaseReading reading = phaseImport(site.grids, phase, site.now, site.request, site.gaps,
+                    site.staleReadings);
             double phaseLoad = reading.watts().isPresent()
-                    ? Math.max(0, reading.watts().getAsDouble() - steeredPhaseWatts.getOrDefault(phase, 0.0))
+                    ? Math.max(0, reading.watts().getAsDouble() - site.steeredPhaseWatts.getOrDefault(phase, 0.0))
                     : uncontrolled;
             builder.uncontrolledPhaseWatts(phase, phaseLoad);
             if (reading.watts().isPresent()) {
                 builder.measuredPhase(phase);
             }
         }
-        Map<String, String> joined = new TreeMap<>();
-        gaps.forEach((id, found) -> joined.put(id, String.join("; ", found)));
-        lastGaps = Map.copyOf(joined);
-        reportStaleChange(staleReadings, now);
-        boolean stale = !staleReadings.isEmpty() || noGridProvider || (!gridKnown && !grids.isEmpty());
-        return builder.measurementsStale(stale).staleReadings(staleReadings).build();
     }
 
     /**
