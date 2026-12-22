@@ -37,7 +37,6 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.library.types.QuantityType;
-import org.openhab.core.library.unit.Units;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -213,13 +212,8 @@ public class ElectricalLimitFloor {
                 EngineProhibitions.protectionHolding(state, context).isPresent() ? Optional.empty()
                         : Optional.of(ControlAction.off());
             case ControllableProfile controllable -> minimumOf(state, controllable);
-            case ModeControllableProfile modes -> {
-                ControlAction restricted = ControlAction.mode(modes.mostRestricted());
-                String reported = state.reportedState();
-                yield reported != null && EngineAcknowledgementTracker.reportsExactly(restricted, reported)
-                        ? Optional.empty()
-                        : Optional.of(restricted);
-            }
+            case ModeControllableProfile modes ->
+                EngineAcknowledgementTracker.unlessReported(state, ControlAction.mode(modes.mostRestricted()));
             default -> Optional.empty();
         };
     }
@@ -228,8 +222,7 @@ public class ElectricalLimitFloor {
         if (EngineProhibitions.stopsBelowMinimum(state, profile)) {
             return Optional.of(ControlAction.stop());
         }
-        boolean currentBased = profile.isCurrentBased();
-        OptionalDouble min = EngineUnits.convert(profile.min(), currentBased ? Units.AMPERE : Units.WATT);
+        OptionalDouble min = EngineUnits.minimumSetpoint(profile);
         if (min.isEmpty()) {
             return Optional.empty();
         }
@@ -237,8 +230,7 @@ public class ElectricalLimitFloor {
         if (reported.isPresent() && reported.getAsDouble() <= min.getAsDouble() + ROUNDING_TOLERANCE) {
             return Optional.empty();
         }
-        return Optional
-                .of(currentBased ? ControlAction.amperes(min.getAsDouble()) : ControlAction.watts(min.getAsDouble()));
+        return Optional.of(EngineUnits.setpoint(profile, min.getAsDouble()));
     }
 
     private String exemptionReason(ParticipantState state) {

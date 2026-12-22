@@ -20,6 +20,8 @@ import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
@@ -110,5 +112,26 @@ final class EngineUnits {
     static boolean acknowledges(double actual, double expected, @Nullable Double band) {
         double allowed = band == null ? EXACT_EPSILON : Math.max(EXACT_EPSILON, band);
         return Math.abs(actual - expected) <= allowed;
+    }
+
+    /** Returns the unit a setpoint consumer is steered in: amperes when it is current-based, watts otherwise. */
+    static Unit<?> setpointUnit(ControllableProfile profile) {
+        return profile.isCurrentBased() ? Units.AMPERE : Units.WATT;
+    }
+
+    /** Returns the minimum of a setpoint consumer in the unit it is steered in. */
+    static OptionalDouble minimumSetpoint(ControllableProfile profile) {
+        return convert(profile.min(), setpointUnit(profile));
+    }
+
+    /** Returns the action that sets a setpoint consumer to a value in the unit it is steered in. */
+    static ControlAction setpoint(ControllableProfile profile, double value) {
+        return profile.isCurrentBased() ? ControlAction.amperes(value) : ControlAction.watts(value);
+    }
+
+    /** Returns the action that sets a setpoint consumer to its minimum, when its minimum can be read. */
+    static Optional<ControlAction> minimumAction(ControllableProfile profile) {
+        OptionalDouble minimum = minimumSetpoint(profile);
+        return minimum.isEmpty() ? Optional.empty() : Optional.of(setpoint(profile, minimum.getAsDouble()));
     }
 }

@@ -46,7 +46,6 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.library.types.QuantityType;
-import org.openhab.core.library.unit.Units;
 
 /**
  * Hands the live surplus to the on/off, setpoint and program consumers of one cycle in a single
@@ -221,8 +220,7 @@ final class SurplusWalk {
                     : state.measuredWatts() > EngineUnits.EPSILON;
             double draw = !running ? 0
                     : state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : setpoint.orElse(0) * wattsPerUnit;
-            double minimum = EngineUnits.convert(profile.min(), currentBased ? Units.AMPERE : Units.WATT).orElse(0)
-                    * wattsPerUnit;
+            double minimum = EngineUnits.minimumSetpoint(profile).orElse(0) * wattsPerUnit;
             return Optional.of(new Claim(state, consumer, profile, running, draw, draw, Math.min(draw, minimum),
                     wattsPerUnit, currentBased ? settings.currentStep() : settings.powerStep(), false));
         }
@@ -385,7 +383,7 @@ final class SurplusWalk {
     private double controllable(EnergyContext context, Claim claim, ControllableProfile profile, double available,
             List<Decision> decisions) {
         boolean currentBased = profile.isCurrentBased();
-        Unit<?> unit = currentBased ? Units.AMPERE : Units.WATT;
+        Unit<?> unit = EngineUnits.setpointUnit(profile);
         OptionalDouble min = EngineUnits.convert(profile.min(), unit);
         OptionalDouble max = EngineUnits.convert(profile.max(), unit);
         if (min.isEmpty() || max.isEmpty()) {
@@ -465,7 +463,7 @@ final class SurplusWalk {
             return 0;
         }
         if (reported.isEmpty() || Math.abs(target - setpoint) > EngineUnits.EPSILON) {
-            ControlAction action = currentBased ? ControlAction.amperes(target) : ControlAction.watts(target);
+            ControlAction action = EngineUnits.setpoint(profile, target);
             params.put("target" + unitSuffix, ReasonCodes.round(target));
             decisions.add(new Decision(consumer.id(), action, ControllableSurplusAlgorithm.ID, consumer.priority(),
                     DecisionKind.OPTIMIZATION, reason).withReasonCode(code, params));

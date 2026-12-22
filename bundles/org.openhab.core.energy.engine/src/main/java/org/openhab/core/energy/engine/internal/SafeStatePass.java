@@ -34,7 +34,6 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.StaleReading;
-import org.openhab.core.library.unit.Units;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -128,7 +127,8 @@ public class SafeStatePass {
         }
         return switch (maybeConsumer.get().profile()) {
             case ControllableProfile controllable -> floorSetpoint(state, controllable);
-            case ModeControllableProfile modes -> floorTo(state, ControlAction.mode(modes.mostRestricted()));
+            case ModeControllableProfile modes ->
+                EngineAcknowledgementTracker.unlessReported(state, ControlAction.mode(modes.mostRestricted()));
             case SimpleProfile simple -> switchOff(state, context);
             // a program that has not started is not started: the floor refuses every increase
             case BatchProfile batch -> Optional.empty();
@@ -145,13 +145,7 @@ public class SafeStatePass {
             return Optional.empty();
         }
         return switch (consumer.get().profile()) {
-            case ControllableProfile controllable -> {
-                boolean currentBased = controllable.isCurrentBased();
-                OptionalDouble min = EngineUnits.convert(controllable.min(), currentBased ? Units.AMPERE : Units.WATT);
-                yield min.isEmpty() ? Optional.empty()
-                        : Optional.of(currentBased ? ControlAction.amperes(min.getAsDouble())
-                                : ControlAction.watts(min.getAsDouble()));
-            }
+            case ControllableProfile controllable -> EngineUnits.minimumAction(controllable);
             case ModeControllableProfile modes -> Optional.of(ControlAction.mode(modes.mostRestricted()));
             case SimpleProfile simple ->
                 EngineProhibitions.protectionHolding(state, context).isPresent() ? Optional.empty()
@@ -180,14 +174,12 @@ public class SafeStatePass {
      * it.
      */
     private Optional<ControlAction> floorSetpoint(ParticipantState state, ControllableProfile profile) {
-        boolean currentBased = profile.isCurrentBased();
-        OptionalDouble min = EngineUnits.convert(profile.min(), currentBased ? Units.AMPERE : Units.WATT);
+        OptionalDouble min = EngineUnits.minimumSetpoint(profile);
         OptionalDouble reported = EngineProhibitions.reportedSetpoint(state, profile);
         if (min.isEmpty() || reported.isEmpty() || reported.getAsDouble() <= min.getAsDouble()) {
             return Optional.empty();
         }
-        return Optional
-                .of(currentBased ? ControlAction.amperes(min.getAsDouble()) : ControlAction.watts(min.getAsDouble()));
+        return Optional.of(EngineUnits.setpoint(profile, min.getAsDouble()));
     }
 
     /**
@@ -203,18 +195,6 @@ public class SafeStatePass {
             return Optional.empty();
         }
         return Optional.of(ControlAction.off());
-    }
-
-    /**
-     * Returns the action unless the participant already reports it, so a stale reading does not
-     * turn into one identical command per cycle.
-     */
-    private Optional<ControlAction> floorTo(ParticipantState state, ControlAction action) {
-        String reported = state.reportedState();
-        if (reported != null && EngineAcknowledgementTracker.reportsExactly(action, reported)) {
-            return Optional.empty();
-        }
-        return Optional.of(action);
     }
 
     private Decision decision(EnergyContext context, ParticipantState state, ControlAction action, String reason) {

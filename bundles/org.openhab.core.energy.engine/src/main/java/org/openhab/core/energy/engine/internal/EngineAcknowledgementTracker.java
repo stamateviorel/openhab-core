@@ -15,6 +15,7 @@ package org.openhab.core.energy.engine.internal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -63,6 +64,15 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
     public EngineAcknowledgementTracker(Duration defaultWindow, boolean suppressChangedCommands) {
         this.defaultWindow = defaultWindow;
         this.suppressChangedCommands = suppressChangedCommands;
+    }
+
+    /**
+     * Returns the action unless the participant already reports it, so that a floor does not turn into one
+     * identical command per cycle.
+     */
+    static Optional<ControlAction> unlessReported(ParticipantState state, ControlAction action) {
+        String reported = state.reportedState();
+        return reported != null && reportsExactly(action, reported) ? Optional.empty() : Optional.of(action);
     }
 
     /**

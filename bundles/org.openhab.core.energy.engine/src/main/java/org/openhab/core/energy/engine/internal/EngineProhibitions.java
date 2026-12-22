@@ -26,7 +26,6 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.internal.common.Durations;
-import org.openhab.core.library.unit.Units;
 
 /**
  * The engine-owned prohibitions, in the two shapes the electrical-limit rung and the safe state
@@ -87,7 +86,7 @@ final class EngineProhibitions {
     static OptionalDouble reportedSetpoint(ParticipantState state, ControllableProfile profile) {
         String reported = state.reportedState();
         return reported == null ? OptionalDouble.empty()
-                : EngineUnits.parse(reported, profile.isCurrentBased() ? Units.AMPERE : Units.WATT);
+                : EngineUnits.parse(reported, EngineUnits.setpointUnit(profile));
     }
 
     /**
