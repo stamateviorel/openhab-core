@@ -32,6 +32,9 @@ A smaller fall is a corrected reading and counts as no use.
 
 Only the readings at the two ends of a period are compared.
 A counter that is replaced and climbs back above nine tenths of the old value within one period counts as no use, and use before a reset inside a period is not counted.
+A reading that is `UNDEF` is stepped over: the last number before it counts.
+
+The year of the overview is added up month by month, so with a `priceItem` every month is priced with the price it began with.
 
 A plain `Number` Item, like a pulse counter, can say what one count is with `unit`.
 
