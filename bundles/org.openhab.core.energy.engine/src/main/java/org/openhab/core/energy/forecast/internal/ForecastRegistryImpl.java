@@ -32,6 +32,7 @@ import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.engine.internal.Durations;
 import org.openhab.core.energy.engine.internal.EnergyConfigStatus;
 import org.openhab.core.energy.engine.spi.SourceRanking;
+import org.openhab.core.energy.forecast.ForecastDerivation;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
@@ -70,6 +71,8 @@ public class ForecastRegistryImpl implements ForecastRegistry {
     private final Map<String, ForecastSeriesSource> sources = new ConcurrentHashMap<>();
     private final Map<ForecastRole, String> answering = new ConcurrentHashMap<>();
     private final Map<ForecastRole, Set<ForecastPlaneCondition>> conditions = new ConcurrentHashMap<>();
+    private final ThreadLocal<Set<ForecastRole>> deriving = ThreadLocal
+            .withInitial(() -> EnumSet.noneOf(ForecastRole.class));
     private final Clock clock;
 
     private volatile @Nullable EnergyConfigStatus configStatus;
@@ -125,6 +128,24 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         logger.debug("Forecast source '{}' for role {} went away", source.getSourceId(), source.getRole().id());
     }
 
+    @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+    public void addForecastDerivation(ForecastDerivation derivation) {
+        ForecastRole role = derivation.getRole();
+        if (derivation.getRequiredRoles().contains(role) || derivation.getOptionalRoles().contains(role)) {
+            logger.warn("Forecast derivation '{}' reads the role {} it derives, so it is not used",
+                    derivation.getSourceId(), role.id());
+            return;
+        }
+        addForecastSeriesSource(new DerivedSource(derivation));
+    }
+
+    public void removeForecastDerivation(ForecastDerivation derivation) {
+        if (sources.get(derivation.getSourceId()) instanceof DerivedSource derived
+                && derived.derivation.equals(derivation)) {
+            removeForecastSeriesSource(derived);
+        }
+    }
+
     @Override
     public Optional<ForecastSeries> getSeries(ForecastRole role) {
         Set<ForecastPlaneCondition> reported = EnumSet.noneOf(ForecastPlaneCondition.class);
@@ -160,6 +181,16 @@ public class ForecastRegistryImpl implements ForecastRegistry {
             report();
         }
         return answer;
+    }
+
+    @Override
+    public Optional<ForecastSeries> getSeries(ForecastRole role, String sourceId) {
+        @Nullable
+        ForecastSeriesSource source = sources.get(sourceId);
+        if (source == null || source.getRole() != role) {
+            return Optional.empty();
+        }
+        return source.getSeries().filter(series -> role.accepts(series.unit()));
     }
 
     @Override
@@ -245,5 +276,56 @@ public class ForecastRegistryImpl implements ForecastRegistry {
             counts.merge(source.getRole(), 1, Integer::sum);
         }
         return counts;
+    }
+
+    /** A derivation as a source of its role: the registry reads the inputs and the derivation works on them. */
+    private final class DerivedSource implements ForecastSeriesSource {
+
+        private final ForecastDerivation derivation;
+
+        DerivedSource(ForecastDerivation derivation) {
+            this.derivation = derivation;
+        }
+
+        @Override
+        public String getSourceId() {
+            return derivation.getSourceId();
+        }
+
+        @Override
+        public ForecastRole getRole() {
+            return derivation.getRole();
+        }
+
+        @Override
+        public int getServiceRanking() {
+            return CORE_DEFAULT_RANKING;
+        }
+
+        @Override
+        public boolean isInstalled() {
+            return derivation.getRequiredRoles().stream().noneMatch(role -> getSourceIds(role).isEmpty());
+        }
+
+        @Override
+        public Optional<ForecastSeries> getSeries() {
+            Set<ForecastRole> resolving = deriving.get();
+            if (!resolving.add(derivation.getRole())) {
+                // two derivations that read each other's role: neither has an answer
+                return Optional.empty();
+            }
+            try {
+                Map<ForecastRole, ForecastSeries> inputs = new EnumMap<>(ForecastRole.class);
+                for (ForecastRole role : derivation.getRequiredRoles()) {
+                    ForecastRegistryImpl.this.getSeries(role).ifPresent(series -> inputs.put(role, series));
+                }
+                for (ForecastRole role : derivation.getOptionalRoles()) {
+                    ForecastRegistryImpl.this.getSeries(role).ifPresent(series -> inputs.put(role, series));
+                }
+                return derivation.derive(inputs);
+            } finally {
+                resolving.remove(derivation.getRole());
+            }
+        }
     }
 }

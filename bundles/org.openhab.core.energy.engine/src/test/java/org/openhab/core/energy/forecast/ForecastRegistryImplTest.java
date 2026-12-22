@@ -18,9 +18,11 @@ import static org.hamcrest.Matchers.*;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
@@ -319,6 +321,116 @@ public class ForecastRegistryImplTest {
                 status.getConfigStatus().iterator().next().toString(),
                 allOf(containsString(ForecastPlaneCondition.STALENESS_UNCONFIGURED.name()),
                         not(containsString(ForecastPlaneCondition.SOURCE_UNAVAILABLE.name()))));
+    }
+
+    private static ForecastDerivation derivation(String sourceId, ForecastRole role, Set<ForecastRole> required,
+            Set<ForecastRole> optional, List<Set<ForecastRole>> seen) {
+        return new ForecastDerivation() {
+            @Override
+            public String getSourceId() {
+                return sourceId;
+            }
+
+            @Override
+            public ForecastRole getRole() {
+                return role;
+            }
+
+            @Override
+            public Set<ForecastRole> getRequiredRoles() {
+                return required;
+            }
+
+            @Override
+            public Set<ForecastRole> getOptionalRoles() {
+                return optional;
+            }
+
+            @Override
+            public Optional<ForecastSeries> derive(Map<ForecastRole, ForecastSeries> inputs) {
+                seen.add(Set.copyOf(inputs.keySet()));
+                return inputs.keySet().containsAll(required) ? Optional.of(ForecastFixtures.solarDay())
+                        : Optional.empty();
+            }
+        };
+    }
+
+    @Test
+    public void aDerivationIsHandedTheInputsThatHaveASeries() {
+        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        List<Set<ForecastRole>> seen = new ArrayList<>();
+        registry.addForecastSeriesSource(
+                ForecastFixtures.source("weather", ForecastRole.TEMPERATURE, ForecastFixtures.coldSnapDay(), 0));
+        registry.addForecastDerivation(derivation("derived", ForecastRole.SOLAR_PRODUCTION,
+                Set.of(ForecastRole.TEMPERATURE), Set.of(ForecastRole.CLOUD_COVER), seen));
+
+        assertThat(registry.getSeries(ForecastRole.SOLAR_PRODUCTION).isPresent(), is(true));
+        assertThat(seen, contains(Set.of(ForecastRole.TEMPERATURE)));
+        assertThat(registry.getAnsweringSourceId(ForecastRole.SOLAR_PRODUCTION), is(Optional.of("derived")));
+    }
+
+    @Test
+    public void aDerivationWhoseInputNobodyForecastsCountsAsNotInstalled() {
+        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        registry.addForecastDerivation(derivation("derived", ForecastRole.SOLAR_PRODUCTION,
+                Set.of(ForecastRole.TEMPERATURE), Set.of(), new ArrayList<>()));
+
+        assertThat(registry.getSeries(ForecastRole.SOLAR_PRODUCTION), is(Optional.empty()));
+        assertThat(registry.getConditions(ForecastRole.SOLAR_PRODUCTION), is(empty()));
+    }
+
+    @Test
+    public void aDeclaredSourceOutranksADerivation() {
+        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        registry.addForecastSeriesSource(
+                ForecastFixtures.source("weather", ForecastRole.TEMPERATURE, ForecastFixtures.coldSnapDay(), 0));
+        registry.addForecastDerivation(derivation("derived", ForecastRole.SOLAR_PRODUCTION,
+                Set.of(ForecastRole.TEMPERATURE), Set.of(), new ArrayList<>()));
+        registry.addForecastSeriesSource(
+                ForecastFixtures.source("service", ForecastRole.SOLAR_PRODUCTION, ForecastFixtures.solarDay(), 0));
+
+        registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
+
+        assertThat(registry.getAnsweringSourceId(ForecastRole.SOLAR_PRODUCTION), is(Optional.of("service")));
+        assertThat("the derivation can still be read by name",
+                registry.getSeries(ForecastRole.SOLAR_PRODUCTION, "derived").isPresent(), is(true));
+        assertThat(registry.getSeries(ForecastRole.TEMPERATURE, "derived"), is(Optional.empty()));
+        assertThat(registry.getSeries(ForecastRole.SOLAR_PRODUCTION, "nobody"), is(Optional.empty()));
+    }
+
+    @Test
+    public void aDerivationThatReadsItsOwnRoleIsNotUsed() {
+        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        registry.addForecastDerivation(
+                derivation("loop", ForecastRole.WIND, Set.of(ForecastRole.WIND), Set.of(), new ArrayList<>()));
+
+        assertThat(registry.getSourceIds(ForecastRole.WIND), is(empty()));
+    }
+
+    @Test
+    public void twoDerivationsThatReadEachOtherAnswerNothing() {
+        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        registry.addForecastDerivation(
+                derivation("a", ForecastRole.WIND, Set.of(ForecastRole.CLOUD_COVER), Set.of(), new ArrayList<>()));
+        registry.addForecastDerivation(
+                derivation("b", ForecastRole.CLOUD_COVER, Set.of(ForecastRole.WIND), Set.of(), new ArrayList<>()));
+
+        assertThat(registry.getSeries(ForecastRole.WIND), is(Optional.empty()));
+        assertThat(registry.getSeries(ForecastRole.CLOUD_COVER), is(Optional.empty()));
+    }
+
+    @Test
+    public void aDerivationThatWentAwayNoLongerAnswers() {
+        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        registry.addForecastSeriesSource(
+                ForecastFixtures.source("weather", ForecastRole.TEMPERATURE, ForecastFixtures.coldSnapDay(), 0));
+        ForecastDerivation derived = derivation("derived", ForecastRole.SOLAR_PRODUCTION,
+                Set.of(ForecastRole.TEMPERATURE), Set.of(), new ArrayList<>());
+        registry.addForecastDerivation(derived);
+
+        registry.removeForecastDerivation(derived);
+
+        assertThat(registry.getSourceIds(ForecastRole.SOLAR_PRODUCTION), is(empty()));
     }
 
     private static double read(ForecastRegistry registry) {

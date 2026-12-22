@@ -101,7 +101,7 @@ public class WriteBoundTest {
             }
         }
 
-        assertThat(publishing, contains("DerivedHeatingDemandSource.java"));
+        assertThat(publishing, contains("HeatingDemandPublisher.java"));
         assertThat(storing, contains("PersistenceLayeredStore.java"));
     }
 

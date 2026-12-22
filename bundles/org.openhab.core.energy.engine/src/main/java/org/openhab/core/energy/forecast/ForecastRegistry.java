@@ -36,6 +36,15 @@ public interface ForecastRegistry {
     Optional<ForecastSeries> getSeries(ForecastRole role);
 
     /**
+     * Returns the forecast of one source of a role, whether or not that source is the one in force.
+     *
+     * @param role the role
+     * @param sourceId the id of the source
+     * @return the series, or empty when the role has no such source or the source has no series
+     */
+    Optional<ForecastSeries> getSeries(ForecastRole role, String sourceId);
+
+    /**
      * Returns the ids of every source registered for a role, in resolution order.
      *
      * @param role the role

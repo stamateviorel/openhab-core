@@ -48,7 +48,7 @@ public class StoreConfigDescriptionTest {
     @Test
     public void theHeatingDemandParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
         Set<String> read = new TreeSet<>(HeatingDemandParameters.CONFIG_KEYS);
-        read.add(DerivedHeatingDemandSource.CONFIG_DEMAND_ITEM);
+        read.add(HeatingDemandPublisher.CONFIG_DEMAND_ITEM);
         assertThat(declared("energy-forecast.xml", Set.of("building", "preheating")), is(read));
     }
 
