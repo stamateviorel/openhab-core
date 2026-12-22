@@ -37,7 +37,10 @@ public class EnergyParticipantDTO {
     /** The Item the participant is attached to: the power reading of a provider, the control Item of a consumer. */
     public String itemName = "";
 
-    /** The role of a provider: {@code grid}, {@code pv} or {@code battery}. Absent for a consumer. */
+    /**
+     * The role of a provider: {@code grid}, {@code pv}, {@code battery}, {@code wind}, {@code generator} or
+     * {@code producer}. Absent for a consumer.
+     */
     public String role;
 
     /** The profile class of a consumer: {@code simple}, {@code controllable}, {@code mode} or {@code batch}. */

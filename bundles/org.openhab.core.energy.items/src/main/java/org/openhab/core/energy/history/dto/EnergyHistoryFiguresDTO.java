@@ -32,6 +32,9 @@ public class EnergyHistoryFiguresDTO {
     /** The PV production. */
     public Double solar;
 
+    /** What the producers other than PV delivered (wind, a generator). Absent when none is declared. */
+    public Double production;
+
     /** The energy put into the battery. */
     public Double batteryCharge;
 
@@ -39,8 +42,8 @@ public class EnergyHistoryFiguresDTO {
     public Double batteryDischarge;
 
     /**
-     * The load of the site: {@code solar - gridExport + gridImport - batteryCharge + batteryDischarge}. Counts only
-     * the time in which every source it is made of has data.
+     * The load of the site: {@code solar + production - gridExport + gridImport - batteryCharge +
+     * batteryDischarge}. Counts only the time in which every source it is made of has data.
      */
     public Double home;
 

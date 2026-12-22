@@ -29,7 +29,7 @@ public class StaleReadingDTO {
     /** The name people know the participant by; the engine leaves it empty and the REST API fills it in. */
     public String label = "";
 
-    /** What the site uses the Item for: GRID, PV, BATTERY, GRID_PHASE or PHASE_CURRENT. */
+    /** What the site uses the Item for: GRID, PV, BATTERY, PRODUCTION, GRID_PHASE or PHASE_CURRENT. */
     public String role = "";
 
     /** The phase of a per-phase reading, absent for any other role. */

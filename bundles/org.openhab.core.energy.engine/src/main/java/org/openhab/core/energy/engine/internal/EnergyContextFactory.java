@@ -148,6 +148,7 @@ public class EnergyContextFactory {
         final List<EnergyProvider> grids = new ArrayList<>();
         final Map<Integer, Double> steeredPhaseWatts = new HashMap<>();
         double pvWatts;
+        double otherProductionWatts;
         double batteryWatts;
         double gridWatts;
         double steeredWatts;
@@ -180,6 +181,7 @@ public class EnergyContextFactory {
                     batteryWatts += reading.getAsDouble();
                     batteryKnown = true;
                 }
+                case WIND, GENERATOR, PRODUCER -> otherProductionWatts += reading.getAsDouble();
             }
         }
 
@@ -203,7 +205,9 @@ public class EnergyContextFactory {
         /** The load nobody steers, zero while the grid reading is unknown. */
         double uncontrolledWatts() {
             return gridKnown
-                    ? Math.max(0, SignConvention.siteLoadWatts(pvWatts, batteryWatts, gridWatts) - steeredWatts)
+                    ? Math.max(0,
+                            SignConvention.siteLoadWatts(pvWatts + otherProductionWatts, batteryWatts, gridWatts)
+                                    - steeredWatts)
                     : 0;
         }
     }
@@ -591,6 +595,7 @@ public class EnergyContextFactory {
             case GRID -> StaleReading.Role.GRID;
             case PV -> StaleReading.Role.PV;
             case BATTERY -> StaleReading.Role.BATTERY;
+            case WIND, GENERATOR, PRODUCER -> StaleReading.Role.PRODUCTION;
         };
     }
 

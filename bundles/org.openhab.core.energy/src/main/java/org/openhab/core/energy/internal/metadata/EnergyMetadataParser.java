@@ -211,8 +211,9 @@ public final class EnergyMetadataParser {
             warnings.add(KEY_MIN + " and " + KEY_MAX + " do nothing without a " + KEY_CONTROL + " item");
         }
         String returnMeterItemName = text(configuration, KEY_RETURN_METER);
-        if (returnMeterItemName != null && role == ProviderRole.PV) {
-            warnings.add("'" + KEY_RETURN_METER + "' does nothing for a pv provider and is ignored");
+        if (returnMeterItemName != null && role.isProduction()) {
+            warnings.add("'" + KEY_RETURN_METER + "' does nothing for a " + role.names().get(0)
+                    + " provider and is ignored");
             returnMeterItemName = null;
         }
         return new EnergyProvider(id(itemName, configuration), itemName, role, controlItemName, minPower, maxPower,

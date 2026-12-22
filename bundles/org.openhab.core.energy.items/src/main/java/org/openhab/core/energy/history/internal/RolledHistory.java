@@ -70,6 +70,7 @@ class RolledHistory {
 
     private static final String FORECAST_COLUMN = "solarForecast";
     private static final int SECONDS_PER_HOUR = 3600;
+    private static final String PRODUCTION_COLUMN = "production";
     private static final String CONSUMER_PREFIX = "c:";
     private static final List<String> BASE_COLUMNS = List.of("gridImport", "gridExport", "solar", "batteryCharge",
             "batteryDischarge", "home", "cost", "compensation", "unpricedImport", "unpricedExport", "solarForecast");
@@ -108,9 +109,12 @@ class RolledHistory {
             List<String> lines = new ArrayList<>();
             boolean grid = false;
             for (EnergyParticipant participant : participants) {
-                if (participant instanceof EnergyProvider provider && (provider.role() == ProviderRole.GRID
-                        || provider.role() == ProviderRole.PV || provider.role() == ProviderRole.BATTERY)) {
+                if (participant instanceof EnergyProvider provider) {
                     grid |= provider.role() == ProviderRole.GRID;
+                    if (provider.role().isProduction() && provider.role() != ProviderRole.PV
+                            && !columns.contains(PRODUCTION_COLUMN)) {
+                        columns.add(PRODUCTION_COLUMN);
+                    }
                     lines.add("P|" + provider.id() + "|" + provider.itemName() + "|" + provider.role() + "|"
                             + provider.invert() + "|" + provider.meterItemName() + "|"
                             + provider.returnMeterItemName());
@@ -309,6 +313,7 @@ class RolledHistory {
             case "unpricedImport" -> figures.unpricedImport;
             case "unpricedExport" -> figures.unpricedExport;
             case "solarForecast" -> figures.solarForecast;
+            case PRODUCTION_COLUMN -> figures.production;
             default -> figures.consumers.get(column.substring(CONSUMER_PREFIX.length()));
         };
     }

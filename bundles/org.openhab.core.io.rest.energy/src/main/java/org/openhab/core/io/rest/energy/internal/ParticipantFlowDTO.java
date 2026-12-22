@@ -31,7 +31,10 @@ public class ParticipantFlowDTO {
     /** {@code provider} or {@code consumer}. */
     public String type = "";
 
-    /** The role of a provider: {@code grid}, {@code pv} or {@code battery}. Absent for a consumer. */
+    /**
+     * The role of a provider: {@code grid}, {@code pv}, {@code battery}, {@code wind}, {@code generator} or
+     * {@code producer}. Absent for a consumer.
+     */
     public String role;
 
     /** The Item the power was read from, absent for a consumer that declares no measurement Item. */

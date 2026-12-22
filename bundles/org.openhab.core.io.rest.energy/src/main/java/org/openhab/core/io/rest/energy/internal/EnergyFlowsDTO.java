@@ -35,8 +35,14 @@ public class EnergyFlowsDTO {
     public Double battery;
 
     /**
-     * The load of the site, {@code pv - battery - grid}, positive = consuming. Absent unless the grid reading and the
-     * reading of every PV and battery provider are usable.
+     * What the producers other than PV deliver together (wind, a generator): positive = producing. Absent when there
+     * is none or a reading is stale.
+     */
+    public Double production;
+
+    /**
+     * The load of the site, {@code pv + production - battery - grid}, positive = consuming. Absent unless the grid
+     * reading and the reading of every other provider are usable.
      */
     public Double house;
 

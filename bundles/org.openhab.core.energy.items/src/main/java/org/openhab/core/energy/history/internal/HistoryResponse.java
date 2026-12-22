@@ -100,6 +100,7 @@ final class HistoryResponse {
             out.unpricedImport = positive(figures.unpricedImport.at(i));
             out.unpricedExport = positive(figures.unpricedExport.at(i));
             out.solarForecast = figures.solarForecast.at(i);
+            out.production = figures.production.at(i);
             Instant lo = HistoryMath.max(bucket.start().toInstant(), from);
             Instant hi = HistoryMath.min(bucket.end().toInstant(), end);
             out.saved = hi.isAfter(lo)
@@ -121,6 +122,7 @@ final class HistoryResponse {
         totals.gridExport = figures.gridExport.total();
         Double solarTotal = figures.solar.total();
         totals.solar = heldAtZero(solarTotal);
+        totals.production = figures.production.total();
         totals.batteryCharge = figures.charge.total();
         totals.batteryDischarge = figures.discharge.total();
         totals.home = withSolarHeldAtZero(figures.home.total(), solarTotal);

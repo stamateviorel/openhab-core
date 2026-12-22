@@ -186,6 +186,21 @@ public class EnergyHistoryCalculatorTest {
     }
 
     @Test
+    public void whatAGeneratorDeliveredIsProductionAndPartOfTheHome() {
+        feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
+        feed("Genset", "2026-12-04T10:00:00Z", 2000.0);
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid(),
+                EnergyProvider.of("genset", "Genset", ProviderRole.GENERATOR));
+
+        EnergyHistoryBucketDTO bucket = dto.buckets.get(0);
+        assertThat(bucket.production, is(2.0));
+        assertThat(bucket.solar, is(nullValue()));
+        assertThat(bucket.home, is(3.0));
+        assertThat(dto.totals.production, is(2.0));
+    }
+
+    @Test
     public void undeclaredSourcesHaveNoFigure() {
         feed("Grid", "2026-12-04T10:00:00Z", -1000.0);
 
@@ -195,6 +210,7 @@ public class EnergyHistoryCalculatorTest {
         assertThat(bucket.solar, is(nullValue()));
         assertThat(bucket.batteryCharge, is(nullValue()));
         assertThat(bucket.batteryDischarge, is(nullValue()));
+        assertThat(bucket.production, is(nullValue()));
         assertThat(bucket.home, is(1.0));
         assertThat(dto.solarForecast, is(nullValue()));
     }

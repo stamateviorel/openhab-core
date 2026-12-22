@@ -505,6 +505,18 @@ public class EnergyMetadataParserTest {
     }
 
     @Test
+    public void aGeneratorIsDeclaredAsAProviderAndHasNoReturnMeter() throws EnergyMetadataParseException {
+        EnergyMetadataParser.ParsedDeclaration parsed = EnergyMetadataParser.parse("Genset_Power", "provider",
+                Map.of("role", "generator", "meter", "Genset_Total", "returnMeter", "Genset_Back"));
+
+        EnergyProvider generator = (EnergyProvider) parsed.participant();
+        assertThat(generator.role(), is(ProviderRole.GENERATOR));
+        assertThat(generator.meterItemName(), is("Genset_Total"));
+        assertThat(generator.returnMeterItemName(), is(nullValue()));
+        assertThat(parsed.warnings(), contains("'returnMeter' does nothing for a generator provider and is ignored"));
+    }
+
+    @Test
     public void aPvProviderHasNoReturnMeter() throws EnergyMetadataParseException {
         EnergyMetadataParser.ParsedDeclaration parsed = EnergyMetadataParser.parse("Pv_Power", "provider",
                 Map.of("role", "pv", "meter", "Pv_Total", "returnMeter", "Pv_Back"));

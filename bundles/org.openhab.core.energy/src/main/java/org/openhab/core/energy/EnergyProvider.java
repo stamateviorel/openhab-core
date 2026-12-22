@@ -25,7 +25,8 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * A source of energy on the site: the grid connection, PV production, or a battery.
+ * A source of energy on the site: the grid connection, PV production, a battery, or another producer such as a wind
+ * turbine or a generator.
  * <p>
  * Readings are signed grid positive = export, PV positive = producing, battery positive = charging. A setpoint takes
  * the same sign as the reading. A controllable provider must declare a {@code [minPower, maxPower]} clamp.
@@ -228,7 +229,8 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
 
     /**
      * Returns a copy declaring the cumulative energy counters the history is taken from instead of the integrated
-     * power: what a grid imported, a PV produced, a battery charged, and what a grid exported or a battery discharged.
+     * power: what a grid imported, a producer produced, a battery charged, and what a grid exported or a battery
+     * discharged.
      *
      * @param meter the Item of the first counter, or {@code null} for none
      * @param returnMeter the Item of the opposite counter, or {@code null} for none

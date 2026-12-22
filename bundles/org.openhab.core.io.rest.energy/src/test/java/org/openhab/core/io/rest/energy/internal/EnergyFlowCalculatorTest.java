@@ -77,6 +77,27 @@ public class EnergyFlowCalculatorTest {
     }
 
     @Test
+    public void countsWindAndAGeneratorAsProductionInTheHouseLoad() {
+        EnergyFlowsDTO flows = compute(
+                Map.of("grid", watts(-500), "pv", watts(1000), "wind", watts(300), "genset", watts(2000)),
+                provider("grid", ProviderRole.GRID, false), provider("pv", ProviderRole.PV, false),
+                provider("wind", ProviderRole.WIND, false), provider("genset", ProviderRole.GENERATOR, false));
+
+        assertThat(flows.pv, is(1000.0));
+        assertThat(flows.production, is(2300.0));
+        assertThat(flows.house, is(3800.0));
+    }
+
+    @Test
+    public void leavesTheHouseLoadOutWhileAGeneratorReadingIsStale() {
+        EnergyFlowsDTO flows = compute(Map.of("grid", watts(-500), "genset", UnDefType.UNDEF),
+                provider("grid", ProviderRole.GRID, false), provider("genset", ProviderRole.GENERATOR, false));
+
+        assertThat(flows.production, is(nullValue()));
+        assertThat(flows.house, is(nullValue()));
+    }
+
+    @Test
     public void invertsADeviceThatCountsTheOtherWayRound() {
         EnergyFlowsDTO flows = compute(Map.of("grid", watts(3000)), provider("grid", ProviderRole.GRID, true));
 

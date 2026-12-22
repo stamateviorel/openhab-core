@@ -44,6 +44,8 @@ public record StaleReading(String itemName, String participantId, Role role, @Nu
         PV,
         /** The battery power reading. */
         BATTERY,
+        /** The power reading of a producer other than PV. */
+        PRODUCTION,
         /** The grid power of one phase. */
         GRID_PHASE,
         /** The current drawn on one phase. */

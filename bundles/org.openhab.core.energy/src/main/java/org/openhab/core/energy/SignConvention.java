@@ -39,15 +39,16 @@ public final class SignConvention {
     }
 
     /**
-     * Returns the coefficient a provider role's reading carries in the site-load identity {@code siteLoad = pv -
-     * battery - grid}: what the consumers of the site are drawing, given what is produced, what the battery is
+     * Returns the coefficient a provider role's reading carries in the site-load identity {@code siteLoad =
+     * production - battery - grid}: what the consumers of the site are drawing, given what is produced, what the
+     * battery is
      * absorbing and what crosses the grid connection.
      *
      * @param role the provider role
      */
     public static int siteLoadCoefficient(ProviderRole role) {
         return switch (role) {
-            case PV -> 1;
+            case PV, WIND, GENERATOR, PRODUCER -> 1;
             case BATTERY, GRID -> -1;
         };
     }
@@ -55,12 +56,13 @@ public final class SignConvention {
     /**
      * Returns the load the consumers of the site are drawing.
      *
-     * @param pvWatts the PV production, positive while producing
+     * @param productionWatts what is produced on site, by PV and by every other producer, positive while producing
      * @param batteryWatts the battery power, positive while charging
      * @param gridWatts the grid power, positive while exporting
      */
-    public static double siteLoadWatts(double pvWatts, double batteryWatts, double gridWatts) {
-        return siteLoadCoefficient(ProviderRole.PV) * pvWatts + siteLoadCoefficient(ProviderRole.BATTERY) * batteryWatts
+    public static double siteLoadWatts(double productionWatts, double batteryWatts, double gridWatts) {
+        return siteLoadCoefficient(ProviderRole.PV) * productionWatts
+                + siteLoadCoefficient(ProviderRole.BATTERY) * batteryWatts
                 + siteLoadCoefficient(ProviderRole.GRID) * gridWatts;
     }
 

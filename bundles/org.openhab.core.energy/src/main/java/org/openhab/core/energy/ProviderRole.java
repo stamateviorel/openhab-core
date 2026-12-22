@@ -33,7 +33,16 @@ public enum ProviderRole {
     PV("pv", "solar"),
 
     /** An electrical storage system. */
-    BATTERY("battery", "storage");
+    BATTERY("battery", "storage"),
+
+    /** A wind turbine. */
+    WIND("wind"),
+
+    /** A generator that runs on fuel, such as a genset or a combined heat and power unit. */
+    GENERATOR("generator", "genset", "chp"),
+
+    /** Any other production on site, such as a water turbine or a fuel cell. */
+    PRODUCER("producer", "other");
 
     private final List<String> names;
 
@@ -44,6 +53,11 @@ public enum ProviderRole {
     /** Returns the canonical lower-case name of this role, plus any accepted aliases, first entry first. */
     public List<String> names() {
         return names;
+    }
+
+    /** Tests whether a provider of this role produces energy on site: every role but the grid and a battery. */
+    public boolean isProduction() {
+        return this != GRID && this != BATTERY;
     }
 
     /**

@@ -76,10 +76,25 @@ public class ParticipantModelTest {
     }
 
     @Test
+    public void everyRoleButTheGridAndABatteryIsProduction() {
+        assertThat(ProviderRole.GRID.isProduction(), is(false));
+        assertThat(ProviderRole.BATTERY.isProduction(), is(false));
+        for (ProviderRole role : List.of(ProviderRole.PV, ProviderRole.WIND, ProviderRole.GENERATOR,
+                ProviderRole.PRODUCER)) {
+            assertThat(role.isProduction(), is(true));
+            assertThat(SignConvention.siteLoadCoefficient(role), is(1));
+            assertThat(SignConvention.loadWatts(role, 1500), is(-1500.0));
+        }
+    }
+
+    @Test
     public void providerRolesAndProfileKindsParseTheirAliases() {
         assertThat(ProviderRole.parse("SOLAR"), is(Optional.of(ProviderRole.PV)));
         assertThat(ProviderRole.parse(" storage "), is(Optional.of(ProviderRole.BATTERY)));
-        assertThat(ProviderRole.parse("wind").isEmpty(), is(true));
+        assertThat(ProviderRole.parse("wind"), is(Optional.of(ProviderRole.WIND)));
+        assertThat(ProviderRole.parse("CHP"), is(Optional.of(ProviderRole.GENERATOR)));
+        assertThat(ProviderRole.parse("other"), is(Optional.of(ProviderRole.PRODUCER)));
+        assertThat(ProviderRole.parse("nuclear").isEmpty(), is(true));
         assertThat(PowerProfile.Kind.parse("mode"), is(Optional.of(PowerProfile.Kind.MODE_CONTROLLABLE)));
         assertThat(PowerProfile.Kind.parse("batch"), is(Optional.of(PowerProfile.Kind.BATCH)));
     }

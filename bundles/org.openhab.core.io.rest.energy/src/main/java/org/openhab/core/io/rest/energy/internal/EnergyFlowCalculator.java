@@ -61,9 +61,10 @@ class EnergyFlowCalculator {
             if (participant instanceof EnergyProvider provider) {
                 ParticipantFlowDTO flow = flowOf(provider);
                 flows.participants.add(flow);
-                usable.merge(provider.role(), !flow.stale, Boolean::logicalAnd);
+                ProviderRole role = totalOf(provider.role());
+                usable.merge(role, !flow.stale, Boolean::logicalAnd);
                 if (flow.watts != null) {
-                    totals.merge(provider.role(), flow.watts, Double::sum);
+                    totals.merge(role, flow.watts, Double::sum);
                 }
             }
         }
@@ -76,15 +77,24 @@ class EnergyFlowCalculator {
         flows.grid = total(ProviderRole.GRID, totals, usable);
         flows.pv = total(ProviderRole.PV, totals, usable);
         flows.battery = total(ProviderRole.BATTERY, totals, usable);
+        flows.production = total(ProviderRole.PRODUCER, totals, usable);
         boolean pvUsable = usable.getOrDefault(ProviderRole.PV, true);
         boolean batteryUsable = usable.getOrDefault(ProviderRole.BATTERY, true);
+        boolean productionUsable = usable.getOrDefault(ProviderRole.PRODUCER, true);
         Double grid = flows.grid;
-        if (grid != null && pvUsable && batteryUsable) {
+        if (grid != null && pvUsable && batteryUsable && productionUsable) {
             Double pv = flows.pv;
             Double battery = flows.battery;
-            flows.house = SignConvention.siteLoadWatts(pv == null ? 0 : pv, battery == null ? 0 : battery, grid);
+            Double production = flows.production;
+            flows.house = SignConvention.siteLoadWatts((pv == null ? 0 : pv) + (production == null ? 0 : production),
+                    battery == null ? 0 : battery, grid);
         }
         return flows;
+    }
+
+    /** The role a provider is totalled under: every producer other than PV counts as one. */
+    private static ProviderRole totalOf(ProviderRole role) {
+        return role.isProduction() && role != ProviderRole.PV ? ProviderRole.PRODUCER : role;
     }
 
     private static @Nullable Double total(ProviderRole role, Map<ProviderRole, Double> totals,

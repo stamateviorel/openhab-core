@@ -286,6 +286,25 @@ public class RolledHistoryTest {
     }
 
     @Test
+    public void whatAGeneratorDeliveredIsKeptWithTheRolledHours() {
+        add("Grid", Instant.parse("2026-12-01T00:00:00Z"), -1000.0);
+        add("Genset", Instant.parse("2026-12-01T00:00:00Z"), 2000.0);
+        Instant now = Instant.parse("2026-12-04T12:00:00Z");
+        Instant from = Instant.parse("2026-12-02T09:00:00Z");
+        Instant to = Instant.parse("2026-12-02T11:00:00Z");
+        List<EnergyParticipant> site = List.of(grid(), EnergyProvider.of("genset", "Genset", ProviderRole.GENERATOR));
+        rolled().compute(site, from, to, HistoryInterval.HOUR, now);
+        int before = reads.get();
+
+        EnergyHistoryDTO stored = rolled().compute(site, from, to, HistoryInterval.HOUR, now);
+
+        assertThat(reads.get(), is(before));
+        assertThat(stored.buckets.get(0).production, is(2.0));
+        assertThat(stored.buckets.get(0).home, is(3.0));
+        assertThat(stored.totals.production, is(4.0));
+    }
+
+    @Test
     public void anOldHourWithoutAForecastIsNotIntegratedAgain() {
         add("Pv", Instant.parse("2026-12-01T00:00:00Z"), 1000.0);
         Instant now = Instant.parse("2026-12-04T12:00:00Z");

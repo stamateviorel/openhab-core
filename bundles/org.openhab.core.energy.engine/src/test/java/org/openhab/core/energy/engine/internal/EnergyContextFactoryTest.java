@@ -79,6 +79,17 @@ public class EnergyContextFactoryTest {
     }
 
     @Test
+    public void whatAGeneratorProducesIsPartOfTheLoadOfTheSite() {
+        EnergyProvider generator = EnergyProvider.of("genset", "Genset_Power", ProviderRole.GENERATOR);
+        reader.putWatts("Grid_Power", -1000).putWatts("Genset_Power", 2500).putWatts("EV_Power", 0);
+
+        EnergyContext context = snapshot(PHASES, null, grid, generator, ev);
+
+        assertThat(context.uncontrolledLoadWatts(), is(3500.0));
+        assertThat(context.pvPower(), is(nullValue()));
+    }
+
+    @Test
     public void withoutAPhaseReadingTheWholeUncontrolledLoadIsAssumedOnEveryPhase() {
         reader.putWatts("Grid_Power", -4000).putWatts("EV_Power", 0);
 

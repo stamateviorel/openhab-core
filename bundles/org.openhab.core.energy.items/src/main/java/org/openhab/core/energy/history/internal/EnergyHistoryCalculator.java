@@ -141,6 +141,9 @@ class EnergyHistoryCalculator {
         List<EnergyProvider> gridProviders = providers.get(ProviderRole.GRID);
         List<EnergyProvider> pvProviders = providers.get(ProviderRole.PV);
         List<EnergyProvider> batteryProviders = providers.get(ProviderRole.BATTERY);
+        List<EnergyProvider> otherProducers = providers.entrySet().stream()
+                .filter(entry -> entry.getKey().isProduction() && entry.getKey() != ProviderRole.PV)
+                .flatMap(entry -> entry.getValue().stream()).toList();
         Quantity gridImport = run.quantity(gridProviders, EnergyProvider::meterItemName, watts -> Math.max(-watts, 0));
         Quantity gridExport = run.quantity(gridProviders, EnergyProvider::returnMeterItemName,
                 watts -> Math.max(watts, 0));
@@ -150,6 +153,7 @@ class EnergyHistoryCalculator {
         Quantity charge = run.quantity(batteryProviders, EnergyProvider::meterItemName, watts -> Math.max(watts, 0));
         Quantity discharge = run.quantity(batteryProviders, EnergyProvider::returnMeterItemName,
                 watts -> Math.max(-watts, 0));
+        Quantity production = run.quantity(otherProducers, EnergyProvider::meterItemName, watts -> Math.max(watts, 0));
         BucketSeries gridImportSeries = gridImport.series();
         BucketSeries gridExportSeries = gridExport.series();
         BucketSeries solar = solarEnergy.series();
@@ -161,15 +165,17 @@ class EnergyHistoryCalculator {
         figures.unpricedImport = new BucketSeries(buckets.size());
         figures.unpricedExport = new BucketSeries(buckets.size());
         figures.solarForecast = forecast.forecastFigures(buckets, from, end);
+        figures.production = production.series();
 
         if (gridProviders != null) {
             for (int i = 0; i < buckets.size(); i++) {
                 boolean known = gridImportSeries.has(i) && gridExportSeries.has(i)
                         && (pvProviders == null || solar.has(i))
-                        && (batteryProviders == null || charge.series().has(i) && discharge.series().has(i));
+                        && (batteryProviders == null || charge.series().has(i) && discharge.series().has(i))
+                        && (otherProducers.isEmpty() || production.series().has(i));
                 if (known) {
                     home.add(i, gridImportSeries.raw(i) - gridExportSeries.raw(i) + solar.raw(i)
-                            - charge.series().raw(i) + discharge.series().raw(i));
+                            + production.series().raw(i) - charge.series().raw(i) + discharge.series().raw(i));
                 }
             }
             HistoryPrices setup = priceSetup(warnings);

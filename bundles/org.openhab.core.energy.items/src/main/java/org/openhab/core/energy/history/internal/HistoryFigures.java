@@ -38,6 +38,8 @@ final class HistoryFigures {
     BucketSeries unpricedImport;
     BucketSeries unpricedExport;
     BucketSeries solarForecast;
+    /** What the producers other than PV delivered. */
+    BucketSeries production;
     final BucketSeries selfConsumedSolar;
     final BucketSeries selfConsumedValue;
     final boolean[] selfConsumedUnknown;
@@ -60,6 +62,7 @@ final class HistoryFigures {
         this.unpricedImport = new BucketSeries(cost.size());
         this.unpricedExport = new BucketSeries(cost.size());
         this.solarForecast = new BucketSeries(cost.size());
+        this.production = new BucketSeries(cost.size());
         this.selfConsumedSolar = new BucketSeries(cost.size());
         this.selfConsumedValue = new BucketSeries(cost.size());
         this.selfConsumedUnknown = new boolean[cost.size()];
