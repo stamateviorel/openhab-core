@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast;
+package org.openhab.core.energy.forecast.internal;
 
 import java.util.Locale;
 import java.util.Optional;

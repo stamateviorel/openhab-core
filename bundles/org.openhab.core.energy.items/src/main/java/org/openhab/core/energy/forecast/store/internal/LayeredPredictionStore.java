@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast.store;
+package org.openhab.core.energy.forecast.store.internal;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -22,9 +22,11 @@ import org.openhab.core.energy.forecast.ForecastSeries;
 
 /**
  * A read-write prediction series that several writers share. The arithmetic of a layered write is decided by
- * {@link org.openhab.core.energy.forecast.store.LayeredWritePlan} and carried out here against a modifiable persistence
+ * {@link org.openhab.core.energy.forecast.store.internal.LayeredWritePlan} and carried out here against a modifiable
+ * persistence
  * service; a site whose service cannot modify stored entries is refused. Layer identity is held in memory only, so a
- * restart forgets which layer wrote an entry (see {@link org.openhab.core.energy.forecast.store.LayeredWritePolicy}).
+ * restart forgets which layer wrote an entry (see
+ * {@link org.openhab.core.energy.forecast.store.internal.LayeredWritePolicy}).
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -35,7 +37,8 @@ public interface LayeredPredictionStore {
      * Applies one writer's values to a prediction series.
      * <p>
      * What happens where another layer holds an entry is the site's configured
-     * {@link org.openhab.core.energy.forecast.store.LayeredWritePolicy}; by default the newest write wins and the
+     * {@link org.openhab.core.energy.forecast.store.internal.LayeredWritePolicy}; by default the newest write wins and
+     * the
      * collision
      * is reported.
      *

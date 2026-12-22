@@ -10,12 +10,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast;
+package org.openhab.core.energy.forecast.internal;
 
 import java.util.Optional;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.forecast.ForecastPlaneCondition;
+import org.openhab.core.energy.forecast.ForecastSeries;
 
 /**
  * The result of a demand derivation: the series, if one could be computed, and the conditions that explain why not.

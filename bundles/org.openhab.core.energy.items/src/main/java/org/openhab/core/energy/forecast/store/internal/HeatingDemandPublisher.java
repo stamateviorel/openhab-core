@@ -24,6 +24,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.forecast.ForecastDerivation;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -121,7 +122,7 @@ public class HeatingDemandPublisher {
             return;
         }
         Optional<ForecastSeries> derived = registry.getSeries(ForecastRole.HEATING_DEMAND,
-                DerivedHeatingDemandSource.SOURCE_ID);
+                ForecastDerivation.DERIVED_HEATING_DEMAND);
         derived.ifPresent(series -> publish(item, series));
     }
 

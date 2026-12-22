@@ -30,6 +30,11 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 public interface ForecastDerivation {
 
     /**
+     * The source id of the heating demand that core derives from the temperature forecast.
+     */
+    String DERIVED_HEATING_DEMAND = "derived-heating-demand";
+
+    /**
      * Returns the id this derivation is known under among the sources of its role.
      *
      * @return the source id

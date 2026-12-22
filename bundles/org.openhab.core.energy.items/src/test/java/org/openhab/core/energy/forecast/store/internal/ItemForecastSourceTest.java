@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.internal.ForecastRegistryImpl;
-import org.openhab.core.energy.forecast.store.SeriesLayer;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.unit.Units;
 

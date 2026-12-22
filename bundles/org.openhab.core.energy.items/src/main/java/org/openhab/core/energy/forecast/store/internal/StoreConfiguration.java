@@ -26,8 +26,6 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.forecast.ForecastRole;
-import org.openhab.core.energy.forecast.store.LayeredWritePolicy;
-import org.openhab.core.energy.forecast.store.SeriesLayer;
 
 /**
  * What a site says about where its prediction series live and how their writers get on. {@code writePolicy} defaults

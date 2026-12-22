@@ -24,7 +24,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
-import org.openhab.core.energy.forecast.HeatingDemandParameters;
+import org.openhab.core.energy.forecast.internal.HeatingDemandParameters;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 

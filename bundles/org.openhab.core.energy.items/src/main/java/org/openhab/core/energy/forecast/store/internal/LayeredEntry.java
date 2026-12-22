@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast.store;
+package org.openhab.core.energy.forecast.store.internal;
 
 import java.time.Instant;
 

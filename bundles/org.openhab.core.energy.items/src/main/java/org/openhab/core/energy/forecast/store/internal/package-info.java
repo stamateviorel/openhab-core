@@ -12,7 +12,7 @@
  */
 /**
  * Components of the forecast storage package; the public surface is
- * {@link org.openhab.core.energy.forecast.store.LayeredPredictionStore}.
+ * {@link org.openhab.core.energy.forecast.store.internal.LayeredPredictionStore}.
  *
  * @author Stamate Viorel - Initial contribution
  */

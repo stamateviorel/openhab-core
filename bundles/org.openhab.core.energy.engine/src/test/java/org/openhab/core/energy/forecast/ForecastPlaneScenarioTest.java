@@ -22,6 +22,8 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.forecast.internal.ForecastWindows;
+import org.openhab.core.energy.forecast.internal.HeatingDemandDerivation;
+import org.openhab.core.energy.forecast.internal.HeatingDemandParameters;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.internal.SelectionStrategy;
 import org.openhab.core.energy.window.internal.WindowRequest;

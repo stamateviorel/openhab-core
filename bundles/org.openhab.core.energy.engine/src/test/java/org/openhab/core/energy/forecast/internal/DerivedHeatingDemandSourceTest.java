@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast.store.internal;
+package org.openhab.core.energy.forecast.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -24,11 +24,11 @@ import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.forecast.ForecastFixtures;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.ForecastSeriesSource;
-import org.openhab.core.energy.forecast.internal.ForecastRegistryImpl;
 import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.library.unit.Units;
 
@@ -40,7 +40,7 @@ import org.openhab.core.library.unit.Units;
 @NonNullByDefault
 public class DerivedHeatingDemandSourceTest {
 
-    private static final Instant DAY = StoreFixtures.DAY_START;
+    private static final Instant DAY = ForecastFixtures.DAY_START;
 
     private final ForecastRegistryImpl registry = new ForecastRegistryImpl(
             Clock.fixed(DAY.plus(Duration.ofHours(6)), ZoneOffset.UTC), Map.of());
@@ -52,10 +52,11 @@ public class DerivedHeatingDemandSourceTest {
     }
 
     private void declareWeather() {
-        registry.addForecastSeriesSource(source("weather", ForecastRole.TEMPERATURE,
-                StoreFixtures.hourly(ForecastRole.TEMPERATURE, SIUnits.CELSIUS, 0, 0, -10, -10)));
+        registry.addForecastSeriesSource(source("weather", ForecastRole.TEMPERATURE, ForecastFixtures.hourly(
+                ForecastRole.TEMPERATURE, "fixture", SIUnits.CELSIUS, DAY.minus(Duration.ofHours(1)), 0, 0, -10, -10)));
         registry.addForecastSeriesSource(source("solarforecast", ForecastRole.SOLAR_PRODUCTION,
-                StoreFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, Units.WATT, 0, 0, 2000, 2000)));
+                ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "fixture", Units.WATT,
+                        DAY.minus(Duration.ofHours(1)), 0, 0, 2000, 2000)));
     }
 
     @Test
@@ -112,8 +113,8 @@ public class DerivedHeatingDemandSourceTest {
 
     @Test
     public void theSolarForecastIsOptional() {
-        registry.addForecastSeriesSource(source("weather", ForecastRole.TEMPERATURE,
-                StoreFixtures.hourly(ForecastRole.TEMPERATURE, SIUnits.CELSIUS, 0, 0, -10, -10)));
+        registry.addForecastSeriesSource(source("weather", ForecastRole.TEMPERATURE, ForecastFixtures.hourly(
+                ForecastRole.TEMPERATURE, "fixture", SIUnits.CELSIUS, DAY.minus(Duration.ofHours(1)), 0, 0, -10, -10)));
         derivation(Map.of("heatLoss", 0.5, "baseTemperature", 17));
 
         assertThat(registry.getSeries(ForecastRole.HEATING_DEMAND).isPresent(), is(true));

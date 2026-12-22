@@ -24,7 +24,6 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.common.registry.Provider;
 import org.openhab.core.common.registry.ProviderChangeListener;
-import org.openhab.core.energy.publish.EnergyItems;
 import org.openhab.core.items.Item;
 import org.openhab.core.library.items.StringItem;
 

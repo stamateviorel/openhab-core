@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.ForecastSeriesSource;
+import org.openhab.core.energy.forecast.internal.DerivedHeatingDemandSource;
 import org.openhab.core.energy.forecast.internal.ForecastRegistryImpl;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;

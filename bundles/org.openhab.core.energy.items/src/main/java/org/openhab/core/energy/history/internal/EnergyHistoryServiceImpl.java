@@ -26,7 +26,7 @@ import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
-import org.openhab.core.energy.forecast.store.LayeredPredictionStore;
+import org.openhab.core.energy.forecast.store.internal.LayeredPredictionStore;
 import org.openhab.core.energy.history.EnergyHistoryService;
 import org.openhab.core.energy.history.EnergyHistoryUnavailableException;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;

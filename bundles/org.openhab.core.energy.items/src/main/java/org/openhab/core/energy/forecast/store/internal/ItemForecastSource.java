@@ -22,7 +22,6 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.ForecastSeriesSource;
-import org.openhab.core.energy.forecast.store.LayeredPredictionStore;
 
 /**
  * A forecast source backed by an Item's stored future series. It only reads; writing is

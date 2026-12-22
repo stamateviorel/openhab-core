@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.forecast.store.internal;
+package org.openhab.core.energy.forecast.internal;
 
 import java.util.Map;
 import java.util.Optional;
@@ -19,13 +19,10 @@ import java.util.Set;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.EnergyConstants;
-import org.openhab.core.energy.forecast.DerivedDemand;
 import org.openhab.core.energy.forecast.ForecastDerivation;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
-import org.openhab.core.energy.forecast.HeatingDemandDerivation;
-import org.openhab.core.energy.forecast.HeatingDemandParameters;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -35,7 +32,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The heating demand derived from the temperature forecast and, when there is one, the solar forecast. The
- * derivation itself is {@link HeatingDemandDerivation}; {@link HeatingDemandPublisher} writes the result to an Item.
+ * derivation itself is {@link HeatingDemandDerivation}; the items bundle writes the result to an Item.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -43,7 +40,7 @@ import org.slf4j.LoggerFactory;
 @Component(service = ForecastDerivation.class, configurationPid = EnergyConstants.FORECAST_CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class DerivedHeatingDemandSource implements ForecastDerivation {
 
-    public static final String SOURCE_ID = "derived-heating-demand";
+    public static final String SOURCE_ID = DERIVED_HEATING_DEMAND;
 
     private final Logger logger = LoggerFactory.getLogger(DerivedHeatingDemandSource.class);
 

@@ -34,8 +34,6 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
-import org.openhab.core.energy.forecast.store.LayeredWriteReport;
-import org.openhab.core.energy.forecast.store.SeriesLayer;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.types.QuantityType;

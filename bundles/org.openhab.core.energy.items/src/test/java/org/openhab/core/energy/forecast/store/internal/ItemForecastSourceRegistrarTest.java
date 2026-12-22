@@ -26,7 +26,6 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.openhab.core.energy.forecast.ForecastSeriesSource;
-import org.openhab.core.energy.forecast.store.LayeredPredictionStore;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
 
