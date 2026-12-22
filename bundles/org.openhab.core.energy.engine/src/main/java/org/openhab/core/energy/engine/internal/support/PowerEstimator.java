@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.util.Map;
 import java.util.Optional;
@@ -72,7 +72,7 @@ public class PowerEstimator {
     }
 
     /** Tells whether this participant is a consumer steered by a current. */
-    static boolean isCurrentSteered(ParticipantState state) {
+    public static boolean isCurrentSteered(ParticipantState state) {
         return state.consumer().filter(
                 consumer -> consumer.profile() instanceof ControllableProfile profile && profile.isCurrentBased())
                 .isPresent();
@@ -197,7 +197,7 @@ public class PowerEstimator {
     }
 
     /** Returns the mode a mode consumer reports, spelled as declared. */
-    static Optional<String> reportedMode(ParticipantState state, ModeControllableProfile modes) {
+    public static Optional<String> reportedMode(ParticipantState state, ModeControllableProfile modes) {
         String reported = state.reportedState();
         if (reported == null) {
             return Optional.empty();
@@ -290,7 +290,7 @@ public class PowerEstimator {
      * @param action the setpoint to command
      * @param targetWatts the draw that was asked for, before it was put on the step grid
      */
-    record Lowered(ControlAction action, double targetWatts) {
+    public record Lowered(ControlAction action, double targetWatts) {
     }
 
     /**
@@ -303,7 +303,7 @@ public class PowerEstimator {
      * @param steering the step sizes
      * @return the lower setpoint
      */
-    Optional<Lowered> lower(ParticipantState state, double draw, double reduction, SteeringSettings steering) {
+    public Optional<Lowered> lower(ParticipantState state, double draw, double reduction, SteeringSettings steering) {
         EnergyConsumer consumer = state.consumer().orElseThrow();
         if (!(consumer.profile() instanceof ControllableProfile profile)) {
             return Optional.empty();

@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.util.OptionalDouble;
 
@@ -23,7 +23,7 @@ import org.openhab.core.energy.engine.EnergyContext;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-interface ImportAllowance {
+public interface ImportAllowance {
 
     /** Returns the most the site should import right now in watts, empty when nothing limits it. */
     OptionalDouble allowedImportWatts(EnergyContext context);

@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.util.Optional;
 import java.util.Set;
@@ -28,7 +28,7 @@ import org.openhab.core.energy.engine.ParticipantState;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-interface DemandPlanner {
+public interface DemandPlanner {
 
     /**
      * Returns why the consumer has to be running now, or empty when the surplus alone may decide. Called once per

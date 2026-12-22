@@ -39,6 +39,7 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.level.CurrentLevelFunction;
 import org.openhab.core.events.Event;

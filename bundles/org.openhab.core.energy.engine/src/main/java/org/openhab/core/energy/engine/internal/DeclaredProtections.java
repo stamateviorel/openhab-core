@@ -24,6 +24,7 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.internal.common.Durations;
+import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
 
 /**
  * The four declared Simple-consumer protections - {@code maxOn}, {@code minOn}, {@code maxOff} and

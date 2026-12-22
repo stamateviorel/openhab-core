@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -26,21 +26,21 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class DynamicReference<T> {
+public final class DynamicReference<T> {
 
     private final AtomicReference<@Nullable T> service = new AtomicReference<>();
 
-    void set(T bound) {
+    public void set(T bound) {
         service.set(bound);
     }
 
     /** Clears the reference if it still holds the given service, and tells whether it did. */
-    boolean unset(T unbound) {
+    public boolean unset(T unbound) {
         return service.compareAndSet(unbound, null);
     }
 
     @Nullable
-    T get() {
+    public T get() {
         return service.get();
     }
 }

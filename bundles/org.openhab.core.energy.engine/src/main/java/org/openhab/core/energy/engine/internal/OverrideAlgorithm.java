@@ -29,6 +29,7 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.OverrideInfo;
+import org.openhab.core.energy.engine.internal.support.EngineOwnedAlgorithm;
 import org.osgi.service.component.annotations.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

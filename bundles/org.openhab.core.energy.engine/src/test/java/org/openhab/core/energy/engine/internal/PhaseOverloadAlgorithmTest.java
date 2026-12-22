@@ -30,6 +30,8 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.support.PowerEstimator;
+import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 
 /**
  * Three phases of 32 A, 7360 W each, with 2000 W of other load on every phase unless a test says otherwise.

@@ -77,7 +77,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final String CONFIG_ACK_WINDOW = "ackWindow";
     static final String CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS = "ackSuppressChangedCommands";
     static final String CONFIG_ACTUATION_SINK = "actuationSink";
-    static final String CONFIG_SHADOWED_ALGORITHMS = "shadowedAlgorithms";
+    public static final String CONFIG_SHADOWED_ALGORITHMS = "shadowedAlgorithms";
     static final String CONFIG_SHADOWED_PARTICIPANTS = "shadowedParticipants";
     static final String CONFIG_BUDGET = "budget";
     static final String CONFIG_PHASE_BUDGETS = "phaseBudgets";
@@ -194,7 +194,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     }
 
     /** Reads the nominal phase voltage, falling back to the default outside the accepted range. */
-    static double nominalVoltage(Map<String, Object> properties, Consumer<String> rejected) {
+    public static double nominalVoltage(Map<String, Object> properties, Consumer<String> rejected) {
         double volts = doubleValue(properties, CONFIG_NOMINAL_VOLTAGE, DEFAULT_NOMINAL_VOLTAGE);
         if (Double.isFinite(volts) && volts >= MIN_NOMINAL_VOLTAGE && volts <= MAX_NOMINAL_VOLTAGE) {
             return volts;

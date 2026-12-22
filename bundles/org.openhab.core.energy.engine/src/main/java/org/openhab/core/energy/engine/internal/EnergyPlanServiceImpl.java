@@ -26,6 +26,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyPlanService;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.internal.support.PlanContributor;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;

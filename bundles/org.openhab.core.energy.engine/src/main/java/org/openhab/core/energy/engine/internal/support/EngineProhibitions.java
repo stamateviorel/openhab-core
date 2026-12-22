@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -37,13 +37,13 @@ import org.openhab.core.energy.engine.internal.common.Durations;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class EngineProhibitions {
+public final class EngineProhibitions {
 
     private EngineProhibitions() {
     }
 
     /** Tells whether this participant is a consumer its owner marked hands-off. */
-    static boolean isHandsOff(ParticipantState state) {
+    public static boolean isHandsOff(ParticipantState state) {
         return state.consumer().filter(EnergyConsumer::handsOff).isPresent();
     }
 
@@ -51,7 +51,7 @@ final class EngineProhibitions {
      * Returns the reason the user-declared level gate currently forbids running this consumer, if
      * it does.
      */
-    static Optional<String> levelGateClosed(ParticipantState state, EnergyLevel level) {
+    public static Optional<String> levelGateClosed(ParticipantState state, EnergyLevel level) {
         Optional<EnergyConsumer> consumer = state.consumer();
         if (consumer.isEmpty()) {
             return Optional.empty();
@@ -65,7 +65,7 @@ final class EngineProhibitions {
     }
 
     /** Tells whether this participant is a Batch program that has already started. */
-    static boolean isRunningBatch(ParticipantState state) {
+    public static boolean isRunningBatch(ParticipantState state) {
         return state.consumer().filter(consumer -> consumer.profile() instanceof BatchProfile).isPresent()
                 && state.isReportedOn();
     }
@@ -74,7 +74,7 @@ final class EngineProhibitions {
      * Tells whether a setpoint consumer is stopped, rather than held at its minimum, while it has no surplus to run
      * on: what its mode says, else what its profile declares.
      */
-    static boolean stopsBelowMinimum(ParticipantState state, ControllableProfile profile) {
+    public static boolean stopsBelowMinimum(ParticipantState state, ControllableProfile profile) {
         return switch (state.chargeMode()) {
             case SURPLUS, OFF -> true;
             case MINSURPLUS, FAST -> false;
@@ -83,7 +83,7 @@ final class EngineProhibitions {
     }
 
     /** Returns the setpoint a setpoint consumer reports, in the dimension of its bounds. */
-    static OptionalDouble reportedSetpoint(ParticipantState state, ControllableProfile profile) {
+    public static OptionalDouble reportedSetpoint(ParticipantState state, ControllableProfile profile) {
         String reported = state.reportedState();
         return reported == null ? OptionalDouble.empty()
                 : EngineUnits.parse(reported, EngineUnits.setpointUnit(profile));
@@ -93,7 +93,7 @@ final class EngineProhibitions {
      * Tells whether the electrical rung and the safe state must leave this participant untouched,
      * booking its draw as load everything else is trimmed against.
      */
-    static boolean isExemptFromShedding(ParticipantState state) {
+    public static boolean isExemptFromShedding(ParticipantState state) {
         return isHandsOff(state) || isRunningBatch(state);
     }
 
@@ -101,7 +101,7 @@ final class EngineProhibitions {
      * Returns the reason a declared device protection currently forbids switching this participant
      * off, if one does.
      */
-    static Optional<String> protectionHolding(ParticipantState state, EnergyContext context) {
+    public static Optional<String> protectionHolding(ParticipantState state, EnergyContext context) {
         Optional<EnergyConsumer> consumer = state.consumer();
         if (consumer.isEmpty() || !(consumer.get().profile() instanceof SimpleProfile profile)) {
             return Optional.empty();

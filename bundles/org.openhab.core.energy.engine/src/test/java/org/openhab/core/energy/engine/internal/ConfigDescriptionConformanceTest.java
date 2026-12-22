@@ -34,6 +34,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.energy.level.FixtureCsv;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
 import org.openhab.core.energy.window.SlotSeries;

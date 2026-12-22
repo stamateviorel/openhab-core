@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.DecisionKind;
@@ -23,5 +23,5 @@ import org.openhab.core.energy.engine.DecisionKind;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-interface EngineOwnedAlgorithm {
+public interface EngineOwnedAlgorithm {
 }

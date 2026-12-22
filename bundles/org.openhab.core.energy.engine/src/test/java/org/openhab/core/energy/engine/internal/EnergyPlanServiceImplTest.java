@@ -33,6 +33,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyPlanService;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.level.PlannedLevelSchedule;

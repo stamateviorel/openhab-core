@@ -10,13 +10,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.engine.internal.EnergyEngineConfiguration;
 import org.openhab.core.energy.engine.internal.common.ConfigValues;
 import org.openhab.core.energy.util.ConfigLists;
 
@@ -27,44 +28,44 @@ import org.openhab.core.energy.util.ConfigLists;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-record SteeringSettings(double nominalVoltage, double currentStep, double powerStep, Duration setpointInterval,
+public record SteeringSettings(double nominalVoltage, double currentStep, double powerStep, Duration setpointInterval,
         Duration setpointStopDelay, Duration setpointStartDelay, Duration switchOnDelay, Duration switchOffDelay,
         Duration modeDwell, Duration batchMaxWait, Duration demandSatisfiedAfter, Set<String> shadowedAlgorithms) {
 
-    static final String CONFIG_CURRENT_STEP = "setpointCurrentStep";
-    static final String CONFIG_POWER_STEP = "setpointPowerStep";
-    static final String CONFIG_SETPOINT_INTERVAL = "setpointInterval";
-    static final String CONFIG_SETPOINT_STOP_DELAY = "setpointStopDelay";
-    static final String CONFIG_SETPOINT_START_DELAY = "setpointStartDelay";
-    static final String CONFIG_SWITCH_ON_DELAY = "switchOnDelay";
-    static final String CONFIG_SWITCH_OFF_DELAY = "switchOffDelay";
-    static final String CONFIG_MODE_DWELL = "modeDwell";
-    static final String CONFIG_BATCH_MAX_WAIT = "batchMaxWait";
-    static final String CONFIG_DEMAND_SATISFIED_AFTER = "demandSatisfiedAfter";
+    public static final String CONFIG_CURRENT_STEP = "setpointCurrentStep";
+    public static final String CONFIG_POWER_STEP = "setpointPowerStep";
+    public static final String CONFIG_SETPOINT_INTERVAL = "setpointInterval";
+    public static final String CONFIG_SETPOINT_STOP_DELAY = "setpointStopDelay";
+    public static final String CONFIG_SETPOINT_START_DELAY = "setpointStartDelay";
+    public static final String CONFIG_SWITCH_ON_DELAY = "switchOnDelay";
+    public static final String CONFIG_SWITCH_OFF_DELAY = "switchOffDelay";
+    public static final String CONFIG_MODE_DWELL = "modeDwell";
+    public static final String CONFIG_BATCH_MAX_WAIT = "batchMaxWait";
+    public static final String CONFIG_DEMAND_SATISFIED_AFTER = "demandSatisfiedAfter";
 
     /** The parameters this record adds to the engine's configuration description. */
-    static final Set<String> CONFIG_KEYS = Set.of(CONFIG_CURRENT_STEP, CONFIG_POWER_STEP, CONFIG_SETPOINT_INTERVAL,
-            CONFIG_SETPOINT_STOP_DELAY, CONFIG_SETPOINT_START_DELAY, CONFIG_SWITCH_ON_DELAY, CONFIG_SWITCH_OFF_DELAY,
-            CONFIG_MODE_DWELL, CONFIG_BATCH_MAX_WAIT, CONFIG_DEMAND_SATISFIED_AFTER);
+    public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_CURRENT_STEP, CONFIG_POWER_STEP,
+            CONFIG_SETPOINT_INTERVAL, CONFIG_SETPOINT_STOP_DELAY, CONFIG_SETPOINT_START_DELAY, CONFIG_SWITCH_ON_DELAY,
+            CONFIG_SWITCH_OFF_DELAY, CONFIG_MODE_DWELL, CONFIG_BATCH_MAX_WAIT, CONFIG_DEMAND_SATISFIED_AFTER);
 
-    static final double DEFAULT_CURRENT_STEP = 1;
-    static final double DEFAULT_POWER_STEP = 230;
-    static final Duration DEFAULT_SETPOINT_INTERVAL = Duration.ofSeconds(60);
-    static final Duration DEFAULT_SETPOINT_STOP_DELAY = Duration.ofMinutes(5);
-    static final Duration DEFAULT_SETPOINT_START_DELAY = Duration.ofMinutes(2);
-    static final Duration DEFAULT_SWITCH_ON_DELAY = Duration.ofMinutes(2);
-    static final Duration DEFAULT_SWITCH_OFF_DELAY = Duration.ofMinutes(5);
-    static final Duration DEFAULT_MODE_DWELL = Duration.ofMinutes(15);
-    static final Duration DEFAULT_BATCH_MAX_WAIT = Duration.ofHours(12);
-    static final Duration DEFAULT_DEMAND_SATISFIED_AFTER = Duration.ofMinutes(15);
+    public static final double DEFAULT_CURRENT_STEP = 1;
+    public static final double DEFAULT_POWER_STEP = 230;
+    public static final Duration DEFAULT_SETPOINT_INTERVAL = Duration.ofSeconds(60);
+    public static final Duration DEFAULT_SETPOINT_STOP_DELAY = Duration.ofMinutes(5);
+    public static final Duration DEFAULT_SETPOINT_START_DELAY = Duration.ofMinutes(2);
+    public static final Duration DEFAULT_SWITCH_ON_DELAY = Duration.ofMinutes(2);
+    public static final Duration DEFAULT_SWITCH_OFF_DELAY = Duration.ofMinutes(5);
+    public static final Duration DEFAULT_MODE_DWELL = Duration.ofMinutes(15);
+    public static final Duration DEFAULT_BATCH_MAX_WAIT = Duration.ofHours(12);
+    public static final Duration DEFAULT_DEMAND_SATISFIED_AFTER = Duration.ofMinutes(15);
 
     /** Returns the settings of a site that configured none. */
-    static SteeringSettings defaults() {
+    public static SteeringSettings defaults() {
         return fromProperties(Map.of());
     }
 
     /** Reads the settings out of the engine's component properties. */
-    static SteeringSettings fromProperties(Map<String, Object> properties) {
+    public static SteeringSettings fromProperties(Map<String, Object> properties) {
         return new SteeringSettings(EnergyEngineConfiguration.nominalVoltage(properties, rejected -> {
         }), ConfigValues.positive(properties, CONFIG_CURRENT_STEP, DEFAULT_CURRENT_STEP),
                 ConfigValues.positive(properties, CONFIG_POWER_STEP, DEFAULT_POWER_STEP),
@@ -80,7 +81,7 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
     }
 
     /** Tells whether an algorithm's decisions are only logged while the engine is live. */
-    boolean keepsInShadow(String algorithmId) {
+    public boolean keepsInShadow(String algorithmId) {
         return shadowedAlgorithms.contains(algorithmId);
     }
 }

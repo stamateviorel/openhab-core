@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -33,44 +33,44 @@ import org.openhab.core.library.unit.Units;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class EngineUnits {
+public final class EngineUnits {
 
     /**
      * The slack an "exact" comparison still has to allow, so that a value which survived a unit
      * conversion on the way out and another on the way back is not judged different from itself.
      */
-    static final double EXACT_EPSILON = 1e-9;
+    public static final double EXACT_EPSILON = 1e-9;
 
     /** The difference below which two watt or ampere figures count as the same. */
-    static final double EPSILON = 1e-6;
+    public static final double EPSILON = 1e-6;
 
     private EngineUnits() {
     }
 
     /** Converts a quantity to watts. */
-    static OptionalDouble watts(QuantityType<?> quantity) {
+    public static OptionalDouble watts(QuantityType<?> quantity) {
         return convert(quantity, Units.WATT);
     }
 
     /** Returns the power an on/off consumer is booked at: its rated power, else its on-threshold, else zero. */
-    static double bookedWatts(SimpleProfile profile) {
+    public static double bookedWatts(SimpleProfile profile) {
         Optional<QuantityType<Power>> figure = profile.powerFigure();
         return figure.isPresent() ? watts(figure.get()).orElse(0) : 0;
     }
 
     /** Converts a quantity to amperes. */
-    static OptionalDouble amperes(QuantityType<?> quantity) {
+    public static OptionalDouble amperes(QuantityType<?> quantity) {
         return convert(quantity, Units.AMPERE);
     }
 
     /** Converts a quantity to the given unit. */
-    static OptionalDouble convert(QuantityType<?> quantity, Unit<?> targetUnit) {
+    public static OptionalDouble convert(QuantityType<?> quantity, Unit<?> targetUnit) {
         QuantityType<?> converted = quantity.toUnit(targetUnit);
         return converted == null ? OptionalDouble.empty() : OptionalDouble.of(converted.doubleValue());
     }
 
     /** Reads a numeric value out of an Item state that was rendered as text. */
-    static OptionalDouble parse(String text, Unit<?> targetUnit) {
+    public static OptionalDouble parse(String text, Unit<?> targetUnit) {
         String trimmed = text.trim();
         if (trimmed.isEmpty()) {
             return OptionalDouble.empty();
@@ -93,7 +93,7 @@ final class EngineUnits {
      * Tells whether a state rendered as text reads as zero, in whatever unit it carries: what a
      * stopped setpoint consumer reports.
      */
-    static boolean isZero(String text) {
+    public static boolean isZero(String text) {
         String trimmed = text.trim();
         if (trimmed.isEmpty()) {
             return false;
@@ -109,28 +109,28 @@ final class EngineUnits {
      * Compares an observed figure against a commanded one, either exactly or within a declared
      * tolerance band.
      */
-    static boolean acknowledges(double actual, double expected, @Nullable Double band) {
+    public static boolean acknowledges(double actual, double expected, @Nullable Double band) {
         double allowed = band == null ? EXACT_EPSILON : Math.max(EXACT_EPSILON, band);
         return Math.abs(actual - expected) <= allowed;
     }
 
     /** Returns the unit a setpoint consumer is steered in: amperes when it is current-based, watts otherwise. */
-    static Unit<?> setpointUnit(ControllableProfile profile) {
+    public static Unit<?> setpointUnit(ControllableProfile profile) {
         return profile.isCurrentBased() ? Units.AMPERE : Units.WATT;
     }
 
     /** Returns the minimum of a setpoint consumer in the unit it is steered in. */
-    static OptionalDouble minimumSetpoint(ControllableProfile profile) {
+    public static OptionalDouble minimumSetpoint(ControllableProfile profile) {
         return convert(profile.min(), setpointUnit(profile));
     }
 
     /** Returns the action that sets a setpoint consumer to a value in the unit it is steered in. */
-    static ControlAction setpoint(ControllableProfile profile, double value) {
+    public static ControlAction setpoint(ControllableProfile profile, double value) {
         return profile.isCurrentBased() ? ControlAction.amperes(value) : ControlAction.watts(value);
     }
 
     /** Returns the action that sets a setpoint consumer to its minimum, when its minimum can be read. */
-    static Optional<ControlAction> minimumAction(ControllableProfile profile) {
+    public static Optional<ControlAction> minimumAction(ControllableProfile profile) {
         OptionalDouble minimum = minimumSetpoint(profile);
         return minimum.isEmpty() ? Optional.empty() : Optional.of(setpoint(profile, minimum.getAsDouble()));
     }

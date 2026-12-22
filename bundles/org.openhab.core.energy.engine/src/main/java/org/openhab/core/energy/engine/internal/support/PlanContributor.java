@@ -10,12 +10,13 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.time.Instant;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.internal.EnergyPlanServiceImpl;
 
 /**
  * An algorithm that can say what it has planned, for {@link EnergyPlanServiceImpl}.
@@ -23,7 +24,7 @@ import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-interface PlanContributor {
+public interface PlanContributor {
 
     /** Adds what the algorithm last planned between the two moments to the plan. */
     void contribute(Instant now, Instant until, EnergyPlanDTO plan);

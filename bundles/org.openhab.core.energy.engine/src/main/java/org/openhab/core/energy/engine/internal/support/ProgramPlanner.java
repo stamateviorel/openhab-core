@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -23,14 +23,14 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 
 /**
- * Decides, for the shared {@link SurplusWalk}, whether a program consumer starts in this cycle. The
+ * Decides, for the shared surplus walk, whether a program consumer starts in this cycle. The
  * walk asks once per program per snapshot, in priority order, and books what a started program
  * draws first, so the consumers after it are not offered the same watts.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-interface ProgramPlanner {
+public interface ProgramPlanner {
 
     /** Returns why a program should be switched on now. */
     Optional<String> startReason(EnergyContext context, ParticipantState state, EnergyConsumer consumer,

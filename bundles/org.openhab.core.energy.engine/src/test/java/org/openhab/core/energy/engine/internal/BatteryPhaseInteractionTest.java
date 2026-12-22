@@ -33,6 +33,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 
 /**
  * The battery's import shaving and the per-phase protection of a car acting in the same cycle: both are electrical

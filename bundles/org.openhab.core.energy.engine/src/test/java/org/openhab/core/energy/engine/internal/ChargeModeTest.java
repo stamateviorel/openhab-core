@@ -35,6 +35,8 @@ import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.support.PowerEstimator;
+import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.library.types.StringType;
 
 /**

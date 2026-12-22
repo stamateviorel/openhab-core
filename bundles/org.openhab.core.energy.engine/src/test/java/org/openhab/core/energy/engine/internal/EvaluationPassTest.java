@@ -34,6 +34,7 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.ProtectionHistory;
+import org.openhab.core.energy.engine.internal.support.EngineOwnedAlgorithm;
 
 /**
  * Conflict resolution: the <em>Deterministic conflict resolution</em> requirement and its "Higher priority wins"

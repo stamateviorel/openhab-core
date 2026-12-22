@@ -35,6 +35,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.support.PowerEstimator;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 

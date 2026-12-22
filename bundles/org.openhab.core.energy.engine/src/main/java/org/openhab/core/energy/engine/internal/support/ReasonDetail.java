@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.support;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -26,15 +26,15 @@ import org.openhab.core.energy.engine.Decision;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-record ReasonDetail(String code, Map<String, Object> params) {
+public record ReasonDetail(String code, Map<String, Object> params) {
 
-    static final ReasonDetail NONE = new ReasonDetail("", Map.of());
+    public static final ReasonDetail NONE = new ReasonDetail("", Map.of());
 
-    ReasonDetail {
+    public ReasonDetail {
         params = Collections.unmodifiableMap(new LinkedHashMap<>(params));
     }
 
-    static ReasonDetail of(String code, Object... namesAndValues) {
+    public static ReasonDetail of(String code, Object... namesAndValues) {
         Map<String, Object> params = new LinkedHashMap<>();
         for (int i = 0; i + 1 < namesAndValues.length; i += 2) {
             params.put(String.valueOf(namesAndValues[i]), namesAndValues[i + 1]);
@@ -42,7 +42,7 @@ record ReasonDetail(String code, Map<String, Object> params) {
         return new ReasonDetail(code, params);
     }
 
-    Decision applyTo(Decision decision) {
+    public Decision applyTo(Decision decision) {
         return code.isEmpty() ? decision : decision.withReasonCode(code, params);
     }
 }

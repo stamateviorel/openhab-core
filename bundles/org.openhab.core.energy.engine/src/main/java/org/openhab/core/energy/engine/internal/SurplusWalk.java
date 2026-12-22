@@ -46,6 +46,13 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.internal.common.Durations;
+import org.openhab.core.energy.engine.internal.support.DemandPlanner;
+import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
+import org.openhab.core.energy.engine.internal.support.EngineUnits;
+import org.openhab.core.energy.engine.internal.support.PowerEstimator;
+import org.openhab.core.energy.engine.internal.support.ProgramPlanner;
+import org.openhab.core.energy.engine.internal.support.ReasonCodes;
+import org.openhab.core.energy.engine.internal.support.SteeringSettings;
 import org.openhab.core.library.types.QuantityType;
 
 /**

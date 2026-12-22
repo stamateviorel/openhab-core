@@ -20,6 +20,8 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.support.EngineProhibitions;
+import org.openhab.core.energy.engine.internal.support.PowerEstimator;
 
 /**
  * Where a decision meets the engine-owned prohibitions. Every decision passes here, whichever
