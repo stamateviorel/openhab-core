@@ -48,7 +48,12 @@ final class InMemoryPersistence implements QueryablePersistenceService {
     int queries;
 
     InMemoryPersistence put(String itemName, String time, State state) {
-        values.computeIfAbsent(itemName, name -> new TreeMap<>()).put(Instant.parse(time), state);
+        TreeMap<Instant, State> stored = values.get(itemName);
+        if (stored == null) {
+            stored = new TreeMap<>();
+            values.put(itemName, stored);
+        }
+        stored.put(Instant.parse(time), state);
         return this;
     }
 
