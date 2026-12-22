@@ -143,7 +143,7 @@ public class DeviceProtectionAlgorithm implements EnergyAlgorithm, EngineOwnedAl
                         + "every restart. Persist those Items with restoreOnStartup to close it.", fixable);
             }
             if (!harmless.isEmpty()) {
-                logger.info("Protections declared for {} and no state change has been observed for those Items yet; "
+                logger.debug("Protections declared for {} and no state change has been observed for those Items yet; "
                         + "their elapsed time is measured from the first cycle that observed them until the devices "
                         + "next change state. Nothing is misconfigured.", harmless);
             }

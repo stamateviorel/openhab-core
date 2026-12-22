@@ -123,6 +123,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final Object configurationLock = new Object();
     private final RepeatedLineFilter decisionLines = new RepeatedLineFilter();
     private final CycleEventReporter events = new CycleEventReporter();
+    private final DynamicReference<EventPublisher> eventPublisherRef = new DynamicReference<>();
 
     private final EvaluationPass evaluationPass = new EvaluationPass();
     private volatile SafeStatePass safeState = new SafeStatePass();
@@ -547,11 +548,14 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** Binds the event bus the engine reports its decisions on. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setEventPublisher(EventPublisher eventPublisher) {
+        eventPublisherRef.set(eventPublisher);
         events.setPublisher(eventPublisher);
     }
 
     protected void unsetEventPublisher(EventPublisher eventPublisher) {
-        events.setPublisher(null);
+        if (eventPublisherRef.unset(eventPublisher)) {
+            events.setPublisher(null);
+        }
     }
 
     /** Binds the source of participants. */

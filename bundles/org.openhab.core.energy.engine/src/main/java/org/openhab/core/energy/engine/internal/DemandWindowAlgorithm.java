@@ -97,6 +97,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
     private final Map<String, Instant> slotEnds = new ConcurrentHashMap<>();
     private final PlannedStarts starts = new PlannedStarts(ID);
+    private final DynamicReference<EnergyPlanCoordinator> planCoordinatorRef = new DynamicReference<>();
     private final Map<String, Account> kept = new ConcurrentHashMap<>();
 
     private volatile @Nullable Storage<Object> storage;
@@ -139,12 +140,15 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     /** Binds the plan coordinator whose objective ranking places the hours. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setPlanCoordinator(EnergyPlanCoordinator coordinator) {
+        planCoordinatorRef.set(coordinator);
         ranking = coordinator::ranking;
     }
 
     /** Unbinds the plan coordinator. */
     protected void unsetPlanCoordinator(EnergyPlanCoordinator coordinator) {
-        ranking = Optional::empty;
+        if (planCoordinatorRef.unset(coordinator)) {
+            ranking = Optional::empty;
+        }
     }
 
     /** Binds the storage that keeps what was delivered over a restart. */

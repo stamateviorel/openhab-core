@@ -82,6 +82,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     private final Map<String, Instant> servedDeadline = new ConcurrentHashMap<>();
     private final Map<String, Instant> runDeadline = new ConcurrentHashMap<>();
     private final PlannedStarts starts = new PlannedStarts(ID);
+    private final DynamicReference<EnergyPlanCoordinator> planCoordinatorRef = new DynamicReference<>();
+    private final DynamicReference<SolarForecastCorrector> solarForecastCorrectorRef = new DynamicReference<>();
 
     private volatile SteeringSettings settings;
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
@@ -118,12 +120,15 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     /** Binds the plan coordinator whose objective ranking places the windows. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setPlanCoordinator(EnergyPlanCoordinator coordinator) {
+        planCoordinatorRef.set(coordinator);
         ranking = coordinator::ranking;
     }
 
     /** Unbinds the plan coordinator. */
     protected void unsetPlanCoordinator(EnergyPlanCoordinator coordinator) {
-        ranking = Optional::empty;
+        if (planCoordinatorRef.unset(coordinator)) {
+            ranking = Optional::empty;
+        }
     }
 
     /**
@@ -132,12 +137,15 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
      */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+        solarForecastCorrectorRef.set(corrector);
         solarForecast = () -> corrector.corrected().map(ForecastSeries::values);
     }
 
     /** Unbinds the corrected solar forecast. */
     protected void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
-        solarForecast = Optional::empty;
+        if (solarForecastCorrectorRef.unset(corrector)) {
+            solarForecast = Optional::empty;
+        }
     }
 
     void setSeriesSources(Supplier<Optional<SlotSeries>> objectiveRanking, Supplier<Optional<SlotSeries>> solar) {

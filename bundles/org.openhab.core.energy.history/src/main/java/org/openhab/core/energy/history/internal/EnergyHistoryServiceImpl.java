@@ -43,6 +43,7 @@ import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
+import org.osgi.service.component.annotations.ReferencePolicyOption;
 
 /**
  * Reads the history of the site from the persistence service the caller names, or the default one.
@@ -78,7 +79,7 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
     public EnergyHistoryServiceImpl(final @Reference EnergyParticipantRegistry registry,
             final @Reference PersistenceServiceRegistry persistenceServiceRegistry,
             final @Reference TimeZoneProvider timeZoneProvider,
-            final @Reference(cardinality = ReferenceCardinality.OPTIONAL) @Nullable StorageService storageService) {
+            final @Reference(cardinality = ReferenceCardinality.OPTIONAL, policyOption = ReferencePolicyOption.GREEDY) @Nullable StorageService storageService) {
         this.registry = registry;
         this.persistenceServiceRegistry = persistenceServiceRegistry;
         this.timeZoneProvider = timeZoneProvider;

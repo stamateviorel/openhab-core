@@ -18,8 +18,10 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.measure.Unit;
 import javax.measure.quantity.Energy;
@@ -56,6 +58,7 @@ public class ItemPriceSeriesReader {
 
     private final Logger logger = LoggerFactory.getLogger(ItemPriceSeriesReader.class);
     private final PersistenceServiceRegistry persistenceServices;
+    private final Map<String, String> unreadable = new ConcurrentHashMap<>();
 
     public ItemPriceSeriesReader(PersistenceServiceRegistry persistenceServices) {
         this.persistenceServices = persistenceServices;
@@ -166,19 +169,34 @@ public class ItemPriceSeriesReader {
     }
 
     private Optional<QueryablePersistenceService> queryable(@Nullable String serviceId) {
+        String key = serviceId == null ? "" : serviceId;
         PersistenceService service = serviceId == null ? persistenceServices.getDefault()
                 : persistenceServices.get(serviceId);
         if (service == null) {
-            logger.warn("No persistence service {} is installed, so no future price series can be read",
-                    serviceId == null ? "is configured as the default and none" : "called '" + serviceId + "'");
+            report(key, "No persistence service "
+                    + (serviceId == null ? "is configured as the default and none" : "called '" + serviceId + "'")
+                    + " is installed, so no future price series can be read");
             return Optional.empty();
         }
         if (service instanceof QueryablePersistenceService queryable) {
+            String problem = unreadable.put(key, "");
+            if (problem != null && !problem.isEmpty()) {
+                logger.info("Future price series can be read from persistence service '{}' again", service.getId());
+            }
             return Optional.of(queryable);
         }
-        logger.warn("Persistence service '{}' cannot be queried, so no future price series can be read from it",
-                service.getId());
+        report(key, "Persistence service '" + service.getId()
+                + "' cannot be queried, so no future price series can be read from it");
         return Optional.empty();
+    }
+
+    /** Warns when a problem starts and keeps to debug while it lasts: prices are read every cycle. */
+    private void report(String key, String problem) {
+        if (problem.equals(unreadable.put(key, problem))) {
+            logger.debug("{}", problem);
+        } else {
+            logger.warn("{}", problem);
+        }
     }
 
     /**

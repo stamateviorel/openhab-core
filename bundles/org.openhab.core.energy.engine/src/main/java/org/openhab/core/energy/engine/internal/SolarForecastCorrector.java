@@ -60,6 +60,9 @@ public class SolarForecastCorrector {
     private volatile Supplier<Optional<ForecastSeries>> raw = Optional::empty;
     private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
     private volatile @Nullable Storage<Object> storage;
+    private final DynamicReference<ForecastRegistry> forecastRegistryRef = new DynamicReference<>();
+    private final DynamicReference<TimeZoneProvider> timeZoneProviderRef = new DynamicReference<>();
+    private final DynamicReference<StorageService> storageServiceRef = new DynamicReference<>();
 
     private SolarForecastCorrection correction;
     private @Nullable SolarForecastDTO summary;
@@ -76,28 +79,35 @@ public class SolarForecastCorrector {
     /** Binds the forecast plane the raw solar forecast comes from. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setForecastRegistry(ForecastRegistry registry) {
+        forecastRegistryRef.set(registry);
         raw = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
     }
 
     /** Unbinds the forecast plane. */
     protected void unsetForecastRegistry(ForecastRegistry registry) {
-        raw = Optional::empty;
+        if (forecastRegistryRef.unset(registry)) {
+            raw = Optional::empty;
+        }
     }
 
     /** Binds the time zone that tells one day from the next. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setTimeZoneProvider(TimeZoneProvider provider) {
+        timeZoneProviderRef.set(provider);
         zone = provider::getTimeZone;
     }
 
     /** Unbinds the time zone provider. */
     protected void unsetTimeZoneProvider(TimeZoneProvider provider) {
-        zone = ZoneId::systemDefault;
+        if (timeZoneProviderRef.unset(provider)) {
+            zone = ZoneId::systemDefault;
+        }
     }
 
     /** Binds the storage that keeps the learned correction over a restart. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
+        storageServiceRef.set(service);
         Storage<Object> opened = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
         Object kept = opened.get(STATE_KEY);
         if (kept == null) {
@@ -116,7 +126,9 @@ public class SolarForecastCorrector {
 
     /** Unbinds the storage. */
     protected void unsetStorageService(StorageService service) {
-        storage = null;
+        if (storageServiceRef.unset(service)) {
+            storage = null;
+        }
     }
 
     /** Takes the raw forecast and time zone of a test in place of the services. */

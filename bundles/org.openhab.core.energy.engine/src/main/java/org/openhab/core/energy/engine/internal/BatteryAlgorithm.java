@@ -83,6 +83,10 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
     private volatile @Nullable Storage<Object> storage;
     private volatile @Nullable ImportAllowance importAllowance;
+    private final DynamicReference<EnergyPriceRegistry> priceRegistryRef = new DynamicReference<>();
+    private final DynamicReference<SolarForecastCorrector> solarForecastCorrectorRef = new DynamicReference<>();
+    private final DynamicReference<TimeZoneProvider> timeZoneProviderRef = new DynamicReference<>();
+    private final DynamicReference<StorageService> storageServiceRef = new DynamicReference<>();
     private volatile HouseLoadProfile load = new HouseLoadProfile();
 
     /** Creates the algorithm as OSGi activates it. */
@@ -98,6 +102,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     /** Binds the price plane that tells the cheap hours from the dear ones. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setPriceRegistry(EnergyPriceRegistry registry) {
+        priceRegistryRef.set(registry);
         prices = () -> {
             try {
                 return Optional.of(registry.effectiveConsumptionPrice().toEnergyUnit(Units.KILOWATT_HOUR).values());
@@ -109,18 +114,23 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
 
     /** Unbinds the price plane. */
     protected void unsetPriceRegistry(EnergyPriceRegistry registry) {
-        prices = Optional::empty;
+        if (priceRegistryRef.unset(registry)) {
+            prices = Optional::empty;
+        }
     }
 
     /** Binds the corrected solar forecast, which tells how much the battery will fill by itself. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+        solarForecastCorrectorRef.set(corrector);
         solar = corrector::corrected;
     }
 
     /** Unbinds the corrected solar forecast. */
     protected void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
-        solar = Optional::empty;
+        if (solarForecastCorrectorRef.unset(corrector)) {
+            solar = Optional::empty;
+        }
     }
 
     /** Binds the capacity tariff, whose limit on the import the battery helps to keep. */
@@ -138,17 +148,21 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     /** Binds the time zone the house load is learned in. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setTimeZoneProvider(TimeZoneProvider provider) {
+        timeZoneProviderRef.set(provider);
         zone = provider::getTimeZone;
     }
 
     /** Unbinds the time zone provider. */
     protected void unsetTimeZoneProvider(TimeZoneProvider provider) {
-        zone = ZoneId::systemDefault;
+        if (timeZoneProviderRef.unset(provider)) {
+            zone = ZoneId::systemDefault;
+        }
     }
 
     /** Binds the storage that keeps the learned house load over a restart. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
+        storageServiceRef.set(service);
         Storage<Object> opened = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
         if (opened.get(LOAD_KEY) instanceof HouseLoadProfile.State kept) {
             load = new HouseLoadProfile(kept);
@@ -158,7 +172,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
 
     /** Unbinds the storage. */
     protected void unsetStorageService(StorageService service) {
-        storage = null;
+        if (storageServiceRef.unset(service)) {
+            storage = null;
+        }
     }
 
     /** Takes the learned house load of a test, and its time zone. */
