@@ -37,7 +37,6 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 final class ActuationRouter {
 
-    private static final String MISSING_SINK_PREFIX = "the command target '";
     private static final Duration SINK_GRACE = Duration.ofMinutes(1);
 
     private final Logger logger = LoggerFactory.getLogger(ActuationRouter.class);
@@ -47,8 +46,18 @@ final class ActuationRouter {
     private final AtomicReference<@Nullable String> reported = new AtomicReference<>();
     private volatile @Nullable Instant missingSince;
 
+    /** Why decisions are not dispatched to devices. */
+    private enum Hold {
+        NONE,
+        STOPPED,
+        SHADOW,
+        NO_TARGET,
+        MISSING_TARGET
+    }
+
     ActuationRouter(Clock clock) {
         this.clock = clock;
+        sinks.put(loggingSink.getId(), loggingSink);
     }
 
     void add(ActuationSink sink) {
@@ -100,19 +109,32 @@ final class ActuationRouter {
      * @param selected the sink id the site configured, blank for none
      */
     String note(ActuationGate gate, String selected) {
+        return describe(holdOf(gate, selected), selected);
+    }
+
+    private Hold holdOf(ActuationGate gate, String selected) {
         if (gate.isStopped()) {
-            return "the master stop is engaged";
+            return Hold.STOPPED;
         }
         if (gate.isShadow()) {
-            return "shadow mode is on, so decisions are only logged";
+            return Hold.SHADOW;
         }
         if (selected.isBlank() || LoggingActuationSink.ID.equals(selected)) {
-            return "no command target is set, so decisions are only logged; set actuationSink to item to switch devices";
+            return Hold.NO_TARGET;
         }
-        if (!sinks.containsKey(selected)) {
-            return MISSING_SINK_PREFIX + selected + "' is not installed, so decisions are only logged";
-        }
-        return "";
+        return sinks.containsKey(selected) ? Hold.NONE : Hold.MISSING_TARGET;
+    }
+
+    private static String describe(Hold hold, String selected) {
+        return switch (hold) {
+            case NONE -> "";
+            case STOPPED -> "the master stop is engaged";
+            case SHADOW -> "shadow mode is on, so decisions are only logged";
+            case NO_TARGET ->
+                "no command target is set, so decisions are only logged; set actuationSink to item to switch devices";
+            case MISSING_TARGET ->
+                "the command target '" + selected + "' is not installed, so decisions are only logged";
+        };
     }
 
     /**
@@ -122,10 +144,11 @@ final class ActuationRouter {
      * @param selected the sink id the site configured, blank for none
      */
     void report(ActuationGate gate, String selected) {
-        String note = note(gate, selected);
+        Hold hold = holdOf(gate, selected);
+        String note = describe(hold, selected);
         // the command target binds a moment after the engine and goes a moment before it; only a lasting absence
         // is news
-        if (note.startsWith(MISSING_SINK_PREFIX)) {
+        if (hold == Hold.MISSING_TARGET) {
             Instant now = clock.instant();
             Instant since = missingSince;
             if (since == null) {
