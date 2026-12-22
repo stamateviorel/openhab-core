@@ -29,6 +29,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.EnergyConstants;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -97,7 +98,7 @@ public class GridPriceConfigDescriptionTest {
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
 
-        String prefix = GridPriceSource.CONFIG_URI.replace(":", ".config.");
+        String prefix = EnergyConstants.PRICE_CONFIG_URI.replace(":", ".config.");
         Map<String, Element> parameters = declaredParameters();
         assertThat("the reflection has to find parameters, or this test passes vacuously", parameters.keySet(),
                 is(not(empty())));
@@ -150,7 +151,7 @@ public class GridPriceConfigDescriptionTest {
         NodeList descriptions = document.getElementsByTagNameNS("*", "config-description");
         for (int index = 0; index < descriptions.getLength(); index++) {
             Element description = (Element) descriptions.item(index);
-            if (!GridPriceSource.CONFIG_URI.equals(description.getAttribute("uri"))) {
+            if (!EnergyConstants.PRICE_CONFIG_URI.equals(description.getAttribute("uri"))) {
                 continue;
             }
             NodeList children = description.getChildNodes();
@@ -162,7 +163,8 @@ public class GridPriceConfigDescriptionTest {
                 }
             }
         }
-        assertThat("no parameters declared for " + GridPriceSource.CONFIG_URI, parameters.keySet(), is(not(empty())));
+        assertThat("no parameters declared for " + EnergyConstants.PRICE_CONFIG_URI, parameters.keySet(),
+                is(not(empty())));
         return parameters;
     }
 }

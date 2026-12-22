@@ -40,6 +40,7 @@ import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyCycleEvent;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
 import org.openhab.core.energy.events.EnergyDecisionEvent;
+import org.openhab.core.energy.events.EnergyEventFactory;
 import org.openhab.core.events.Event;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;

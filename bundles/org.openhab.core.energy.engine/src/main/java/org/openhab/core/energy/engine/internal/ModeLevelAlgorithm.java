@@ -20,6 +20,7 @@ import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.ModeControllableProfile;
@@ -41,7 +42,7 @@ import org.osgi.service.component.annotations.Modified;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(service = EnergyAlgorithm.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class ModeLevelAlgorithm implements EnergyAlgorithm {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */

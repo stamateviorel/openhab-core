@@ -30,6 +30,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.BatchProfile;
 import org.openhab.core.energy.Deadline;
 import org.openhab.core.energy.Demand;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.LoadCurve;
 import org.openhab.core.energy.engine.Decision;
@@ -37,6 +38,7 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
@@ -69,7 +71,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(service = EnergyAlgorithm.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, PlanContributor {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */

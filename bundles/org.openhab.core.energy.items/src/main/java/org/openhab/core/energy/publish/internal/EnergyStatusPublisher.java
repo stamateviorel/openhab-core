@@ -20,10 +20,12 @@ import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyCycleEvent;
 import org.openhab.core.energy.events.EnergyDecisionEvent;
 import org.openhab.core.energy.publish.EnergyItems;
+import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventFilter;
 import org.openhab.core.events.EventPublisher;
@@ -48,13 +50,13 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = EventSubscriber.class, configurationPid = EnergyItemProvider.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(immediate = true, service = EventSubscriber.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyStatusPublisher implements EventSubscriber {
 
     private static final Set<String> SUBSCRIBED = Set.of(EnergyCycleEvent.TYPE, EnergyDecisionEvent.TYPE);
     private static final EventFilter TOPIC_FILTER = new TopicPrefixEventFilter("openhab/energy/");
     private static final String SEPARATOR = " · ";
-    private static final String SOURCE = EnergyStatusPublisher.class.getSimpleName();
+    private static final String SOURCE = AbstractEvent.buildSource(EnergyConstants.EVENT_SOURCE, "status");
 
     private final Logger logger = LoggerFactory.getLogger(EnergyStatusPublisher.class);
 

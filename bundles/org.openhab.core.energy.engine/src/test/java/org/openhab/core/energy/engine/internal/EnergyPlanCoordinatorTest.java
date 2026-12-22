@@ -35,6 +35,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.ForecastSeriesSource;

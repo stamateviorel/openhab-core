@@ -24,6 +24,7 @@ import javax.measure.Unit;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
@@ -84,7 +85,7 @@ public class ItemActuationSink implements ActuationSink {
     /**
      * The source of the commands this sink sends.
      */
-    public static final String SOURCE = AbstractEvent.buildSource("org.openhab.core.energy", null);
+    public static final String SOURCE = AbstractEvent.buildSource(EnergyConstants.EVENT_SOURCE, null);
 
     static final Duration DEFAULT_WINDOW = Duration.ofSeconds(60);
 

@@ -44,6 +44,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.ProtectionHistory;
 import org.openhab.core.energy.engine.StaleReading;
+import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;

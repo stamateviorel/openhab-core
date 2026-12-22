@@ -44,6 +44,7 @@ import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
@@ -61,6 +62,8 @@ import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.StaleReading;
+import org.openhab.core.energy.engine.internal.common.Durations;
+import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
@@ -92,16 +95,10 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(immediate = true, service = { EnergyAlgorithmRegistry.class,
-        EnergyEngineStatus.class }, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-                + "=org.openhab.core.energy")
-@ConfigurableService(category = "energy", label = "Energy Management", description_uri = EnergyEngine.CONFIG_URI)
+        EnergyEngineStatus.class }, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
+                + "=" + EnergyConstants.CONFIGURATION_PID)
+@ConfigurableService(category = "energy", label = "Energy Management", description_uri = EnergyConstants.CONFIG_URI)
 public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus {
-
-    /** The configuration PID under which the engine reads its parameters. */
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy";
-
-    /** The URI of the configuration description that renders the engine's parameters in the UI. */
-    public static final String CONFIG_URI = "system:energy";
 
     /** The name of the shared scheduler pool the engine drives itself with. */
     public static final String THREAD_POOL_NAME = "energy";

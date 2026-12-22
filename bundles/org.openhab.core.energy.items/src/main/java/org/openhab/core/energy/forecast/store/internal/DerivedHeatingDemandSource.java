@@ -18,6 +18,7 @@ import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.forecast.DerivedDemand;
 import org.openhab.core.energy.forecast.ForecastDerivation;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
@@ -39,12 +40,8 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = ForecastDerivation.class, configurationPid = DerivedHeatingDemandSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(service = ForecastDerivation.class, configurationPid = EnergyConstants.FORECAST_CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class DerivedHeatingDemandSource implements ForecastDerivation {
-
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.forecast";
-
-    public static final String CONFIG_URI = "system:energy-forecast";
 
     public static final String SOURCE_ID = "derived-heating-demand";
 

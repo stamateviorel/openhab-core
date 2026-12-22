@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
@@ -39,6 +40,7 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.PriceCompositionException;
@@ -64,7 +66,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = EnergyAlgorithm.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(service = EnergyAlgorithm.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, PlanContributor {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */

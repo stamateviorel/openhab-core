@@ -29,6 +29,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -54,7 +55,7 @@ public class ForecastConfigDescriptionTest {
 
     @Test
     public void theForecastParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
-        assertThat(declaredParameters(ForecastRegistryImpl.CONFIG_URI).keySet(),
+        assertThat(declaredParameters(EnergyConstants.FORECAST_CONFIG_URI).keySet(),
                 is(new TreeSet<>(ForecastConfiguration.CONFIG_KEYS)));
     }
 
@@ -67,7 +68,7 @@ public class ForecastConfigDescriptionTest {
      */
     @Test
     public void nothingInThisPlaneShipsADefault() throws Exception {
-        declaredParameters(ForecastRegistryImpl.CONFIG_URI).forEach((name, parameter) -> assertThat(
+        declaredParameters(EnergyConstants.FORECAST_CONFIG_URI).forEach((name, parameter) -> assertThat(
                 "'" + name + "' declares a default, which decides something left to the site",
                 parameter.getElementsByTagNameNS("*", "default").getLength(), is(0)));
     }
@@ -83,8 +84,8 @@ public class ForecastConfigDescriptionTest {
         Map<String, String> translations = translations();
         assertThat(translations, hasKey("service.system.energy-forecast.label"));
 
-        String prefix = ForecastRegistryImpl.CONFIG_URI.replace(":", ".config.");
-        declaredParameters(ForecastRegistryImpl.CONFIG_URI).forEach((name, parameter) -> {
+        String prefix = EnergyConstants.FORECAST_CONFIG_URI.replace(":", ".config.");
+        declaredParameters(EnergyConstants.FORECAST_CONFIG_URI).forEach((name, parameter) -> {
             assertThat(translations, hasEntry(prefix + "." + name + ".label", text(parameter, "label")));
             assertThat(translations, hasEntry(prefix + "." + name + ".description", text(parameter, "description")));
         });
@@ -98,7 +99,8 @@ public class ForecastConfigDescriptionTest {
      */
     @Test
     public void theRolesTheDescriptionNamesAreTheRolesTheCodeKnows() throws Exception {
-        Element sources = Objects.requireNonNull(declaredParameters(ForecastRegistryImpl.CONFIG_URI).get("sources"));
+        Element sources = Objects
+                .requireNonNull(declaredParameters(EnergyConstants.FORECAST_CONFIG_URI).get("sources"));
         String description = text(sources, "description");
 
         for (ForecastRole role : ForecastRole.values()) {

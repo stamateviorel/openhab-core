@@ -27,6 +27,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.energy.events.EnergyCycleDTO;
 import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.EnergyEventFactory;
 import org.openhab.core.energy.events.StaleReadingDTO;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;

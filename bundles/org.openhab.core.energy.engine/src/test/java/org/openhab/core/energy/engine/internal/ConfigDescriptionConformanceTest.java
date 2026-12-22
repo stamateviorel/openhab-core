@@ -32,6 +32,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.level.FixtureCsv;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
@@ -79,7 +80,7 @@ public class ConfigDescriptionConformanceTest {
         read.addAll(EnergyLevelConfiguration.CONFIG_KEYS);
         read.addAll(EnergyPlanCoordinator.CONFIG_KEYS);
         Set<String> declared = new TreeSet<>();
-        declaredParameters(EnergyEngine.CONFIG_URI).forEach((name, parameter) -> {
+        declaredParameters(EnergyConstants.CONFIG_URI).forEach((name, parameter) -> {
             if (!OTHER_COMPONENTS.contains(parameter.getAttribute("groupName"))) {
                 declared.add(name);
             }
@@ -89,8 +90,8 @@ public class ConfigDescriptionConformanceTest {
 
     @Test
     public void everyParameterBelongsToAGroupThatIsDeclared() throws Exception {
-        Set<String> groups = declaredGroups(EnergyEngine.CONFIG_URI);
-        declaredParameters(EnergyEngine.CONFIG_URI).forEach((name, parameter) -> {
+        Set<String> groups = declaredGroups(EnergyConstants.CONFIG_URI);
+        declaredParameters(EnergyConstants.CONFIG_URI).forEach((name, parameter) -> {
             assertThat("parameter " + name + " names no group", parameter.getAttribute("groupName"), is(not("")));
             assertThat("group of " + name, groups, hasItem(parameter.getAttribute("groupName")));
         });
@@ -100,9 +101,9 @@ public class ConfigDescriptionConformanceTest {
     public void theDeclaredEngineDefaultsAreTheDefaultsTheEngineFallsBackTo() throws Exception {
         EnergyEngineConfiguration unconfigured = EnergyEngineConfiguration.fromProperties(Map.of());
 
-        assertThat(EnergyEngineConfiguration.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, false)),
+        assertThat(EnergyEngineConfiguration.fromProperties(declaredDefaults(EnergyConstants.CONFIG_URI, false)),
                 is(unconfigured));
-        assertThat(EnergyEngineConfiguration.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)),
+        assertThat(EnergyEngineConfiguration.fromProperties(declaredDefaults(EnergyConstants.CONFIG_URI, true)),
                 is(unconfigured));
     }
 
@@ -110,25 +111,29 @@ public class ConfigDescriptionConformanceTest {
     public void theDeclaredSteeringDefaultsAreTheDefaultsTheAlgorithmsFallBackTo() throws Exception {
         SteeringSettings unconfigured = SteeringSettings.defaults();
 
-        assertThat(SteeringSettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, false)), is(unconfigured));
-        assertThat(SteeringSettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)), is(unconfigured));
+        assertThat(SteeringSettings.fromProperties(declaredDefaults(EnergyConstants.CONFIG_URI, false)),
+                is(unconfigured));
+        assertThat(SteeringSettings.fromProperties(declaredDefaults(EnergyConstants.CONFIG_URI, true)),
+                is(unconfigured));
     }
 
     @Test
     public void theDeclaredBatteryDefaultsAreTheDefaultsTheBatteryPlannerFallsBackTo() throws Exception {
         BatterySettings unconfigured = BatterySettings.defaults();
 
-        assertThat(BatterySettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, false)), is(unconfigured));
-        assertThat(BatterySettings.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)), is(unconfigured));
+        assertThat(BatterySettings.fromProperties(declaredDefaults(EnergyConstants.CONFIG_URI, false)),
+                is(unconfigured));
+        assertThat(BatterySettings.fromProperties(declaredDefaults(EnergyConstants.CONFIG_URI, true)),
+                is(unconfigured));
     }
 
     @Test
     public void theDeclaredLevelDefaultsAreTheDefaultsTheLevelPlaneFallsBackTo() throws Exception {
         EnergyLevelConfiguration unconfigured = EnergyLevelConfiguration.defaults();
 
-        assertThat(EnergyLevelConfiguration.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, false)),
+        assertThat(EnergyLevelConfiguration.fromProperties(declaredDefaults(EnergyConstants.CONFIG_URI, false)),
                 is(unconfigured));
-        assertThat(EnergyLevelConfiguration.fromProperties(declaredDefaults(EnergyEngine.CONFIG_URI, true)),
+        assertThat(EnergyLevelConfiguration.fromProperties(declaredDefaults(EnergyConstants.CONFIG_URI, true)),
                 is(unconfigured));
     }
 
@@ -141,7 +146,7 @@ public class ConfigDescriptionConformanceTest {
     @Test
     public void theDeclaredFractionsClassifyTheFixtureLikeTheDeclaredCounts() throws Exception {
         SlotSeries prices = FixtureCsv.prices();
-        Map<String, Object> saved = declaredDefaults(EnergyEngine.CONFIG_URI, true);
+        Map<String, Object> saved = declaredDefaults(EnergyConstants.CONFIG_URI, true);
 
         PlannedLevelSchedule byCounts = EnergyLevelConfiguration.fromProperties(saved).createDerivation()
                 .derive(prices);
@@ -169,7 +174,7 @@ public class ConfigDescriptionConformanceTest {
         Map<String, String> translations = translations();
 
         assertThat(translations, hasKey("service.system.energy.label"));
-        for (String uri : Set.of(EnergyEngine.CONFIG_URI)) {
+        for (String uri : Set.of(EnergyConstants.CONFIG_URI)) {
             // "system:energy" is rendered as "system.config.energy" in the properties bundle
             String prefix = uri.replace(":", ".config.");
             declaredParameters(uri).forEach((name, parameter) -> {
@@ -196,7 +201,7 @@ public class ConfigDescriptionConformanceTest {
      */
     @Test
     public void theMasterStopDescriptionSaysThatEvaluationStopsToo() throws Exception {
-        Element stop = declaredParameters(EnergyEngine.CONFIG_URI).get("stopped");
+        Element stop = declaredParameters(EnergyConstants.CONFIG_URI).get("stopped");
         assertThat("the master stop must be a declared parameter", stop, is(notNullValue()));
         String description = text(Objects.requireNonNull(stop), "description");
 

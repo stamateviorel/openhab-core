@@ -32,6 +32,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ModeControllableProfile;
@@ -72,7 +73,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  */
 @NonNullByDefault
 @Component(service = { EnergyAlgorithm.class,
-        ImportAllowance.class }, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+        ImportAllowance.class }, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class CapacityTariffAlgorithm
         implements EnergyAlgorithm, EngineOwnedAlgorithm, ImportAllowance, PlanContributor {
 

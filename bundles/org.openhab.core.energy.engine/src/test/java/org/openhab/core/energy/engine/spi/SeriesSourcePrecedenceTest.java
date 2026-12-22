@@ -25,7 +25,6 @@ import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
-import org.openhab.core.energy.engine.internal.SourceRanking;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.ForecastSeriesSource;
@@ -54,7 +53,7 @@ import org.openhab.core.library.unit.Units;
  * with two equally-ranked sources sees its price source honoured and its forecast source ignored, no error is logged
  * anywhere, and the symptom is "the plan is wrong sometimes".
  * <p>
- * So the rule now lives in {@link SourceRanking} and the three planes call it. That is only half a fix - a later
+ * So the rule now lives in {@code SourceRanking} and the three planes call it. That is only half a fix - a later
  * agent could inline it again in one plane. This test is the other half: it drives the three <em>real</em>
  * registries, not the helper, with the same deliberately awkward set of sources, and asserts that the answers agree.
  * Re-introducing a private comparator anywhere breaks it.

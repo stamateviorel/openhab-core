@@ -33,6 +33,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.EnergyConstants;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -52,7 +53,7 @@ public class ConfigDescriptionConformanceTest {
 
     @Test
     public void theDeclarationParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
-        assertThat(declaredParameters(EnergyParticipantRegistryImpl.CONFIG_URI).keySet(),
+        assertThat(declaredParameters(EnergyConstants.CONFIG_URI).keySet(),
                 is(new TreeSet<>(Set.of(EnergyParticipantRegistryImpl.CONFIG_SOURCES))));
     }
 
@@ -64,7 +65,7 @@ public class ConfigDescriptionConformanceTest {
      */
     @Test
     public void noParameterOffersToReorderTheFixedPrecedenceChain() throws Exception {
-        assertThat(declaredParameters(EnergyParticipantRegistryImpl.CONFIG_URI).keySet(), not(hasItem("precedence")));
+        assertThat(declaredParameters(EnergyConstants.CONFIG_URI).keySet(), not(hasItem("precedence")));
     }
 
     /**
@@ -77,8 +78,8 @@ public class ConfigDescriptionConformanceTest {
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
 
-        String prefix = EnergyParticipantRegistryImpl.CONFIG_URI.replace(":", ".config.");
-        declaredParameters(EnergyParticipantRegistryImpl.CONFIG_URI).forEach((name, parameter) -> {
+        String prefix = EnergyConstants.CONFIG_URI.replace(":", ".config.");
+        declaredParameters(EnergyConstants.CONFIG_URI).forEach((name, parameter) -> {
             assertThat(translations, hasEntry(prefix + "." + name + ".label", text(parameter, "label")));
             assertThat(translations, hasEntry(prefix + "." + name + ".description", text(parameter, "description")));
         });

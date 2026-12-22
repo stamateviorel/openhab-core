@@ -10,16 +10,12 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.events;
 
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.energy.events.EnergyCycleDTO;
-import org.openhab.core.energy.events.EnergyCycleEvent;
-import org.openhab.core.energy.events.EnergyDecisionDTO;
-import org.openhab.core.energy.events.EnergyDecisionEvent;
 import org.openhab.core.events.AbstractEventFactory;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventFactory;

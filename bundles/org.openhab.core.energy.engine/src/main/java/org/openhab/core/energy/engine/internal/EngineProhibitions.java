@@ -25,6 +25,7 @@ import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.library.unit.Units;
 
 /**

@@ -29,9 +29,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigurableService;
-import org.openhab.core.energy.engine.internal.Durations;
-import org.openhab.core.energy.engine.internal.EnergyConfigStatus;
-import org.openhab.core.energy.engine.internal.SourceRanking;
+import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.engine.internal.common.Durations;
+import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
+import org.openhab.core.energy.engine.internal.common.SourceRanking;
 import org.openhab.core.energy.forecast.ForecastDerivation;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRegistry;
@@ -57,14 +58,10 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = ForecastRegistry.class, configurationPid = ForecastRegistryImpl.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-        + "=" + ForecastRegistryImpl.CONFIGURATION_PID)
-@ConfigurableService(category = "energy", label = "Energy Forecasts", description_uri = ForecastRegistryImpl.CONFIG_URI)
+@Component(immediate = true, service = ForecastRegistry.class, configurationPid = EnergyConstants.FORECAST_CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
+        + "=" + EnergyConstants.FORECAST_CONFIGURATION_PID)
+@ConfigurableService(category = "energy", label = "Energy Forecasts", description_uri = EnergyConstants.FORECAST_CONFIG_URI)
 public class ForecastRegistryImpl implements ForecastRegistry {
-
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.forecast";
-
-    public static final String CONFIG_URI = "system:energy-forecast";
 
     private final Logger logger = LoggerFactory.getLogger(ForecastRegistryImpl.class);
 

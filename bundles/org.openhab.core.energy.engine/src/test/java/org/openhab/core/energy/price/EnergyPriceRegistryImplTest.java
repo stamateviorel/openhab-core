@@ -36,6 +36,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.price.internal.EnergyPriceRegistryImpl;
 import org.openhab.core.energy.price.internal.PriceComposition;
 import org.w3c.dom.Document;
@@ -342,7 +343,7 @@ public class EnergyPriceRegistryImplTest {
      */
     @Test
     public void thePriceParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
-        assertThat(declaredParameters(EnergyPriceRegistryImpl.CONFIG_URI),
+        assertThat(declaredParameters(EnergyConstants.PRICE_CONFIG_URI),
                 is(new TreeSet<>(EnergyPriceRegistryImpl.CONFIG_KEYS)));
     }
 
@@ -364,8 +365,8 @@ public class EnergyPriceRegistryImplTest {
         }
 
         assertThat(translations, hasKey("service.system.energy-price.label"));
-        String prefix = EnergyPriceRegistryImpl.CONFIG_URI.replace(":", ".config.");
-        Map<String, Element> parameters = declaredElements(EnergyPriceRegistryImpl.CONFIG_URI);
+        String prefix = EnergyConstants.PRICE_CONFIG_URI.replace(":", ".config.");
+        Map<String, Element> parameters = declaredElements(EnergyConstants.PRICE_CONFIG_URI);
         assertThat("the reflection has to find parameters, or this test passes vacuously", parameters.keySet(),
                 is(not(empty())));
         for (Map.Entry<String, Element> parameter : parameters.entrySet()) {

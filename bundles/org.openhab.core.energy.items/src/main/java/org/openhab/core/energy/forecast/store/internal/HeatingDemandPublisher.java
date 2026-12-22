@@ -23,9 +23,11 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.items.events.ItemEventFactory;
 import org.openhab.core.types.TimeSeries;
@@ -46,7 +48,7 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, configurationPid = DerivedHeatingDemandSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(immediate = true, configurationPid = EnergyConstants.FORECAST_CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class HeatingDemandPublisher {
 
     public static final String CONFIG_DEMAND_ITEM = "demandItem";
@@ -54,7 +56,8 @@ public class HeatingDemandPublisher {
     static final Duration REFRESH_INTERVAL = Duration.ofMinutes(15);
 
     private static final long FIRST_REFRESH_SECONDS = 10;
-    private static final String EVENT_SOURCE = DerivedHeatingDemandSource.class.getSimpleName();
+    private static final String EVENT_SOURCE = AbstractEvent.buildSource(EnergyConstants.EVENT_SOURCE,
+            "heating-demand");
 
     private final Logger logger = LoggerFactory.getLogger(HeatingDemandPublisher.class);
 

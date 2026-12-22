@@ -19,6 +19,7 @@ import java.util.Map;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.common.registry.AbstractProvider;
 import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.publish.EnergyItems;
 import org.openhab.core.i18n.LocaleProvider;
 import org.openhab.core.i18n.TranslationProvider;
@@ -39,12 +40,8 @@ import org.osgi.service.component.annotations.Reference;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = ItemProvider.class, configurationPid = EnergyItemProvider.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(immediate = true, service = ItemProvider.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyItemProvider extends AbstractProvider<Item> implements ItemProvider {
-
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy";
-
-    public static final String CONFIG_URI = "system:energy";
 
     /** The configuration key switching the Items on. */
     public static final String CONFIG_ENABLED = "publishItems";

@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.TreeSet;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.engine.internal.Durations;
+import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
 

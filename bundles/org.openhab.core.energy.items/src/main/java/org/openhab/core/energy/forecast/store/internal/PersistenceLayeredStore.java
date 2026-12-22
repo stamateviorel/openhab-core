@@ -33,6 +33,7 @@ import javax.measure.Unit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -72,12 +73,8 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = LayeredPredictionStore.class, configurationPid = PersistenceLayeredStore.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(immediate = true, service = LayeredPredictionStore.class, configurationPid = EnergyConstants.FORECAST_CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class PersistenceLayeredStore implements LayeredPredictionStore {
-
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.forecast";
-
-    public static final String CONFIG_URI = "system:energy-forecast";
 
     private static final int PAGE_SIZE = 100_000;
 

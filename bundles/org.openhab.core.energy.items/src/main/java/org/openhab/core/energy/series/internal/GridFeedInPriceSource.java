@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceSource;
 import org.openhab.core.energy.price.PriceRole;
@@ -37,7 +38,7 @@ import org.osgi.service.component.annotations.Reference;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = EnergyPriceSource.class, configurationPid = GridPriceSource.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_RANKING
+@Component(immediate = true, service = EnergyPriceSource.class, configurationPid = EnergyConstants.PRICE_CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_RANKING
         + ":Integer=" + GridPriceSource.CORE_DEFAULT_RANKING)
 public class GridFeedInPriceSource implements EnergyPriceSource {
 

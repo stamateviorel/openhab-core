@@ -23,6 +23,7 @@ import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.level.CurrentLevelFunction;
 import org.openhab.core.energy.level.LevelDerivation;
@@ -49,14 +50,8 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(service = { CurrentLevelFunction.class,
-        PlannedLevelPublisher.class }, configurationPid = EnergyLevelPlane.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+        PlannedLevelPublisher.class }, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPublisher {
-
-    /** The configuration PID under which the level plane reads its parameters. */
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy";
-
-    /** The URI of the configuration description that renders the level parameters in the UI. */
-    public static final String CONFIG_URI = "system:energy";
 
     /**
      * The {@code derivation} value selecting the fixed-count derivation, the default.

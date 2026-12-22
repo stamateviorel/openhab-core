@@ -24,8 +24,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.energy.engine.internal.EnergyConfigStatus;
-import org.openhab.core.energy.engine.internal.SourceRanking;
+import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
+import org.openhab.core.energy.engine.internal.common.SourceRanking;
 import org.openhab.core.energy.objective.CarbonSeries;
 import org.openhab.core.energy.objective.CarbonSeriesSource;
 import org.openhab.core.energy.objective.ObjectiveCondition;
@@ -52,7 +53,7 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(service = { ObjectiveRegistry.class,
-        ObjectivePlane.class }, configurationPid = ObjectivePlaneConfiguration.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+        ObjectivePlane.class }, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class ObjectivePlane implements ObjectiveRegistry {
 
     private final Logger logger = LoggerFactory.getLogger(ObjectivePlane.class);

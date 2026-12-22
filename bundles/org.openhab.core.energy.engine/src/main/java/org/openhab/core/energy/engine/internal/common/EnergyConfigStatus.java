@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine.internal;
+package org.openhab.core.energy.engine.internal.common;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -25,6 +25,7 @@ import org.openhab.core.config.core.status.ConfigStatusCallback;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusProvider;
 import org.openhab.core.config.core.status.ConfigStatusSource;
+import org.openhab.core.energy.EnergyConstants;
 import org.osgi.service.component.annotations.Component;
 
 /**
@@ -89,7 +90,7 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
 
     @Override
     public boolean supportsEntity(String entityId) {
-        return EnergyEngine.CONFIGURATION_PID.equals(entityId);
+        return EnergyConstants.CONFIGURATION_PID.equals(entityId);
     }
 
     @Override
@@ -179,7 +180,7 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     private static final class EnergyConfigStatusSource extends ConfigStatusSource {
 
         private EnergyConfigStatusSource() {
-            super(EnergyEngine.CONFIGURATION_PID);
+            super(EnergyConstants.CONFIGURATION_PID);
         }
 
         @Override

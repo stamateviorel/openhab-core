@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.osgi.service.component.annotations.Activate;
@@ -37,7 +38,7 @@ import org.osgi.service.component.annotations.Modified;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = SurplusAllocation.class, configurationPid = EnergyEngine.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(service = SurplusAllocation.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class SurplusAllocation {
 
     private final Set<String> members = ConcurrentHashMap.newKeySet();

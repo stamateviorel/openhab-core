@@ -21,6 +21,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.objective.CarbonSeries;
 import org.openhab.core.energy.objective.ExportShare;
 import org.openhab.core.energy.objective.ObjectiveCondition;
@@ -43,7 +44,7 @@ import org.osgi.service.component.annotations.Modified;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = OptimizationObjective.class, configurationPid = ObjectivePlaneConfiguration.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_RANKING
+@Component(service = OptimizationObjective.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_RANKING
         + ":Integer=-2")
 public class CarbonObjective implements OptimizationObjective {
 

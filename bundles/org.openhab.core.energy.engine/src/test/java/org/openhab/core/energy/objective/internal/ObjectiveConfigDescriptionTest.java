@@ -29,6 +29,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.objective.ObjectiveInputs;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -51,7 +52,6 @@ import org.w3c.dom.NodeList;
 public class ObjectiveConfigDescriptionTest {
 
     private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config", "energy.xml");
-    private static final String CONFIG_URI = "system:energy";
 
     @Test
     public void everyDeclaredParameterIsOneThePlaneReadsAndTheOtherWayRound() throws Exception {
@@ -127,7 +127,7 @@ public class ObjectiveConfigDescriptionTest {
         assertThat(translations, hasKey("config-status.warning.objective-condition"));
         assertThat(translations, hasKey("config-status.information.objective-note"));
 
-        String prefix = CONFIG_URI.replace(":", ".config.");
+        String prefix = EnergyConstants.CONFIG_URI.replace(":", ".config.");
         declaredParameters().forEach((name, parameter) -> {
             assertThat(translations, hasEntry(prefix + "." + name + ".label", text(parameter, "label")));
             assertThat(translations, hasEntry(prefix + "." + name + ".description", text(parameter, "description")));
@@ -198,7 +198,7 @@ public class ObjectiveConfigDescriptionTest {
         NodeList descriptions = document.getElementsByTagNameNS("*", "config-description");
         for (int i = 0; i < descriptions.getLength(); i++) {
             Element description = (Element) descriptions.item(i);
-            if (!CONFIG_URI.equals(description.getAttribute("uri"))) {
+            if (!EnergyConstants.CONFIG_URI.equals(description.getAttribute("uri"))) {
                 continue;
             }
             NodeList children = description.getChildNodes();
@@ -210,7 +210,7 @@ public class ObjectiveConfigDescriptionTest {
                 }
             }
         }
-        assertThat("no parameters declared for " + CONFIG_URI, parameters.keySet(), is(not(empty())));
+        assertThat("no parameters declared for " + EnergyConstants.CONFIG_URI, parameters.keySet(), is(not(empty())));
         return parameters;
     }
 }

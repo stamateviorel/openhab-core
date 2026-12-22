@@ -25,7 +25,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigurableService;
-import org.openhab.core.energy.engine.internal.SourceRanking;
+import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.engine.internal.common.SourceRanking;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceSource;
@@ -54,14 +55,10 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = EnergyPriceRegistry.class, configurationPid = EnergyPriceRegistryImpl.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
-        + "=org.openhab.core.energy.price")
-@ConfigurableService(category = "energy", label = "Energy Prices", description_uri = EnergyPriceRegistryImpl.CONFIG_URI)
+@Component(immediate = true, service = EnergyPriceRegistry.class, configurationPid = EnergyConstants.PRICE_CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
+        + "=" + EnergyConstants.PRICE_CONFIGURATION_PID)
+@ConfigurableService(category = "energy", label = "Energy Prices", description_uri = EnergyConstants.PRICE_CONFIG_URI)
 public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
-
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy.price";
-
-    public static final String CONFIG_URI = "system:energy-price";
 
     public static final String CONFIG_COMPONENTS = "components";
 

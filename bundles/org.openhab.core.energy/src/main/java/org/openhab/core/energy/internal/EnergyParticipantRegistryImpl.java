@@ -27,6 +27,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.AbstractRegistry;
 import org.openhab.core.common.registry.Provider;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
@@ -48,15 +49,9 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = EnergyParticipantRegistry.class, configurationPid = EnergyParticipantRegistryImpl.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+@Component(immediate = true, service = EnergyParticipantRegistry.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyParticipantRegistryImpl extends
         AbstractRegistry<ParticipantDeclaration, String, EnergyParticipantSource> implements EnergyParticipantRegistry {
-
-    /** The configuration pid carrying the declaration-plane settings. */
-    public static final String CONFIGURATION_PID = "org.openhab.core.energy";
-
-    /** The URI of the configuration description that renders the declaration parameters in the UI. */
-    public static final String CONFIG_URI = "system:energy";
 
     /** The configuration key listing the source ids to use. */
     public static final String CONFIG_SOURCES = "declarationSources";

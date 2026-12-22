@@ -33,6 +33,8 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -109,7 +111,7 @@ public class PlanConfigDescriptionTest {
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
 
-        String prefix = EnergyPlanCoordinator.CONFIG_URI.replace(":", ".config.");
+        String prefix = EnergyConstants.CONFIG_URI.replace(":", ".config.");
         declaredParameters().forEach((name, parameter) -> {
             assertThat(translations, hasEntry(prefix + "." + name + ".label", text(parameter, "label")));
             assertThat(translations, hasEntry(prefix + "." + name + ".description", text(parameter, "description")));
@@ -192,7 +194,7 @@ public class PlanConfigDescriptionTest {
         NodeList descriptions = document.getElementsByTagNameNS("*", "config-description");
         for (int i = 0; i < descriptions.getLength(); i++) {
             Element description = (Element) descriptions.item(i);
-            if (!EnergyPlanCoordinator.CONFIG_URI.equals(description.getAttribute("uri"))) {
+            if (!EnergyConstants.CONFIG_URI.equals(description.getAttribute("uri"))) {
                 continue;
             }
             NodeList children = description.getChildNodes();
@@ -204,8 +206,7 @@ public class PlanConfigDescriptionTest {
                 }
             }
         }
-        assertThat("no parameters declared for " + EnergyPlanCoordinator.CONFIG_URI, parameters.keySet(),
-                is(not(empty())));
+        assertThat("no parameters declared for " + EnergyConstants.CONFIG_URI, parameters.keySet(), is(not(empty())));
         return parameters;
     }
 }
