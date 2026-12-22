@@ -235,4 +235,59 @@ public class CapacityTariffAlgorithmTest {
 
         assertThat(plan(algorithm).capacity.billedPeakW, is(4000.0));
     }
+
+    @Test
+    public void aCarAlreadyAtItsMinimumIsStoppedAsTheLastResort() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+
+        List<Decision> decisions = algorithm.evaluate(site(15, 9000, charging(6)));
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.stop()));
+    }
+
+    @Test
+    public void aChargerDeclaredToHoldItsMinimumKeepsCharging() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        EnergyConsumer holding = holdingWallbox("car", 10, 6, 32).withPhases(ALL).withMeasurement("car_Power");
+        ParticipantState state = ParticipantState.of(holding).withReportedState("6.0 A").withPhases(ALL)
+                .withMeasuredWatts(6 * 230 * 3);
+
+        assertThat(algorithm.evaluate(site(15, 9000, state)), is(empty()));
+    }
+
+    @Test
+    public void theLessImportantCarIsLimitedFirst() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        EnergyConsumer important = wallbox("important", 10, 6, 32).withPhases(ALL).withMeasurement("i_Power");
+        EnergyConsumer spare = wallbox("spare", 40, 6, 32).withPhases(ALL).withMeasurement("s_Power");
+        ParticipantState first = ParticipantState.of(important).withReportedState("16.0 A").withPhases(ALL)
+                .withMeasuredWatts(16 * 230 * 3);
+        ParticipantState second = ParticipantState.of(spare).withReportedState("16.0 A").withPhases(ALL)
+                .withMeasuredWatts(16 * 230 * 3);
+
+        List<Decision> decisions = algorithm.evaluate(site(15, 8000, first, second));
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("spare"));
+        assertThat(amperes(decisions.get(0)), is(11.0));
+    }
+
+    @Test
+    public void aSinglePhaseCarIsLimitedByItsOwnPhase() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        EnergyConsumer car = wallbox("car", 10, 6, 32).withPhases(Set.of(1)).withMeasurement("car_Power");
+        ParticipantState state = ParticipantState.of(car).withReportedState("32.0 A").withPhases(Set.of(1))
+                .withMeasuredWatts(32 * 230);
+
+        List<Decision> decisions = algorithm.evaluate(site(15, 6000, state));
+
+        // 1300 W off 7360 W leaves 6060 W, 26 A on one phase
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(26.0));
+    }
 }

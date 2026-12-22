@@ -422,7 +422,10 @@ public class CapacityTariffAlgorithm
             PowerEstimator estimator) {
         EnergyConsumer consumer = state.consumer().orElseThrow();
         return switch (consumer.profile()) {
-            case ControllableProfile profile -> Optional.of(ControlAction.stop());
+            // a charger declared to hold its minimum keeps charging there; the next slot brings a new budget
+            case ControllableProfile profile ->
+                EngineProhibitions.stopsBelowMinimum(state, profile) ? Optional.of(ControlAction.stop())
+                        : Optional.empty();
             case SimpleProfile profile ->
                 EngineProhibitions.protectionHolding(state, context).isPresent() ? Optional.empty()
                         : Optional.of(ControlAction.off());
