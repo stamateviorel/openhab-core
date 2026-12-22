@@ -18,6 +18,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.energy.internal.DeclarationStatusReporter;
 import org.openhab.core.energy.internal.metadata.EnergyMetadataParser.ParsedDeclaration;
@@ -25,6 +26,7 @@ import org.openhab.core.energy.spi.AbstractEnergyParticipantSource;
 import org.openhab.core.energy.spi.DeclarationOrigin;
 import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
+import org.openhab.core.energy.spi.ProgramSelector;
 import org.openhab.core.items.Metadata;
 import org.openhab.core.items.MetadataKey;
 import org.openhab.core.items.MetadataPredicates;
@@ -33,6 +35,8 @@ import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,6 +54,8 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
 
     private final MetadataRegistry metadataRegistry;
     private final DeclarationStatusReporter configStatus;
+    private final ProgramSelector.ProgramListener programListener = this::selectProgram;
+    private volatile @Nullable ProgramSelector programSelector;
 
     /**
      * Maps an item name to the participant id its declaration produced, so that a declaration whose {@code id} key
@@ -65,6 +71,9 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
      * or deleting it - lifts exactly those blocks and no others.
      */
     private final Map<String, Set<String>> blockedIdsByItemName = new ConcurrentHashMap<>();
+
+    /** The declarations with named programs, by the item carrying them, so a change of the program Item finds them. */
+    private final Map<String, ParsedDeclaration> programmedByItemName = new ConcurrentHashMap<>();
 
     /** Creates the source. */
     @Activate
@@ -95,6 +104,52 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         participantIdsByItemName.clear();
         blockedIdsByItemName.keySet().forEach(configStatus::declarationWithdrawn);
         blockedIdsByItemName.clear();
+        programmedByItemName.clear();
+    }
+
+    /**
+     * Takes what tells which program a program Item names. Without it every device runs as declared, without the
+     * values of a program.
+     */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setProgramSelector(ProgramSelector selector) {
+        programSelector = selector;
+        selector.addProgramListener(programListener);
+        selectPrograms();
+    }
+
+    protected void unsetProgramSelector(ProgramSelector selector) {
+        selector.removeProgramListener(programListener);
+        if (selector.equals(programSelector)) {
+            programSelector = null;
+            selectPrograms();
+        }
+    }
+
+    /** Declares every participant whose program Item changed with the values of the program it now names. */
+    private synchronized void selectProgram(String programItem, @Nullable String program) {
+        programmedByItemName.forEach((itemName, parsed) -> {
+            if (programItem.equals(parsed.programItem())
+                    && parsed.participant().id().equals(participantIdsByItemName.get(itemName))) {
+                declare(parsed.participantFor(program));
+                logger.debug("Item '{}' selects program '{}' of energy participant '{}'", programItem, program,
+                        parsed.participant().id());
+            }
+        });
+    }
+
+    private synchronized void selectPrograms() {
+        programmedByItemName.values().stream().map(ParsedDeclaration::programItem).distinct().toList()
+                .forEach(programItem -> {
+                    if (programItem != null) {
+                        selectProgram(programItem, programOf(programItem));
+                    }
+                });
+    }
+
+    private @Nullable String programOf(@Nullable String programItem) {
+        ProgramSelector selector = programSelector;
+        return programItem == null || selector == null ? null : selector.selectedProgram(programItem);
     }
 
     @Override
@@ -123,6 +178,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         try {
             parsed = EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration());
         } catch (EnergyMetadataParseException e) {
+            programmedByItemName.remove(itemName);
             blockIdentitiesOf(itemName, metadata);
             String message = String.valueOf(e.getMessage());
             if (!message.equals(reportedByItemName.put(itemName, message))) {
@@ -147,8 +203,13 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         if (previousId != null && !previousId.equals(participantId)) {
             withdraw(previousId);
         }
+        if (parsed.programItem() != null && !parsed.programs().isEmpty()) {
+            programmedByItemName.put(itemName, parsed);
+        } else {
+            programmedByItemName.remove(itemName);
+        }
         // Declare before lifting the block: lifting first would let a lower-ranked statement win in between.
-        declare(parsed.participant());
+        declare(parsed.participantFor(programOf(parsed.programItem())));
         liftBlocks(itemName);
         logger.debug("Item '{}' declares energy participant '{}'", itemName, participantId);
     }
@@ -177,6 +238,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     private synchronized void withdrawItem(String itemName) {
         configStatus.declarationWithdrawn(itemName);
         reportedByItemName.remove(itemName);
+        programmedByItemName.remove(itemName);
         liftBlocks(itemName);
         String participantId = participantIdsByItemName.remove(itemName);
         if (participantId != null) {

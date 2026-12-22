@@ -153,6 +153,89 @@ public class EnergyMetadataParserTest {
     /**
      * Scenario: Dishwasher as Batch, and Scenario: Dishwasher ready by 7am.
      */
+    private static final Map<String, Object> DISHWASHER_PROGRAMS = Map.of("profile", "batch", "ratedW", 2000,
+            "runtimeHours", 2, "programs", "eco, intensive", "programItem", "Dishwasher_Program", "eco_ratedW", 900,
+            "eco_runtimeHours", 3.5, "intensive_ratedW", 2400);
+
+    @Test
+    public void aNamedProgramSetsItsOwnParametersAndKeepsTheRest() throws EnergyMetadataParseException {
+        ParsedDeclaration parsed = EnergyMetadataParser.parse("Dishwasher_Start", "consumer", DISHWASHER_PROGRAMS);
+
+        assertThat(parsed.warnings(), is(empty()));
+        assertThat(parsed.programItem(), is("Dishwasher_Program"));
+        assertThat(parsed.programs().keySet(), contains("eco", "intensive"));
+        BatchProfile declared = (BatchProfile) ((EnergyConsumer) parsed.participant()).profile();
+        BatchProfile eco = (BatchProfile) ((EnergyConsumer) parsed.participantFor("ECO")).profile();
+        BatchProfile intensive = (BatchProfile) ((EnergyConsumer) parsed.participantFor("intensive")).profile();
+        assertThat(declared.ratedPower().doubleValue(), is(2000.0));
+        assertThat(eco.ratedPower().doubleValue(), is(900.0));
+        assertThat(eco.runtime(), is(Duration.ofMinutes(210)));
+        assertThat(intensive.ratedPower().doubleValue(), is(2400.0));
+        assertThat(intensive.runtime(), is(Duration.ofHours(2)));
+        assertThat(parsed.participantFor("eco").id(), is("Dishwasher_Start"));
+    }
+
+    @Test
+    public void aProgramNobodyDeclaredAndNoProgramAtAllGiveTheDeclarationAsItStands()
+            throws EnergyMetadataParseException {
+        ParsedDeclaration parsed = EnergyMetadataParser.parse("Dishwasher_Start", "consumer", DISHWASHER_PROGRAMS);
+
+        assertThat(parsed.participantFor(null), is(parsed.participant()));
+        assertThat(parsed.participantFor("delicate"), is(parsed.participant()));
+        ParsedDeclaration plain = EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
+                Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2));
+        assertThat(plain.programs().isEmpty(), is(true));
+        assertThat(plain.programItem(), is(nullValue()));
+        assertThat(plain.participantFor("eco"), is(plain.participant()));
+    }
+
+    @Test
+    public void aProgramThatCannotBeReadRefusesTheDeclarationAndNamesTheProgram() {
+        EnergyMetadataParseException badValue = assertThrows(EnergyMetadataParseException.class,
+                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedW",
+                        2000, "runtimeHours", 2, "programs", "eco", "programItem", "P", "eco_runtimeHours", -1)));
+        assertThat(badValue.getMessage(), startsWith("program 'eco': "));
+
+        EnergyMetadataParseException badName = assertThrows(EnergyMetadataParseException.class,
+                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
+                        Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco mode")));
+        assertThat(badName.getMessage(), containsString("'eco mode'"));
+
+        EnergyMetadataParseException changedId = assertThrows(EnergyMetadataParseException.class,
+                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedW",
+                        2000, "runtimeHours", 2, "programs", "eco", "programItem", "P", "eco_id", "other")));
+        assertThat(changedId.getMessage(), containsString("cannot change the id"));
+    }
+
+    @Test
+    public void programsAndTheirItemAreReportedWhenOneIsMissingAndAStrayKeyIsUnknown()
+            throws EnergyMetadataParseException {
+        assertThat(
+                EnergyMetadataParser
+                        .parse("Dishwasher_Start", "consumer",
+                                Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco"))
+                        .warnings(),
+                contains("'programs' does nothing without a 'programItem'"));
+        assertThat(
+                EnergyMetadataParser
+                        .parse("Dishwasher_Start", "consumer",
+                                Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programItem", "P"))
+                        .warnings(),
+                contains("'programItem' does nothing without 'programs'"));
+        assertThat(
+                EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
+                        Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco", "programItem",
+                                "P", "delicate_ratedW", 500))
+                        .warnings(),
+                contains("unknown key 'delicate_ratedW' is ignored"));
+        assertThat(
+                EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
+                        Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco", "programItem",
+                                "P", "eco_colour", "blue"))
+                        .warnings(),
+                contains("program 'eco': unknown key 'colour' is ignored"));
+    }
+
     @Test
     public void dishwasherIsDeclaredAsBatchWithItsLoadCurveAndDeadline() throws EnergyMetadataParseException {
         EnergyConsumer dishwasher = consumer("Dishwasher_Start", Map.of("profile", "batch", "ratedW", 2000,
