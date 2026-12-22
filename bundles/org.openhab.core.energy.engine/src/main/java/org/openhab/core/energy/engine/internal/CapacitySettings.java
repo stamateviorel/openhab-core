@@ -18,6 +18,7 @@ import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.energy.engine.internal.common.ConfigValues;
 import org.openhab.core.energy.grid.internal.BucketPeakFee;
 import org.openhab.core.energy.grid.internal.CapacityBudget;
 import org.openhab.core.energy.grid.internal.PeakFeeModel;
@@ -93,17 +94,13 @@ record CapacitySettings(Tariff tariff, boolean limit, double minimumDemandW, Dur
         Tariff tariff = Tariff.of(ConfigParser.valueAsOrElse(properties.get(CONFIG_TARIFF), String.class, ""));
         boolean limit = !ACTION_OBSERVE
                 .equals(ConfigParser.valueAsOrElse(properties.get(CONFIG_ACTION), String.class, ACTION_LIMIT).trim());
-        Double minimum = ConfigParser.valueAs(properties.get(CONFIG_MINIMUM_DEMAND), Double.class);
         Double minutes = ConfigParser.valueAs(properties.get(CONFIG_SLOT_LENGTH), Double.class);
         Integer slots = ConfigParser.valueAs(properties.get(CONFIG_PEAK_SLOTS), Integer.class);
-        Double margin = ConfigParser.valueAs(properties.get(CONFIG_SHED_MARGIN), Double.class);
-        return new CapacitySettings(tariff, limit,
-                minimum == null || !Double.isFinite(minimum) || minimum < 0 ? 0 : minimum,
+        return new CapacitySettings(tariff, limit, ConfigValues.notNegative(properties, CONFIG_MINIMUM_DEMAND, 0),
                 minutes == null || !Double.isFinite(minutes) || minutes < 1 ? DEFAULT_SLOT_LENGTH
                         : Duration.ofSeconds(Math.round(minutes * 60)),
                 slots == null || slots < 1 ? DEFAULT_PEAK_SLOTS : slots,
-                margin == null || !Double.isFinite(margin) || margin < 0 ? CapacityBudget.DEFAULT_SHED_MARGIN_W
-                        : margin,
+                ConfigValues.notNegative(properties, CONFIG_SHED_MARGIN, CapacityBudget.DEFAULT_SHED_MARGIN_W),
                 ConfigParser.valueAsOrElse(properties.get(CONFIG_LIMIT_FAST), Boolean.class, false));
     }
 

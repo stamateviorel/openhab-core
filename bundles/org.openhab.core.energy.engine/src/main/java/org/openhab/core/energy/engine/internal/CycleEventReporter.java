@@ -57,11 +57,6 @@ class CycleEventReporter {
         publisher = eventPublisher;
     }
 
-    /** Tells whether anything is listening at all. */
-    boolean isPublishing() {
-        return publisher != null;
-    }
-
     /**
      * Publishes what a finished cycle decided: one event per decision whose outcome changed, and
      * one summarising the cycle whenever the summary changed or a decision was published.

@@ -20,6 +20,7 @@ import java.util.Set;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.energy.engine.internal.common.ConfigValues;
 
 /**
  * What the battery planner is configured to do, read once from the component properties into an immutable value.
@@ -93,18 +94,19 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
     /** Reads the settings out of the engine's component properties. */
     static BatterySettings fromProperties(Map<String, Object> properties) {
         String item = ConfigParser.valueAsOrElse(properties.get(CONFIG_RESERVE_ITEM), String.class, "").trim();
-        return new BatterySettings(percent(properties, CONFIG_RESERVE_SOC, DEFAULT_RESERVE_SOC),
-                item.isEmpty() ? null : item, percent(properties, CONFIG_MAX_SOC, DEFAULT_MAX_SOC),
+        return new BatterySettings(ConfigValues.percent(properties, CONFIG_RESERVE_SOC, DEFAULT_RESERVE_SOC),
+                item.isEmpty() ? null : item, ConfigValues.percent(properties, CONFIG_MAX_SOC, DEFAULT_MAX_SOC),
                 STRATEGY_PRICE_AWARE.equals(ConfigParser
                         .valueAsOrElse(properties.get(CONFIG_STRATEGY), String.class, STRATEGY_SELF_CONSUMPTION)
                         .trim()),
                 ConfigParser.valueAsOrElse(properties.get(CONFIG_GRID_CHARGE), Boolean.class, true),
-                optionalPositive(properties, CONFIG_CAPACITY),
-                nonNegative(properties, CONFIG_MIN_SPREAD, DEFAULT_MIN_SPREAD),
-                percent(properties, CONFIG_EFFICIENCY, DEFAULT_EFFICIENCY), hours(properties),
-                positive(properties, CONFIG_STEP, DEFAULT_STEP), seconds(properties, CONFIG_INTERVAL, DEFAULT_INTERVAL),
-                seconds(properties, CONFIG_NEUTRAL_TIMEOUT, DEFAULT_NEUTRAL_TIMEOUT),
-                nonNegative(properties, CONFIG_SHAVE_MARGIN, DEFAULT_SHAVE_MARGIN));
+                ConfigValues.positive(properties, CONFIG_CAPACITY),
+                ConfigValues.notNegative(properties, CONFIG_MIN_SPREAD, DEFAULT_MIN_SPREAD),
+                ConfigValues.percent(properties, CONFIG_EFFICIENCY, DEFAULT_EFFICIENCY), hours(properties),
+                ConfigValues.positive(properties, CONFIG_STEP, DEFAULT_STEP),
+                ConfigValues.duration(properties, CONFIG_INTERVAL, 1, 1, DEFAULT_INTERVAL),
+                ConfigValues.duration(properties, CONFIG_NEUTRAL_TIMEOUT, 1, 1, DEFAULT_NEUTRAL_TIMEOUT),
+                ConfigValues.notNegative(properties, CONFIG_SHAVE_MARGIN, DEFAULT_SHAVE_MARGIN));
     }
 
     /**
@@ -119,35 +121,9 @@ record BatterySettings(double reserveSoc, @Nullable String reserveItem, double m
                 : reserveSoc;
     }
 
-    private static double positive(Map<String, Object> properties, String key, double fallback) {
-        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
-        return value == null || !Double.isFinite(value) || value <= 0 ? fallback : value;
-    }
-
-    private static @Nullable Double optionalPositive(Map<String, Object> properties, String key) {
-        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
-        return value == null || !Double.isFinite(value) || value <= 0 ? null : value;
-    }
-
-    private static double nonNegative(Map<String, Object> properties, String key, double fallback) {
-        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
-        return value == null || !Double.isFinite(value) || value < 0 ? fallback : value;
-    }
-
-    private static Duration seconds(Map<String, Object> properties, String key, Duration fallback) {
-        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
-        return value == null || !Double.isFinite(value) || value < 1 ? fallback
-                : Duration.ofMillis(Math.round(value * 1000));
-    }
-
     private static Duration hours(Map<String, Object> properties) {
         Double value = ConfigParser.valueAs(properties.get(CONFIG_HORIZON), Double.class);
         return value == null || !Double.isFinite(value) || value < 1 ? DEFAULT_HORIZON
                 : Duration.ofMinutes(Math.round(value * 60));
-    }
-
-    private static double percent(Map<String, Object> properties, String key, double fallback) {
-        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
-        return value == null || !Double.isFinite(value) || value < 0 || value > 100 ? fallback : value;
     }
 }

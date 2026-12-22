@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.energy.engine.internal.common.ConfigValues;
 import org.openhab.core.energy.util.ConfigLists;
 
 /**
@@ -66,35 +66,21 @@ record SteeringSettings(double nominalVoltage, double currentStep, double powerS
     /** Reads the settings out of the engine's component properties. */
     static SteeringSettings fromProperties(Map<String, Object> properties) {
         return new SteeringSettings(EnergyEngineConfiguration.nominalVoltage(properties, rejected -> {
-        }), positive(properties, CONFIG_CURRENT_STEP, DEFAULT_CURRENT_STEP),
-                positive(properties, CONFIG_POWER_STEP, DEFAULT_POWER_STEP),
-                duration(properties, CONFIG_SETPOINT_INTERVAL, 1, DEFAULT_SETPOINT_INTERVAL),
-                duration(properties, CONFIG_SETPOINT_STOP_DELAY, 1, DEFAULT_SETPOINT_STOP_DELAY),
-                duration(properties, CONFIG_SETPOINT_START_DELAY, 1, DEFAULT_SETPOINT_START_DELAY),
-                duration(properties, CONFIG_SWITCH_ON_DELAY, 1, DEFAULT_SWITCH_ON_DELAY),
-                duration(properties, CONFIG_SWITCH_OFF_DELAY, 1, DEFAULT_SWITCH_OFF_DELAY),
-                duration(properties, CONFIG_MODE_DWELL, 60, DEFAULT_MODE_DWELL),
-                duration(properties, CONFIG_BATCH_MAX_WAIT, 3600, DEFAULT_BATCH_MAX_WAIT),
-                duration(properties, CONFIG_DEMAND_SATISFIED_AFTER, 60, DEFAULT_DEMAND_SATISFIED_AFTER),
+        }), ConfigValues.positive(properties, CONFIG_CURRENT_STEP, DEFAULT_CURRENT_STEP),
+                ConfigValues.positive(properties, CONFIG_POWER_STEP, DEFAULT_POWER_STEP),
+                ConfigValues.duration(properties, CONFIG_SETPOINT_INTERVAL, 1, 0, DEFAULT_SETPOINT_INTERVAL),
+                ConfigValues.duration(properties, CONFIG_SETPOINT_STOP_DELAY, 1, 0, DEFAULT_SETPOINT_STOP_DELAY),
+                ConfigValues.duration(properties, CONFIG_SETPOINT_START_DELAY, 1, 0, DEFAULT_SETPOINT_START_DELAY),
+                ConfigValues.duration(properties, CONFIG_SWITCH_ON_DELAY, 1, 0, DEFAULT_SWITCH_ON_DELAY),
+                ConfigValues.duration(properties, CONFIG_SWITCH_OFF_DELAY, 1, 0, DEFAULT_SWITCH_OFF_DELAY),
+                ConfigValues.duration(properties, CONFIG_MODE_DWELL, 60, 0, DEFAULT_MODE_DWELL),
+                ConfigValues.duration(properties, CONFIG_BATCH_MAX_WAIT, 3600, 0, DEFAULT_BATCH_MAX_WAIT),
+                ConfigValues.duration(properties, CONFIG_DEMAND_SATISFIED_AFTER, 60, 0, DEFAULT_DEMAND_SATISFIED_AFTER),
                 ConfigLists.toSet(properties.get(EnergyEngineConfiguration.CONFIG_SHADOWED_ALGORITHMS)));
     }
 
     /** Tells whether an algorithm's decisions are only logged while the engine is live. */
     boolean keepsInShadow(String algorithmId) {
         return shadowedAlgorithms.contains(algorithmId);
-    }
-
-    private static double positive(Map<String, Object> properties, String key, double fallback) {
-        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
-        return value == null || !Double.isFinite(value) || value <= 0 ? fallback : value;
-    }
-
-    private static Duration duration(Map<String, Object> properties, String key, long secondsPerUnit,
-            Duration fallback) {
-        Double value = ConfigParser.valueAs(properties.get(key), Double.class);
-        if (value == null || !Double.isFinite(value) || value < 0) {
-            return fallback;
-        }
-        return Duration.ofMillis(Math.round(value * secondsPerUnit * 1000));
     }
 }

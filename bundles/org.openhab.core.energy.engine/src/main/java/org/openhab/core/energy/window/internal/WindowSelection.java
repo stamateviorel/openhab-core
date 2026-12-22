@@ -99,17 +99,6 @@ public record WindowSelection(WindowRequest request, SlotSelection slots, Durati
     }
 
     /**
-     * Returns how much of the granted running time the load spends in a chosen slot.
-     *
-     * @param index the slot index
-     * @return the allocated time, or {@link Duration#ZERO} when the slot is not part of this answer
-     */
-    public Duration allocatedTo(int index) {
-        int position = slots.indices().indexOf(index);
-        return position < 0 ? Duration.ZERO : allocation.get(position);
-    }
-
-    /**
      * Returns the chosen slot indices.
      *
      * @return the indices, ascending and distinct

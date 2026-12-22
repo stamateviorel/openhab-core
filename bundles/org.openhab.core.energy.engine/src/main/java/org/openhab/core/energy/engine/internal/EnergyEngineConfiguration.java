@@ -26,6 +26,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.engine.BatteryDischarge;
+import org.openhab.core.energy.engine.internal.common.ConfigValues;
 import org.openhab.core.energy.util.ConfigLists;
 
 /**
@@ -142,19 +143,19 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
             limits = limits.withPhaseWatts(entry.getKey(), entry.getValue());
         }
         Duration staleAfter = properties.get(CONFIG_STALE_AFTER) == null ? null
-                : duration(properties, CONFIG_STALE_AFTER, DEFAULT_SAFETY_STALE_AFTER, true);
+                : ConfigValues.duration(properties, CONFIG_STALE_AFTER, 1, 0, DEFAULT_SAFETY_STALE_AFTER);
         return new EnergyEngineConfiguration(booleanValue(properties, CONFIG_SHADOW, true),
                 booleanValue(properties, CONFIG_STOPPED, false),
-                duration(properties, CONFIG_CYCLE_INTERVAL, DEFAULT_CYCLE_INTERVAL, false),
-                duration(properties, CONFIG_TRIGGER_DEBOUNCE, DEFAULT_TRIGGER_DEBOUNCE, true),
-                duration(properties, CONFIG_ACK_WINDOW, DEFAULT_ACK_WINDOW, false),
+                ConfigValues.positiveSeconds(properties, CONFIG_CYCLE_INTERVAL, DEFAULT_CYCLE_INTERVAL),
+                ConfigValues.duration(properties, CONFIG_TRIGGER_DEBOUNCE, 1, 0, DEFAULT_TRIGGER_DEBOUNCE),
+                ConfigValues.positiveSeconds(properties, CONFIG_ACK_WINDOW, DEFAULT_ACK_WINDOW),
                 booleanValue(properties, CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS, false),
                 stringValue(properties, CONFIG_ACK_HANDLING, EngineAcknowledgementTracker.ID),
                 stringValue(properties, CONFIG_ACTUATION_SINK, ""),
                 ConfigLists.toSet(properties.get(CONFIG_SHADOWED_ALGORITHMS)),
                 ConfigLists.toSet(properties.get(CONFIG_SHADOWED_PARTICIPANTS)), limits, volts, staleAfter,
-                batteryDischarge(properties, rejected), currentItems,
-                duration(properties, CONFIG_PHASE_CURRENT_STALE_AFTER, DEFAULT_PHASE_CURRENT_STALE_AFTER, true));
+                batteryDischarge(properties, rejected), currentItems, ConfigValues.duration(properties,
+                        CONFIG_PHASE_CURRENT_STALE_AFTER, 1, 0, DEFAULT_PHASE_CURRENT_STALE_AFTER));
     }
 
     /**
@@ -207,15 +208,6 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
 
     private static String stringValue(Map<String, Object> properties, String key, String fallback) {
         return ConfigParser.valueAsOrElse(properties.get(key), String.class, fallback).trim();
-    }
-
-    /** Reads a parameter declared in seconds. */
-    private static Duration duration(Map<String, Object> properties, String key, Duration fallback, boolean allowZero) {
-        Double seconds = ConfigParser.valueAs(properties.get(key), Double.class);
-        if (seconds == null || !Double.isFinite(seconds) || seconds < 0 || (seconds == 0 && !allowZero)) {
-            return fallback;
-        }
-        return Duration.ofMillis(Math.round(seconds * 1000));
     }
 
     /** Parses {@code "1:5750,2:5750,3:5750"} into per-phase budgets in watts. */

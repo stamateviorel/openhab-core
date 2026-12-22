@@ -25,6 +25,7 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.energy.engine.internal.common.ConfigValues;
 import org.openhab.core.energy.level.LevelCounts;
 import org.openhab.core.energy.level.LevelDerivation;
 import org.openhab.core.energy.level.LevelPercentiles;
@@ -101,7 +102,7 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
      */
     static EnergyLevelConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
         EnergyLevelConfiguration config = new EnergyLevelConfiguration(
-                text(properties, CONFIG_DERIVATION, EnergyLevelPlane.DERIVATION_FIXED_COUNTS),
+                ConfigValues.text(properties, CONFIG_DERIVATION, EnergyLevelPlane.DERIVATION_FIXED_COUNTS),
                 counts(properties, rejected), percentiles(properties, rejected),
                 watts(properties, CONFIG_ENCOURAGED_FROM, rejected),
                 watts(properties, CONFIG_OVERCAPACITY_FROM, rejected), bandHours(properties, rejected));
@@ -261,10 +262,5 @@ record EnergyLevelConfiguration(String derivationId, LevelCounts counts, LevelPe
             return null;
         }
         return new QuantityType<>(value, Units.WATT);
-    }
-
-    private static String text(Map<String, Object> properties, String key, String fallback) {
-        String value = ConfigParser.valueAsOrElse(properties.get(key), String.class, fallback).trim();
-        return value.isEmpty() ? fallback : value;
     }
 }

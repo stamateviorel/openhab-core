@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.energy.engine.internal.common.ConfigValues;
 
 /**
  * Immutable snapshot of the objective plane configuration. An unreadable value falls back to its default and is
@@ -85,9 +85,9 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
      * @return the configuration
      */
     static ObjectivePlaneConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
-        return new ObjectivePlaneConfiguration(text(properties, CONFIG_OBJECTIVE, DEFAULT_OBJECTIVE),
+        return new ObjectivePlaneConfiguration(ConfigValues.text(properties, CONFIG_OBJECTIVE, DEFAULT_OBJECTIVE),
                 policy(properties, rejected), exportCredit(properties, rejected), levelInput(properties, rejected),
-                text(properties, CONFIG_CARBON_SOURCE, ""));
+                ConfigValues.text(properties, CONFIG_CARBON_SOURCE, ""));
     }
 
     /**
@@ -110,7 +110,8 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
     }
 
     private static AbsentDataPlanePolicy policy(Map<String, Object> properties, Consumer<String> rejected) {
-        String configured = text(properties, CONFIG_ABSENT_DATA_PLANE, AbsentDataPlanePolicy.HIDE_UNAVAILABLE.id());
+        String configured = ConfigValues.text(properties, CONFIG_ABSENT_DATA_PLANE,
+                AbsentDataPlanePolicy.HIDE_UNAVAILABLE.id());
         return AbsentDataPlanePolicy.parse(configured).orElseGet(() -> {
             rejected.accept("'" + CONFIG_ABSENT_DATA_PLANE + "' is none of the known policies but was '" + configured
                     + "'; falling back to '" + AbsentDataPlanePolicy.HIDE_UNAVAILABLE.id() + "'");
@@ -119,7 +120,7 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
     }
 
     private static String exportCredit(Map<String, Object> properties, Consumer<String> rejected) {
-        String configured = text(properties, CONFIG_EXPORT_CARBON_CREDIT, DEFAULT_EXPORT_CREDIT);
+        String configured = ConfigValues.text(properties, CONFIG_EXPORT_CARBON_CREDIT, DEFAULT_EXPORT_CREDIT);
         if (NegativeFeedInCarbonCredit.ID.equals(configured) || UnconditionalExportCredit.ID.equals(configured)) {
             return configured;
         }
@@ -129,7 +130,7 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
     }
 
     private static String levelInput(Map<String, Object> properties, Consumer<String> rejected) {
-        String configured = text(properties, CONFIG_LEVEL_INPUT, LEVEL_INPUT_PRICE);
+        String configured = ConfigValues.text(properties, CONFIG_LEVEL_INPUT, LEVEL_INPUT_PRICE);
         if (LEVEL_INPUT_PRICE.equals(configured) || LEVEL_INPUT_OBJECTIVE.equals(configured)) {
             return configured;
         }
@@ -137,10 +138,5 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
                 "'" + CONFIG_LEVEL_INPUT + "' is neither '" + LEVEL_INPUT_PRICE + "' nor '" + LEVEL_INPUT_OBJECTIVE
                         + "' but was '" + configured + "'; falling back to '" + LEVEL_INPUT_PRICE + "'");
         return LEVEL_INPUT_PRICE;
-    }
-
-    private static String text(Map<String, Object> properties, String key, String fallback) {
-        String value = ConfigParser.valueAsOrElse(properties.get(key), String.class, fallback).trim();
-        return value.isEmpty() ? fallback : value;
     }
 }

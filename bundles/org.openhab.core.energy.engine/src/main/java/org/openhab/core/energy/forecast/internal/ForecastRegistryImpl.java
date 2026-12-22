@@ -267,14 +267,6 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         }
     }
 
-    Map<ForecastRole, Integer> registeredSourceCounts() {
-        Map<ForecastRole, Integer> counts = new EnumMap<>(ForecastRole.class);
-        for (ForecastSeriesSource source : sources.values()) {
-            counts.merge(source.getRole(), 1, Integer::sum);
-        }
-        return counts;
-    }
-
     /** A derivation as a source of its role: the registry reads the inputs and the derivation works on them. */
     private final class DerivedSource implements ForecastSeriesSource {
 

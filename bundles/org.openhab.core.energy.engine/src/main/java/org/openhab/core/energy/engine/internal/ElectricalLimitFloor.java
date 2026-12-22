@@ -557,11 +557,5 @@ public class ElectricalLimitFloor {
             admitted = List.copyOf(admitted);
             rejected = List.copyOf(rejected);
         }
-
-        /** Returns the participants whose decisions the floor removed. */
-        public Set<String> deferredParticipants() {
-            return rejected.stream().map(outcome -> outcome.decision().participantId())
-                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
-        }
     }
 }
