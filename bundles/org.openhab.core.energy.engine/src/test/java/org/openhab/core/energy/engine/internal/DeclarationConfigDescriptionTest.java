@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.internal;
+package org.openhab.core.energy.engine.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -34,22 +34,24 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.internal.EnergyParticipantRegistryImpl;
+import org.openhab.core.energy.internal.ParticipantDeclarationStatus;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 /**
- * Holds {@code OH-INF/config/energy-declaration.xml}, the translations and the components that read them to each
- * other: every parameter declared is one the registry reads, and every user-visible string has a translation.
+ * Holds the declaration parameters of {@code OH-INF/config/energy.xml}, their translations and the participant
+ * registry that reads them to each other: every parameter declared is one the registry reads, and every user-visible
+ * string has a translation.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public class ConfigDescriptionConformanceTest {
+public class DeclarationConfigDescriptionTest {
 
-    private static final Path CONFIG_XML = Path.of("..", "org.openhab.core.energy.engine", "src", "main", "resources",
-            "OH-INF", "config", "energy.xml");
+    private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config", "energy.xml");
 
     @Test
     public void theDeclarationParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
@@ -103,7 +105,7 @@ public class ConfigDescriptionConformanceTest {
     private static Map<String, String> translations() throws Exception {
         Properties properties = new Properties();
         for (Path bundle : new Path[] { Path.of("src", "main", "resources", "OH-INF", "i18n", "energy.properties"),
-                Path.of("..", "org.openhab.core.energy.engine", "src", "main", "resources", "OH-INF", "i18n",
+                Path.of("..", "org.openhab.core.energy", "src", "main", "resources", "OH-INF", "i18n",
                         "energy.properties") }) {
             assertThat("the default translations must be shipped", Files.isReadable(bundle), is(true));
             try (var reader = Files.newBufferedReader(bundle, StandardCharsets.UTF_8)) {
