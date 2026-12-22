@@ -1,6 +1,7 @@
 # Energy automation
 
-Lets rules extend the energy engine for the cases its own algorithms cannot know about. It adds the `energy` script preset, which works from every JSR223 language:
+Lets rules extend the energy engine for the cases its own algorithms cannot know about.
+It adds the `energy` script preset, which works from every JSR223 language:
 
 ```js
 // openhab-js
@@ -13,9 +14,12 @@ Other languages use `scriptExtension.importPreset("energy")` and get a global `e
 
 `energy.override(participantId, action, durationSeconds, reason)` makes the engine do that instead of what it would have decided, until it expires (at most 24 hours) or you call `energy.release(participantId)`.
 
-An electrical limit and a device protection (minimum on or off time) still win over an override, the engine still trims what does not fit the fuse, and shadow mode and the master stop still apply. A closed level gate does not stop an override. The override shows up in `/rest/energy/status` under `overrides`, and the decision reason reads `override by rule: <reason>`.
+An electrical limit and a device protection (minimum on or off time) still win over an override, the engine still trims what does not fit the fuse, and shadow mode and the master stop still apply.
+A closed level gate does not stop an override.
+The override shows up in `/rest/energy/status` under `overrides`, and the decision reason reads `override by rule: <reason>`.
 
-The action is one of `"16 A"`, `"-2000 W"`, `"2 kW"`, `"ON"`, `"OFF"`, `"mode boost"`, `"stop"` or `"hold"`. An action the participant is not declared to take is refused at once, with the participant ids listed when the id is wrong.
+The action is one of `"16 A"`, `"-2000 W"`, `"2 kW"`, `"ON"`, `"OFF"`, `"mode boost"`, `"stop"` or `"hold"`.
+An action the participant is not declared to take is refused at once, with the participant ids listed when the id is wrong.
 
 Force the car to charge at 16 A for two hours when the calendar says an early departure:
 
@@ -36,7 +40,10 @@ Also available: `energy.evaluate()` runs a cycle now, `energy.status()` returns 
 
 ## Add an algorithm
 
-`energy.registerAlgorithm(id, priority, fn)` adds an algorithm. `fn(ctx)` gets a read-only view of the cycle and returns the decisions it proposes as `{ participant, action, reason }`. They are optimization decisions at that priority, so arbitration, the electrical limits, shadow mode and `shadowedAlgorithms` apply as for any algorithm. A lower priority number is stronger.
+`energy.registerAlgorithm(id, priority, fn)` adds an algorithm.
+`fn(ctx)` gets a read-only view of the cycle and returns the decisions it proposes as `{ participant, action, reason }`.
+They are optimization decisions at that priority, so arbitration, the electrical limits, shadow mode and `shadowedAlgorithms` apply as for any algorithm.
+A lower priority number is stronger.
 
 Keep the boiler off while the sauna runs:
 
@@ -52,8 +59,13 @@ energy.registerAlgorithm('sauna-blocks-boiler', 50, (ctx) => {
 });
 ```
 
-The view has `timestamp`, `level`, `gridW` (positive when exporting), `pvW`, `batteryW`, `measurementsStale`, `participants` (`id`, `kind`, `role`, `measuredW`, `ready`, `mode`, `stateOfCharge`, `setpoint`, `priority`), `prices` and `solarForecast` for the next 24 hours as slots with `start` and `end`, and `priceCurrency` and `solarForecastUnit`. Values the engine does not know are `null`.
+The view has `timestamp`, `level`, `gridW` (positive when exporting), `pvW`, `batteryW`, `measurementsStale`, `participants` (`id`, `kind`, `role`, `measuredW`, `ready`, `mode`, `stateOfCharge`, `setpoint`, `priority`), `prices` and `solarForecast` for the next 24 hours as slots with `start` and `end`, and `priceCurrency` and `solarForecastUnit`.
+Values the engine does not know are `null`.
 
-The engine calls the function from its own cycle, on a worker thread and under the script's lock. It has 200 ms. A function that throws, takes longer or cannot get the lock is skipped for that cycle and logged at most once a minute, and while a call is still running it is not called again. When the script is unloaded or edited its algorithms are removed. Overrides are not, they run out on their own.
+The engine calls the function from its own cycle, on a worker thread and under the script's lock.
+It has 200 ms.
+A function that throws, takes longer or cannot get the lock is skipped for that cycle and logged at most once a minute, and while a call is still running it is not called again.
+When the script is unloaded or edited its algorithms are removed.
+Overrides are not, they run out on their own.
 
 A DSL action is not provided: the DSL action classes live in the model bundle, which pulls the whole Xtext stack into this one, and a DSL rule cannot hand a function to register anyway.
