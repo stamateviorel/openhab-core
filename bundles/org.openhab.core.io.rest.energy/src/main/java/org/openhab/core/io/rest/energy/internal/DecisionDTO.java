@@ -12,7 +12,7 @@
  */
 package org.openhab.core.io.rest.energy.internal;
 
-import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
 
 /**
  * A decision of the last cycle, with the label of the participant it steers.

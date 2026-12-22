@@ -49,9 +49,9 @@ import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.engine.internal.common.EnergyConfigStatus;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
-import org.openhab.core.energy.events.EnergyCycleDTO;
-import org.openhab.core.energy.events.EnergyDecisionDTO;
-import org.openhab.core.energy.events.SolarForecastDTO;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
+import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
+import org.openhab.core.energy.events.dto.SolarForecastDTO;
 import org.openhab.core.energy.level.CurrentLevelFunction;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.items.ItemRegistry;
@@ -284,15 +284,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     @Override
-    public @Nullable EnergyCycleDTO getLastCycle() {
+    public LastCycle getLastCycle() {
         Remembered last = remembered;
-        return last == null ? null : last.summary();
-    }
-
-    @Override
-    public List<EnergyDecisionDTO> getLastDecisions() {
-        Remembered last = remembered;
-        return last == null ? List.of() : last.decisions();
+        return last == null ? LastCycle.NONE : new LastCycle(last.summary(), last.decisions());
     }
 
     @Override
@@ -481,7 +475,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /** Binds the event bus the engine reports its decisions on. */
-    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    @Reference
     protected void setEventPublisher(EventPublisher eventPublisher) {
         eventPublisherRef.set(eventPublisher);
         events.setPublisher(eventPublisher);

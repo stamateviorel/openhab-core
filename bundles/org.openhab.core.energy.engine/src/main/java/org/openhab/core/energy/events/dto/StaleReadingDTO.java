@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.events;
+package org.openhab.core.energy.events.dto;
 
 /**
  * An input that made the measurements of a cycle stale. It carries when the Item last changed rather than how old it

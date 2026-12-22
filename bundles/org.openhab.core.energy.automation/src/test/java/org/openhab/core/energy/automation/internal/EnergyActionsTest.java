@@ -142,6 +142,7 @@ public class EnergyActionsTest {
         for (EnergyParticipant participant : all) {
             when(participants.getParticipant(participant.id())).thenReturn(participant);
         }
+        when(status.getLastCycle()).thenReturn(EnergyEngineStatus.LastCycle.NONE);
         when(status.getOverrides()).thenAnswer(invocation -> overrides.overrides());
     }
 

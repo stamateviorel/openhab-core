@@ -15,7 +15,7 @@ package org.openhab.core.io.rest.energy.internal;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.openhab.core.energy.events.EnergyCycleDTO;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
 
 /**
  * The state of the energy engine.

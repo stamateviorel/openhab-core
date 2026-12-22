@@ -34,6 +34,7 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.util.ModelChecks;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 

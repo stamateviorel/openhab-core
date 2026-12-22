@@ -16,8 +16,8 @@ import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.energy.events.EnergyCycleDTO;
-import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
+import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
 
 /**
  * A read-only view of the energy engine.
@@ -42,12 +42,24 @@ public interface EnergyEngineStatus {
     /** Returns why {@link #isActuating()} is {@code false}, or an empty text when it is {@code true}. */
     String getActuationNote();
 
-    /** Returns the summary of the last cycle, or {@code null} before the first one has run. */
-    @Nullable
-    EnergyCycleDTO getLastCycle();
+    /**
+     * The last cycle: its summary and its decisions, which belong to the same cycle.
+     *
+     * @param summary the summary of the cycle, or {@code null} before the first one has run
+     * @param decisions every decision of the cycle and what became of it, empty before the first one has run
+     */
+    record LastCycle(@Nullable EnergyCycleDTO summary, List<EnergyDecisionDTO> decisions) {
 
-    /** Returns every decision of the last cycle and what became of it, empty before the first one has run. */
-    List<EnergyDecisionDTO> getLastDecisions();
+        /** What there is before the first cycle has run. */
+        public static final LastCycle NONE = new LastCycle(null, List.of());
+
+        public LastCycle {
+            decisions = List.copyOf(decisions);
+        }
+    }
+
+    /** Returns the last cycle, {@link LastCycle#NONE} before the first one has run. */
+    LastCycle getLastCycle();
 
     /** Returns the algorithms of the next cycle, in evaluation order. */
     List<AlgorithmInfo> getAlgorithms();

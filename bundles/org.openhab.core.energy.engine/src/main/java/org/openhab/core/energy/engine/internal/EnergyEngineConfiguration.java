@@ -26,6 +26,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.engine.BatteryDischarge;
+import org.openhab.core.energy.util.ConfigLists;
 
 /**
  * Everything about the engine that is a choice rather than a rule, read once from the component

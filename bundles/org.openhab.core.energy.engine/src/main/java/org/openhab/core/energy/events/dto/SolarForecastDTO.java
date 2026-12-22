@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.events;
+package org.openhab.core.energy.events.dto;
 
 /**
  * How the solar forecast is corrected by what the panels have actually produced here.

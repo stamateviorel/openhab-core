@@ -40,8 +40,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.OverrideInfo;
-import org.openhab.core.energy.events.EnergyCycleDTO;
-import org.openhab.core.energy.events.EnergyDecisionDTO;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
+import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.spi.EnergyParticipantRegistry;
@@ -126,10 +126,11 @@ final class EnergyActionsImpl implements EnergyActions {
         view.put("shadow", status.isShadow());
         view.put("stopped", status.isStopped());
         view.put("actuating", status.isActuating());
-        EnergyCycleDTO cycle = status.getLastCycle();
+        EnergyEngineStatus.LastCycle last = status.getLastCycle();
+        EnergyCycleDTO cycle = last.summary();
         view.put("level", cycle == null ? null : cycle.level);
         List<Map<String, @Nullable Object>> decisions = new ArrayList<>();
-        for (EnergyDecisionDTO decision : status.getLastDecisions()) {
+        for (EnergyDecisionDTO decision : last.decisions()) {
             Map<String, @Nullable Object> entry = new LinkedHashMap<>();
             entry.put("participant", decision.participantId);
             entry.put("algorithm", decision.algorithmId);

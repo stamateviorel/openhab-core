@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.energy.engine.EnergyPlanDTO;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.window.Slot;
 
 /**

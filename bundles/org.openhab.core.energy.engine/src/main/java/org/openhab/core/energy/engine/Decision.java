@@ -20,6 +20,7 @@ import java.util.Map;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.util.ModelChecks;
 
 /**
  * A single proposal from an algorithm: do this to that participant, this cycle. It is a proposal, not an order: the

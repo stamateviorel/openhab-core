@@ -38,8 +38,8 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
-import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.internal.common.Durations;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
@@ -148,7 +148,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     /** Binds the time zone the house load is learned in. */
-    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    @Reference
     protected void setTimeZoneProvider(TimeZoneProvider provider) {
         timeZoneProviderRef.set(provider);
         zone = provider::getTimeZone;

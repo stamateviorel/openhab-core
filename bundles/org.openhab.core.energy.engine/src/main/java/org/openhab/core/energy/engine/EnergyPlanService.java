@@ -15,6 +15,7 @@ package org.openhab.core.energy.engine;
 import java.time.Duration;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 
 /**
  * Tells what the energy management intends to do over the coming hours: the planned site levels and prices, the

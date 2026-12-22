@@ -21,6 +21,7 @@ import java.util.TreeSet;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.util.ModelChecks;
 import org.openhab.core.library.types.QuantityType;
 
 /**

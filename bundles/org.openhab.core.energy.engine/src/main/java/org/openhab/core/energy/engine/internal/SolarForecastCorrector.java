@@ -24,7 +24,7 @@ import java.util.function.Supplier;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.energy.events.SolarForecastDTO;
+import org.openhab.core.energy.events.dto.SolarForecastDTO;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -91,7 +91,7 @@ public class SolarForecastCorrector {
     }
 
     /** Binds the time zone that tells one day from the next. */
-    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    @Reference
     protected void setTimeZoneProvider(TimeZoneProvider provider) {
         timeZoneProviderRef.set(provider);
         zone = provider::getTimeZone;

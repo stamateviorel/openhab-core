@@ -10,12 +10,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.events;
+package org.openhab.core.energy.events.dto;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import org.openhab.core.energy.events.EnergyCycleEvent;
 
 /**
  * The payload of an {@link EnergyCycleEvent}: what one evaluation cycle saw and concluded, without its decisions.

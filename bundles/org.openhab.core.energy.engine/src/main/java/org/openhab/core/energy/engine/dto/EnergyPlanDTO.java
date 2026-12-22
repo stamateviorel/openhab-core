@@ -10,11 +10,13 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.engine;
+package org.openhab.core.energy.engine.dto;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+
+import org.openhab.core.energy.engine.EnergyPlanService;
 
 /**
  * What the energy management intends to do over the coming hours, see {@link EnergyPlanService}. Instants are ISO-8601

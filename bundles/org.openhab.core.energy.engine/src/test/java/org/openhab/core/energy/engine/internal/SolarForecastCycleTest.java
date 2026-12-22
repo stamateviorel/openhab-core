@@ -32,8 +32,8 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
-import org.openhab.core.energy.events.EnergyCycleDTO;
-import org.openhab.core.energy.events.SolarForecastDTO;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
+import org.openhab.core.energy.events.dto.SolarForecastDTO;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.SlotSeries;
@@ -81,7 +81,7 @@ public class SolarForecastCycleTest {
             engine.runCycleNow();
             clock.advance(Duration.ofMinutes(1));
         }
-        EnergyCycleDTO cycle = engine.getLastCycle();
+        EnergyCycleDTO cycle = engine.getLastCycle().summary();
         return cycle == null ? null : cycle.solarForecast;
     }
 

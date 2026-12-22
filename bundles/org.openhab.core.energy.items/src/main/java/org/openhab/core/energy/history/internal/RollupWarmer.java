@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.history.internal;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -90,6 +91,7 @@ class RollupWarmer implements AutoCloseable {
 
     private final Logger logger = LoggerFactory.getLogger(RollupWarmer.class);
     private final Source source;
+    private final Clock clock;
     private final ScheduledExecutorService executor;
     private final TreeSet<Key> requested = new TreeSet<>(
             Comparator.comparingLong(Key::epochDay).reversed().thenComparing(Key::serviceId));
@@ -98,8 +100,9 @@ class RollupWarmer implements AutoCloseable {
     private boolean idle;
     private boolean closed;
 
-    RollupWarmer(Source source) {
+    RollupWarmer(Source source, Clock clock) {
         this.source = source;
+        this.clock = clock;
         this.executor = Executors
                 .newSingleThreadScheduledExecutor(new NamedThreadFactory(THREAD_ID, true, Thread.MIN_PRIORITY));
     }
@@ -138,7 +141,7 @@ class RollupWarmer implements AutoCloseable {
             synchronized (this) {
                 idle = false;
             }
-            boolean more = step(Instant.now());
+            boolean more = step(clock.instant());
             long took = (System.nanoTime() - started) / 1_000_000;
             if (more) {
                 schedule(Math.max(MIN_PAUSE_MILLIS, Math.min(MAX_PAUSE_MILLIS, took)), false);

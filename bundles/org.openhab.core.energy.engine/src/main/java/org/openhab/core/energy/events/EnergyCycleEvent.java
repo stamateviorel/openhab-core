@@ -14,6 +14,7 @@ package org.openhab.core.energy.events;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
 import org.openhab.core.events.AbstractEvent;
 
 /**

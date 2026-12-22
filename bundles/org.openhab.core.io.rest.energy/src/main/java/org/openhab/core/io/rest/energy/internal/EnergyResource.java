@@ -12,6 +12,7 @@
  */
 package org.openhab.core.io.rest.energy.internal;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
@@ -33,11 +34,11 @@ import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusService;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
-import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.EnergyPlanService;
-import org.openhab.core.energy.events.EnergyCycleDTO;
-import org.openhab.core.energy.events.EnergyDecisionDTO;
-import org.openhab.core.energy.events.StaleReadingDTO;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
+import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
+import org.openhab.core.energy.events.dto.StaleReadingDTO;
 import org.openhab.core.energy.history.EnergyHistoryService;
 import org.openhab.core.energy.history.EnergyHistoryUnavailableException;
 import org.openhab.core.energy.history.dto.EnergyHistoryConsumerDTO;
@@ -114,6 +115,7 @@ public class EnergyResource implements RESTResource {
     private final ConfigStatusService configStatusService;
     private final LocaleService localeService;
     private final ParticipantLabels labels;
+    private final Clock clock;
     private final List<EnergyParticipantSource> sources = new CopyOnWriteArrayList<>();
 
     private volatile @Nullable EnergyEngineStatus engineStatus;
@@ -126,6 +128,12 @@ public class EnergyResource implements RESTResource {
             final @Reference ItemRegistry itemRegistry, //
             final @Reference ConfigStatusService configStatusService, //
             final @Reference LocaleService localeService) {
+        this(registry, itemRegistry, configStatusService, localeService, Clock.systemUTC());
+    }
+
+    EnergyResource(EnergyParticipantRegistry registry, ItemRegistry itemRegistry,
+            ConfigStatusService configStatusService, LocaleService localeService, Clock clock) {
+        this.clock = clock;
         this.registry = registry;
         this.itemRegistry = itemRegistry;
         this.configStatusService = configStatusService;
@@ -221,8 +229,9 @@ public class EnergyResource implements RESTResource {
         dto.stopped = status.isStopped();
         dto.actuating = status.isActuating();
         dto.actuationNote = status.getActuationNote();
-        dto.lastCycle = labelled(status.getLastCycle());
-        for (EnergyDecisionDTO decision : status.getLastDecisions()) {
+        EnergyEngineStatus.LastCycle last = status.getLastCycle();
+        dto.lastCycle = labelled(last.summary());
+        for (EnergyDecisionDTO decision : last.decisions()) {
             EnergyParticipant participant = registry.getParticipant(decision.participantId);
             String label = participant == null ? decision.participantId : labels.of(participant).label();
             dto.lastDecisions.add(new DecisionDTO(decision, label));
@@ -251,7 +260,7 @@ public class EnergyResource implements RESTResource {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnergyFlowsDTO.class))) })
     public Response getFlows() {
         EnergyFlowCalculator calculator = new EnergyFlowCalculator(this::stateOf, labels::of);
-        return Response.ok(calculator.compute(registry.getParticipants(), Instant.now())).build();
+        return Response.ok(calculator.compute(registry.getParticipants(), clock.instant())).build();
     }
 
     @GET

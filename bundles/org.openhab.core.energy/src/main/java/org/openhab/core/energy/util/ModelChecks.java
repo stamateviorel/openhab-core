@@ -10,7 +10,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy;
+package org.openhab.core.energy.util;
 
 import java.time.Duration;
 import java.util.Set;
@@ -27,19 +27,19 @@ import org.openhab.core.library.types.QuantityType;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-final class ModelChecks {
+public final class ModelChecks {
 
     /** The lowest phase index a declaration may name. */
-    static final int MIN_PHASE = 1;
+    public static final int MIN_PHASE = 1;
 
     /** The highest phase index a declaration may name. */
-    static final int MAX_PHASE = 3;
+    public static final int MAX_PHASE = 3;
 
     private ModelChecks() {
     }
 
     /** Requires a string to be non-blank and returns it trimmed. */
-    static String requireText(String value, String name) {
+    public static String requireText(String value, String name) {
         String trimmed = value.trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException(name + " must not be blank");
@@ -48,7 +48,7 @@ final class ModelChecks {
     }
 
     /** Requires every phase index of a declaration to be one of the integer indices 1, 2 and 3. */
-    static Set<Integer> requirePhases(Set<Integer> phases) {
+    public static Set<Integer> requirePhases(Set<Integer> phases) {
         for (Integer phase : phases) {
             if (phase < MIN_PHASE || phase > MAX_PHASE) {
                 throw new IllegalArgumentException(
@@ -59,13 +59,13 @@ final class ModelChecks {
     }
 
     /** Requires a phase index to be one of the integer indices 1, 2 and 3. */
-    static int requirePhase(int phase) {
+    public static int requirePhase(int phase) {
         requirePhases(Set.of(phase));
         return phase;
     }
 
     /** Requires a quantity to be expressed in a unit compatible with the given reference unit. */
-    static void requireCompatible(QuantityType<?> value, Unit<?> referenceUnit, String name) {
+    public static void requireCompatible(QuantityType<?> value, Unit<?> referenceUnit, String name) {
         if (!value.getUnit().isCompatible(referenceUnit)) {
             throw new IllegalArgumentException(
                     name + " must be expressed in a unit compatible with " + referenceUnit + " but was " + value);
@@ -73,28 +73,28 @@ final class ModelChecks {
     }
 
     /** Requires a quantity to be zero or greater. */
-    static void requireNotNegative(QuantityType<?> value, String name) {
+    public static void requireNotNegative(QuantityType<?> value, String name) {
         if (value.doubleValue() < 0) {
             throw new IllegalArgumentException(name + " must not be negative but was " + value);
         }
     }
 
     /** Requires a quantity to be greater than zero. */
-    static void requirePositive(QuantityType<?> value, String name) {
+    public static void requirePositive(QuantityType<?> value, String name) {
         if (value.doubleValue() <= 0) {
             throw new IllegalArgumentException(name + " must be positive but was " + value);
         }
     }
 
     /** Requires an optional duration to be zero or greater. */
-    static void requireNotNegative(@Nullable Duration value, String name) {
+    public static void requireNotNegative(@Nullable Duration value, String name) {
         if (value != null && value.isNegative()) {
             throw new IllegalArgumentException(name + " must not be negative but was " + value);
         }
     }
 
     /** Requires an optional duration to be greater than zero, and returns it unchanged. */
-    static @Nullable Duration requirePositiveOrNull(@Nullable Duration value, String name) {
+    public static @Nullable Duration requirePositiveOrNull(@Nullable Duration value, String name) {
         if (value != null && (value.isNegative() || value.isZero())) {
             throw new IllegalArgumentException(name + " must be positive but was " + value);
         }
@@ -102,7 +102,7 @@ final class ModelChecks {
     }
 
     /** Requires an optional quantity to be zero or greater, and returns it unchanged. */
-    static @Nullable QuantityType<?> requireNonNegativeOrNull(@Nullable QuantityType<?> value, String name) {
+    public static @Nullable QuantityType<?> requireNonNegativeOrNull(@Nullable QuantityType<?> value, String name) {
         if (value != null) {
             requireNotNegative(value, name);
         }
@@ -110,7 +110,8 @@ final class ModelChecks {
     }
 
     /** Requires two optional durations to be ordered, when both are present. */
-    static void requireOrdered(@Nullable Duration lower, @Nullable Duration upper, String lowerName, String upperName) {
+    public static void requireOrdered(@Nullable Duration lower, @Nullable Duration upper, String lowerName,
+            String upperName) {
         if (lower != null && upper != null && lower.compareTo(upper) > 0) {
             throw new IllegalArgumentException(
                     lowerName + " (" + lower + ") must not exceed " + upperName + " (" + upper + ")");
@@ -118,7 +119,8 @@ final class ModelChecks {
     }
 
     /** Requires two quantities of the same dimension to be ordered. */
-    static void requireOrdered(QuantityType<?> lower, QuantityType<?> upper, String lowerName, String upperName) {
+    public static void requireOrdered(QuantityType<?> lower, QuantityType<?> upper, String lowerName,
+            String upperName) {
         if (toDouble(lower, upper.getUnit(), lowerName) > upper.doubleValue()) {
             throw new IllegalArgumentException(
                     lowerName + " (" + lower + ") must not exceed " + upperName + " (" + upper + ")");
@@ -126,7 +128,7 @@ final class ModelChecks {
     }
 
     /** Converts a quantity to the given unit and returns its numeric value. */
-    static double toDouble(QuantityType<?> value, Unit<?> targetUnit, String name) {
+    public static double toDouble(QuantityType<?> value, Unit<?> targetUnit, String name) {
         QuantityType<?> converted = value.toUnit(targetUnit);
         if (converted == null) {
             throw new IllegalArgumentException(name + " (" + value + ") cannot be converted to " + targetUnit);

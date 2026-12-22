@@ -42,8 +42,8 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
-import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.grid.internal.BucketPeakFee;
 import org.openhab.core.energy.grid.internal.CapacityBudget;
 import org.openhab.core.energy.grid.internal.CapacityTracker;
@@ -127,7 +127,7 @@ public class CapacityTariffAlgorithm
         batteries = BatterySettings.fromProperties(properties);
     }
 
-    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    @Reference
     protected void setTimeZoneProvider(TimeZoneProvider provider) {
         timeZoneProvider = provider;
         zone = provider::getTimeZone;

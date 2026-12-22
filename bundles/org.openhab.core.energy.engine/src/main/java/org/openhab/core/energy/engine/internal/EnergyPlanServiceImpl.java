@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.engine.internal;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
@@ -23,8 +24,8 @@ import java.util.function.Supplier;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
-import org.openhab.core.energy.engine.EnergyPlanDTO;
 import org.openhab.core.energy.engine.EnergyPlanService;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -36,6 +37,7 @@ import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.PriceCompositionException;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.library.unit.Units;
+import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
@@ -51,6 +53,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 @Component(service = EnergyPlanService.class)
 public class EnergyPlanServiceImpl implements EnergyPlanService {
 
+    private final Clock clock;
     private final List<PlanContributor> contributors = new CopyOnWriteArrayList<>();
 
     private volatile Supplier<PlannedLevelSchedule> levels = PlannedLevelSchedule::empty;
@@ -60,6 +63,15 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
     private volatile Supplier<Optional<EnergyPriceSeries>> prices = Optional::empty;
     private volatile Supplier<Optional<ForecastSeries>> rawSolar = Optional::empty;
     private volatile @Nullable SolarForecastCorrector corrector;
+
+    @Activate
+    public EnergyPlanServiceImpl() {
+        this(Clock.systemUTC());
+    }
+
+    EnergyPlanServiceImpl(Clock clock) {
+        this.clock = clock;
+    }
 
     /** Binds the level plane whose planned schedule is reported. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
@@ -152,7 +164,7 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
 
     @Override
     public EnergyPlanDTO getPlan(Duration horizon) {
-        return plan(Instant.now(), horizon);
+        return plan(clock.instant(), horizon);
     }
 
     EnergyPlanDTO plan(Instant now, Duration horizon) {

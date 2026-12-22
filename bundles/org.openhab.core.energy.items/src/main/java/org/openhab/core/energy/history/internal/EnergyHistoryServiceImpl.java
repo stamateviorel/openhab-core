@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.history.internal;
 
+import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -62,12 +63,21 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
     private volatile @Nullable ForecastRegistry forecastRegistry;
     private volatile @Nullable LayeredPredictionStore predictionStore;
 
+    private final Clock clock;
     private final @Nullable RollupStore rollups;
     private final @Nullable RollupWarmer warmer;
 
     /** Creates a service that integrates every request from the persisted values, and keeps nothing. */
     public EnergyHistoryServiceImpl(final EnergyParticipantRegistry registry,
             final PersistenceServiceRegistry persistenceServiceRegistry, final TimeZoneProvider timeZoneProvider) {
+        this(registry, persistenceServiceRegistry, timeZoneProvider, Clock.systemUTC());
+    }
+
+    /** Creates a service that keeps nothing and reads the time from the given clock. */
+    public EnergyHistoryServiceImpl(final EnergyParticipantRegistry registry,
+            final PersistenceServiceRegistry persistenceServiceRegistry, final TimeZoneProvider timeZoneProvider,
+            final Clock clock) {
+        this.clock = clock;
         this.registry = registry;
         this.persistenceServiceRegistry = persistenceServiceRegistry;
         this.timeZoneProvider = timeZoneProvider;
@@ -83,11 +93,12 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
         this.registry = registry;
         this.persistenceServiceRegistry = persistenceServiceRegistry;
         this.timeZoneProvider = timeZoneProvider;
+        this.clock = Clock.systemUTC();
         // without a storage service the hours are kept in memory and rolled up again after a restart
         this.rollups = new RollupStore(storageService == null ? null
                 : storageService.<RollupChunk> getStorage(RollupStore.STORAGE_NAME,
                         RollupChunk.class.getClassLoader()));
-        RollupWarmer rollupWarmer = new RollupWarmer(new WarmUpSource());
+        RollupWarmer rollupWarmer = new RollupWarmer(new WarmUpSource(), clock);
         this.warmer = rollupWarmer;
         rollupWarmer.start();
     }
@@ -154,9 +165,9 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
         try {
             if (store != null && rollupWarmer != null) {
                 dto = new RolledHistory(calculator, zone, service.getId(), store, rollupWarmer::request)
-                        .compute(registry.getParticipants(), from, to, bucketWidth, Instant.now());
+                        .compute(registry.getParticipants(), from, to, bucketWidth, clock.instant());
             } else {
-                dto = calculator.compute(registry.getParticipants(), from, to, bucketWidth, Instant.now());
+                dto = calculator.compute(registry.getParticipants(), from, to, bucketWidth, clock.instant());
             }
             dto.from = HistoryResponse.iso(from.atZone(zone));
             dto.to = HistoryResponse.iso(to.atZone(zone));

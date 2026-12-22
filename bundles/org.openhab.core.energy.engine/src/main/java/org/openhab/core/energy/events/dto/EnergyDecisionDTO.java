@@ -10,9 +10,11 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.events;
+package org.openhab.core.energy.events.dto;
 
 import java.util.Map;
+
+import org.openhab.core.energy.events.EnergyDecisionEvent;
 
 /**
  * The payload of an {@link EnergyDecisionEvent}: one decision and what the cycle did with it.

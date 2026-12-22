@@ -17,6 +17,7 @@ import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -524,7 +525,7 @@ public class RolledHistoryTest {
     public void theWarmerFillsTheHoursUntilTheResponseIsWhole() {
         fill("2026-10-01T00:00:00Z", 70);
         Instant now = Instant.parse("2026-12-05T12:00:00Z");
-        RollupWarmer warmer = new RollupWarmer(source());
+        RollupWarmer warmer = new RollupWarmer(source(), Clock.systemUTC());
         Instant from = Instant.parse("2026-10-01T00:00:00+02:00");
         Instant to = Instant.parse("2026-12-01T00:00:00+01:00");
 
@@ -547,7 +548,7 @@ public class RolledHistoryTest {
     public void theWarmerDoesTheDaysAskedForFirstAndStopsWhereTheDataBegins() {
         fill("2026-11-20T00:00:00Z", 10);
         Instant now = Instant.parse("2026-12-05T12:00:00Z");
-        RollupWarmer warmer = new RollupWarmer(source());
+        RollupWarmer warmer = new RollupWarmer(source(), Clock.systemUTC());
         long asked = day("2026-11-22T00:00:00Z");
 
         warmer.request(SERVICE, List.of(asked));

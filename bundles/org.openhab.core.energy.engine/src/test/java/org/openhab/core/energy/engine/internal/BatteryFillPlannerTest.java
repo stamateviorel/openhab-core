@@ -268,7 +268,7 @@ class BatteryFillPlannerTest {
                         BatteryFillPlanner.Mode.HOLD, 0.5, 0.20, 0.40, 45, t.plusSeconds(18000), t.plusSeconds(21600)));
         BatteryAlgorithm.Snapshot snapshot = new BatteryAlgorithm.Snapshot(t, 20.0, 10.0, 10.0, 100.0, null, slots);
 
-        org.openhab.core.energy.engine.EnergyPlanDTO.BatteryPlan plan = snapshot.toDto("battery", t,
+        org.openhab.core.energy.engine.dto.EnergyPlanDTO.BatteryPlan plan = snapshot.toDto("battery", t,
                 t.plusSeconds(86400));
 
         assertThat(plan.windows, hasSize(3));

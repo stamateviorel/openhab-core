@@ -40,13 +40,14 @@ import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.AlgorithmInfo;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
-import org.openhab.core.energy.engine.EnergyPlanDTO;
+import org.openhab.core.energy.engine.EnergyEngineStatus.LastCycle;
 import org.openhab.core.energy.engine.EnergyPlanService;
 import org.openhab.core.energy.engine.OverrideInfo;
-import org.openhab.core.energy.events.EnergyCycleDTO;
-import org.openhab.core.energy.events.EnergyDecisionDTO;
-import org.openhab.core.energy.events.SolarForecastDTO;
-import org.openhab.core.energy.events.StaleReadingDTO;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
+import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
+import org.openhab.core.energy.events.dto.SolarForecastDTO;
+import org.openhab.core.energy.events.dto.StaleReadingDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.history.internal.EnergyHistoryServiceImpl;
 import org.openhab.core.energy.spi.DeclarationOrigin;
@@ -91,6 +92,7 @@ public class EnergyResourceTest {
 
     @BeforeEach
     public void setUp() {
+        when(engine.getLastCycle()).thenReturn(LastCycle.NONE);
         when(timeZoneProvider.getTimeZone()).thenReturn(ZoneId.of("Europe/Brussels"));
         when(localeService.getLocale(any())).thenReturn(Locale.ENGLISH);
         when(localeService.getLocale("nl")).thenReturn(Locale.forLanguageTag("nl"));
@@ -280,8 +282,7 @@ public class EnergyResourceTest {
         item("Car_Switch", UnDefType.NULL, "Car one");
         when(engine.isShadow()).thenReturn(true);
         when(engine.getActuationNote()).thenReturn("shadow mode is on, so decisions are only logged");
-        when(engine.getLastCycle()).thenReturn(cycle);
-        when(engine.getLastDecisions()).thenReturn(List.of(decision, orphan));
+        when(engine.getLastCycle()).thenReturn(new LastCycle(cycle, List.of(decision, orphan)));
         when(engine.getAlgorithms()).thenReturn(List.of(new AlgorithmInfo("surplus", 100)));
         when(engine.getOverrides()).thenReturn(List.of(new OverrideInfo("car", ControlAction.amperes(16),
                 Instant.parse("2026-07-01T12:00:00Z"), "early departure")));
@@ -338,7 +339,7 @@ public class EnergyResourceTest {
                 EnergyConsumer.DEFAULT_PRIORITY);
         when(registry.getParticipant("car")).thenReturn(car);
         item("Car_Switch", UnDefType.NULL, "Car one");
-        when(engine.getLastCycle()).thenReturn(cycle);
+        when(engine.getLastCycle()).thenReturn(new LastCycle(cycle, List.of()));
         resource.setEngineStatus(engine);
 
         EnergyStatusDTO dto = (EnergyStatusDTO) resource.getStatus().getEntity();
@@ -360,7 +361,7 @@ public class EnergyResourceTest {
         cycle.solarForecast = new SolarForecastDTO();
         cycle.solarForecast.factor = 0.15;
         cycle.solarForecast.todayForecastKwh = 41;
-        when(engine.getLastCycle()).thenReturn(cycle);
+        when(engine.getLastCycle()).thenReturn(new LastCycle(cycle, List.of()));
         resource.setEngineStatus(engine);
 
         EnergyStatusDTO dto = (EnergyStatusDTO) resource.getStatus().getEntity();
@@ -371,7 +372,6 @@ public class EnergyResourceTest {
 
     @Test
     public void statusBeforeTheFirstCycleHasNoCycle() {
-        when(engine.getLastDecisions()).thenReturn(List.of());
         when(engine.getAlgorithms()).thenReturn(List.of());
         resource.setEngineStatus(engine);
 
@@ -593,7 +593,7 @@ public class EnergyResourceTest {
         decision.reason = "5000 W of surplus is available to it";
         decision.reasonCode = "SURPLUS_SETPOINT";
         decision.reasonParams = Map.of("surplusW", 5000.0, "targetA", 7.0);
-        when(engine.getLastDecisions()).thenReturn(List.of(decision));
+        when(engine.getLastCycle()).thenReturn(new LastCycle(null, List.of(decision)));
         resource.setEngineStatus(engine);
 
         DecisionDTO dto = ((EnergyStatusDTO) resource.getStatus().getEntity()).lastDecisions.get(0);

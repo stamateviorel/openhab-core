@@ -15,7 +15,7 @@ package org.openhab.core.energy.engine.internal;
 import java.time.Instant;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.engine.EnergyPlanDTO;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 
 /**
  * An algorithm that can say what it has planned, for {@link EnergyPlanServiceImpl}.
