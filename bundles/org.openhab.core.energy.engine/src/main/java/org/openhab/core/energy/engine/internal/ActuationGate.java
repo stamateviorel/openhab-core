@@ -13,6 +13,7 @@
 package org.openhab.core.energy.engine.internal;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.Decision;
@@ -28,19 +29,13 @@ import org.openhab.core.energy.engine.Decision;
 @NonNullByDefault
 public class ActuationGate {
 
-    private volatile Set<String> shadowedAlgorithms;
-    private volatile Set<String> shadowedParticipants;
-
-    private volatile boolean shadow;
-    private volatile boolean stopped;
+    private final AtomicReference<State> state;
 
     /** Creates the gate. */
     public ActuationGate(boolean shadow, boolean stopped, Set<String> shadowedAlgorithms,
             Set<String> shadowedParticipants) {
-        this.shadow = shadow;
-        this.stopped = stopped;
-        this.shadowedAlgorithms = Set.copyOf(shadowedAlgorithms);
-        this.shadowedParticipants = Set.copyOf(shadowedParticipants);
+        state = new AtomicReference<>(
+                new State(shadow, stopped, Set.copyOf(shadowedAlgorithms), Set.copyOf(shadowedParticipants)));
     }
 
     /**
@@ -48,30 +43,29 @@ public class ActuationGate {
      * engine a second gate.
      */
     public void configure(boolean isShadow, boolean isStopped, Set<String> algorithms, Set<String> participants) {
-        shadowedAlgorithms = Set.copyOf(algorithms);
-        shadowedParticipants = Set.copyOf(participants);
-        shadow = isShadow;
-        stopped = isStopped;
+        state.set(new State(isShadow, isStopped, Set.copyOf(algorithms), Set.copyOf(participants)));
     }
 
     /** Tells whether the master stop is engaged. */
     public boolean isStopped() {
-        return stopped;
+        return state.get().stopped();
     }
 
     /** Engages or releases the master stop. */
     public void setStopped(boolean halted) {
-        stopped = halted;
+        state.updateAndGet(
+                now -> new State(now.shadow(), halted, now.shadowedAlgorithms(), now.shadowedParticipants()));
     }
 
     /** Tells whether global shadow mode is on. */
     public boolean isShadow() {
-        return shadow;
+        return state.get().shadow();
     }
 
     /** Turns global shadow mode on or off. */
     public void setShadow(boolean shadowed) {
-        shadow = shadowed;
+        state.updateAndGet(
+                now -> new State(shadowed, now.stopped(), now.shadowedAlgorithms(), now.shadowedParticipants()));
     }
 
     /**
@@ -82,13 +76,22 @@ public class ActuationGate {
      * @return {@code true} unless shadow mode or a per-algorithm or per-participant shadow applies
      */
     public boolean allowsWriteIgnoringStop(Decision decision) {
-        return !shadow && !shadowedAlgorithms.contains(decision.algorithmId())
-                && !shadowedParticipants.contains(decision.participantId());
+        return state.get().allowsIgnoringStop(decision);
     }
 
     /** Tells whether this decision may reach the actuation sink. */
     public boolean allowsWrite(Decision decision) {
-        return !shadow && !stopped && !shadowedAlgorithms.contains(decision.algorithmId())
-                && !shadowedParticipants.contains(decision.participantId());
+        State now = state.get();
+        return !now.stopped() && now.allowsIgnoringStop(decision);
+    }
+
+    /** The whole gate at one moment, so a test of a decision never mixes two configurations. */
+    private record State(boolean shadow, boolean stopped, Set<String> shadowedAlgorithms,
+            Set<String> shadowedParticipants) {
+
+        boolean allowsIgnoringStop(Decision decision) {
+            return !shadow && !shadowedAlgorithms.contains(decision.algorithmId())
+                    && !shadowedParticipants.contains(decision.participantId());
+        }
     }
 }

@@ -136,9 +136,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             new EngineEnforcedParticipantGuard(), new SafeStatePass(),
             new EngineAcknowledgementTracker(EnergyEngineConfiguration.DEFAULT_ACK_WINDOW, false));
     private volatile Instant lastCycleAt = Instant.EPOCH;
-    private volatile @Nullable CycleOutcome lastCycle;
-    private volatile @Nullable EnergyCycleDTO lastCycleSummary;
-    private volatile List<EnergyDecisionDTO> lastDecisionSummaries = List.of();
+    private volatile @Nullable Remembered remembered;
     private volatile boolean nonEnforcementReported;
 
     /** When a triggered cycle was last submitted. */
@@ -307,22 +305,26 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     private void remember(CycleOutcome outcome, Map<String, String> gaps, @Nullable SolarForecastDTO solarForecast) {
-        lastCycle = outcome;
         EnergyCycleDTO summary = CycleEventReporter.cycleOf(outcome, gaps);
         summary.solarForecast = solarForecast;
-        lastCycleSummary = summary;
-        lastDecisionSummaries = outcome.outcomes().stream()
-                .map(decisionOutcome -> CycleEventReporter.decisionOf(decisionOutcome, outcome)).toList();
+        remembered = new Remembered(outcome, summary, outcome.outcomes().stream()
+                .map(decisionOutcome -> CycleEventReporter.decisionOf(decisionOutcome, outcome)).toList());
+    }
+
+    /** The last cycle with its summaries, replaced as one so they always belong together. */
+    private record Remembered(CycleOutcome outcome, EnergyCycleDTO summary, List<EnergyDecisionDTO> decisions) {
     }
 
     @Override
     public @Nullable EnergyCycleDTO getLastCycle() {
-        return lastCycleSummary;
+        Remembered last = remembered;
+        return last == null ? null : last.summary();
     }
 
     @Override
     public List<EnergyDecisionDTO> getLastDecisions() {
-        return lastDecisionSummaries;
+        Remembered last = remembered;
+        return last == null ? List.of() : last.decisions();
     }
 
     @Override
@@ -344,7 +346,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** Returns what the last completed cycle decided. */
     public @Nullable CycleOutcome lastCycle() {
-        return lastCycle;
+        Remembered last = remembered;
+        return last == null ? null : last.outcome();
     }
 
     /**
