@@ -13,7 +13,6 @@
 package org.openhab.core.energy.engine.internal;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -24,15 +23,9 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -50,7 +43,6 @@ import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyAlgorithmRegistry;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
-import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.StaleReading;
@@ -97,14 +89,13 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     private final Logger logger = LoggerFactory.getLogger(EnergyEngine.class);
 
-    private final ScheduledExecutorService scheduler;
+    private final CycleTimer timer;
 
     private final Clock clock;
     private final ItemStateReader itemReader;
     private final EnergyContextFactory contextFactory;
     private final ReentrantLock cycleLock = new ReentrantLock();
-    private final List<EnergyAlgorithm> contributedAlgorithms = new CopyOnWriteArrayList<>();
-    private final Map<String, EnergyAlgorithm> registeredAlgorithms = new ConcurrentHashMap<>();
+    private final AlgorithmSet algorithmSet = new AlgorithmSet();
     private final ActuationRouter actuation;
     private final Object configurationLock = new Object();
     private final RepeatedLineFilter decisionLines = new RepeatedLineFilter();
@@ -125,10 +116,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile @Nullable Remembered remembered;
     private volatile boolean nonEnforcementReported;
 
-    /** When a triggered cycle was last submitted. */
-    private final AtomicReference<Instant> lastTriggerAt = new AtomicReference<>(Instant.EPOCH);
-
-    private final AtomicBoolean deferredTriggerPending = new AtomicBoolean();
     private final AtomicBoolean batteriesNeutralised = new AtomicBoolean();
 
     private volatile SteeringSettings steering = SteeringSettings.defaults();
@@ -142,8 +129,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile @Nullable ParticipantSnapshotSource participantSnapshotSource;
     private volatile @Nullable CurrentLevelFunction currentLevelFunction;
     private volatile @Nullable SolarForecastCorrector solarForecastCorrector;
-    private volatile @Nullable ScheduledFuture<?> cycleHandle;
-    private final Set<Future<?>> queuedCycles = ConcurrentHashMap.newKeySet();
     private volatile boolean active = true;
 
     /** Creates the engine as OSGi activates it. */
@@ -161,7 +146,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      */
     public EnergyEngine(ScheduledExecutorService scheduler, Clock clock, ItemStateReader reader,
             Map<String, Object> properties) {
-        this.scheduler = scheduler;
+        this.timer = new CycleTimer(scheduler, clock, this::runCycleSafely);
         this.clock = clock;
         this.itemReader = reader;
         contextFactory = new EnergyContextFactory(reader, clock);
@@ -175,7 +160,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     @Activate
     protected void activate() {
         active = true;
-        schedule();
+        timer.every(configuration.cycleInterval());
         logger.info("Energy management started in {} mode, evaluating every {}",
                 configuration.shadow() ? "shadow" : "live", Durations.describe(configuration.cycleInterval()));
     }
@@ -186,7 +171,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         steering = SteeringSettings.fromProperties(properties);
         batteries = BatterySettings.fromProperties(properties);
         applyConfiguration(read(properties));
-        schedule();
+        timer.every(configuration.cycleInterval());
     }
 
     /**
@@ -202,10 +187,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     public void deactivate() {
         active = false;
         neutraliseBatteries("deactivated");
-        cancel();
-        queuedCycles.forEach(queued -> queued.cancel(false));
-        queuedCycles.clear();
-        deferredTriggerPending.set(false);
+        timer.stop();
         logger.debug("Energy engine deactivated");
     }
 
@@ -315,8 +297,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     @Override
     public List<AlgorithmInfo> getAlgorithms() {
-        return algorithms().stream().map(algorithm -> new AlgorithmInfo(algorithm.getId(), algorithm.getPriority()))
-                .toList();
+        return algorithmSet.infos();
     }
 
     /**
@@ -352,26 +333,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             logger.trace("Refusing an evaluation trigger: the master stop is engaged");
             return false;
         }
-        Instant now = clock.instant();
-        Instant submitted = lastTriggerAt.get();
-        Instant reference = submitted.isAfter(lastCycleAt) ? submitted : lastCycleAt;
-        Instant earliest = reference.plus(config.triggerDebounce());
-        if (now.isBefore(earliest)) {
-            if (deferredTriggerPending.compareAndSet(false, true)) {
-                long delay = Math.max(1, Duration.between(now, earliest).toMillis());
-                logger.trace("Queueing an evaluation trigger for the end of the debounce window");
-                track(scheduler.schedule(() -> {
-                    deferredTriggerPending.set(false);
-                    runCycleSafely();
-                }, delay, TimeUnit.MILLISECONDS));
-            }
-            return true;
-        }
-        if (!lastTriggerAt.compareAndSet(submitted, now)) {
-            logger.trace("Debouncing an evaluation trigger: another one was submitted at the same moment");
-            return true;
-        }
-        track(scheduler.submit(this::runCycleSafely));
+        timer.trigger(config.triggerDebounce(), lastCycleAt);
         return true;
     }
 
@@ -431,9 +393,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         if (gate.isShadow() || !batteriesNeutralised.compareAndSet(false, true)) {
             return;
         }
-        List<BatteryAlgorithm> steering = algorithms().stream()
-                .map(algorithm -> algorithm instanceof NamedAlgorithm named ? named.delegate() : algorithm)
-                .filter(BatteryAlgorithm.class::isInstance).map(BatteryAlgorithm.class::cast).toList();
+        List<BatteryAlgorithm> steering = algorithmSet.ofType(BatteryAlgorithm.class);
         if (steering.isEmpty()) {
             return;
         }
@@ -472,35 +432,23 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      */
     @Override
     public void registerAlgorithm(String id, int priority, EnergyAlgorithm algorithm) {
-        registeredAlgorithms.put(id, new NamedAlgorithm(id, priority, algorithm));
-        logger.debug("Registered energy algorithm '{}' with priority {}", id, priority);
+        algorithmSet.register(id, priority, algorithm);
     }
 
     @Override
     public boolean unregisterAlgorithm(String id) {
-        boolean removed = registeredAlgorithms.remove(id) != null;
-        if (removed) {
-            logger.debug("Unregistered energy algorithm '{}'", id);
-        }
-        return removed;
+        return algorithmSet.unregister(id);
     }
 
     @Override
     public List<OverrideInfo> getOverrides() {
-        for (EnergyAlgorithm algorithm : contributedAlgorithms) {
-            if (algorithm instanceof EnergyOverrides overrides) {
-                return overrides.overrides();
-            }
-        }
-        return List.of();
+        return algorithmSet.overrides();
     }
 
     /** Returns the algorithms of the next cycle, in the order they will be evaluated in. */
     @Override
     public List<EnergyAlgorithm> algorithms() {
-        List<EnergyAlgorithm> all = new ArrayList<>(contributedAlgorithms);
-        all.addAll(registeredAlgorithms.values());
-        return EvaluationPass.ordered(all);
+        return algorithmSet.ordered();
     }
 
     /** Returns the configuration in force. */
@@ -511,14 +459,12 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** Binds an algorithm contributed as an OSGi service by an add-on. */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     protected void addAlgorithm(EnergyAlgorithm algorithm) {
-        contributedAlgorithms.add(algorithm);
-        logger.debug("Energy algorithm '{}' contributed", algorithm.getId());
+        algorithmSet.contribute(algorithm);
     }
 
     /** Unbinds a contributed algorithm. */
     protected void removeAlgorithm(EnergyAlgorithm algorithm) {
-        contributedAlgorithms.remove(algorithm);
-        logger.debug("Energy algorithm '{}' withdrawn", algorithm.getId());
+        algorithmSet.withdraw(algorithm);
     }
 
     /** Binds the configuration status surface the engine reports declaration gaps to. */
@@ -870,14 +816,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return new EngineAcknowledgementTracker(config.ackWindow(), config.ackSuppressChangedCommands());
     }
 
-    /** Remembers a queued cycle so that deactivation can cancel it. */
-    private void track(@Nullable Future<?> queued) {
-        if (queued != null) {
-            queuedCycles.removeIf(Future::isDone);
-            queuedCycles.add(queued);
-        }
-    }
-
     /** Runs a cycle on a pool thread, and only if no other cycle is running. */
     private void runCycleSafely() {
         if (!active) {
@@ -898,25 +836,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    private void schedule() {
-        synchronized (configurationLock) {
-            cancel();
-            Duration interval = configuration.cycleInterval();
-            cycleHandle = scheduler.scheduleWithFixedDelay(this::runCycleSafely, interval.toMillis(),
-                    interval.toMillis(), TimeUnit.MILLISECONDS);
-        }
-    }
-
-    private void cancel() {
-        synchronized (configurationLock) {
-            ScheduledFuture<?> handle = cycleHandle;
-            if (handle != null) {
-                handle.cancel(false);
-                cycleHandle = null;
-            }
-        }
-    }
-
     private void logCycle(CycleOutcome outcome) {
         if (!logger.isDebugEnabled()) {
             return;
@@ -931,30 +850,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 counts.isEmpty() ? "nothing to decide" : counts);
         for (DecisionOutcome decisionOutcome : outcome.outcomes()) {
             logger.debug("  {}", decisionOutcome.describe());
-        }
-    }
-
-    /**
-     * An algorithm registered under an explicit identity, which is how a bare lambda from a script
-     * gets an id and a priority without the script having to implement three methods.
-     *
-     * @author Stamate Viorel - Initial contribution
-     */
-    private record NamedAlgorithm(String id, int priority, EnergyAlgorithm delegate) implements EnergyAlgorithm {
-
-        @Override
-        public List<Decision> evaluate(EnergyContext context) {
-            return delegate.evaluate(context);
-        }
-
-        @Override
-        public String getId() {
-            return id;
-        }
-
-        @Override
-        public int getPriority() {
-            return priority;
         }
     }
 }
