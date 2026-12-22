@@ -75,6 +75,7 @@ public class ConfigDescriptionConformanceTest {
         Set<String> read = new TreeSet<>(EnergyEngineConfiguration.CONFIG_KEYS);
         read.addAll(SteeringSettings.CONFIG_KEYS);
         read.addAll(BatterySettings.CONFIG_KEYS);
+        read.addAll(CapacitySettings.CONFIG_KEYS);
         read.addAll(EnergyLevelConfiguration.CONFIG_KEYS);
         read.addAll(EnergyPlanCoordinator.CONFIG_KEYS);
         Set<String> declared = new TreeSet<>();

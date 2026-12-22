@@ -94,6 +94,42 @@ public class CapacityTracker {
         return (accumulatedWattSeconds + lastW * remaining) / slots.slotLength().toSeconds();
     }
 
+    /**
+     * Returns the draw that, held until the slot in progress closes, lands the slot on the given average.
+     *
+     * @param targetAverageW the slot average to land on, in watts
+     * @return the draw in watts, never negative; infinite before the first reading or when the slot is closing
+     */
+    public double allowedDrawW(double targetAverageW) {
+        Instant start = slotStart;
+        Instant previous = lastAt;
+        if (start == null || previous == null) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double remaining = secondsBetween(previous, start.plus(slots.slotLength()));
+        if (remaining < 1) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return Math.max(0, (targetAverageW * slots.slotLength().toSeconds() - accumulatedWattSeconds) / remaining);
+    }
+
+    /**
+     * Continues a billing period whose closed slots were already committed to the fee model, so the first reading
+     * does not start the period over. Has no effect once a reading was taken.
+     *
+     * @param kept the period the fee model holds
+     */
+    public void resumePeriod(YearMonth kept) {
+        if (period == null) {
+            period = kept;
+        }
+    }
+
+    /** Returns the billing period of the last reading, or null before the first reading. */
+    public @Nullable YearMonth period() {
+        return period;
+    }
+
     /** Returns the fee model this tracker commits closed slots to. */
     public PeakFeeModel fee() {
         return fee;

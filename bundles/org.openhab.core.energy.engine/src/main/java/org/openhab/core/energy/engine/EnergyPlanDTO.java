@@ -48,6 +48,9 @@ public class EnergyPlanDTO {
     /** The solar forecast per slot, as it came and as this site has corrected it. */
     public List<SolarSlot> solar = new ArrayList<>();
 
+    /** The capacity tariff's metering slot and peaks, {@code null} when no capacity tariff is configured. */
+    public CapacityStatus capacity;
+
     /**
      * One slot of the level plan.
      *
@@ -220,5 +223,32 @@ public class EnergyPlanDTO {
 
         /** The mean power of {@link #correctedKWh} over the slot, in W. */
         public Double correctedW;
+    }
+
+    /**
+     * Where the metering slot in progress is heading against the period's billed demand peak. Powers are import in
+     * watts.
+     */
+    public static class CapacityStatus {
+        /** {@code monthly-peak} or {@code top-slots-average}. */
+        public String tariff = "";
+        /** {@code limit} or {@code observe}. */
+        public String action = "";
+        /** The billing period, as year and month. */
+        public String period;
+        public String slotStart;
+        public String slotEnd;
+        /** The import of the last reading. */
+        public Double importW;
+        /** Where the slot in progress closes if the import holds. */
+        public Double projectionW;
+        /** What the period would be billed on if it ended now. */
+        public Double billedPeakW;
+        /** The largest slot average that does not raise the billed peak. */
+        public Double allowanceW;
+        /** The slot average above which loads are limited. */
+        public Double thresholdW;
+        /** The participants limited in the slot in progress. */
+        public List<String> limited = new ArrayList<>();
     }
 }

@@ -82,6 +82,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private volatile Supplier<Optional<ForecastSeries>> solar = Optional::empty;
     private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
     private volatile @Nullable Storage<Object> storage;
+    private volatile @Nullable ImportAllowance importAllowance;
     private volatile HouseLoadProfile load = new HouseLoadProfile();
 
     /** Creates the algorithm as OSGi activates it. */
@@ -120,6 +121,18 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     /** Unbinds the corrected solar forecast. */
     protected void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
         solar = Optional::empty;
+    }
+
+    /** Binds the capacity tariff, whose limit on the import the battery helps to keep. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setImportAllowance(ImportAllowance allowance) {
+        importAllowance = allowance;
+    }
+
+    protected void unsetImportAllowance(ImportAllowance allowance) {
+        if (allowance.equals(importAllowance)) {
+            importAllowance = null;
+        }
     }
 
     /** Binds the time zone the house load is learned in. */
@@ -199,7 +212,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             BatteryFillPlanner.Now price = pricePlan(current, context, state, minWatts, maxWatts);
             BatteryPlanner.Input input = new BatteryPlanner.Input(gridWatts.getAsDouble(), state.measuredWatts(),
                     minWatts, maxWatts, state.stateOfCharge(), battery.hasStateOfCharge(), reserve, price,
-                    context.limits().totalBudgetWatts());
+                    importBudget(context));
             BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(input);
             guard.admit(battery.id(), plan, context.timestamp(), current)
                     .ifPresent(admitted -> decisions.add(detailOf(admitted, input)
@@ -207,6 +220,17 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
                                     battery.priority(), kindOf(admitted), admitted.reason()))));
         }
         return decisions;
+    }
+
+    /** The site budget, or the capacity tariff's limit when that is lower. */
+    private OptionalDouble importBudget(EnergyContext context) {
+        OptionalDouble site = context.limits().totalBudgetWatts();
+        ImportAllowance allowance = importAllowance;
+        OptionalDouble capacity = allowance == null ? OptionalDouble.empty() : allowance.allowedImportWatts(context);
+        if (capacity.isEmpty()) {
+            return site;
+        }
+        return site.isPresent() && site.getAsDouble() < capacity.getAsDouble() ? site : capacity;
     }
 
     /** Names the reason of a plan and the figures behind it. */

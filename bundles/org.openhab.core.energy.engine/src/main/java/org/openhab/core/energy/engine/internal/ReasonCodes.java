@@ -56,6 +56,7 @@ final class ReasonCodes {
     static final String ELECTRICAL_LIMIT_FLOOR = "ELECTRICAL_LIMIT_FLOOR";
     static final String PHASE_OVERLOAD_REDUCE = "PHASE_OVERLOAD_REDUCE";
     static final String PHASE_OVERLOAD_SHED = "PHASE_OVERLOAD_SHED";
+    static final String CAPACITY_LIMIT = "CAPACITY_LIMIT";
 
     private ReasonCodes() {
     }

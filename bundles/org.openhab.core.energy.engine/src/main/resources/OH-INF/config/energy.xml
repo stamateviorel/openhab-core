@@ -39,6 +39,12 @@
 				cheapest hours.</description>
 		</parameter-group>
 
+		<parameter-group name="capacity">
+			<label>Capacity Tariff</label>
+			<description>Where the grid operator bills the highest demand of a period, measured as the average import over a
+				metering slot, the energy manager can keep the site from setting a new peak.</description>
+		</parameter-group>
+
 		<parameter-group name="bands">
 			<label>Price Bands</label>
 			<description>How a day of prices is split into the four energy levels: cheapest (overcapacity), good (encouraged),
@@ -376,6 +382,63 @@
 				discharges to hold the import below, even when it would otherwise be held back for the price or at the
 				reserve. Only an empty battery or the battery's own power limit stops it.</description>
 			<default>500</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="capacityTariff" type="text" groupName="capacity">
+			<label>Capacity Tariff</label>
+			<description>How your grid operator bills the demand peak. Monthly peak bills the highest metering slot of each
+				month, as the Flemish capacity tariff does. Top slots average bills the average of the highest slots of the
+				month.</description>
+			<default>none</default>
+			<options>
+				<option value="none">No capacity tariff</option>
+				<option value="monthly-peak">Highest slot of the month</option>
+				<option value="top-slots-average">Average of the highest slots of the month</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="capacityAction" type="text" groupName="capacity">
+			<label>When a New Peak Comes</label>
+			<description>Limit lets the battery carry the difference and then limits flexible loads, the least important first,
+				until the metering slot ends. Observe only tracks the peak and shows it.</description>
+			<default>limit</default>
+			<options>
+				<option value="limit">Limit loads to keep the peak</option>
+				<option value="observe">Only track and show the peak</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="capacityMinimumDemand" type="decimal" unit="W" min="0" groupName="capacity">
+			<label>Minimum Billed Demand</label>
+			<description>The demand the tariff bills even when the peak stays below it, in watts. The site may always draw up to
+				this without anything being limited. 2500 under the Flemish capacity tariff.</description>
+			<default>0</default>
+		</parameter>
+		<parameter name="capacitySlotLength" type="integer" unit="min" min="1" groupName="capacity">
+			<label>Metering Slot</label>
+			<description>The interval in minutes over which the grid operator averages the import, aligned to the clock.</description>
+			<default>15</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="capacityPeakSlots" type="integer" min="1" groupName="capacity">
+			<label>Highest Slots Averaged</label>
+			<description>How many of the highest metering slots of the month the top slots tariff averages.</description>
+			<default>3</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="capacityShedMargin" type="decimal" unit="W" min="0" groupName="capacity">
+			<label>Safety Margin</label>
+			<description>How far below the billed peak, in watts, the energy manager starts to act, so a short spike at the end
+				of
+				a slot does not set a new peak.</description>
+			<default>300</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="capacityLimitFast" type="boolean" groupName="capacity">
+			<label>Also Limit Fast Mode</label>
+			<description>Whether loads you put in fast mode are limited too. Off, fast mode is left alone and a new peak may be
+				set while it runs.</description>
+			<default>false</default>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="derivation" type="text" groupName="bands">
