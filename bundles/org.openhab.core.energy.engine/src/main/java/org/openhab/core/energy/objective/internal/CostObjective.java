@@ -29,7 +29,8 @@ import org.osgi.service.component.annotations.Component;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = OptimizationObjective.class, property = Constants.SERVICE_RANKING + ":Integer=-2")
+@Component(service = OptimizationObjective.class, property = Constants.SERVICE_RANKING + ":Integer="
+        + OptimizationObjective.CORE_DEFAULT_RANKING)
 public class CostObjective implements OptimizationObjective {
 
     /** The id this objective is selected by. */

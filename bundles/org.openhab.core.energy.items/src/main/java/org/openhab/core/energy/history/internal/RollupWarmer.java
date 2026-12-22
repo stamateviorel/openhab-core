@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.common.NamedThreadFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,6 +49,7 @@ class RollupWarmer implements AutoCloseable {
     static final Duration IDLE = Duration.ofMinutes(10);
     static final Duration START_DELAY = Duration.ofSeconds(30);
     static final Duration RETRY = Duration.ofMinutes(5);
+    private static final String THREAD_ID = "energy-history-rollup";
     private static final long MIN_PAUSE_MILLIS = 200;
     private static final long MAX_PAUSE_MILLIS = 5_000;
 
@@ -98,12 +100,8 @@ class RollupWarmer implements AutoCloseable {
 
     RollupWarmer(Source source) {
         this.source = source;
-        this.executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "OH-energy-history-rollup");
-            thread.setDaemon(true);
-            thread.setPriority(Thread.MIN_PRIORITY);
-            return thread;
-        });
+        this.executor = Executors
+                .newSingleThreadScheduledExecutor(new NamedThreadFactory(THREAD_ID, true, Thread.MIN_PRIORITY));
     }
 
     /** Starts working after a while, when the persistence services are likely to be there. */

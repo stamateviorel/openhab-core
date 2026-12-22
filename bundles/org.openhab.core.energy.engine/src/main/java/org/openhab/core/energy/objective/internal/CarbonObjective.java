@@ -45,7 +45,7 @@ import org.osgi.service.component.annotations.Modified;
  */
 @NonNullByDefault
 @Component(service = OptimizationObjective.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_RANKING
-        + ":Integer=-2")
+        + ":Integer=" + OptimizationObjective.CORE_DEFAULT_RANKING)
 public class CarbonObjective implements OptimizationObjective {
 
     /** The id this objective is selected by. */

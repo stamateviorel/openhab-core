@@ -79,10 +79,8 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(immediate = true, service = EnergyPriceSource.class, configurationPid = EnergyConstants.PRICE_CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = {
-        Constants.SERVICE_RANKING + ":Integer=-2" })
+        Constants.SERVICE_RANKING + ":Integer=" + EnergyPriceSource.CORE_DEFAULT_RANKING })
 public class GridPriceSource implements EnergyPriceSource {
-
-    public static final int CORE_DEFAULT_RANKING = -2;
 
     public static final String CONFIG_ITEM = "item";
     public static final String CONFIG_PERSISTENCE_SERVICE = "persistenceService";

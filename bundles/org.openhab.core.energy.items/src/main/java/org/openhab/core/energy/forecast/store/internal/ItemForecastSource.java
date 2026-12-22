@@ -33,9 +33,6 @@ import org.openhab.core.energy.forecast.store.LayeredPredictionStore;
 @NonNullByDefault
 public class ItemForecastSource implements ForecastSeriesSource {
 
-    /** The ranking core-shipped defaults register at, so that any contributed source outranks it. */
-    public static final int CORE_DEFAULT_RANKING = -2;
-
     private final String itemName;
     private final ForecastRole role;
     private final LayeredPredictionStore store;
