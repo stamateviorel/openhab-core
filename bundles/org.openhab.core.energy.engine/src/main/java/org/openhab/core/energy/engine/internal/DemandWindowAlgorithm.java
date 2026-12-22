@@ -43,6 +43,8 @@ import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.WindowRequest;
 import org.openhab.core.energy.window.WindowSelection;
 import org.openhab.core.i18n.TimeZoneProvider;
+import org.openhab.core.storage.Storage;
+import org.openhab.core.storage.StorageService;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -61,7 +63,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * consumer in a charge mode other than auto is not planned.
  * <p>
  * What has been delivered is booked from the consumer's measurement, or from its rated power while it is reported on,
- * and is kept in memory: after a restart in the middle of a window the count starts again.
+ * and is kept in storage, so a restart in the middle of a window continues the count.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -84,12 +86,21 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
      */
     static final double KEEP_RUNNING_MARGIN = 0.05;
 
+    static final String STORAGE_NAME = "org.openhab.core.energy.demand";
+
+    /** How much more has to be delivered before the kept count is written again, in watt-hours. */
+    static final double KEEP_STEP_WH = 100;
+
     private final Supplier<ZoneId> zone;
     private final SurplusAllocation allocation;
     private volatile SteeringSettings settings;
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
     private final Map<String, Instant> slotEnds = new ConcurrentHashMap<>();
     private final PlannedStarts starts = new PlannedStarts(ID);
+    private final Map<String, Account> kept = new ConcurrentHashMap<>();
+
+    private volatile @Nullable Storage<Object> storage;
+    private volatile @Nullable StorageService storageService;
 
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
 
@@ -136,6 +147,20 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         ranking = Optional::empty;
     }
 
+    /** Binds the storage that keeps what was delivered over a restart. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setStorageService(StorageService service) {
+        storageService = service;
+        storage = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
+    }
+
+    protected void unsetStorageService(StorageService service) {
+        if (service.equals(storageService)) {
+            storageService = null;
+            storage = null;
+        }
+    }
+
     void setRanking(Supplier<Optional<SlotSeries>> objectiveRanking) {
         ranking = objectiveRanking;
     }
@@ -166,6 +191,9 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         }
         double ratedWatts = EngineUnits.bookedWatts(profile);
         Account account = accounts.get(consumer.id());
+        if (account == null) {
+            account = restored(consumer.id(), deadline, now);
+        }
         if (account == null || !account.deadline().equals(deadline)) {
             account = new Account(deadline, 0, now);
         } else {
@@ -173,6 +201,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         }
         account = account.watched(now, state, ratedWatts, settings.demandSatisfiedAfter());
         accounts.put(consumer.id(), account);
+        keep(consumer.id(), account);
 
         if (account.satisfied()) {
             // the device has had all it takes today; whether solar surplus still runs it is the surplus walk's call
@@ -262,6 +291,37 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
                         "planned in the best hours before " + deadline + " for the missing " + missing,
                         new ReasonDetail(ReasonCodes.DEMAND_BEST_SLOTS, params), picked));
         return Optional.empty();
+    }
+
+    /** Returns the count kept for this window before a restart, or null when there is none. */
+    private @Nullable Account restored(String id, Instant deadline, Instant now) {
+        Storage<Object> opened = storage;
+        if (opened == null || !(opened.get(id) instanceof Kept record)
+                || !deadline.toString().equals(record.deadline)) {
+            return null;
+        }
+        Account account = new Account(deadline, Math.max(0, record.deliveredWh), now, false, null, record.satisfied);
+        kept.put(id, account);
+        return account;
+    }
+
+    /** Writes the count when the window, the outcome or a worthwhile amount of energy changed. */
+    private void keep(String id, Account account) {
+        Storage<Object> opened = storage;
+        if (opened == null) {
+            return;
+        }
+        Account last = kept.get(id);
+        if (last != null && last.deadline().equals(account.deadline()) && last.satisfied() == account.satisfied()
+                && account.deliveredWh() - last.deliveredWh() < KEEP_STEP_WH) {
+            return;
+        }
+        Kept record = new Kept();
+        record.deadline = account.deadline().toString();
+        record.deliveredWh = account.deliveredWh();
+        record.satisfied = account.satisfied();
+        opened.put(id, record);
+        kept.put(id, account);
     }
 
     private Optional<String> started(EnergyConsumer consumer, Instant now, Instant deadline, String reason, String code,
@@ -362,6 +422,13 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
      *
      * @author Stamate Viorel - Initial contribution
      */
+    /** The count of one window as it is stored. */
+    public static final class Kept {
+        public @Nullable String deadline;
+        public double deliveredWh;
+        public boolean satisfied;
+    }
+
     private record Account(Instant deadline, double deliveredWh, @Nullable Instant lastBooked, boolean ran,
             @Nullable Instant idleSince, boolean satisfied) {
 

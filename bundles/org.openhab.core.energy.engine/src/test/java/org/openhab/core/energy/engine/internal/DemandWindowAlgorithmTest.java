@@ -41,6 +41,7 @@ import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
+import org.openhab.core.test.storage.VolatileStorageService;
 
 /**
  * A boiler that has to deliver 4 kWh by 07:00 on a 2 kW element, with the clock at 10:00.
@@ -332,6 +333,41 @@ public class DemandWindowAlgorithmTest {
         assertThat(evaluate(at(20).plus(Duration.ofMinutes(30)), off(boiler)), is(empty()));
         // the next window plans it again
         assertThat(evaluate(at(24 + 19), off(boiler)), hasSize(1));
+    }
+
+    @Test
+    public void aSatisfiedBoilerIsNotStartedAgainAfterARestart() {
+        VolatileStorageService storage = new VolatileStorageService();
+        algorithm.setStorageService(storage);
+        EnergyConsumer boiler = boiler();
+        cycles(algorithm, at(19), 25, on(boiler));
+        cycles(algorithm, at(19).plus(Duration.ofMinutes(30)), 20, idle(boiler));
+
+        DemandWindowAlgorithm restarted = new DemandWindowAlgorithm(new SurplusAllocation(instantSwitching()),
+                () -> ZoneOffset.UTC);
+        restarted.setStorageService(storage);
+
+        // 06:10 with 4 kWh asked by 07:00: a count that started again would force it on at once
+        assertThat(cycles(restarted, at(19).plus(Duration.ofMinutes(70)), 20, off(boiler)), is(empty()));
+        // the next window plans it again
+        assertThat(cycles(restarted, at(24 + 19), 0, off(boiler)), hasSize(1));
+    }
+
+    @Test
+    public void whatWasDeliveredBeforeARestartStillCounts() {
+        VolatileStorageService storage = new VolatileStorageService();
+        algorithm.setStorageService(storage);
+        EnergyConsumer boiler = boiler();
+        // 03:00 to 04:00 at 2 kW is 2 kWh of the 4 kWh
+        cycles(algorithm, at(17), 60, on(boiler));
+
+        DemandWindowAlgorithm restarted = new DemandWindowAlgorithm(new SurplusAllocation(instantSwitching()),
+                () -> ZoneOffset.UTC);
+        restarted.setStorageService(storage);
+
+        // the missing 2 kWh take an hour, so nothing forces it before 06:00
+        assertThat(cycles(restarted, at(18), 0, off(boiler)), is(empty()));
+        assertThat(cycles(restarted, at(20), 0, off(boiler)), hasSize(1));
     }
 
     @Test
