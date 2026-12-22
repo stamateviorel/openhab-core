@@ -18,6 +18,8 @@ import java.util.function.BiConsumer;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.persistence.FilterCriteria;
 import org.openhab.core.persistence.FilterCriteria.Ordering;
 import org.openhab.core.persistence.HistoricItem;
@@ -37,6 +39,11 @@ final class PersistenceMeterReadings implements MeterReadings {
     /** The most readings of one Item taken in for one request. */
     static final long MAX_SAMPLES = 2_000_000;
 
+    /** How many readings {@link #at} steps back over before it gives up. */
+    static final int MAX_LOOK_BACK = 64;
+
+    private static final int LOOK_BACK_PAGE = 16;
+
     private final QueryablePersistenceService service;
     private final ZoneId zone;
 
@@ -47,10 +54,26 @@ final class PersistenceMeterReadings implements MeterReadings {
 
     @Override
     public @Nullable State at(String itemName, Instant moment) {
-        FilterCriteria before = new FilterCriteria().setItemName(itemName).setEndDate(moment.atZone(zone))
-                .setOrdering(Ordering.DESCENDING).setPageSize(1);
-        for (HistoricItem item : service.query(before)) {
-            return item.getInstant().isAfter(moment) ? null : item.getState();
+        int seen = 0;
+        for (int page = 0; seen < MAX_LOOK_BACK; page++) {
+            FilterCriteria before = new FilterCriteria().setItemName(itemName).setEndDate(moment.atZone(zone))
+                    .setOrdering(Ordering.DESCENDING).setPageSize(LOOK_BACK_PAGE).setPageNumber(page);
+            int count = 0;
+            for (HistoricItem item : service.query(before)) {
+                count++;
+                seen++;
+                State state = item.getState();
+                if (!item.getInstant().isAfter(moment)
+                        && (state instanceof DecimalType || state instanceof QuantityType)) {
+                    return state;
+                }
+                if (seen >= MAX_LOOK_BACK) {
+                    return null;
+                }
+            }
+            if (count < LOOK_BACK_PAGE) {
+                return null;
+            }
         }
         return null;
     }

@@ -21,6 +21,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.DateTimeException;
 import java.time.Instant;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -81,6 +82,18 @@ public class MeteringResourceTest {
 
         assertThat(
                 resource.getHistory("2026-03-09T00:00:00+01:00", "2026-03-10T00:00:00+01:00", null, null).getStatus(),
+                is(400));
+    }
+
+    @Test
+    public void aDateJavaTimeCannotHandleIsABadRequest() throws MeteringUnavailableException {
+        when(usage.getHistory(any(), any(), any(), any())).thenThrow(new DateTimeException("out of range"));
+
+        assertThat(
+                resource.getHistory("2026-03-09T00:00:00+01:00", "2026-03-10T00:00:00+01:00", null, null).getStatus(),
+                is(400));
+        assertThat(
+                resource.getHistory("2026-13-45T00:00:00+01:00", "2026-03-10T00:00:00+01:00", null, null).getStatus(),
                 is(400));
     }
 

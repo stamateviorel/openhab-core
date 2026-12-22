@@ -123,6 +123,7 @@ public class MeterDeclarationsTest {
     @Test
     public void aPriceItemWinsOverAFixedPrice() {
         number("Number:Volume", "Gas_Total", "Gas");
+        number("Number", "Gas_Price", "Price");
 
         MeterDeclarations.Result result = read(
                 meter("Gas_Total", "gas", Map.of("price", "0.9", "priceItem", "Gas_Price")));
@@ -130,6 +131,30 @@ public class MeterDeclarationsTest {
         assertThat(result.meters().get(0).price(), is(nullValue()));
         assertThat(result.meters().get(0).priceItem(), is("Gas_Price"));
         assertThat(result.warnings(), hasSize(1));
+    }
+
+    @Test
+    public void aPriceItemThatDoesNotExistIsSaid() {
+        number("Number:Volume", "Gas_Total", "Gas");
+
+        MeterDeclarations.Result result = read(meter("Gas_Total", "gas", Map.of("priceItem", "Nowhere")));
+
+        assertThat(result.meters(), hasSize(1));
+        assertThat(result.warnings(), hasSize(1));
+        assertThat(result.warnings().get(0), containsString("priceItem 'Nowhere' is not an Item"));
+    }
+
+    @Test
+    public void aNegativePriceIsSaidAsNegativeAndNotAsNotANumber() {
+        number("Number:Volume", "Gas_Total", "Gas");
+
+        MeterDeclarations.Result negative = read(meter("Gas_Total", "gas", Map.of("price", -1)));
+        MeterDeclarations.Result text = read(meter("Gas_Total", "gas", Map.of("price", "cheap")));
+
+        assertThat(negative.meters().get(0).price(), is(nullValue()));
+        assertThat(negative.warnings(), hasSize(1));
+        assertThat(negative.warnings().get(0), containsString("must not be negative"));
+        assertThat(text.warnings().get(0), containsString("is not a number"));
     }
 
     @Test

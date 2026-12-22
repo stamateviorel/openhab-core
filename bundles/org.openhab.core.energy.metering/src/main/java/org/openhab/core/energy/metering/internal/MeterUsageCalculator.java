@@ -79,9 +79,11 @@ final class MeterUsageCalculator {
      * @param spans spans in time order that do not overlap and do not reach past {@code now}
      * @param now the present
      * @return one figure per span
-     * @throws IllegalArgumentException if a flow meter has more readings in the spans than can be taken in
+     * @throws IllegalArgumentException if the spans are not in time order or overlap, or if a flow meter has more
+     *             readings in the spans than can be taken in
      */
     double[] usage(MeterDeclaration meter, List<Span> spans, Instant now) {
+        requireInOrder(spans);
         if (spans.isEmpty()) {
             return new double[0];
         }
@@ -93,11 +95,13 @@ final class MeterUsageCalculator {
      * spans there are.
      *
      * @param meter the meter
-     * @param spans spans in time order
+     * @param spans spans in time order that do not overlap
      * @return one price per span, {@link Double#NaN} when the meter has none
-     * @throws IllegalArgumentException if the price Item has more readings in the spans than can be taken in
+     * @throws IllegalArgumentException if the spans are not in time order or overlap, or if the price Item has more
+     *             readings in the spans than can be taken in
      */
     double[] prices(MeterDeclaration meter, List<Span> spans) {
+        requireInOrder(spans);
         double[] prices = new double[spans.size()];
         Double fixed = meter.price();
         String priceItem = meter.priceItem();
@@ -128,6 +132,16 @@ final class MeterUsageCalculator {
     double shown(MeterDeclaration meter) {
         State state = current.apply(meter.itemName());
         return meter.reading() == Reading.FLOW ? plain(state) : amount(meter, state);
+    }
+
+    private static void requireInOrder(List<Span> spans) {
+        Instant previousEnd = null;
+        for (Span span : spans) {
+            if (previousEnd != null && span.start().isBefore(previousEnd)) {
+                throw new IllegalArgumentException("the spans must be in time order and must not overlap");
+            }
+            previousEnd = span.end();
+        }
     }
 
     private double[] counter(MeterDeclaration meter, List<Span> spans, Instant now) {
@@ -219,6 +233,9 @@ final class MeterUsageCalculator {
         private final boolean[] covered;
         private final Map<Unit<?>, Double> perSecond = new HashMap<>();
 
+        /** Spans before this index end before the last reading, and readings only move on in time. */
+        private int first;
+
         private @Nullable Instant since;
         private double rate = Double.NaN;
 
@@ -251,7 +268,10 @@ final class MeterUsageCalculator {
             if (from == null || Double.isNaN(rate) || !until.isAfter(from)) {
                 return;
             }
-            for (int i = 0; i < sums.length; i++) {
+            while (first < sums.length && !spans.get(first).end().isAfter(from)) {
+                first++;
+            }
+            for (int i = first; i < sums.length && spans.get(i).start().isBefore(until); i++) {
                 Span span = spans.get(i);
                 Instant start = span.start().isAfter(from) ? span.start() : from;
                 Instant end = span.end().isBefore(until) ? span.end() : until;

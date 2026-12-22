@@ -30,6 +30,9 @@ A declaration that cannot be read is left out and named under `warnings` in ever
 A counter that falls by more than a tenth is taken to have begun again from zero, as after a meter was replaced.
 A smaller fall is a corrected reading and counts as no use.
 
+Only the readings at the two ends of a period are compared.
+A counter that is replaced and climbs back above nine tenths of the old value within one period counts as no use, and use before a reset inside a period is not counted.
+
 A plain `Number` Item, like a pulse counter, can say what one count is with `unit`.
 
 A counter is cheap to read: one value at each edge of a period.
@@ -46,7 +49,7 @@ A flow has to be added up from every reading in the range, so prefer a counter w
 `interval` is `hour`, `day` or `month`; without it the range decides: hours up to two days, days up to 62 days, months beyond.
 `serviceId` names the persistence service to read; without it the default one is read.
 
-A bucket that began before `from` or is still running has `partial: true` and covers only the part inside the range and up to now.
+A bucket that began before `from`, or that ends after `to` or after now, has `partial: true` and covers only the part inside the range and up to now.
 A figure the readings do not tell, like the use of a day before the meter existed, is left out instead of being shown as zero.
 
 Rules and other bundles get the same figures from the `MeterUsageService`.

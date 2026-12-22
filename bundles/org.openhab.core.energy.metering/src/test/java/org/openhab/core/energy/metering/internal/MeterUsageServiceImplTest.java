@@ -46,6 +46,7 @@ import org.openhab.core.items.Metadata;
 import org.openhab.core.items.MetadataKey;
 import org.openhab.core.items.MetadataRegistry;
 import org.openhab.core.library.items.NumberItem;
+import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.persistence.PersistenceService;
@@ -98,6 +99,7 @@ public class MeterUsageServiceImplTest {
         metadata.add(new Metadata(new MetadataKey("meter", "Gas"), "gas", Map.of("price", 2)));
         // 1000 at new year, 1005 on the first of March, 1010 last midnight, 1011 at ten this morning
         store.put("Gas", "2025-12-31T22:00:00Z", cubicMetres(1000))
+                .put("Gas", "2026-01-31T22:00:00Z", cubicMetres(1002))
                 .put("Gas", "2026-02-28T22:30:00Z", cubicMetres(1005))
                 .put("Gas", "2026-03-09T22:59:00Z", cubicMetres(1010))
                 .put("Gas", "2026-03-10T09:00:00Z", cubicMetres(1011));
@@ -127,6 +129,53 @@ public class MeterUsageServiceImplTest {
         assertThat(gas.today.usage, is(closeTo(1.5, 1e-9)));
         assertThat(gas.month.usage, is(closeTo(1.5, 1e-9)));
         assertThat(gas.year.usage, is(closeTo(1.5, 1e-9)));
+    }
+
+    @Test
+    public void theYearIsPricedMonthByMonthLikeTheHistory() throws MeteringUnavailableException {
+        NumberItem price = new NumberItem("Number", "Gas_Price", new TestUnits());
+        price.setState(new DecimalType(4));
+        items.put("Gas_Price", price);
+        metadata.clear();
+        metadata.add(new Metadata(new MetadataKey("meter", "Gas"), "gas", Map.of("priceItem", "Gas_Price")));
+        // 1 from new year, 3 from the first of February, 4 from the first of March (local midnights)
+        store.put("Gas_Price", "2025-12-31T23:00:00Z", new DecimalType(1))
+                .put("Gas_Price", "2026-01-31T23:00:00Z", new DecimalType(3))
+                .put("Gas_Price", "2026-02-28T23:00:00Z", new DecimalType(4));
+
+        MeterSummaryDTO gas = service.getOverview(null).meters.get(0);
+        MeterSeriesDTO months = service.getHistory(Instant.parse("2025-12-31T23:00:00Z"),
+                Instant.parse("2026-03-31T22:00:00Z"), "month", null).meters.get(0);
+
+        // January 2 at 1, February 3 at 3, March 7 at 4
+        assertThat(gas.year.usage, is(closeTo(12, 1e-9)));
+        assertThat(gas.year.cost, is(closeTo(2 + 9 + 28, 1e-9)));
+        assertThat(gas.month.cost, is(closeTo(28, 1e-9)));
+        assertThat(months.cost, is(closeTo(gas.year.cost, 1e-9)));
+    }
+
+    @Test
+    public void onTheFirstOfAMonthTheMonthIsToday() throws MeteringUnavailableException {
+        service = service(Instant.parse("2026-03-01T08:00:00Z"));
+        gas.setState(cubicMetres(1006.5));
+
+        MeterSummaryDTO gas = service.getOverview(null).meters.get(0);
+
+        assertThat(gas.today.usage, is(closeTo(1.5, 1e-9)));
+        assertThat(gas.month.usage, is(closeTo(1.5, 1e-9)));
+        assertThat(gas.year.usage, is(closeTo(6.5, 1e-9)));
+    }
+
+    @Test
+    public void aPriceItemThatDoesNotExistIsSaidWithTheFigures() throws MeteringUnavailableException {
+        metadata.clear();
+        metadata.add(new Metadata(new MetadataKey("meter", "Gas"), "gas", Map.of("priceItem", "Nowhere")));
+
+        MeterOverviewDTO overview = service.getOverview(null);
+
+        assertThat(overview.meters.get(0).year.cost, is(nullValue()));
+        assertThat(overview.warnings, hasSize(1));
+        assertThat(overview.warnings.get(0), containsString("Nowhere"));
     }
 
     @Test

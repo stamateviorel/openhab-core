@@ -12,9 +12,9 @@
  */
 package org.openhab.core.energy.metering.internal;
 
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZonedDateTime;
-import java.time.format.DateTimeParseException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -113,7 +113,7 @@ public class MeteringResource implements RESTResource {
             return Response.ok(usageService.getHistory(start, end, interval, serviceId)).build();
         } catch (MeteringUnavailableException e) {
             return JSONResponse.createErrorResponse(Status.SERVICE_UNAVAILABLE, String.valueOf(e.getMessage()));
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | DateTimeException e) {
             return JSONResponse.createErrorResponse(Status.BAD_REQUEST, String.valueOf(e.getMessage()));
         }
     }
@@ -124,7 +124,7 @@ public class MeteringResource implements RESTResource {
         }
         try {
             return ZonedDateTime.parse(text.trim()).toInstant();
-        } catch (DateTimeParseException e) {
+        } catch (DateTimeException e) {
             return null;
         }
     }

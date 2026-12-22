@@ -135,14 +135,19 @@ final class MeterDeclarations {
             }
         }
         Double price = number(entry.getConfiguration().get(KEY_PRICE));
-        if (entry.getConfiguration().get(KEY_PRICE) != null && price == null) {
-            warnings.add(itemName + ": price '" + entry.getConfiguration().get(KEY_PRICE) + "' is not a number");
+        Object configuredPrice = entry.getConfiguration().get(KEY_PRICE);
+        if (configuredPrice != null && price == null) {
+            warnings.add(itemName + ": price '" + configuredPrice
+                    + (parse(configuredPrice) != null ? "' must not be negative" : "' is not a number"));
         }
         Object priceItem = entry.getConfiguration().get(KEY_PRICE_ITEM);
         String priceItemName = priceItem == null || priceItem.toString().isBlank() ? null : priceItem.toString().trim();
         if (price != null && priceItemName != null) {
             warnings.add(itemName + ": both price and priceItem are given, using priceItem");
             price = null;
+        }
+        if (priceItemName != null && items.apply(priceItemName) == null) {
+            warnings.add(itemName + ": priceItem '" + priceItemName + "' is not an Item, so there is no cost");
         }
         Object label = entry.getConfiguration().get(KEY_LABEL);
         String itemLabel = item.getLabel();
@@ -156,6 +161,11 @@ final class MeterDeclarations {
     }
 
     private static @Nullable Double number(@Nullable Object value) {
+        Double parsed = parse(value);
+        return parsed != null && parsed >= 0 ? parsed : null;
+    }
+
+    private static @Nullable Double parse(@Nullable Object value) {
         if (value instanceof Number number) {
             return finite(number.doubleValue());
         }
@@ -169,7 +179,7 @@ final class MeterDeclarations {
         }
     }
 
-    private static @Nullable Double finite(double value) {
-        return Double.isFinite(value) && value >= 0 ? value : null;
+    private static @Nullable Double finite(@Nullable Double value) {
+        return value != null && Double.isFinite(value) ? value : null;
     }
 }

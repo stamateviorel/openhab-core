@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -143,11 +144,79 @@ public class MeterUsageCalculatorTest {
 
     @Test
     public void anUndefinedReadingBeforeASpanIsSteppedOver() {
-        store.put("Gas", "2026-03-08T23:00:00Z", UnDefType.UNDEF).put("Gas", "2026-03-09T23:00:00Z", cubicMetres(3));
+        store.put("Gas", "2026-03-08T22:00:00Z", cubicMetres(100)).put("Gas", "2026-03-08T23:00:00Z", UnDefType.UNDEF)
+                .put("Gas", "2026-03-09T22:00:00Z", cubicMetres(103));
 
         double[] usage = calculator.usage(GAS, List.of(span("2026-03-09T00:00:00Z", "2026-03-10T00:00:00Z")), NOW);
 
-        assertThat(usage[0], is(closeTo(0, 1e-9)));
+        // the last number before midnight is 100, not the UNDEF after it
+        assertThat(usage[0], is(closeTo(3, 1e-9)));
+    }
+
+    @Test
+    public void anUndefinedReadingBeforeTheEndOfASpanIsSteppedOver() {
+        store.put("Gas", "2026-03-08T22:00:00Z", cubicMetres(100)).put("Gas", "2026-03-09T22:00:00Z", cubicMetres(103))
+                .put("Gas", "2026-03-09T23:30:00Z", UnDefType.NULL);
+
+        double[] usage = calculator.usage(GAS, List.of(span("2026-03-09T00:00:00Z", "2026-03-10T00:00:00Z")), NOW);
+
+        assertThat(usage[0], is(closeTo(3, 1e-9)));
+    }
+
+    @Test
+    public void aMeterWithOnlyUndefinedReadingsBeforeASpanCountsFromItsFirstReadingInside() {
+        store.put("Gas", "2026-03-08T23:00:00Z", UnDefType.UNDEF).put("Gas", "2026-03-09T08:00:00Z", cubicMetres(5))
+                .put("Gas", "2026-03-09T20:00:00Z", cubicMetres(7));
+
+        double[] usage = calculator.usage(GAS, List.of(span("2026-03-09T00:00:00Z", "2026-03-10T00:00:00Z")), NOW);
+
+        assertThat(usage[0], is(closeTo(2, 1e-9)));
+    }
+
+    @Test
+    public void aFlowIsAddedUpOverManySpansAndReadings() {
+        Instant origin = Instant.parse("2026-03-01T00:00:00Z");
+        int spanCount = 200;
+        int spanMinutes = 30;
+        int readingEvery = 7;
+        int totalMinutes = spanCount * spanMinutes;
+        List<Span> spans = new ArrayList<>();
+        for (int i = 0; i < spanCount; i++) {
+            spans.add(new Span(origin.plusSeconds(60L * i * spanMinutes),
+                    origin.plusSeconds(60L * (i + 1) * spanMinutes)));
+        }
+        // the rate in force in each minute, worked out minute by minute
+        double[] perMinute = new double[totalMinutes];
+        for (int k = 0; k * readingEvery < totalMinutes; k++) {
+            double rate = k % 5 + 1;
+            store.put("Flow", origin.plusSeconds(60L * k * readingEvery).toString(), litresPerMinute(rate));
+            for (int m = k * readingEvery; m < Math.min(totalMinutes, (k + 1) * readingEvery); m++) {
+                perMinute[m] = rate;
+            }
+        }
+
+        double[] usage = calculator.usage(FLOW, spans, NOW);
+
+        assertThat(usage.length, is(spanCount));
+        for (int i = 0; i < spanCount; i++) {
+            double expected = 0;
+            for (int m = i * spanMinutes; m < (i + 1) * spanMinutes; m++) {
+                expected += perMinute[m];
+            }
+            assertThat("span " + i, usage[i], is(closeTo(expected, 1e-6)));
+        }
+    }
+
+    @Test
+    public void spansOutOfOrderOrOverlappingAreRefused() {
+        List<Span> overlapping = List.of(span("2026-03-09T00:00:00Z", "2026-03-09T02:00:00Z"),
+                span("2026-03-09T01:00:00Z", "2026-03-09T03:00:00Z"));
+        List<Span> reversed = List.of(span("2026-03-09T02:00:00Z", "2026-03-09T03:00:00Z"),
+                span("2026-03-09T00:00:00Z", "2026-03-09T01:00:00Z"));
+
+        assertThrows(IllegalArgumentException.class, () -> calculator.usage(FLOW, overlapping, NOW));
+        assertThrows(IllegalArgumentException.class, () -> calculator.usage(GAS, reversed, NOW));
+        assertThrows(IllegalArgumentException.class, () -> calculator.prices(FLOW, reversed));
     }
 
     @Test

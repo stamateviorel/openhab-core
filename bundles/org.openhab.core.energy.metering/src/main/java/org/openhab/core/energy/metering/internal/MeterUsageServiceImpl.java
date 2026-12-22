@@ -15,6 +15,7 @@ package org.openhab.core.energy.metering.internal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -171,13 +172,22 @@ public class MeterUsageServiceImpl implements MeterUsageService {
         Instant day = local.toLocalDate().atStartOfDay(zone).toInstant();
         Instant month = local.toLocalDate().withDayOfMonth(1).atStartOfDay(zone).toInstant();
         Instant year = local.toLocalDate().withDayOfYear(1).atStartOfDay(zone).toInstant();
-        // the year up to this month, this month up to today, today: three spans read once and added up
+        // each earlier month of the year on its own, so that each is priced at its own start, then this month up to
+        // today, then today: the spans are read once and added up
         List<Span> spans = new ArrayList<>();
-        Instant[] edges = { year, month, day, now };
-        for (int i = 0; i < edges.length - 1; i++) {
-            if (edges[i + 1].isAfter(edges[i])) {
-                spans.add(new Span(edges[i], edges[i + 1]));
+        Instant monthStart = year;
+        for (LocalDate first = local.toLocalDate().withDayOfYear(1); monthStart.isBefore(month);) {
+            first = first.plusMonths(1);
+            Instant next = first.atStartOfDay(zone).toInstant();
+            spans.add(new Span(monthStart, next));
+            monthStart = next;
+        }
+        Instant from = month;
+        for (Instant edge : List.of(day, now)) {
+            if (edge.isAfter(from)) {
+                spans.add(new Span(from, edge));
             }
+            from = edge;
         }
         ReadingSource source = source(serviceId, zone);
         MeterDeclarations.Result declared = declarations();

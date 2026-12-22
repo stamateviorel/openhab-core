@@ -28,11 +28,12 @@ import org.openhab.core.types.State;
 interface MeterReadings {
 
     /**
-     * Returns the last reading at or before a moment.
+     * Returns the last numeric reading at or before a moment. A reading that is UNDEF or NULL is stepped over, so a
+     * gap in the values does not look like a meter that did not exist yet.
      *
      * @param itemName the Item
      * @param moment the moment
-     * @return the reading, or {@code null} when the Item has none that old
+     * @return the reading, or {@code null} when the Item has no numeric reading that old within the look-back
      */
     @Nullable
     State at(String itemName, Instant moment);
