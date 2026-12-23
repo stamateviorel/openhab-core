@@ -43,6 +43,7 @@ import org.openhab.core.types.TimeSeries;
  * @param direction whether the prices value an imported or an exported kilowatt-hour
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit<Energy> energyUnit, ZoneId marketZone,

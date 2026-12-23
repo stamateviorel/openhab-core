@@ -20,6 +20,7 @@ import org.openhab.core.energy.events.EnergyDecisionEvent;
  * The payload of an {@link EnergyDecisionEvent}: one decision and what the cycle did with it.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyDecisionDTO {
 

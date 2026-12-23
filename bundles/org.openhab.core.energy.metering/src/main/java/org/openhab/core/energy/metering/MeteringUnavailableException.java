@@ -18,6 +18,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * Thrown when the readings of the meters cannot be read, because there is no queryable persistence service.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public class MeteringUnavailableException extends Exception {

@@ -32,6 +32,7 @@ import org.openhab.core.library.unit.Units;
  * @param phaseBudgets the maximum draw per phase number, empty for unconstrained
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record ElectricalLimits(@Nullable QuantityType<Power> totalBudget,

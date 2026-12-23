@@ -18,6 +18,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * The configuration PIDs of energy management and the URIs of their configuration descriptions.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class EnergyConstants {

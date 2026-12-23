@@ -80,6 +80,7 @@ import org.eclipse.jdt.annotation.Nullable;
  * runs out on its own.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyActions {

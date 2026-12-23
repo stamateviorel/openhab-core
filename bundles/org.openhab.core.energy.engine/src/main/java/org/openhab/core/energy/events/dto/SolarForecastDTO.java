@@ -16,6 +16,7 @@ package org.openhab.core.energy.events.dto;
  * How the solar forecast is corrected by what the panels have actually produced here.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class SolarForecastDTO {
 

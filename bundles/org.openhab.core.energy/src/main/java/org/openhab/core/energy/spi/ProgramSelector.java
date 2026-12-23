@@ -20,6 +20,7 @@ import org.eclipse.jdt.annotation.Nullable;
  * themselves cannot read an Item, so this is what reads it for them.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface ProgramSelector {

@@ -24,6 +24,7 @@ import org.openhab.core.energy.engine.EnergyContext;
  * stops steering: a battery left on its last setpoint keeps following a load nobody watches any more.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface NeutralOnStop extends EnergyAlgorithm {

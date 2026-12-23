@@ -31,6 +31,7 @@ import org.openhab.core.library.unit.Units;
  * Unit conversions the engine needs, kept in one place so the conversion assumptions are visible.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class EngineUnits {

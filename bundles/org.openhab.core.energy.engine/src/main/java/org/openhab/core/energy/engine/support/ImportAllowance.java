@@ -21,6 +21,7 @@ import org.openhab.core.energy.engine.EnergyContext;
  * A limit on the grid import below the site's electrical budget, such as the one a capacity tariff sets.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface ImportAllowance {

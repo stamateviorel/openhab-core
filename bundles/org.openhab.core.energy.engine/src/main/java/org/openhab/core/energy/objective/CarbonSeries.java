@@ -33,6 +33,7 @@ import org.openhab.core.library.unit.Units;
  * @param values the values with their slot geometry and sense
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, SlotSeries values) {

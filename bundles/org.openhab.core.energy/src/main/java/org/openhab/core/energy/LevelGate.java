@@ -20,6 +20,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param minimumLevel the lowest site level at which the engine may run the consumer
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record LevelGate(EnergyLevel minimumLevel) {

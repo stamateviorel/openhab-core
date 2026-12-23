@@ -21,6 +21,7 @@ import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
  * An algorithm that can say what it has planned, for the plan the engine shows.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface PlanContributor {

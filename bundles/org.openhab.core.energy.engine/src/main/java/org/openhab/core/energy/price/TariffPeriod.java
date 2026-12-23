@@ -33,6 +33,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param amount what this period adds per unit of energy, in the series' currency and unit
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record TariffPeriod(String id, Set<Month> months, Set<DayOfWeek> days, LocalTime from, LocalTime to,

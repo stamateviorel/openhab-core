@@ -28,6 +28,7 @@ import org.openhab.core.energy.engine.ParticipantState;
  * draws first, so the consumers after it are not offered the same watts.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface ProgramPlanner {

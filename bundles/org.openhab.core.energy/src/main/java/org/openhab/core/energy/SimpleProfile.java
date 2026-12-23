@@ -39,6 +39,7 @@ import org.openhab.core.library.unit.Units;
  * @param levelGate the site level from which the engine may run the device, never {@code null}
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record SimpleProfile(@Nullable QuantityType<Power> onThreshold, @Nullable QuantityType<Power> ratedPower,

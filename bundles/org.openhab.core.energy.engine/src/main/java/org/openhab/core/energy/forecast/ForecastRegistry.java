@@ -23,6 +23,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * Sources are ordered by the site's preferred source, then {@code service.ranking}, then source id.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface ForecastRegistry {

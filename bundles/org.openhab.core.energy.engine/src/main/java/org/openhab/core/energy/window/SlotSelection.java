@@ -27,6 +27,7 @@ import org.openhab.core.energy.window.selection.SelectionStrategy;
  * @param indices the chosen slot indices, ascending and distinct
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record SlotSelection(List<Integer> indices) {

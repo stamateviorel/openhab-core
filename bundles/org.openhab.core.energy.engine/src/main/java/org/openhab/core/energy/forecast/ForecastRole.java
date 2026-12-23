@@ -27,6 +27,7 @@ import org.openhab.core.library.unit.Units;
  * Roles are site-wide.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public enum ForecastRole {

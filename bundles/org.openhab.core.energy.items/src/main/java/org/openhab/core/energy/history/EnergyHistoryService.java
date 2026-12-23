@@ -22,6 +22,7 @@ import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
  * Works out how much energy the site moved in a range of time, from the data its participants persist.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyHistoryService {

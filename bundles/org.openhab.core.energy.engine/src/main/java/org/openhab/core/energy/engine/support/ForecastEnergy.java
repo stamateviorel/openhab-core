@@ -23,6 +23,7 @@ import org.openhab.core.energy.window.Slot;
  * Adds up the energy of a forecast.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class ForecastEnergy {

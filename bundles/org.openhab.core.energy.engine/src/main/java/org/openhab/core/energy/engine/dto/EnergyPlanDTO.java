@@ -23,6 +23,7 @@ import org.openhab.core.energy.engine.EnergyPlanService;
  * strings, prices are per kWh in {@link #currency}, and a figure that is not known is {@code null}.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyPlanDTO {
 

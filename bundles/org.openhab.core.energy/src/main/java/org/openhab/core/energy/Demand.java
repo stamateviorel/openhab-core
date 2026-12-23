@@ -29,6 +29,7 @@ import org.openhab.core.library.unit.Units;
  * @param consecutive {@code true} if the demand must be served in contiguous slots
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record Demand(QuantityType<Energy> energy, Deadline deadline, boolean consecutive) {

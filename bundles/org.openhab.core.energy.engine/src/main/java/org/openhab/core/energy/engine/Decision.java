@@ -41,6 +41,7 @@ import org.openhab.core.energy.util.ModelChecks;
  *            strings, booleans or lists of them
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record Decision(String participantId, ControlAction action, String algorithmId, int priority, DecisionKind kind,

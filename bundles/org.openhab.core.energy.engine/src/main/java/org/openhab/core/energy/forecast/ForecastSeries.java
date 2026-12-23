@@ -42,6 +42,7 @@ import org.openhab.core.library.unit.Units;
  * @param values the values and their slots
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, Instant generatedAt, SlotSeries values) {

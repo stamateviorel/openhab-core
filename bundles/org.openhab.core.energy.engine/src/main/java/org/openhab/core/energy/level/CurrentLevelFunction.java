@@ -23,6 +23,7 @@ import org.openhab.core.energy.EnergyLevel;
  * not read a clock or a published Item.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 @FunctionalInterface

@@ -22,6 +22,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * The control surface of an {@link EnergyConsumer}: how the engine is allowed to steer it.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public sealed interface PowerProfile permits SimpleProfile, ControllableProfile, ModeControllableProfile, BatchProfile {

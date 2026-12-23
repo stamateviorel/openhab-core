@@ -16,6 +16,7 @@ package org.openhab.core.energy.history.dto;
  * The energy figures of the whole range.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyHistoryTotalsDTO extends EnergyHistoryFiguresDTO {
 

@@ -36,6 +36,7 @@ import org.openhab.core.library.unit.Units;
  * @param belowMinimum what is done while the surplus offered to the device stays below {@code min}
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record ControllableProfile(QuantityType<?> min, QuantityType<?> max,

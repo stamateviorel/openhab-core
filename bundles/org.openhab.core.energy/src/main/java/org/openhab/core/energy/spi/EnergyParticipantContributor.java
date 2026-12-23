@@ -24,6 +24,7 @@ import org.openhab.core.energy.EnergyParticipant;
  * (natural {@link String} order) is the effective one; the others are kept and take over when it withdraws.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyParticipantContributor {

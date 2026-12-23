@@ -26,6 +26,7 @@ import org.openhab.core.energy.EnergyParticipant;
  *            statements about one participant
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record ParticipantDeclaration(String sourceId, EnergyParticipant participant, DeclarationOrigin origin,

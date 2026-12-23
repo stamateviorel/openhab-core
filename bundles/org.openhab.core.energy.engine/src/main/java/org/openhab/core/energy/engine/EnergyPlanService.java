@@ -23,6 +23,7 @@ import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
  * reports what the planners last worked out and plans nothing of its own, so asking it changes nothing.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyPlanService {

@@ -20,6 +20,7 @@ import java.util.Map;
  * or there is no data for it.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyHistoryFiguresDTO {
 

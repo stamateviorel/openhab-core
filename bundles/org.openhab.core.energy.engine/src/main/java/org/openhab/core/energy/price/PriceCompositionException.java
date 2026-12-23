@@ -21,6 +21,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * every instance is an expected outcome of a user's configuration.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public class PriceCompositionException extends Exception {

@@ -21,6 +21,7 @@ import org.openhab.core.energy.forecast.ForecastSeries;
  * The solar forecast after it is corrected by what the installation produced so far today.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface CorrectedSolarForecast {

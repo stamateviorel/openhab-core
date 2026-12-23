@@ -25,6 +25,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * steps in the order its bill applies them.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public sealed interface PriceAdjustment {

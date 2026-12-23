@@ -26,6 +26,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * @param blockedSlots how many of the most expensive slots become {@code BLOCKED}
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record LevelCounts(int overcapacitySlots, int encouragedSlots, int blockedSlots) {

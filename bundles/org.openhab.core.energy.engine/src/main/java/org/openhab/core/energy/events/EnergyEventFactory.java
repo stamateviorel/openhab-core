@@ -31,6 +31,7 @@ import org.osgi.service.component.annotations.Component;
  * could not read a level or an outcome out of it.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 @Component(service = EventFactory.class, immediate = true)

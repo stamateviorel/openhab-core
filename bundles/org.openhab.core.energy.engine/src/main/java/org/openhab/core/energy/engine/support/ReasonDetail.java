@@ -24,6 +24,7 @@ import org.openhab.core.energy.engine.Decision;
  * that turns its answer into a decision.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record ReasonDetail(String code, Map<String, Object> params) {

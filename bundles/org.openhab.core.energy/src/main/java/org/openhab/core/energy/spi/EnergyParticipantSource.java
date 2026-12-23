@@ -23,6 +23,7 @@ import org.openhab.core.common.registry.Provider;
  * A place energy participant declarations come from.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyParticipantSource extends Provider<ParticipantDeclaration> {

@@ -19,6 +19,7 @@ import java.util.List;
  * The history of one meter.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class MeterSeriesDTO extends MeterFiguresDTO {
 

@@ -31,6 +31,7 @@ import org.openhab.core.config.core.ConfigParser;
  * @param limitFast whether loads the user put in fast mode are limited too
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record CapacitySettings(Tariff tariff, boolean limit, double minimumDemandW, Duration slotLength, int peakSlots,

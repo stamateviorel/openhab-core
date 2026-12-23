@@ -13,6 +13,7 @@
 package org.openhab.core.energy.internal;
 
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
@@ -32,4 +33,7 @@ public interface DeclarationStatusReporter {
 
     /** Forgets everything reported about one item, which is what deleting its declaration means. */
     void declarationWithdrawn(String itemName);
+
+    /** Returns the reason of every declaration that is refused right now, by Item name. */
+    Map<String, String> getRejections();
 }

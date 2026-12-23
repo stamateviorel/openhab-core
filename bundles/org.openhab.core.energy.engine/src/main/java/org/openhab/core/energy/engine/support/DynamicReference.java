@@ -24,6 +24,7 @@ import org.eclipse.jdt.annotation.Nullable;
  * @param <T> the service type
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class DynamicReference<T> {

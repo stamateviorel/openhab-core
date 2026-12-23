@@ -31,6 +31,7 @@ import org.openhab.core.library.unit.Units;
  * @param loadCurve the normalized draw over the program, or {@code null} for a flat program
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record BatchProfile(QuantityType<Power> ratedPower, Duration runtime,

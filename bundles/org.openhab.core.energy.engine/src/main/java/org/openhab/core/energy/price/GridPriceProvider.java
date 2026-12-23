@@ -24,6 +24,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param adjustments the pipeline, in the order the bill applies it
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record GridPriceProvider(String id, List<PriceAdjustment> adjustments) {

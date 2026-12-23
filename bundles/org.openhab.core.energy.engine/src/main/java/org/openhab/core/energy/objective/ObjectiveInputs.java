@@ -30,6 +30,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * @param exportShare how much of a load's energy would otherwise have been exported, per slot
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable SlotSeries feedInPrice,

@@ -49,6 +49,7 @@ import org.openhab.core.library.types.QuantityType;
  * @param modeItemName the String Item holding the mode the user switches at runtime, or {@code null} for a fixed mode
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record EnergyConsumer(String id, String itemName, PowerProfile profile, @Nullable Demand demand, int priority,

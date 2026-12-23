@@ -23,6 +23,7 @@ import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
  * A read-only view of the energy engine.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyEngineStatus {

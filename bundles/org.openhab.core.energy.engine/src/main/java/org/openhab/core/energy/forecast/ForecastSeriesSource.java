@@ -23,6 +23,7 @@ import org.openhab.core.energy.engine.spi.EnergySeriesSource;
  * {@link #getServiceRanking()}, higher first, unless the site names a preferred source.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface ForecastSeriesSource extends EnergySeriesSource<ForecastSeries> {

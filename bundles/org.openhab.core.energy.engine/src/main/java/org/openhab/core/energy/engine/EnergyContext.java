@@ -63,6 +63,7 @@ import org.openhab.core.library.unit.Units;
  * @param staleReadings the inputs that made the measurements stale, empty when none did
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable QuantityType<Power> gridPower,

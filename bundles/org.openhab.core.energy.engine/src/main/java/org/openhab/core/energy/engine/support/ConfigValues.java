@@ -24,6 +24,7 @@ import org.openhab.core.config.core.ConfigParser;
  * bounds gives the fallback.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class ConfigValues {

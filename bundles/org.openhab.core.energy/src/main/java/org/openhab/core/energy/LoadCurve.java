@@ -27,6 +27,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param samples the fractions of rated power, program start first
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record LoadCurve(List<Double> samples) {

@@ -28,6 +28,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * covers the request, the longest run that fits is returned.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public class ConsecutiveWindowSelection implements SelectionStrategy {

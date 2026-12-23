@@ -23,6 +23,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param series the component's own prices
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record PriceComponent(String id, PriceRole role, boolean included, EnergyPriceSeries series) {

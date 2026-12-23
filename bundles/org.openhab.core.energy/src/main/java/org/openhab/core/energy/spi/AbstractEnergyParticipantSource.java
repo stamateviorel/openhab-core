@@ -30,6 +30,7 @@ import org.openhab.core.energy.EnergyParticipant;
  * Base class for {@link EnergyParticipantSource} implementations.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public abstract class AbstractEnergyParticipantSource extends AbstractProvider<ParticipantDeclaration>

@@ -17,6 +17,7 @@ package org.openhab.core.energy.events.dto;
  * is, so that the same reading yields the same payload from one cycle to the next.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class StaleReadingDTO {
 

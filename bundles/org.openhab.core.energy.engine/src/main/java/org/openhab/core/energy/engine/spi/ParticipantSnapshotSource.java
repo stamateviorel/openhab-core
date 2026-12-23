@@ -22,6 +22,7 @@ import org.openhab.core.energy.EnergyParticipant;
  * engine evaluates an empty site.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface ParticipantSnapshotSource {

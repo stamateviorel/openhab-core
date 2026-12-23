@@ -61,6 +61,7 @@ import org.openhab.core.library.unit.Units;
  *            readable state of charge
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record ParticipantState(EnergyParticipant participant, @Nullable QuantityType<Power> measuredPower,

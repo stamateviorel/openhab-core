@@ -25,6 +25,7 @@ import org.openhab.core.library.unit.Units;
  * expose, plus an explicit "leave it as it is".
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public sealed interface ControlAction permits ControlAction.SetPower, ControlAction.SetCurrent, ControlAction.Switch,

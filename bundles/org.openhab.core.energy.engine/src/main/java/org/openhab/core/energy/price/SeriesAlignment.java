@@ -25,6 +25,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * survives only where every component has a value; gaps are never filled.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface SeriesAlignment {

@@ -16,6 +16,7 @@ package org.openhab.core.energy.history.dto;
  * The energy figures of one bucket.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyHistoryBucketDTO extends EnergyHistoryFiguresDTO {
 

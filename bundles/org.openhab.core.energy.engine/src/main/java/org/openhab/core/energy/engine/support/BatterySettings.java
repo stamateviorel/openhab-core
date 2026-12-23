@@ -44,6 +44,7 @@ import org.openhab.core.config.core.ConfigParser;
  *            import there
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record BatterySettings(double reserveSoc, @Nullable String reserveItem, double maxSoc, boolean priceAware,

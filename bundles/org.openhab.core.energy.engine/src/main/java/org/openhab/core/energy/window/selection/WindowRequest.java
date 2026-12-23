@@ -20,6 +20,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * What a caller asked a {@link SelectionStrategy} for: either a running time or a number of slots.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public sealed interface WindowRequest {

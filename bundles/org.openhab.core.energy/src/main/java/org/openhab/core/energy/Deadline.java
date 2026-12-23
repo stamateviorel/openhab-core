@@ -22,6 +22,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * The moment by which a {@link Demand} must be met.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public sealed interface Deadline permits Deadline.At, Deadline.Daily {

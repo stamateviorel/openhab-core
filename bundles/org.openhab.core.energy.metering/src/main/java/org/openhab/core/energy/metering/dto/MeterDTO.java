@@ -16,6 +16,7 @@ package org.openhab.core.energy.metering.dto;
  * One declared meter.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class MeterDTO {
 

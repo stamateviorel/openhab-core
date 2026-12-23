@@ -22,6 +22,7 @@ import org.openhab.core.energy.engine.spi.EnergySeriesSource;
  * {@link #getServiceRanking()}, higher winning, ties broken by source id.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface CarbonSeriesSource extends EnergySeriesSource<CarbonSeries> {

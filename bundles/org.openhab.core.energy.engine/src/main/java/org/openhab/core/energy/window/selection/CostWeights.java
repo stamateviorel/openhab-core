@@ -20,6 +20,7 @@ import org.openhab.core.energy.LoadCurve;
  * the start of the run and {@code 1} its end.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 @FunctionalInterface

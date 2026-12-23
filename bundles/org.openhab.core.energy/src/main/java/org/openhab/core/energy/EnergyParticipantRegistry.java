@@ -33,6 +33,7 @@ import org.openhab.core.energy.spi.ParticipantDeclaration;
  * instead of deriving them from the events.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyParticipantRegistry extends Registry<ParticipantDeclaration, String> {

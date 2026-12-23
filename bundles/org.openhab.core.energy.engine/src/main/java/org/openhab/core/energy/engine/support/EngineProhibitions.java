@@ -34,6 +34,7 @@ import org.openhab.core.energy.engine.ParticipantState;
  * as safety inputs.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class EngineProhibitions {

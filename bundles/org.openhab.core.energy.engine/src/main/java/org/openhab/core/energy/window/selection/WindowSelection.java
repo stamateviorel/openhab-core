@@ -32,6 +32,7 @@ import org.openhab.core.energy.window.SlotSeries;
  *            {@link SlotSelection#indices()} and summing to {@code granted}
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record WindowSelection(WindowRequest request, SlotSelection slots, Duration granted, List<Duration> allocation) {

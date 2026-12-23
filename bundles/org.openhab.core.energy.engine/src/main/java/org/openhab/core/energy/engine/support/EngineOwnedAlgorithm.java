@@ -21,6 +21,7 @@ import org.openhab.core.energy.engine.DecisionKind;
  * declaration and demoted when it does not hold.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EngineOwnedAlgorithm {

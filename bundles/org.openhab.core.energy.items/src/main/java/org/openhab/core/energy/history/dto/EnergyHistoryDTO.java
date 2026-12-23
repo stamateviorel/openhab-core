@@ -21,6 +21,7 @@ import java.util.Map;
  * The energy history of the site: kWh per source in buckets aligned to the local time.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyHistoryDTO {
 

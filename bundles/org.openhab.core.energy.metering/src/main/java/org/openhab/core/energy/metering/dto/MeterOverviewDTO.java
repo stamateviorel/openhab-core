@@ -19,6 +19,7 @@ import java.util.List;
  * Every meter with what it counted today, this month and this year.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class MeterOverviewDTO {
 

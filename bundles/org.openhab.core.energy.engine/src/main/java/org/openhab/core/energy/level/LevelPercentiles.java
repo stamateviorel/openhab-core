@@ -23,6 +23,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param blockedFraction the share of the most expensive slots that becomes {@code BLOCKED}, 0..1
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record LevelPercentiles(double overcapacityFraction, double encouragedFraction, double blockedFraction) {

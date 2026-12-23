@@ -26,6 +26,7 @@ import org.openhab.core.energy.ControlAction;
  * @param reason why the rule asked for it, may be empty
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record OverrideInfo(String participantId, ControlAction action, Instant expiresAt, String reason) {

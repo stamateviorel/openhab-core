@@ -20,6 +20,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * reading; a device that counts the other way round is normalized at the edge, see {@link EnergyProvider#invert()}.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class SignConvention {

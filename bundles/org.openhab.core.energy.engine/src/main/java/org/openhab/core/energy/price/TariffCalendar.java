@@ -35,6 +35,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * @param defaultAmount what applies where no period does
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record TariffCalendar(ZoneId zone, List<TariffPeriod> periods, double defaultAmount) {

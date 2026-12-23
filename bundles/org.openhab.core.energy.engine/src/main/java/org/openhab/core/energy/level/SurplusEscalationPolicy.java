@@ -33,6 +33,7 @@ import org.openhab.core.library.types.QuantityType;
  * {@code overcapacityFrom}. There is no default threshold: a site that declares none gets {@link #unconfigured()}.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface SurplusEscalationPolicy {

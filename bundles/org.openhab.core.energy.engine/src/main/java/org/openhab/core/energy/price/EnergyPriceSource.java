@@ -22,6 +22,7 @@ import org.openhab.core.energy.engine.spi.EnergySeriesSource;
  * as OSGi services and may come and go at runtime.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyPriceSource extends EnergySeriesSource<EnergyPriceSeries> {

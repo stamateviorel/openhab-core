@@ -55,6 +55,7 @@ import org.openhab.core.library.unit.Units;
  *            a battery discharged
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record EnergyProvider(String id, String itemName, ProviderRole role, @Nullable String controlItemName,

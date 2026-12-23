@@ -19,6 +19,7 @@ import java.util.List;
  * The use and the cost of every meter in a range of time.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class MeterHistoryDTO {
 

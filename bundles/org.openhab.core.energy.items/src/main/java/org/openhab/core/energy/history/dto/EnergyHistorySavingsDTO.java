@@ -18,6 +18,7 @@ package org.openhab.core.energy.history.dto;
  * rather than estimated.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyHistorySavingsDTO {
 

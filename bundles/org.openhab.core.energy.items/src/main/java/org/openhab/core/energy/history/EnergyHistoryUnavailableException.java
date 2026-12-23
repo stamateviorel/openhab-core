@@ -18,6 +18,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * Thrown when the history of the site cannot be read because no queryable persistence service is available.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public class EnergyHistoryUnavailableException extends Exception {

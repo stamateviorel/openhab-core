@@ -26,6 +26,7 @@ import org.openhab.core.energy.util.ConfigLists;
  * the engine's configuration PID, so one settings page carries them.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record SteeringSettings(double nominalVoltage, double currentStep, double powerStep, Duration setpointInterval,

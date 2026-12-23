@@ -26,6 +26,7 @@ import org.openhab.core.energy.engine.ParticipantState;
  * walk can keep what it books consistent with what is planned.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface DemandPlanner {

@@ -21,6 +21,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * A non-flat curve over a non-consecutive selection assumes the load resumes where it left off, in time order.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 @FunctionalInterface

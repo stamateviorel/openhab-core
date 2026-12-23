@@ -26,6 +26,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * slots that are not available.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface SelectionStrategy {

@@ -22,6 +22,7 @@ import org.openhab.core.library.types.QuantityType;
  * Anything that takes part in energy management: an {@link EnergyProvider} or an {@link EnergyConsumer}.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public sealed interface EnergyParticipant permits EnergyProvider, EnergyConsumer {

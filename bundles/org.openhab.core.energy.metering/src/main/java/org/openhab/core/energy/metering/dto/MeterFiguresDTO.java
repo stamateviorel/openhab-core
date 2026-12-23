@@ -16,6 +16,7 @@ package org.openhab.core.energy.metering.dto;
  * What a meter counted in a span of time.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class MeterFiguresDTO {
 

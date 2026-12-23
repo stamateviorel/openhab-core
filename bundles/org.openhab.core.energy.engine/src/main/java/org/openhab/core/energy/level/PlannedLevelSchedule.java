@@ -28,6 +28,7 @@ import org.openhab.core.energy.window.SlotSelection;
  * @param entries the planned levels, ordered by start and non-overlapping; may be empty
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record PlannedLevelSchedule(List<PlannedLevel> entries) {

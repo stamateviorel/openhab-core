@@ -21,6 +21,7 @@ import org.openhab.core.events.AbstractEvent;
  * Notifies subscribers what one evaluation cycle saw and concluded. It is published on change, not on every tick.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public class EnergyCycleEvent extends AbstractEvent {

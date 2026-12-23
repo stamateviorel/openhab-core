@@ -31,6 +31,7 @@ import org.openhab.core.library.unit.Units;
  * exchange service and fails without one.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class EnergyPriceUnits {

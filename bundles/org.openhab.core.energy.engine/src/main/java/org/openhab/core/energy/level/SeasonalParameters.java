@@ -29,6 +29,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param fallback the derivation to use for a date no season covers
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record SeasonalParameters(ZoneId zone, List<Season> seasons, LevelDerivation fallback) {

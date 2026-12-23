@@ -22,6 +22,7 @@ import org.openhab.core.energy.SimpleProfile;
  * device protections, then level gates, then optimization; the declaration order of this enum carries no meaning.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public enum DecisionKind {

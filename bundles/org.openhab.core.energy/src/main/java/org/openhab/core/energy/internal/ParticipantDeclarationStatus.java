@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 
@@ -115,6 +116,11 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider, Decla
             changed = forget(itemName);
         }
         announce(changed);
+    }
+
+    @Override
+    public Map<String, String> getRejections() {
+        return new TreeMap<>(rejectionReasons);
     }
 
     private boolean forget(String itemName) {

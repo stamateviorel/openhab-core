@@ -24,6 +24,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * that throws is skipped for that cycle and logged.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @FunctionalInterface
 @NonNullByDefault

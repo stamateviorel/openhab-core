@@ -16,6 +16,7 @@ package org.openhab.core.energy.history.dto;
  * A consumer with figures in the history.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyHistoryConsumerDTO {
 

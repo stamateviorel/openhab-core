@@ -16,6 +16,7 @@ package org.openhab.core.energy.metering.dto;
  * The figures of a meter in one bucket.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class MeterBucketDTO extends MeterFiguresDTO {
 

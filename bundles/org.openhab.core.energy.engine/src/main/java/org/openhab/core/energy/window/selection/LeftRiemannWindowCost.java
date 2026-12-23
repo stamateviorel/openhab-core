@@ -23,6 +23,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * the load's draw over that slice of its run, integrated LEFT-Riemann.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public class LeftRiemannWindowCost implements WindowCost {

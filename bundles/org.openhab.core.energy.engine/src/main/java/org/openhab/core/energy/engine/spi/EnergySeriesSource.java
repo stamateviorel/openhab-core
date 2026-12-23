@@ -24,6 +24,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param <S> the typed series this source produces
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergySeriesSource<S> {

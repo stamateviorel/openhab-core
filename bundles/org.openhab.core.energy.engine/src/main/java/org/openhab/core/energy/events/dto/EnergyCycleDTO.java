@@ -23,6 +23,7 @@ import org.openhab.core.energy.events.EnergyCycleEvent;
  * The payload of an {@link EnergyCycleEvent}: what one evaluation cycle saw and concluded, without its decisions.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class EnergyCycleDTO {
 

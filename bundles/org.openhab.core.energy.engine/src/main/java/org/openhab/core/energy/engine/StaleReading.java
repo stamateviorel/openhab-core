@@ -31,6 +31,7 @@ import org.eclipse.jdt.annotation.Nullable;
  * @param noValue whether the Item holds no usable value at all, as opposed to a value that is merely old
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record StaleReading(String itemName, String participantId, Role role, @Nullable Integer phase,

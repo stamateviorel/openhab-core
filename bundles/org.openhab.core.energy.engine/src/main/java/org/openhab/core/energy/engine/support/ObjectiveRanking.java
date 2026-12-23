@@ -22,6 +22,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * what a planner places its windows by.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface ObjectiveRanking {

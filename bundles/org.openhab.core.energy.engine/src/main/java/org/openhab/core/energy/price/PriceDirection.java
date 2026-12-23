@@ -20,6 +20,7 @@ import org.openhab.core.energy.window.SeriesSense;
  * the consumption price is positive.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public enum PriceDirection {

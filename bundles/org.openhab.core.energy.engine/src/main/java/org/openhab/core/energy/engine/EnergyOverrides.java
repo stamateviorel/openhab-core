@@ -25,6 +25,7 @@ import org.openhab.core.energy.ControlAction;
  * outrank it, and shadow mode and the master stop still apply.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public interface EnergyOverrides {

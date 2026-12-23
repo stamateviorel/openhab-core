@@ -16,6 +16,7 @@ package org.openhab.core.energy.metering.dto;
  * What one meter shows now and what it counted today, this month and this year.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 public class MeterSummaryDTO {
 

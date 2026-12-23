@@ -26,6 +26,7 @@ import org.openhab.core.energy.engine.spi.EnergySeriesSource;
  * broken by the lowest source id so the result does not depend on registration order.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public final class SourceRanking {

@@ -25,6 +25,7 @@ import org.openhab.core.energy.window.SlotSeries;
  * for more than is available yields every available slot.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public class RankedSlotsSelection implements SelectionStrategy {

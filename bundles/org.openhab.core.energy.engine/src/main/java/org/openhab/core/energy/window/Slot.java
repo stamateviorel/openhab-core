@@ -27,6 +27,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * @param value the value that applies inside the slot, in whatever unit the whole series shares
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record Slot(Instant start, Instant end, double value) {

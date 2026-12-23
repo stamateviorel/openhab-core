@@ -45,6 +45,7 @@ import org.openhab.core.library.unit.Units;
  * when none was declared.
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public class PowerEstimator {

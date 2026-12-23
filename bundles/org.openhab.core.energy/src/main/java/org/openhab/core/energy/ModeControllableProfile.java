@@ -36,6 +36,7 @@ import org.openhab.core.library.unit.Units;
  *            says nothing about the others
  *
  * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
  */
 @NonNullByDefault
 public record ModeControllableProfile(List<String> modes,
