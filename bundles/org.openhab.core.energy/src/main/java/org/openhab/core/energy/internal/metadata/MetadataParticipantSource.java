@@ -59,6 +59,9 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     private final ProgramSelector.ProgramListener programListener = this::selectProgram;
     private volatile @Nullable ProgramSelector programSelector;
 
+    /** The program each program Item was last known to name, so that no selector is asked while changes are made. */
+    private final Map<String, Optional<String>> selectedByProgramItem = new ConcurrentHashMap<>();
+
     /**
      * Maps an item name to the participant id its declaration produced, so that a declaration whose {@code id} key
      * changed, or which was deleted, withdraws the right participant.
@@ -114,6 +117,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         blockedIdsByItemName.clear();
         programmedByItemName.clear();
         parsedByItemName.clear();
+        selectedByProgramItem.clear();
     }
 
     /**
@@ -136,29 +140,43 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     }
 
     /** Declares every participant whose program Item changed with the values of the program it now names. */
-    private synchronized void selectProgram(String programItem, @Nullable String program) {
-        programmedByItemName.forEach((itemName, parsed) -> {
+    private void selectProgram(String programItem, @Nullable String program) {
+        selectedByProgramItem.put(programItem, Optional.ofNullable(program));
+        atomically(() -> programmedByItemName.forEach((itemName, parsed) -> {
             if (programItem.equals(parsed.programItem())
                     && itemName.equals(ownerOf(parsed.participant().id()).orElse(null))) {
                 declare(parsed.participantFor(program));
                 logger.debug("Item '{}' selects program '{}' of energy participant '{}'", programItem, program,
                         parsed.participant().id());
             }
-        });
+        }));
     }
 
-    private synchronized void selectPrograms() {
+    private void selectPrograms() {
+        ProgramSelector selector = programSelector;
         programmedByItemName.values().stream().map(ParsedDeclaration::programItem).distinct().toList()
                 .forEach(programItem -> {
                     if (programItem != null) {
-                        selectProgram(programItem, programOf(programItem));
+                        selectProgram(programItem, selector == null ? null : selector.selectedProgram(programItem));
                     }
                 });
     }
 
-    private @Nullable String programOf(@Nullable String programItem) {
+    /**
+     * Asks which program an Item names, which also makes the selector follow the Item. A change heard of in the
+     * meantime is newer than the answer, so the answer only fills a gap.
+     */
+    private void follow(@Nullable String programItem) {
         ProgramSelector selector = programSelector;
-        return programItem == null || selector == null ? null : selector.selectedProgram(programItem);
+        if (programItem != null) {
+            selectedByProgramItem.putIfAbsent(programItem,
+                    Optional.ofNullable(selector == null ? null : selector.selectedProgram(programItem)));
+        }
+    }
+
+    private @Nullable String programOf(@Nullable String programItem) {
+        return programItem == null ? null
+                : selectedByProgramItem.getOrDefault(programItem, Optional.empty()).orElse(null);
     }
 
     @Override
@@ -178,7 +196,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         }
     }
 
-    private synchronized void apply(Metadata metadata) {
+    private void apply(Metadata metadata) {
         if (!EnergyMetadataParser.NAMESPACE.equals(metadata.getUID().getNamespace())) {
             return;
         }
@@ -187,16 +205,24 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         try {
             parsed = EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration());
         } catch (EnergyMetadataParseException e) {
-            programmedByItemName.remove(itemName);
-            parsedByItemName.remove(itemName);
-            blockIdentitiesOf(itemName, metadata).forEach(this::settle);
             String message = String.valueOf(e.getMessage());
-            if (!message.equals(reportedByItemName.put(itemName, message))) {
-                logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
-            }
-            configStatus.declarationRejected(itemName, message + " - the device stays unmanaged");
+            atomically(() -> {
+                programmedByItemName.remove(itemName);
+                parsedByItemName.remove(itemName);
+                blockIdentitiesOf(itemName, metadata).forEach(this::settle);
+                if (!message.equals(reportedByItemName.put(itemName, message))) {
+                    logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
+                }
+                afterChanges(
+                        () -> configStatus.declarationRejected(itemName, message + " - the device stays unmanaged"));
+            });
             return;
         }
+        follow(parsed.programItem());
+        atomically(() -> accept(itemName, parsed));
+    }
+
+    private void accept(String itemName, ParsedDeclaration parsed) {
         String participantId = parsed.participant().id();
         String previousId = participantIdsByItemName.put(itemName, participantId);
         parsedByItemName.put(itemName, parsed);
@@ -252,7 +278,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         if (!said.equals(reportedByItemName.put(itemName, said))) {
             warnings.forEach(warning -> logger.warn("Energy declaration on item '{}': {}", itemName, warning));
         }
-        configStatus.declarationAccepted(itemName, warnings);
+        afterChanges(() -> configStatus.declarationAccepted(itemName, warnings));
     }
 
     /** Blocks every identity a refused declaration is about, and returns them. */
@@ -276,15 +302,17 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         blockedIdsByItemName.remove(itemName);
     }
 
-    private synchronized void withdrawItem(String itemName) {
-        configStatus.declarationWithdrawn(itemName);
-        reportedByItemName.remove(itemName);
-        programmedByItemName.remove(itemName);
-        parsedByItemName.remove(itemName);
-        liftBlocks(itemName);
-        String participantId = participantIdsByItemName.remove(itemName);
-        if (participantId != null) {
-            settle(participantId);
-        }
+    private void withdrawItem(String itemName) {
+        atomically(() -> {
+            afterChanges(() -> configStatus.declarationWithdrawn(itemName));
+            reportedByItemName.remove(itemName);
+            programmedByItemName.remove(itemName);
+            parsedByItemName.remove(itemName);
+            liftBlocks(itemName);
+            String participantId = participantIdsByItemName.remove(itemName);
+            if (participantId != null) {
+                settle(participantId);
+            }
+        });
     }
 }

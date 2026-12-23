@@ -439,4 +439,10 @@ public class ParticipantModelTest {
         assertThrows(IllegalArgumentException.class,
                 () -> Demand.of(new QuantityType<>("4 W"), Deadline.daily(LocalTime.NOON)));
     }
+
+    @Test
+    public void aControllableProfileRefusesANegativeMinimum() {
+        assertThrows(IllegalArgumentException.class, () -> ControllableProfile.amperes(-6, 32));
+        assertThrows(IllegalArgumentException.class, () -> ControllableProfile.watts(-1, 11000));
+    }
 }

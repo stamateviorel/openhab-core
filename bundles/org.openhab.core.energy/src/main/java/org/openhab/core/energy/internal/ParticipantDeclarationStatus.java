@@ -75,35 +75,46 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider, Decla
      * announced when the same reason is reported again.
      */
     @Override
-    public synchronized void declarationRejected(String itemName, String reason) {
-        boolean changed = messages.keySet().removeIf(key -> key.startsWith(DECLARATION_WARNINGS + itemName + ":"));
-        changed |= !reason.equals(rejectionReasons.put(itemName, reason));
-        messages.put(ERRORS + itemName, ConfigStatusMessage.Builder.error(itemName)
-                .withMessageKeySuffix(KEY_MALFORMED_DECLARATION).withArguments(itemName, reason).build());
+    public void declarationRejected(String itemName, String reason) {
+        boolean changed;
+        synchronized (this) {
+            changed = messages.keySet().removeIf(key -> key.startsWith(DECLARATION_WARNINGS + itemName + ":"));
+            changed |= !reason.equals(rejectionReasons.put(itemName, reason));
+            messages.put(ERRORS + itemName, ConfigStatusMessage.Builder.error(itemName)
+                    .withMessageKeySuffix(KEY_MALFORMED_DECLARATION).withArguments(itemName, reason).build());
+        }
         announce(changed);
     }
 
     /** Records that a declaration was accepted, with whatever was redundant in it. */
     @Override
-    public synchronized void declarationAccepted(String itemName, List<String> warnings) {
-        boolean changed = rejectionReasons.remove(itemName) != null;
-        changed |= messages.remove(ERRORS + itemName) != null;
-        Set<String> current = new HashSet<>();
-        for (String warning : warnings) {
-            String key = DECLARATION_WARNINGS + itemName + ":" + warning;
-            current.add(key);
-            changed |= messages.put(key, ConfigStatusMessage.Builder.warning(itemName)
-                    .withMessageKeySuffix(KEY_DECLARATION_WARNING).withArguments(itemName, warning).build()) == null;
+    public void declarationAccepted(String itemName, List<String> warnings) {
+        boolean changed;
+        synchronized (this) {
+            changed = rejectionReasons.remove(itemName) != null;
+            changed |= messages.remove(ERRORS + itemName) != null;
+            Set<String> current = new HashSet<>();
+            for (String warning : warnings) {
+                String key = DECLARATION_WARNINGS + itemName + ":" + warning;
+                current.add(key);
+                changed |= messages.put(key,
+                        ConfigStatusMessage.Builder.warning(itemName).withMessageKeySuffix(KEY_DECLARATION_WARNING)
+                                .withArguments(itemName, warning).build()) == null;
+            }
+            changed |= messages.keySet()
+                    .removeIf(key -> key.startsWith(DECLARATION_WARNINGS + itemName + ":") && !current.contains(key));
         }
-        changed |= messages.keySet()
-                .removeIf(key -> key.startsWith(DECLARATION_WARNINGS + itemName + ":") && !current.contains(key));
         announce(changed);
     }
 
     /** Forgets everything reported about one item, which is what deleting its declaration means. */
     @Override
-    public synchronized void declarationWithdrawn(String itemName) {
-        announce(forget(itemName));
+    public void declarationWithdrawn(String itemName) {
+        boolean changed;
+        synchronized (this) {
+            changed = forget(itemName);
+        }
+        announce(changed);
     }
 
     private boolean forget(String itemName) {

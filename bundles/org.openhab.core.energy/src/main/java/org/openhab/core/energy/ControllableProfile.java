@@ -82,8 +82,8 @@ public record ControllableProfile(QuantityType<?> min, QuantityType<?> max,
     /**
      * Validates the profile.
      *
-     * @throws IllegalArgumentException if the bounds are not both powers or both currents, or if {@code min} exceeds
-     *             {@code max}
+     * @throws IllegalArgumentException if the bounds are not both powers or both currents, if {@code min} is negative,
+     *             or if {@code min} exceeds {@code max}
      */
     public ControllableProfile {
         boolean power = min.getUnit().isCompatible(Units.WATT) && max.getUnit().isCompatible(Units.WATT);
@@ -92,6 +92,7 @@ public record ControllableProfile(QuantityType<?> min, QuantityType<?> max,
             throw new IllegalArgumentException(
                     "min and max must both be powers or both be currents but were " + min + " and " + max);
         }
+        ModelChecks.requireNotNegative(min, "min");
         ModelChecks.requireOrdered(min, max, "min", "max");
     }
 

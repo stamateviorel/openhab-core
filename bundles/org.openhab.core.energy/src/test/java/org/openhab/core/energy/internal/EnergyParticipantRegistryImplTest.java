@@ -487,4 +487,22 @@ public class EnergyParticipantRegistryImplTest {
 
         assertThat(idsOf(registry.getParticipants()), contains("boiler", "grid", "heating"));
     }
+
+    @Test
+    public void aSourceThatIsNotEnabledIsHiddenFromLookupsAndFromListeners() {
+        registry.addProvider(explicitSource);
+        registry.addProvider(contributedSource);
+        registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, explicitSource.getSourceId()));
+        added.clear();
+        removed.clear();
+
+        ParticipantDeclaration hidden = contributedSource.declare(GRID);
+
+        assertThat(registry.get(hidden.getUID()), is(nullValue()));
+        assertThat(added, is(empty()));
+
+        contributedSource.withdraw("grid");
+
+        assertThat(removed, is(empty()));
+    }
 }

@@ -12,11 +12,14 @@
  */
 package org.openhab.core.energy.spi;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -41,7 +44,10 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     private final Map<String, String> blocked = new ConcurrentHashMap<>();
 
     /** Serializes changes, so a reader never sees a block and a declaration of one identity half-applied. */
-    private final Object lock = new Object();
+    private final ReentrantLock lock = new ReentrantLock();
+
+    /** What is still to be said about the changes made under the lock. Guarded by the lock. */
+    private final List<Runnable> pending = new ArrayList<>();
 
     /**
      * Creates a source registering at the OSGi default {@code service.ranking} of zero.
@@ -120,14 +126,14 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      */
     protected ParticipantDeclaration declare(EnergyParticipant participant) {
         ParticipantDeclaration declaration = new ParticipantDeclaration(sourceId, participant, origin, serviceRanking);
-        synchronized (lock) {
+        atomically(() -> {
             ParticipantDeclaration previous = declarations.put(participant.id(), declaration);
             if (previous == null) {
-                notifyListenersAboutAddedElement(declaration);
+                pending.add(() -> notifyListenersAboutAddedElement(declaration));
             } else if (!previous.equals(declaration)) {
-                notifyListenersAboutUpdatedElement(previous, declaration);
+                pending.add(() -> notifyListenersAboutUpdatedElement(previous, declaration));
             }
-        }
+        });
         return declaration;
     }
 
@@ -138,13 +144,16 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * @return {@code true} if a declaration was withdrawn, {@code false} if this source did not declare it
      */
     protected boolean withdraw(String participantId) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             ParticipantDeclaration removed = declarations.remove(participantId);
             if (removed == null) {
                 return false;
             }
-            notifyListenersAboutRemovedElement(removed);
+            pending.add(() -> notifyListenersAboutRemovedElement(removed));
             return true;
+        } finally {
+            release();
         }
     }
 
@@ -169,10 +178,13 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * @return {@code true} if this source was not already blocking it
      */
     protected boolean block(String participantId, String itemName) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             boolean added = blocked.put(participantId, itemName) == null;
             withdraw(participantId);
             return added;
+        } finally {
+            release();
         }
     }
 
@@ -184,15 +196,18 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * @return {@code true} if this source was blocking it
      */
     protected boolean unblock(String participantId) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             if (blocked.remove(participantId) == null) {
                 return false;
             }
             ParticipantDeclaration own = declarations.get(participantId);
             if (own != null) {
-                notifyListenersAboutUpdatedElement(own, own);
+                pending.add(() -> notifyListenersAboutUpdatedElement(own, own));
             }
             return true;
+        } finally {
+            release();
         }
     }
 
@@ -202,7 +217,8 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * @return the number of withdrawn declarations
      */
     protected int withdrawAll() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             blocked.clear();
             int count = 0;
             for (String participantId : List.copyOf(declarations.keySet())) {
@@ -211,6 +227,63 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
                 }
             }
             return count;
+        } finally {
+            release();
         }
+    }
+
+    /**
+     * Makes several changes as one. Listeners hear of them after the last one, in the order they were made, and
+     * never while this source holds its lock.
+     *
+     * @param changes the changes to make
+     */
+    protected void atomically(Runnable changes) {
+        lock.lock();
+        try {
+            changes.run();
+        } finally {
+            release();
+        }
+    }
+
+    /**
+     * Makes several changes as one, like {@link #atomically(Runnable)}, and returns what they produce.
+     *
+     * @param changes the changes to make
+     * @return the result of the changes
+     */
+    protected <T> T atomicallyCompute(Supplier<T> changes) {
+        lock.lock();
+        try {
+            return changes.get();
+        } finally {
+            release();
+        }
+    }
+
+    /**
+     * Makes a call once the changes under way are complete and this source no longer holds its lock, after the
+     * listeners heard of the changes made before it.
+     *
+     * @param call the call to make
+     */
+    protected void afterChanges(Runnable call) {
+        lock.lock();
+        try {
+            pending.add(call);
+        } finally {
+            release();
+        }
+    }
+
+    private void release() {
+        List<Runnable> due = List.of();
+        if (lock.getHoldCount() == 1) {
+            due = List.copyOf(pending);
+            pending.clear();
+        }
+        lock.unlock();
+        due.forEach(Runnable::run);
     }
 }

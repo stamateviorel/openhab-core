@@ -24,9 +24,13 @@ import org.openhab.core.energy.spi.ParticipantDeclaration;
  * The single place the engine asks which energy participants exist. The inherited {@link Registry} methods expose every
  * declaration; the {@code getParticipants()} family exposes the effective participants, one per id, resolved by origin
  * rank, then {@code service.ranking}, then source id. The registry has no managed provider, so
- * {@link Registry#add}, {@link Registry#update} and {@link Registry#remove} throw {@link IllegalStateException}. A
- * source
- * the site did not enable is not part of the registry: its declarations are neither listed nor resolved.
+ * {@link Registry#add}, {@link Registry#update} and {@link Registry#remove} throw {@link IllegalStateException}.
+ * A source the site did not enable is not part of the registry: its declarations are neither listed nor resolved, and
+ * listeners do not hear of them.
+ * <p>
+ * Listeners hear of declarations. A source can also block an identity whose declaration it cannot read, which changes
+ * the effective participants without a declaration changing, so read the effective participants when they are needed
+ * instead of deriving them from the events.
  *
  * @author Stamate Viorel - Initial contribution
  */

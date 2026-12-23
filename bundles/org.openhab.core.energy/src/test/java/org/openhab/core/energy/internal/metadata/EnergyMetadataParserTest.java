@@ -926,4 +926,22 @@ public class EnergyMetadataParserTest {
         assertThat(consumer("Boiler", Map.of("profile", "simple", "chargeMode", "off")).chargeMode(),
                 is(ChargeMode.OFF));
     }
+
+    @Test
+    public void programNamesThatDifferOnlyInCaseAreRefused() {
+        EnergyMetadataParseException failure = assertThrows(EnergyMetadataParseException.class,
+                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedW",
+                        2000, "runtimeHours", 2, "programs", "Eco,eco", "programItem", "P")));
+
+        assertThat(failure.getMessage(), containsString("named twice"));
+    }
+
+    @Test
+    public void aBoundThatIsNeitherAPowerNorACurrentSaysWhatItMayBe() {
+        EnergyMetadataParseException failure = assertThrows(EnergyMetadataParseException.class,
+                () -> EnergyMetadataParser.parse("Wallbox_Current", "consumer",
+                        Map.of("profile", "controllable", "min", "6 V", "max", "16 A")));
+
+        assertThat(failure.getMessage(), is("min must be a power or a current, not '6 V'"));
+    }
 }

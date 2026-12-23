@@ -524,17 +524,18 @@ public class MetadataParticipantSourceTest {
     }
 
     /**
-     * Correcting a declaration declares first and lifts the block after, so no listener ever sees the identity
-     * unblocked while the corrected declaration is still missing.
+     * Correcting a declaration declares first and lifts the block after, so no reader sees the identity unblocked
+     * while the corrected declaration is still missing. Listeners hear of it once both are done.
      */
     @Test
-    public void aCorrectedDeclarationIsDeclaredBeforeItsBlockLifts() {
+    public void listenersHearOfACorrectedDeclarationOnceItIsDeclaredAndUnblocked() {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
-        List<Boolean> blockedWhenAdded = new ArrayList<>();
+        List<Boolean> halfDoneWhenAdded = new ArrayList<>();
         source.addProviderChangeListener(new ProviderChangeListener<>() {
             @Override
             public void added(Provider<ParticipantDeclaration> provider, ParticipantDeclaration element) {
-                blockedWhenAdded.add(source.getBlockedParticipants().contains(element.participantId()));
+                halfDoneWhenAdded.add(source.getBlockedParticipants().contains(element.participantId())
+                        || !source.getAll().contains(element));
             }
 
             @Override
@@ -550,7 +551,7 @@ public class MetadataParticipantSourceTest {
         source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple")));
 
-        assertThat(blockedWhenAdded, contains(true));
+        assertThat(halfDoneWhenAdded, contains(false));
         assertThat(source.getBlockedParticipants(), is(empty()));
     }
 

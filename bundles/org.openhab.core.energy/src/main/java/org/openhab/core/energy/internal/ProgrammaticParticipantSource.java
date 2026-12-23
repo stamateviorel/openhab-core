@@ -54,9 +54,6 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
      */
     private final Map<String, NavigableMap<String, EnergyParticipant>> statementsByParticipantId = new ConcurrentHashMap<>();
 
-    /** Serializes contributions, so the effective statement published always matches the recorded ones. */
-    private final Object statementsLock = new Object();
-
     /** Creates the source. */
     public ProgrammaticParticipantSource() {
         super(SOURCE_ID, DeclarationOrigin.CONTRIBUTED);
@@ -65,16 +62,16 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
     /** Withdraws every contribution, so that stopping the framework does not leave participants behind. */
     @Deactivate
     protected void deactivate() {
-        synchronized (statementsLock) {
+        atomically(() -> {
             withdrawAll();
             statementsByParticipantId.clear();
-        }
+        });
     }
 
     @Override
     public boolean declare(String contributorId, EnergyParticipant participant) {
         String contributor = requireContributorId(contributorId);
-        synchronized (statementsLock) {
+        return atomicallyCompute(() -> {
             NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId
                     .computeIfAbsent(participant.id(), id -> new ConcurrentSkipListMap<>());
             if (statements != null) {
@@ -82,13 +79,13 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
             }
             logger.debug("Contributor '{}' declares energy participant '{}'", contributor, participant.id());
             return publishEffective(participant.id()).filter(contributor::equals).isPresent();
-        }
+        });
     }
 
     @Override
     public boolean withdraw(String contributorId, String participantId) {
         String contributor = requireContributorId(contributorId);
-        synchronized (statementsLock) {
+        return atomicallyCompute(() -> {
             NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
             if (statements == null || statements.remove(contributor) == null) {
                 return false;
@@ -100,7 +97,7 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
                 publishEffective(participantId);
             }
             return true;
-        }
+        });
     }
 
     @Override

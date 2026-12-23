@@ -247,6 +247,10 @@ public final class EnergyMetadataParser {
                     throw new EnergyMetadataParseException("a program name is letters and digits and starts with a "
                             + "letter, which '" + program + "' is not");
                 }
+                if (overrides.keySet().stream().anyMatch(program::equalsIgnoreCase)) {
+                    throw new EnergyMetadataParseException(
+                            "program '" + program + "' is named twice, names are compared without case");
+                }
                 overrides.put(program, new LinkedHashMap<>());
             }
         }
@@ -751,7 +755,11 @@ public final class EnergyMetadataParser {
         if (amperes != null) {
             return new QuantityType<>(amperes.doubleValue(), Units.AMPERE);
         }
-        return power(configuration, key);
+        QuantityType<?> watts = quantity.toUnit(Units.WATT);
+        if (watts == null) {
+            throw new EnergyMetadataParseException(key + " must be a power or a current, not '" + quantity + "'");
+        }
+        return new QuantityType<>(watts.doubleValue(), Units.WATT);
     }
 
     private static @Nullable QuantityType<?> quantity(Map<String, Object> configuration, String key)

@@ -124,10 +124,10 @@ public class EnergyParticipantRegistryImpl extends
         getAll().forEach(declaration -> visibleAfter.put(declaration.getUID(), declaration));
         for (ParticipantDeclaration declaration : visibleBefore) {
             if (visibleAfter.remove(declaration.getUID()) == null) {
-                notifyListenersAboutRemovedElement(declaration);
+                super.notifyListenersAboutRemovedElement(declaration);
             }
         }
-        visibleAfter.values().forEach(this::notifyListenersAboutAddedElement);
+        visibleAfter.values().forEach(super::notifyListenersAboutAddedElement);
     }
 
     /**
@@ -141,6 +141,12 @@ public class EnergyParticipantRegistryImpl extends
     }
 
     @Override
+    public @Nullable ParticipantDeclaration get(String key) {
+        ParticipantDeclaration declaration = super.get(key);
+        return declaration != null && isEnabled(declaration.sourceId()) ? declaration : null;
+    }
+
+    @Override
     public Stream<ParticipantDeclaration> stream() {
         return getAll().stream();
     }
@@ -148,20 +154,26 @@ public class EnergyParticipantRegistryImpl extends
     @Override
     protected void notifyListenersAboutAddedElement(ParticipantDeclaration element) {
         generation.incrementAndGet();
-        super.notifyListenersAboutAddedElement(element);
+        if (isEnabled(element.sourceId())) {
+            super.notifyListenersAboutAddedElement(element);
+        }
     }
 
     @Override
     protected void notifyListenersAboutRemovedElement(ParticipantDeclaration element) {
         generation.incrementAndGet();
-        super.notifyListenersAboutRemovedElement(element);
+        if (isEnabled(element.sourceId())) {
+            super.notifyListenersAboutRemovedElement(element);
+        }
     }
 
     @Override
     protected void notifyListenersAboutUpdatedElement(ParticipantDeclaration oldElement,
             ParticipantDeclaration element) {
         generation.incrementAndGet();
-        super.notifyListenersAboutUpdatedElement(oldElement, element);
+        if (isEnabled(element.sourceId())) {
+            super.notifyListenersAboutUpdatedElement(oldElement, element);
+        }
     }
 
     @Override
