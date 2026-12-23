@@ -12,8 +12,9 @@
  */
 package org.openhab.core.energy.spi;
 
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,8 +48,11 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     /** Serializes changes, so a reader never sees a block and a declaration of one identity half-applied. */
     private final ReentrantLock lock = new ReentrantLock();
 
-    /** What is still to be said about the changes made under the lock. Guarded by the lock. */
-    private final List<Runnable> pending = new ArrayList<>();
+    /** What is still to be said about the changes made under the lock, in the order they were made. */
+    private final Deque<Runnable> pending = new ArrayDeque<>();
+
+    /** Whether a thread is saying what is pending, so that no second one overtakes it. Guarded by the lock. */
+    private boolean announcing;
 
     /**
      * Creates a source registering at the OSGi default {@code service.ranking} of zero.
@@ -234,8 +238,9 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     }
 
     /**
-     * Makes several changes as one. Listeners hear of them after the last one, in the order they were made, and
-     * never while this source holds its lock.
+     * Makes several changes as one. Listeners hear of them after the last one, in the order they were made and
+     * never while this source holds its lock. When another thread is telling the listeners at that moment, it tells
+     * them of these changes too, so they may hear of them shortly after this method returned.
      *
      * @param changes the changes to make
      */
@@ -278,13 +283,44 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
         }
     }
 
+    /**
+     * Gives the lock back and, when this was the outermost hold, says what is pending. One thread at a time does so,
+     * without the lock, which keeps the order: a thread that changes something meanwhile leaves the saying to it.
+     */
     private void release() {
-        List<Runnable> due = List.of();
-        if (lock.getHoldCount() == 1) {
-            due = List.copyOf(pending);
-            pending.clear();
+        boolean announce = lock.getHoldCount() == 1 && !announcing && !pending.isEmpty();
+        if (announce) {
+            announcing = true;
         }
         lock.unlock();
-        due.forEach(Runnable::run);
+        if (!announce) {
+            return;
+        }
+        RuntimeException failure = null;
+        for (;;) {
+            Runnable next;
+            lock.lock();
+            try {
+                next = pending.poll();
+                if (next == null) {
+                    announcing = false;
+                    break;
+                }
+            } finally {
+                lock.unlock();
+            }
+            try {
+                next.run();
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
     }
 }

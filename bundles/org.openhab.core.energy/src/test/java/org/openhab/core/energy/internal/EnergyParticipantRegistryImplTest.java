@@ -505,4 +505,35 @@ public class EnergyParticipantRegistryImplTest {
 
         assertThat(removed, is(empty()));
     }
+
+    @Test
+    public void aChangeMadeByAListenerIsHeardAfterTheChangeThatCausedIt() {
+        registry.addProvider(explicitSource);
+        List<String> heard = new ArrayList<>();
+        registry.addRegistryChangeListener(new RegistryChangeListener<>() {
+            @Override
+            public void added(ParticipantDeclaration element) {
+                heard.add("added " + element.participantId());
+                if ("heating".equals(element.participantId())) {
+                    explicitSource.declare(BOILER);
+                    heard.add("declared boiler");
+                }
+            }
+
+            @Override
+            public void removed(ParticipantDeclaration element) {
+                heard.add("removed " + element.participantId());
+            }
+
+            @Override
+            public void updated(ParticipantDeclaration oldElement, ParticipantDeclaration element) {
+                heard.add("updated " + element.participantId());
+            }
+        });
+
+        explicitSource.declare(HEATING);
+
+        assertThat(heard, contains("added heating", "declared boiler", "added boiler"));
+        assertThat(idsOf(registry.getParticipants()), contains("boiler", "heating"));
+    }
 }

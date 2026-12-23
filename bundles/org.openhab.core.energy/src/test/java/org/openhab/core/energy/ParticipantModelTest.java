@@ -45,7 +45,7 @@ import org.openhab.core.library.unit.Units;
 public class ParticipantModelTest {
 
     @Test
-    public void energyLevelsAreOrderedAndCarryTheFixtureCodes() {
+    public void energyLevelsAreOrderedAndCarryTheirCodes() {
         assertThat(Stream.of(EnergyLevel.values()).map(EnergyLevel::code).toList(), is(List.of(0, 1, 2, 3)));
         assertThat(EnergyLevel.OVERCAPACITY.atLeast(EnergyLevel.ENCOURAGED), is(true));
         assertThat(EnergyLevel.NORMAL.atLeast(EnergyLevel.ENCOURAGED), is(false));

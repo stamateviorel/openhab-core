@@ -42,8 +42,7 @@ public final class SignConvention {
     /**
      * Returns the coefficient a provider role's reading carries in the site-load identity {@code siteLoad =
      * production - battery - grid}: what the consumers of the site are drawing, given what is produced, what the
-     * battery is
-     * absorbing and what crosses the grid connection.
+     * battery is absorbing and what crosses the grid connection.
      *
      * @param role the provider role
      */
