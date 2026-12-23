@@ -153,9 +153,9 @@ public class EnergyMetadataParserTest {
     /**
      * Scenario: Dishwasher as Batch, and Scenario: Dishwasher ready by 7am.
      */
-    private static final Map<String, Object> DISHWASHER_PROGRAMS = Map.of("profile", "batch", "ratedW", 2000,
-            "runtimeHours", 2, "programs", "eco, intensive", "programItem", "Dishwasher_Program", "eco_ratedW", 900,
-            "eco_runtimeHours", 3.5, "intensive_ratedW", 2400);
+    private static final Map<String, Object> DISHWASHER_PROGRAMS = Map.of("profile", "batch", "ratedPower", "2000 W",
+            "runtime", "2 h", "programs", "eco, intensive", "programItem", "Dishwasher_Program", "eco_ratedPower",
+            "900 W", "eco_runtime", "3 h 30 m", "intensive_ratedPower", "2400 W");
 
     @Test
     public void aNamedProgramSetsItsOwnParametersAndKeepsTheRest() throws EnergyMetadataParseException {
@@ -183,7 +183,7 @@ public class EnergyMetadataParserTest {
         assertThat(parsed.participantFor(null), is(parsed.participant()));
         assertThat(parsed.participantFor("delicate"), is(parsed.participant()));
         ParsedDeclaration plain = EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
-                Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2));
+                Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h"));
         assertThat(plain.programs().isEmpty(), is(true));
         assertThat(plain.programItem(), is(nullValue()));
         assertThat(plain.participantFor("eco"), is(plain.participant()));
@@ -192,54 +192,52 @@ public class EnergyMetadataParserTest {
     @Test
     public void aProgramThatCannotBeReadRefusesTheDeclarationAndNamesTheProgram() {
         EnergyMetadataParseException badValue = assertThrows(EnergyMetadataParseException.class,
-                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedW",
-                        2000, "runtimeHours", 2, "programs", "eco", "programItem", "P", "eco_runtimeHours", -1)));
+                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
+                        Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programs", "eco",
+                                "programItem", "P", "eco_runtime", "-1 h")));
         assertThat(badValue.getMessage(), startsWith("program 'eco': "));
 
         EnergyMetadataParseException badName = assertThrows(EnergyMetadataParseException.class,
                 () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
-                        Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco mode")));
+                        Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programs", "eco mode")));
         assertThat(badName.getMessage(), containsString("'eco mode'"));
 
         EnergyMetadataParseException changedId = assertThrows(EnergyMetadataParseException.class,
-                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedW",
-                        2000, "runtimeHours", 2, "programs", "eco", "programItem", "P", "eco_id", "other")));
+                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
+                        Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programs", "eco",
+                                "programItem", "P", "eco_id", "other")));
         assertThat(changedId.getMessage(), containsString("cannot change the id"));
     }
 
     @Test
     public void programsAndTheirItemAreReportedWhenOneIsMissingAndAStrayKeyIsUnknown()
             throws EnergyMetadataParseException {
-        assertThat(
-                EnergyMetadataParser
-                        .parse("Dishwasher_Start", "consumer",
-                                Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco"))
-                        .warnings(),
-                contains("'programs' does nothing without a 'programItem'"));
-        assertThat(
-                EnergyMetadataParser
-                        .parse("Dishwasher_Start", "consumer",
-                                Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programItem", "P"))
-                        .warnings(),
-                contains("'programItem' does nothing without 'programs'"));
+        assertThat(EnergyMetadataParser
+                .parse("Dishwasher_Start", "consumer",
+                        Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programs", "eco"))
+                .warnings(), contains("'programs' does nothing without a 'programItem'"));
+        assertThat(EnergyMetadataParser
+                .parse("Dishwasher_Start", "consumer",
+                        Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programItem", "P"))
+                .warnings(), contains("'programItem' does nothing without 'programs'"));
         assertThat(
                 EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
-                        Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco", "programItem",
-                                "P", "delicate_ratedW", 500))
+                        Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programs", "eco",
+                                "programItem", "P", "delicate_ratedPower", "500 W"))
                         .warnings(),
-                contains("unknown key 'delicate_ratedW' is ignored"));
+                contains("unknown key 'delicate_ratedPower' is ignored"));
         assertThat(
                 EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
-                        Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco", "programItem",
-                                "P", "eco_color", "blue"))
+                        Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programs", "eco",
+                                "programItem", "P", "eco_color", "blue"))
                         .warnings(),
                 contains("program 'eco': unknown key 'color' is ignored"));
     }
 
     @Test
     public void dishwasherIsDeclaredAsBatchWithItsLoadCurveAndDeadline() throws EnergyMetadataParseException {
-        EnergyConsumer dishwasher = consumer("Dishwasher_Start", Map.of("profile", "batch", "ratedW", 2000,
-                "runtimeHours", 2.5, "shape", "0.2, 1.0, 0.4, 0.1", "demandKwh", 1.4, "deadlineHour", 7));
+        EnergyConsumer dishwasher = consumer("Dishwasher_Start", Map.of("profile", "batch", "ratedPower", "2000 W",
+                "runtime", "2 h 30 m", "shape", "0.2, 1.0, 0.4, 0.1", "demand", "1.4 kWh", "deadline", "07:00"));
 
         assertThat(dishwasher.profile(), instanceOf(BatchProfile.class));
         BatchProfile profile = (BatchProfile) dishwasher.profile();
@@ -261,7 +259,7 @@ public class EnergyMetadataParserTest {
     @Test
     public void demandCanRequireConsecutiveHours() throws EnergyMetadataParseException {
         EnergyConsumer boiler = consumer("Boiler_Switch",
-                Map.of("profile", "simple", "demandKwh", 4, "deadlineHour", 7, "consecutive", true));
+                Map.of("profile", "simple", "demand", "4 kWh", "deadline", "07:00", "consecutive", true));
 
         Demand demand = Objects.requireNonNull(boiler.demand());
         assertThat(demand.consecutive(), is(true));
@@ -350,9 +348,8 @@ public class EnergyMetadataParserTest {
         assertThat(
                 consumer("HeatPump_Mode", Map.of("profile", "mode", "modes", "off,on", "handsOff", "true")).handsOff(),
                 is(true));
-        assertThat(
-                consumer("Dishwasher_Start",
-                        Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "handsOff", true)).handsOff(),
+        assertThat(consumer("Dishwasher_Start",
+                Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "handsOff", true)).handsOff(),
                 is(true));
         assertThat("an undeclared flag leaves the device steerable",
                 consumer("Boiler_Switch", Map.of("profile", "simple")).handsOff(), is(false));
@@ -362,22 +359,6 @@ public class EnergyMetadataParserTest {
      * The former spelling is still read - on any class, since that is the population the move exists to serve - and
      * reported, so a site is told to move it rather than silently losing the device from management.
      */
-    @Test
-    public void theOldLevelNeverSpellingStillMarksAConsumerHandsOffAndIsReported() throws EnergyMetadataParseException {
-        ParsedDeclaration simple = EnergyMetadataParser.parse("Sauna_Switch", "consumer",
-                Map.of("profile", "simple", "level", "never"));
-
-        assertThat(((EnergyConsumer) simple.participant()).handsOff(), is(true));
-        assertThat(simple.warnings(), hasItem(containsString("handsOff")));
-
-        ParsedDeclaration batch = EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
-                Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "level", "never"));
-
-        assertThat("the class that could not say it before can now", ((EnergyConsumer) batch.participant()).handsOff(),
-                is(true));
-        assertThat(batch.warnings(), hasItem(containsString("handsOff")));
-    }
-
     /**
      * Scenario: A hands-off device is still measured - the declaration keeps everything it declared, so marking a
      * device hands-off never costs the electrical-limit floor its visibility of the load.
@@ -414,27 +395,17 @@ public class EnergyMetadataParserTest {
     public void aLevelGateAlwaysNamesOneOfTheFourLevels() throws EnergyMetadataParseException {
         assertThrows(EnergyMetadataParseException.class,
                 () -> parse("Pool_Pump", "consumer", Map.of("profile", "simple", "level", "sometimes")));
-        assertThat(consumer("Sauna_Switch", Map.of("profile", "simple", "level", "never")).levelGate().orElseThrow()
-                .minimumLevel(), is(EnergyLevel.BLOCKED));
+        assertThat(consumer("Sauna_Switch", Map.of("profile", "simple")).levelGate().orElseThrow().minimumLevel(),
+                is(EnergyLevel.BLOCKED));
     }
 
     @Test
-    public void theLevelsTheEditorOffersAreAllAcceptedAndAlwaysMeansBlocked() throws EnergyMetadataParseException {
+    public void aLevelIsNamedInAnyCase() throws EnergyMetadataParseException {
         assertThat(
                 consumer("A", Map.of("profile", "simple", "level", "Blocked")).levelGate().orElseThrow().minimumLevel(),
                 is(EnergyLevel.BLOCKED));
-        assertThat(
-                consumer("B", Map.of("profile", "simple", "level", "always")).levelGate().orElseThrow().minimumLevel(),
-                is(EnergyLevel.BLOCKED));
         assertThat(consumer("C", Map.of("profile", "simple", "level", "overcapacity")).levelGate().orElseThrow()
                 .minimumLevel(), is(EnergyLevel.OVERCAPACITY));
-    }
-
-    @Test
-    public void theLevelIsAlsoAcceptedAsAFixtureCode() throws EnergyMetadataParseException {
-        EnergyConsumer poolPump = consumer("Pool_Pump", Map.of("profile", "simple", "level", "2"));
-
-        assertThat(poolPump.levelGate().orElseThrow().minimumLevel(), is(EnergyLevel.ENCOURAGED));
     }
 
     @Test
@@ -510,16 +481,6 @@ public class EnergyMetadataParserTest {
 
         assertThat(parsed.warnings(), hasItem(containsString("level")));
         assertThat(((EnergyConsumer) parsed.participant()).levelGate().isEmpty(), is(true));
-    }
-
-    @Test
-    public void providerKeysReservedForFutureUseAreReported() throws EnergyMetadataParseException {
-        ParsedDeclaration parsed = EnergyMetadataParser.parse("Grid_Power", "provider",
-                Map.of("role", "grid", "price", "Grid_Price", "schedule", "Grid_Schedule"));
-
-        assertThat(parsed.participant(), instanceOf(EnergyProvider.class));
-        assertThat(parsed.warnings(), hasSize(2));
-        assertThat(parsed.warnings(), everyItem(containsString("reserved")));
     }
 
     @Test
@@ -816,17 +777,17 @@ public class EnergyMetadataParserTest {
     @Test
     public void aBatchConsumerWithoutItsProgramIsRejected() throws EnergyMetadataParseException {
         assertThrows(EnergyMetadataParseException.class,
-                () -> parse("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedW", 2000)));
+                () -> parse("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedPower", "2000 W")));
     }
 
     @Test
     public void aHalfDeclaredDemandIsRejected() throws EnergyMetadataParseException {
         assertThrows(EnergyMetadataParseException.class,
-                () -> parse("Boiler_Switch", "consumer", Map.of("profile", "simple", "demandKwh", 4)));
+                () -> parse("Boiler_Switch", "consumer", Map.of("profile", "simple", "demand", "4 kWh")));
         assertThrows(EnergyMetadataParseException.class,
-                () -> parse("Boiler_Switch", "consumer", Map.of("profile", "simple", "deadlineHour", 7)));
+                () -> parse("Boiler_Switch", "consumer", Map.of("profile", "simple", "deadline", "07:00")));
         assertThrows(EnergyMetadataParseException.class, () -> parse("Boiler_Switch", "consumer",
-                Map.of("profile", "simple", "demandKwh", 4, "deadlineHour", 24)));
+                Map.of("profile", "simple", "demand", "4 kWh", "deadline", "24:00")));
     }
 
     @Test
@@ -862,11 +823,11 @@ public class EnergyMetadataParserTest {
     @Test
     public void nonFiniteAndHexNumbersAreRefused() {
         for (String text : new String[] { "NaN", "Infinity", "-Infinity", "0x1p3", "1e999", "5d" }) {
-            assertThrows(EnergyMetadataParseException.class, () -> parse("Dishwasher", "consumer",
-                    Map.of("profile", "batch", "ratedPower", "2000", "runtimeHours", text)), text);
+            assertThrows(EnergyMetadataParseException.class,
+                    () -> parse("Heater_Power", "consumer", Map.of("profile", "simple", "priority", text)), text);
         }
-        assertThrows(EnergyMetadataParseException.class, () -> parse("Dishwasher", "consumer",
-                Map.of("profile", "batch", "ratedPower", "2000", "runtimeHours", Double.NaN)));
+        assertThrows(EnergyMetadataParseException.class,
+                () -> parse("Heater_Power", "consumer", Map.of("profile", "simple", "priority", Double.NaN)));
         assertThrows(EnergyMetadataParseException.class,
                 () -> parse("Heater_Power", "consumer", Map.of("profile", "simple", "priority", "99999999999")));
     }
@@ -914,7 +875,7 @@ public class EnergyMetadataParserTest {
     @Test
     public void aChargeModeThatDoesNotFitTheProfileIsReadAsAutoAndWarnedAbout() throws EnergyMetadataParseException {
         ParsedDeclaration batch = EnergyMetadataParser.parse("Dishwasher", "consumer", Map.of("profile", "batch",
-                "ratedPower", "2000", "runtimeHours", 2, "chargeMode", "fast", "modeItem", "Mode"));
+                "ratedPower", "2000", "runtime", "2 h", "chargeMode", "fast", "modeItem", "Mode"));
         ParsedDeclaration relay = EnergyMetadataParser.parse("Boiler", "consumer",
                 Map.of("profile", "simple", "chargeMode", "minsurplus"));
 
@@ -930,8 +891,8 @@ public class EnergyMetadataParserTest {
     @Test
     public void programNamesThatDifferOnlyInCaseAreRefused() {
         EnergyMetadataParseException failure = assertThrows(EnergyMetadataParseException.class,
-                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedW",
-                        2000, "runtimeHours", 2, "programs", "Eco,eco", "programItem", "P")));
+                () -> EnergyMetadataParser.parse("Dishwasher_Start", "consumer", Map.of("profile", "batch",
+                        "ratedPower", "2000 W", "runtime", "2 h", "programs", "Eco,eco", "programItem", "P")));
 
         assertThat(failure.getMessage(), containsString("named twice"));
     }

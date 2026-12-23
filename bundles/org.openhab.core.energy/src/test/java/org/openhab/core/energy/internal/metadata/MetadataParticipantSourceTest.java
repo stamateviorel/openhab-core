@@ -117,9 +117,9 @@ public class MetadataParticipantSourceTest {
         return source.getAll().stream().map(ParticipantDeclaration::participantId).sorted().toList();
     }
 
-    private static final Map<String, Object> DISHWASHER = Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2,
-            "programs", "eco,intensive", "programItem", "Dishwasher_Program", "eco_ratedW", 900, "intensive_ratedW",
-            2400);
+    private static final Map<String, Object> DISHWASHER = Map.of("profile", "batch", "ratedPower", "2000 W", "runtime",
+            "2 h", "programs", "eco,intensive", "programItem", "Dishwasher_Program", "eco_ratedPower", "900 W",
+            "intensive_ratedPower", "2400 W");
 
     private static double ratedWatts(MetadataParticipantSource source) {
         EnergyConsumer consumer = (EnergyConsumer) source.getAll().iterator().next().participant();

@@ -14,6 +14,7 @@ package org.openhab.core.energy.internal.metadata;
 
 import java.time.Duration;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -91,8 +92,6 @@ public final class EnergyMetadataParser {
     private static final String KEY_PROGRAM_ITEM = "programItem";
     private static final char PROGRAM_SEPARATOR = '_';
     private static final Pattern PROGRAM_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9]*");
-    private static final String KEY_PRICE = "price";
-    private static final String KEY_SCHEDULE = "schedule";
 
     private static final String KEY_PROFILE = "profile";
     private static final String KEY_MEASURE = "measure";
@@ -100,8 +99,8 @@ public final class EnergyMetadataParser {
     private static final String KEY_HANDS_OFF = "handsOff";
     private static final String KEY_PHASES = "phases";
     private static final String KEY_LEVEL = "level";
-    private static final String KEY_DEMAND_KWH = "demandKwh";
-    private static final String KEY_DEADLINE_HOUR = "deadlineHour";
+    private static final String KEY_DEMAND = "demand";
+    private static final String KEY_DEADLINE = "deadline";
     private static final String KEY_CONSECUTIVE = "consecutive";
     private static final String KEY_CHARGE_MODE = "chargeMode";
     private static final String KEY_MODE_ITEM = "modeItem";
@@ -120,31 +119,26 @@ public final class EnergyMetadataParser {
     private static final String KEY_MODES = "modes";
     private static final String KEY_MODE_DRAWS = "modeDraws";
 
-    private static final String KEY_RATED_W = "ratedW";
-    private static final String KEY_RUNTIME_HOURS = "runtimeHours";
+    private static final String KEY_RUNTIME = "runtime";
     private static final String KEY_SHAPE = "shape";
 
     /** The per-phase reading Item keys of a provider, {@code phase1} to {@code phase3}, indexed by phase. */
     private static final Map<Integer, String> PHASE_ITEM_KEYS = Map.of(1, "phase1", 2, "phase2", 3, "phase3");
 
-    private static final Set<String> PROVIDER_KEYS = union(Set.of(KEY_ID, KEY_PRIORITY, KEY_SINK, KEY_ACK_WINDOW,
-            KEY_ACK_TOLERANCE, KEY_MAX_AGE, KEY_METER, KEY_RETURN_METER, KEY_ROLE, KEY_CONTROL, KEY_MIN, KEY_MAX,
-            KEY_SOC, KEY_INVERT, KEY_PRICE, KEY_SCHEDULE), new LinkedHashSet<>(PHASE_ITEM_KEYS.values()));
+    private static final Set<String> PROVIDER_KEYS = union(
+            Set.of(KEY_ID, KEY_PRIORITY, KEY_SINK, KEY_ACK_WINDOW, KEY_ACK_TOLERANCE, KEY_MAX_AGE, KEY_METER,
+                    KEY_RETURN_METER, KEY_ROLE, KEY_CONTROL, KEY_MIN, KEY_MAX, KEY_SOC, KEY_INVERT),
+            new LinkedHashSet<>(PHASE_ITEM_KEYS.values()));
     private static final Set<String> CONSUMER_KEYS = Set.of(KEY_ID, KEY_PRIORITY, KEY_SINK, KEY_ACK_WINDOW,
             KEY_ACK_TOLERANCE, KEY_MAX_AGE, KEY_METER, KEY_PROFILE, KEY_MEASURE, KEY_READY, KEY_HANDS_OFF, KEY_PHASES,
-            KEY_DEMAND_KWH, KEY_DEADLINE_HOUR, KEY_CONSECUTIVE, KEY_LEVEL, KEY_CHARGE_MODE, KEY_MODE_ITEM);
+            KEY_DEMAND, KEY_DEADLINE, KEY_CONSECUTIVE, KEY_LEVEL, KEY_CHARGE_MODE, KEY_MODE_ITEM);
     private static final Set<String> SIMPLE_KEYS = Set.of(KEY_LEVEL, KEY_ON_THRESHOLD, KEY_RATED_POWER, KEY_MIN_ON,
             KEY_MAX_ON, KEY_MIN_OFF, KEY_MAX_OFF);
     private static final Set<String> CONTROLLABLE_KEYS = Set.of(KEY_MIN, KEY_MAX, KEY_BELOW_MINIMUM);
     private static final Set<String> MODE_KEYS = Set.of(KEY_MODES, KEY_MODE_DRAWS);
-    private static final Set<String> BATCH_KEYS = Set.of(KEY_RATED_W, KEY_RATED_POWER, KEY_RUNTIME_HOURS, KEY_SHAPE);
+    private static final Set<String> BATCH_KEYS = Set.of(KEY_RATED_POWER, KEY_RUNTIME, KEY_SHAPE);
 
     /** Provider keys that are recognized but not yet supported. */
-    private static final Set<String> RESERVED_KEYS = Set.of(KEY_PRICE, KEY_SCHEDULE);
-
-    /** The legacy {@code level} value that means "hands off"; read on any consumer and reported as a warning. */
-    private static final String NEVER = "never";
-    private static final String ALWAYS = "always";
 
     private EnergyMetadataParser() {
     }
@@ -189,9 +183,10 @@ public final class EnergyMetadataParser {
     public static ParsedDeclaration parse(String itemName, String value, Map<String, Object> configuration)
             throws EnergyMetadataParseException {
         List<String> warnings = new ArrayList<>();
+        Map<String, Object> declared = EarlierKeySpellings.rewrite(configuration, warnings);
         Map<String, Object> base = new LinkedHashMap<>();
-        Map<String, Map<String, Object>> overrides = programOverrides(configuration, base);
-        String programItem = text(configuration, KEY_PROGRAM_ITEM);
+        Map<String, Map<String, Object>> overrides = programOverrides(declared, base);
+        String programItem = text(declared, KEY_PROGRAM_ITEM);
         if (programItem != null && overrides.isEmpty()) {
             warnings.add("'" + KEY_PROGRAM_ITEM + "' does nothing without '" + KEY_PROGRAMS + "'");
         } else if (programItem == null && !overrides.isEmpty()) {
@@ -278,12 +273,6 @@ public final class EnergyMetadataParser {
     private static EnergyProvider parseProvider(String itemName, Map<String, Object> configuration,
             List<String> warnings) throws EnergyMetadataParseException {
         reportUnknownKeys(configuration, PROVIDER_KEYS, warnings);
-        for (String key : RESERVED_KEYS) {
-            if (configuration.containsKey(key)) {
-                warnings.add("'" + key + "' is reserved and ignored");
-            }
-        }
-
         String roleText = text(configuration, KEY_ROLE);
         if (roleText == null) {
             throw new EnergyMetadataParseException("provider needs a " + KEY_ROLE + ": " + humanList(
@@ -339,15 +328,14 @@ public final class EnergyMetadataParser {
         PowerProfile.Kind kind = profileKind(configuration, warnings);
         reportUnknownKeys(configuration, union(CONSUMER_KEYS, keysOf(kind)), warnings);
 
-        boolean handsOff = handsOff(configuration, warnings);
+        boolean handsOff = flag(configuration, KEY_HANDS_OFF);
         PowerProfile profile = switch (kind) {
             case SIMPLE -> parseSimpleProfile(configuration);
             case CONTROLLABLE -> parseControllableProfile(configuration);
             case MODE_CONTROLLABLE -> parseModeProfile(configuration);
             case BATCH -> parseBatchProfile(configuration);
         };
-        if (kind != PowerProfile.Kind.SIMPLE && configuration.containsKey(KEY_LEVEL)
-                && !NEVER.equalsIgnoreCase(text(configuration, KEY_LEVEL))) {
+        if (kind != PowerProfile.Kind.SIMPLE && configuration.containsKey(KEY_LEVEL)) {
             warnings.add("'" + KEY_LEVEL + "' only applies to simple consumers and is ignored");
         }
 
@@ -386,18 +374,6 @@ public final class EnergyMetadataParser {
             return ChargeMode.AUTO;
         }
         return mode.get();
-    }
-
-    private static boolean handsOff(Map<String, Object> configuration, List<String> warnings)
-            throws EnergyMetadataParseException {
-        if (flag(configuration, KEY_HANDS_OFF)) {
-            return true;
-        }
-        if (NEVER.equalsIgnoreCase(text(configuration, KEY_LEVEL))) {
-            warnings.add("'" + KEY_LEVEL + "=" + NEVER + "' is read as '" + KEY_HANDS_OFF + "=true'");
-            return true;
-        }
-        return false;
     }
 
     /** Reads the phases a consumer draws on, declared as the integer indices {@code "1,2,3"}. */
@@ -535,16 +511,11 @@ public final class EnergyMetadataParser {
     private static BatchProfile parseBatchProfile(Map<String, Object> configuration)
             throws EnergyMetadataParseException {
         QuantityType<Power> rated = power(configuration, KEY_RATED_POWER);
-        if (rated == null) {
-            rated = power(configuration, KEY_RATED_W);
+        Duration runtime = duration(configuration, KEY_RUNTIME);
+        if (rated == null || runtime == null) {
+            throw new EnergyMetadataParseException("batch consumer needs " + KEY_RATED_POWER + " and " + KEY_RUNTIME);
         }
-        Double runtimeHours = number(configuration, KEY_RUNTIME_HOURS);
-        if (rated == null || runtimeHours == null) {
-            throw new EnergyMetadataParseException(
-                    "batch consumer needs " + KEY_RATED_POWER + " and " + KEY_RUNTIME_HOURS);
-        }
-        return new BatchProfile(rated, Duration.ofMillis(Math.round(runtimeHours * Duration.ofHours(1).toMillis())),
-                loadCurve(configuration));
+        return new BatchProfile(rated, runtime, loadCurve(configuration));
     }
 
     private static @Nullable LoadCurve loadCurve(Map<String, Object> configuration)
@@ -564,51 +535,38 @@ public final class EnergyMetadataParser {
     }
 
     private static @Nullable Demand parseDemand(Map<String, Object> configuration) throws EnergyMetadataParseException {
-        Double kilowattHours = number(configuration, KEY_DEMAND_KWH);
-        Integer deadlineHour = integer(configuration, KEY_DEADLINE_HOUR);
-        if (kilowattHours == null && deadlineHour == null) {
+        QuantityType<Energy> energy = energy(configuration, KEY_DEMAND);
+        String deadline = text(configuration, KEY_DEADLINE);
+        if (energy == null && deadline == null) {
             return null;
         }
-        if (kilowattHours == null || deadlineHour == null) {
-            throw new EnergyMetadataParseException(KEY_DEMAND_KWH + " and " + KEY_DEADLINE_HOUR + " go together");
+        if (energy == null || deadline == null) {
+            throw new EnergyMetadataParseException(KEY_DEMAND + " and " + KEY_DEADLINE + " go together");
         }
-        if (deadlineHour < 0 || deadlineHour > 23) {
-            throw new EnergyMetadataParseException(KEY_DEADLINE_HOUR + " must be an hour from 0 to 23");
+        try {
+            return new Demand(energy, Deadline.daily(LocalTime.parse(deadline)), flag(configuration, KEY_CONSECUTIVE));
+        } catch (DateTimeParseException e) {
+            throw new EnergyMetadataParseException(
+                    KEY_DEADLINE + " must be a time of day like '07:00', not '" + deadline + "'", e);
         }
-        return new Demand(new QuantityType<Energy>(kilowattHours, Units.KILOWATT_HOUR),
-                Deadline.daily(LocalTime.of(deadlineHour, 0)), flag(configuration, KEY_CONSECUTIVE));
     }
 
     /**
-     * Reads the "run at level &ge; N" gate of a Simple consumer.
-     * <p>
-     * The accepted values are the level names {@code blocked}, {@code normal}, {@code encouraged} and
-     * {@code overcapacity} in any case (the ones the metadata editor offers), their codes {@code 0} to {@code 3},
-     * and {@code always} as another word for {@code blocked}. The legacy {@code never} is read as
-     * {@code handsOff=true}.
+     * Reads the "run at level &ge; N" gate of a Simple consumer: one of the level names {@code blocked},
+     * {@code normal}, {@code encouraged} and {@code overcapacity}, in any case.
      */
     private static LevelGate levelGate(Map<String, Object> configuration) throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_LEVEL);
-        if (declared == null || NEVER.equalsIgnoreCase(declared)) {
+        if (declared == null) {
             return LevelGate.always();
-        }
-        if (declared.length() == 1 && Character.isDigit(declared.charAt(0))) {
-            Optional<EnergyLevel> byCode = EnergyLevel.fromCode(Character.digit(declared.charAt(0), 10));
-            if (byCode.isEmpty()) {
-                throw new EnergyMetadataParseException("unknown energy level '" + declared + "'");
-            }
-            return LevelGate.atLeast(byCode.get());
-        }
-        if (ALWAYS.equalsIgnoreCase(declared)) {
-            return LevelGate.atLeast(EnergyLevel.BLOCKED);
         }
         try {
             return LevelGate.atLeast(EnergyLevel.valueOf(declared.toUpperCase(Locale.ROOT)));
         } catch (IllegalArgumentException e) {
-            throw new EnergyMetadataParseException("unknown energy level '" + declared + "', use "
-                    + humanList(
-                            Arrays.stream(EnergyLevel.values()).map(v -> v.name().toLowerCase(Locale.ROOT)).toList())
-                    + " (or a code from 0 to 3, or " + ALWAYS + ")", e);
+            throw new EnergyMetadataParseException(
+                    "unknown energy level '" + declared + "', use " + humanList(
+                            Arrays.stream(EnergyLevel.values()).map(v -> v.name().toLowerCase(Locale.ROOT)).toList()),
+                    e);
         }
     }
 
@@ -732,6 +690,22 @@ public final class EnergyMetadataParser {
     }
 
     /** Parses a power given as a bare number (watts) or as a value with its own unit. */
+    private static @Nullable QuantityType<Energy> energy(Map<String, Object> configuration, String key)
+            throws EnergyMetadataParseException {
+        String text = text(configuration, key);
+        if (text == null) {
+            return null;
+        }
+        if (PLAIN_NUMBER.matcher(text).matches()) {
+            throw new EnergyMetadataParseException(key + " needs a unit, as in '4 kWh', not '" + text + "'");
+        }
+        QuantityType<?> kilowattHours = toQuantity(text, key).toUnit(Units.KILOWATT_HOUR);
+        if (kilowattHours == null) {
+            throw new EnergyMetadataParseException(key + " must be an energy like '4 kWh', not '" + text + "'");
+        }
+        return new QuantityType<>(finite(kilowattHours.doubleValue(), key), Units.KILOWATT_HOUR);
+    }
+
     private static QuantityType<Power> toPower(String text, String key) throws EnergyMetadataParseException {
         return asPower(toQuantity(text, key), key);
     }
@@ -787,8 +761,8 @@ public final class EnergyMetadataParser {
             QuantityType<?> quantity = new QuantityType<>(text);
             return new QuantityType<>(finite(quantity.doubleValue(), key), quantity.getUnit());
         } catch (IllegalArgumentException e) {
-            throw new EnergyMetadataParseException(key + " must be watts or a current like '6 A', not '" + text + "'",
-                    e);
+            throw new EnergyMetadataParseException(
+                    key + " must be a number with a unit like '2.4 kW', not '" + text + "'", e);
         }
     }
 
