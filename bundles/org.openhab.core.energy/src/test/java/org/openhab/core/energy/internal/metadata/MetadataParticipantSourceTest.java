@@ -558,13 +558,86 @@ public class MetadataParticipantSourceTest {
     public void whenTwoItemsShareAnIdTheOtherTakesOverWhenOneIsDeleted() {
         Metadata first = energy("Boiler_A", "consumer", Map.of("id", "boiler", "profile", "simple"));
         Metadata second = energy("Boiler_B", "consumer", Map.of("id", "boiler", "profile", "simple", "priority", 2));
-        when(metadataRegistryMock.get(second.getUID())).thenReturn(second);
         MetadataParticipantSource source = start(first, second);
         assertThat(participantIds(source), contains("boiler"));
 
         source.removed(first);
 
         assertThat(participantIds(source), contains("boiler"));
-        assertThat(((EnergyConsumer) source.getAll().iterator().next().participant()).itemName(), is("Boiler_B"));
+        assertThat(ownerOfBoiler(source), is("Boiler_B"));
+    }
+
+    private static String ownerOfBoiler(MetadataParticipantSource source) {
+        return ((EnergyConsumer) source.getAll().stream().filter(d -> "boiler".equals(d.participantId())).findFirst()
+                .orElseThrow().participant()).itemName();
+    }
+
+    private static final Metadata BOILER_A = energy("Boiler_A", "consumer",
+            Map.of("id", "boiler", "profile", "simple"));
+    private static final Metadata BOILER_B = energy("Boiler_B", "consumer",
+            Map.of("id", "boiler", "profile", "simple", "priority", 2));
+
+    @Test
+    public void whenTwoItemsShareAnIdTheFirstByNameHasItWhateverTheOrderTheyArriveIn() {
+        assertThat(ownerOfBoiler(start(BOILER_A, BOILER_B)), is("Boiler_A"));
+        assertThat(ownerOfBoiler(start(BOILER_B, BOILER_A)), is("Boiler_A"));
+    }
+
+    @Test
+    public void theItemThatDoesNotGetASharedIdIsToldWhichItemHasIt() {
+        start(BOILER_A, BOILER_B);
+
+        List<ConfigStatusMessage> status = List.copyOf(configStatus.getConfigStatus());
+        assertThat(status, hasSize(1));
+        assertThat(status.getFirst().type, is(ConfigStatusMessage.Type.WARNING));
+        assertThat(status.getFirst().parameterName, is("Boiler_B"));
+    }
+
+    @Test
+    public void whenTheOwnerOfASharedIdTakesAnotherIdTheOtherItemHasIt() {
+        MetadataParticipantSource source = start(BOILER_A, BOILER_B);
+
+        source.updated(BOILER_A, energy("Boiler_A", "consumer", Map.of("id", "kettle", "profile", "simple")));
+
+        assertThat(participantIds(source), contains("boiler", "kettle"));
+        assertThat(ownerOfBoiler(source), is("Boiler_B"));
+        assertThat(configStatus.getConfigStatus(), is(empty()));
+    }
+
+    @Test
+    public void whenTheOtherItemOfASharedIdTakesAnotherIdTheOwnerKeepsIt() {
+        MetadataParticipantSource source = start(BOILER_A, BOILER_B);
+
+        source.updated(BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "kettle", "profile", "simple")));
+
+        assertThat(participantIds(source), contains("boiler", "kettle"));
+        assertThat(ownerOfBoiler(source), is("Boiler_A"));
+    }
+
+    @Test
+    public void aSharedIdComesBackWhenTheItemWithTheBrokenDeclarationIsDeleted() {
+        MetadataParticipantSource source = start(BOILER_A, BOILER_B);
+        Metadata broken = energy("Boiler_A", "consumer", Map.of("id", "boiler", "profile", "unicycle"));
+
+        source.updated(BOILER_A, broken);
+        assertThat(source.getBlockedParticipants(), contains("boiler"));
+
+        source.removed(broken);
+
+        assertThat(source.getBlockedParticipants(), is(empty()));
+        assertThat(participantIds(source), contains("boiler"));
+        assertThat(ownerOfBoiler(source), is("Boiler_B"));
+    }
+
+    @Test
+    public void aProgramChangeOnTheItemThatDoesNotHaveASharedIdLeavesTheOwnerInPlace() {
+        Map<String, Object> second = new HashMap<>(DISHWASHER);
+        second.put("id", "boiler");
+        MetadataParticipantSource source = start(BOILER_A, energy("Boiler_Z", "consumer", second));
+        source.setProgramSelector(programSelector);
+
+        select("intensive");
+
+        assertThat(ownerOfBoiler(source), is("Boiler_A"));
     }
 }

@@ -12,7 +12,10 @@
  */
 package org.openhab.core.energy.internal.metadata;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,7 +31,6 @@ import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ProgramSelector;
 import org.openhab.core.items.Metadata;
-import org.openhab.core.items.MetadataKey;
 import org.openhab.core.items.MetadataPredicates;
 import org.openhab.core.items.MetadataRegistry;
 import org.osgi.service.component.annotations.Activate;
@@ -62,6 +64,12 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
      * changed, or which was deleted, withdraws the right participant.
      */
     private final Map<String, String> participantIdsByItemName = new ConcurrentHashMap<>();
+
+    /**
+     * Every readable declaration by the item carrying it. Two items may claim one id; the first by name declares it
+     * and the other takes over when the first lets go, whatever order the changes arrive in.
+     */
+    private final Map<String, ParsedDeclaration> parsedByItemName = new ConcurrentHashMap<>();
 
     /** What was last said about each item's declaration, so an unchanged one is not said again. */
     private final Map<String, String> reportedByItemName = new ConcurrentHashMap<>();
@@ -105,6 +113,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         blockedIdsByItemName.keySet().forEach(configStatus::declarationWithdrawn);
         blockedIdsByItemName.clear();
         programmedByItemName.clear();
+        parsedByItemName.clear();
     }
 
     /**
@@ -130,7 +139,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     private synchronized void selectProgram(String programItem, @Nullable String program) {
         programmedByItemName.forEach((itemName, parsed) -> {
             if (programItem.equals(parsed.programItem())
-                    && parsed.participant().id().equals(participantIdsByItemName.get(itemName))) {
+                    && itemName.equals(ownerOf(parsed.participant().id()).orElse(null))) {
                 declare(parsed.participantFor(program));
                 logger.debug("Item '{}' selects program '{}' of energy participant '{}'", programItem, program,
                         parsed.participant().id());
@@ -179,7 +188,8 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             parsed = EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration());
         } catch (EnergyMetadataParseException e) {
             programmedByItemName.remove(itemName);
-            blockIdentitiesOf(itemName, metadata);
+            parsedByItemName.remove(itemName);
+            blockIdentitiesOf(itemName, metadata).forEach(this::settle);
             String message = String.valueOf(e.getMessage());
             if (!message.equals(reportedByItemName.put(itemName, message))) {
                 logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
@@ -187,31 +197,62 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             configStatus.declarationRejected(itemName, e.getMessage() + " - the device stays unmanaged");
             return;
         }
-        String warnings = String.join("\n", parsed.warnings());
-        if (!warnings.equals(reportedByItemName.put(itemName, warnings))) {
-            parsed.warnings().forEach(warning -> logger.warn("Energy declaration on item '{}': {}", itemName, warning));
-        }
-        configStatus.declarationAccepted(itemName, parsed.warnings());
-
         String participantId = parsed.participant().id();
-        participantIdsByItemName.entrySet().stream()
-                .filter(entry -> entry.getValue().equals(participantId) && !entry.getKey().equals(itemName)).findFirst()
-                .ifPresent(other -> logger.warn(
-                        "Energy declaration on item '{}' uses id '{}', which item '{}' declares too; the later one wins",
-                        itemName, participantId, other.getKey()));
         String previousId = participantIdsByItemName.put(itemName, participantId);
-        if (previousId != null && !previousId.equals(participantId)) {
-            withdraw(previousId);
-        }
+        parsedByItemName.put(itemName, parsed);
         if (parsed.programItem() != null && !parsed.programs().isEmpty()) {
             programmedByItemName.put(itemName, parsed);
         } else {
             programmedByItemName.remove(itemName);
         }
+        if (previousId != null && !previousId.equals(participantId)) {
+            settle(previousId);
+        }
         // Declare before lifting the block: lifting first would let a lower-ranked statement win in between.
-        declare(parsed.participantFor(programOf(parsed.programItem())));
+        settle(participantId);
         liftBlocks(itemName);
         logger.debug("Item '{}' declares energy participant '{}'", itemName, participantId);
+    }
+
+    /**
+     * Declares an id for the item that owns it, or withdraws it when no item claims it any more, and tells each
+     * claimant where it stands.
+     */
+    private void settle(String participantId) {
+        Optional<String> owner = ownerOf(participantId);
+        if (owner.isEmpty()) {
+            withdraw(participantId);
+            return;
+        }
+        ParsedDeclaration owning = parsedByItemName.get(owner.get());
+        if (owning != null) {
+            declare(owning.participantFor(programOf(owning.programItem())));
+        }
+        participantIdsByItemName.forEach((itemName, id) -> {
+            ParsedDeclaration parsed = parsedByItemName.get(itemName);
+            if (id.equals(participantId) && parsed != null) {
+                report(itemName, parsed, owner.get());
+            }
+        });
+    }
+
+    /** The first item by name among those whose readable declaration claims the id. */
+    private Optional<String> ownerOf(String participantId) {
+        return participantIdsByItemName.entrySet().stream().filter(entry -> entry.getValue().equals(participantId))
+                .map(Map.Entry::getKey).sorted().findFirst();
+    }
+
+    private void report(String itemName, ParsedDeclaration parsed, String owner) {
+        List<String> warnings = new ArrayList<>(parsed.warnings());
+        if (!owner.equals(itemName)) {
+            warnings.add("id '" + parsed.participant().id() + "' is declared by item '" + owner
+                    + "' too, which keeps it; this declaration is not used");
+        }
+        String said = String.join("\n", warnings);
+        if (!said.equals(reportedByItemName.put(itemName, said))) {
+            warnings.forEach(warning -> logger.warn("Energy declaration on item '{}': {}", itemName, warning));
+        }
+        configStatus.declarationAccepted(itemName, warnings);
     }
 
     /** Blocks every identity a refused declaration is about, and returns them. */
@@ -239,19 +280,11 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         configStatus.declarationWithdrawn(itemName);
         reportedByItemName.remove(itemName);
         programmedByItemName.remove(itemName);
+        parsedByItemName.remove(itemName);
         liftBlocks(itemName);
         String participantId = participantIdsByItemName.remove(itemName);
         if (participantId != null) {
-            withdraw(participantId);
-            // An item that shared the id takes the participant over again.
-            participantIdsByItemName.entrySet().stream().filter(entry -> entry.getValue().equals(participantId))
-                    .map(Map.Entry::getKey).findFirst().ifPresent(other -> {
-                        Metadata metadata = metadataRegistry
-                                .get(new MetadataKey(EnergyMetadataParser.NAMESPACE, other));
-                        if (metadata != null) {
-                            apply(metadata);
-                        }
-                    });
+            settle(participantId);
         }
     }
 }
