@@ -301,11 +301,11 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
             Runnable next;
             lock.lock();
             try {
-                next = pending.poll();
-                if (next == null) {
+                if (pending.isEmpty()) {
                     announcing = false;
                     break;
                 }
+                next = pending.removeFirst();
             } finally {
                 lock.unlock();
             }

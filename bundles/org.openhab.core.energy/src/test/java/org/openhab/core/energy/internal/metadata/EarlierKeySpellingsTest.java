@@ -30,6 +30,7 @@ import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.internal.metadata.EnergyMetadataParser.ParsedDeclaration;
+import org.openhab.core.energy.util.ModelChecks;
 import org.openhab.core.library.unit.Units;
 
 /**
@@ -48,7 +49,7 @@ public class EarlierKeySpellingsTest {
     public void aDemandInKilowattHoursWithADeadlineHourIsRead() throws EnergyMetadataParseException {
         Demand demand = consumer(Map.of("profile", "simple", "demandKwh", 4, "deadlineHour", 7)).demand();
 
-        assertThat(demand == null ? null : demand.energy().toUnit(Units.KILOWATT_HOUR).doubleValue(), is(4.0));
+        assertThat(demand == null ? null : demand.kilowattHours(), is(4.0));
         assertThat(demand == null ? null : demand.deadline(), is(Deadline.daily(LocalTime.of(7, 0))));
     }
 
@@ -63,7 +64,7 @@ public class EarlierKeySpellingsTest {
         BatchProfile batch = (BatchProfile) consumer(Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2.5))
                 .profile();
 
-        assertThat(batch.ratedPower().toUnit(Units.WATT).doubleValue(), is(2000.0));
+        assertThat(ModelChecks.toDouble(batch.ratedPower(), Units.WATT, "ratedPower"), is(2000.0));
         assertThat(batch.runtime(), is(Duration.ofMinutes(150)));
     }
 
@@ -74,7 +75,7 @@ public class EarlierKeySpellingsTest {
                         "Dishwasher_Program", "eco_ratedW", 900, "eco_runtimeHours", 3.5));
 
         BatchProfile eco = (BatchProfile) ((EnergyConsumer) parsed.participantFor("eco")).profile();
-        assertThat(eco.ratedPower().toUnit(Units.WATT).doubleValue(), is(900.0));
+        assertThat(ModelChecks.toDouble(eco.ratedPower(), Units.WATT, "ratedPower"), is(900.0));
         assertThat(eco.runtime(), is(Duration.ofMinutes(210)));
     }
 
