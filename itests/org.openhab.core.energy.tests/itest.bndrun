@@ -54,6 +54,7 @@ Fragment-Host: org.openhab.core.energy.engine
 	org.objectweb.asm.tree.analysis;version='[9.11.1,9.11.2)',\
 	org.objectweb.asm.util;version='[9.11.1,9.11.2)',\
 	org.openhab.core;version='[5.3.0,5.3.1)',\
+	org.openhab.core.addon;version='[5.3.0,5.3.1)',\
 	org.openhab.core.config.core;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy;version='[5.3.0,5.3.1)',\
 	org.openhab.core.energy.battery;version='[5.3.0,5.3.1)',\
