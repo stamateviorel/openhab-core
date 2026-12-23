@@ -15,10 +15,12 @@ package org.openhab.core.energy.spi;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -26,6 +28,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.AbstractProvider;
 import org.openhab.core.energy.EnergyParticipant;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Base class for {@link EnergyParticipantSource} implementations.
@@ -37,6 +41,8 @@ import org.openhab.core.energy.EnergyParticipant;
 public abstract class AbstractEnergyParticipantSource extends AbstractProvider<ParticipantDeclaration>
         implements EnergyParticipantSource {
 
+    private final Logger logger = LoggerFactory.getLogger(AbstractEnergyParticipantSource.class);
+
     private final String sourceId;
     private final DeclarationOrigin origin;
     private final int serviceRanking;
@@ -45,7 +51,14 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     /** The identities this source has a declaration for that it cannot read, with the Item carrying each. */
     private final Map<String, String> blocked = new ConcurrentHashMap<>();
 
-    /** Serializes changes, so a reader never sees a block and a declaration of one identity half-applied. */
+    /**
+     * The identities whose block was lifted but whose listeners have not heard yet of what took its place. They count
+     * as blocked until then, so that no lower-ranked statement is taken in between. An identity lifted twice is in
+     * here twice.
+     */
+    private final List<String> lifting = new CopyOnWriteArrayList<>();
+
+    /** Serializes the changes of this source. */
     private final ReentrantLock lock = new ReentrantLock();
 
     /** What is still to be said about the changes made under the lock, in the order they were made. */
@@ -101,7 +114,9 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
 
     @Override
     public Set<String> getBlockedParticipants() {
-        return Set.copyOf(blocked.keySet());
+        Set<String> identities = new HashSet<>(blocked.keySet());
+        identities.addAll(lifting);
+        return Set.copyOf(identities);
     }
 
     @Override
@@ -195,7 +210,8 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
 
     /**
      * Lifts a block, which is what correcting a declaration means. Listeners hear of it as an update of this source's
-     * own declaration of the identity, if there is one, since the block was what hid it.
+     * own declaration of the identity, if there is one, since the block was what hid it. The identity counts as
+     * blocked until the listeners have heard of every change made before the block was lifted.
      *
      * @param participantId the identity to stop blocking
      * @return {@code true} if this source was blocking it
@@ -206,6 +222,8 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
             if (blocked.remove(participantId) == null) {
                 return false;
             }
+            lifting.add(participantId);
+            pending.add(() -> lifting.remove(participantId));
             ParticipantDeclaration own = declarations.get(participantId);
             if (own != null) {
                 pending.add(() -> notifyListenersAboutUpdatedElement(own, own));
@@ -214,6 +232,16 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
         } finally {
             release();
         }
+    }
+
+    /**
+     * Names another Item as the one carrying the unreadable declaration of an identity that stays blocked.
+     *
+     * @param participantId the blocked identity
+     * @param itemName the name of the Item that still carries an unreadable declaration of it
+     */
+    protected void blockedBy(String participantId, String itemName) {
+        atomically(() -> blocked.replace(participantId, itemName));
     }
 
     /**
@@ -285,7 +313,8 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
 
     /**
      * Gives the lock back and, when this was the outermost hold, says what is pending. One thread at a time does so,
-     * without the lock, which keeps the order: a thread that changes something meanwhile leaves the saying to it.
+     * without the lock, which keeps the order: a thread that changes something meanwhile leaves the saying to it. A
+     * listener that fails is logged, so that the thread that happens to do the saying is not handed its exception.
      */
     private void release() {
         boolean announce = lock.getHoldCount() == 1 && !announcing && !pending.isEmpty();
@@ -296,31 +325,37 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
         if (!announce) {
             return;
         }
-        RuntimeException failure = null;
-        for (;;) {
-            Runnable next;
-            lock.lock();
-            try {
-                if (pending.isEmpty()) {
+        boolean done = false;
+        try {
+            for (;;) {
+                Runnable next;
+                lock.lock();
+                try {
+                    if (pending.isEmpty()) {
+                        announcing = false;
+                        done = true;
+                        return;
+                    }
+                    next = pending.removeFirst();
+                } finally {
+                    lock.unlock();
+                }
+                try {
+                    next.run();
+                } catch (RuntimeException e) {
+                    logger.warn("Energy participant source '{}' could not tell of a change: {}", sourceId,
+                            e.getMessage(), e);
+                }
+            }
+        } finally {
+            if (!done) {
+                lock.lock();
+                try {
                     announcing = false;
-                    break;
-                }
-                next = pending.removeFirst();
-            } finally {
-                lock.unlock();
-            }
-            try {
-                next.run();
-            } catch (RuntimeException e) {
-                if (failure == null) {
-                    failure = e;
-                } else {
-                    failure.addSuppressed(e);
+                } finally {
+                    lock.unlock();
                 }
             }
-        }
-        if (failure != null) {
-            throw failure;
         }
     }
 }

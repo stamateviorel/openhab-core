@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.internal.metadata;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
@@ -218,7 +219,7 @@ public final class EnergyMetadataParser {
                 default -> throw new EnergyMetadataParseException(
                         "the value must be '" + VALUE_PROVIDER + "' or '" + VALUE_CONSUMER + "', not '" + value + "'");
             };
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | ArithmeticException | DateTimeException e) {
             throw new EnergyMetadataParseException(e.getMessage(), e);
         }
     }
@@ -255,7 +256,12 @@ public final class EnergyMetadataParser {
                 continue;
             }
             int separator = key.indexOf(PROGRAM_SEPARATOR);
-            Map<String, Object> program = separator > 0 ? overrides.get(key.substring(0, separator)) : null;
+            Map<String, Object> program = null;
+            for (Map.Entry<String, Map<String, Object>> named : overrides.entrySet()) {
+                if (separator > 0 && named.getKey().equalsIgnoreCase(key.substring(0, separator))) {
+                    program = named.getValue();
+                }
+            }
             if (program == null) {
                 base.put(key, entry.getValue());
                 continue;
@@ -774,7 +780,7 @@ public final class EnergyMetadataParser {
         }
         try {
             return DurationUtils.parse(text);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | ArithmeticException e) {
             throw new EnergyMetadataParseException(key + " must be a duration like '45 m', not '" + text + "'", e);
         }
     }

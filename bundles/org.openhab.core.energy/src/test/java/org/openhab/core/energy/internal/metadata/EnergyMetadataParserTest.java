@@ -905,4 +905,15 @@ public class EnergyMetadataParserTest {
 
         assertThat(failure.getMessage(), is("min must be a power or a current, not '6 V'"));
     }
+
+    @Test
+    public void theKeysOfAProgramAreFoundWhateverTheCaseOfItsName() throws EnergyMetadataParseException {
+        ParsedDeclaration parsed = EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
+                Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programs", "Eco", "programItem",
+                        "Dishwasher_Program", "eco_ratedPower", "900 W"));
+
+        assertThat(parsed.warnings(), is(empty()));
+        assertThat(((BatchProfile) ((EnergyConsumer) parsed.participantFor("eco")).profile()).ratedPower(),
+                is(new QuantityType<>(900, Units.WATT)));
+    }
 }

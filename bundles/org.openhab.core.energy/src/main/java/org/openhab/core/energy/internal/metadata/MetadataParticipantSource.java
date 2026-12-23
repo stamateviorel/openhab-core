@@ -97,13 +97,13 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
 
     /**
      * Starts following changes, then reads every declaration that already exists, so one made in between is not
-     * missed. Applying a declaration twice is harmless.
+     * missed. Applying a declaration twice is harmless, and one that changed or went while it was read is dropped.
      */
     @Activate
     protected void activate() {
         metadataRegistry.addRegistryChangeListener(this);
         metadataRegistry.stream().filter(MetadataPredicates.hasNamespace(EnergyMetadataParser.NAMESPACE))
-                .forEach(this::apply);
+                .forEach(metadata -> apply(metadata, true));
     }
 
     /** Stops following changes and withdraws every declaration of this source. */
@@ -117,6 +117,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         blockedIdsByItemName.clear();
         programmedByItemName.clear();
         parsedByItemName.clear();
+        reportedByItemName.clear();
         selectedByProgramItem.clear();
     }
 
@@ -181,12 +182,12 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
 
     @Override
     public void added(Metadata element) {
-        apply(element);
+        apply(element, false);
     }
 
     @Override
     public void updated(Metadata oldElement, Metadata element) {
-        apply(element);
+        apply(element, false);
     }
 
     @Override
@@ -196,7 +197,14 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         }
     }
 
-    private void apply(Metadata metadata) {
+    /**
+     * Reads one declaration and declares or blocks what it is about.
+     *
+     * @param metadata the declaration
+     * @param onlyIfCurrent whether to drop it when the registry no longer holds it, which is the case for one read
+     *            while starting that changed or went since; the event of that change brings the current state
+     */
+    private void apply(Metadata metadata, boolean onlyIfCurrent) {
         if (!EnergyMetadataParser.NAMESPACE.equals(metadata.getUID().getNamespace())) {
             return;
         }
@@ -207,6 +215,9 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         } catch (EnergyMetadataParseException e) {
             String message = String.valueOf(e.getMessage());
             atomically(() -> {
+                if (onlyIfCurrent && !isCurrent(metadata)) {
+                    return;
+                }
                 programmedByItemName.remove(itemName);
                 parsedByItemName.remove(itemName);
                 blockIdentitiesOf(itemName, metadata).forEach(this::settle);
@@ -219,7 +230,18 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             return;
         }
         follow(parsed.programItem());
-        atomically(() -> accept(itemName, parsed));
+        atomically(() -> {
+            if (!onlyIfCurrent || isCurrent(metadata)) {
+                accept(itemName, parsed);
+            }
+        });
+    }
+
+    /** Whether the registry still holds a declaration that says what this one says. */
+    private boolean isCurrent(Metadata metadata) {
+        Metadata current = metadataRegistry.get(metadata.getUID());
+        return current != null && current.getValue().equals(metadata.getValue())
+                && current.getConfiguration().equals(metadata.getConfiguration());
     }
 
     private void accept(String itemName, ParsedDeclaration parsed) {
@@ -290,7 +312,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             identities.add(previousId);
         }
         Set<String> lifted = blockedIdsByItemName.getOrDefault(itemName, Set.of());
-        lifted.stream().filter(id -> !identities.contains(id)).forEach(this::unblock);
+        lifted.stream().filter(id -> !identities.contains(id)).forEach(id -> letGo(itemName, id));
         blockedIdsByItemName.put(itemName, identities);
         identities.forEach(id -> block(id, itemName));
         return identities;
@@ -298,8 +320,20 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
 
     /** Lifts every block this item holds, which is what correcting or deleting its declaration means. */
     private void liftBlocks(String itemName) {
-        blockedIdsByItemName.getOrDefault(itemName, Set.of()).forEach(this::unblock);
+        blockedIdsByItemName.getOrDefault(itemName, Set.of()).forEach(id -> letGo(itemName, id));
         blockedIdsByItemName.remove(itemName);
+    }
+
+    /** Lifts an item's block of an identity, unless the unreadable declaration of another item claims it too. */
+    private void letGo(String itemName, String participantId) {
+        Optional<String> other = blockedIdsByItemName.entrySet().stream()
+                .filter(entry -> !entry.getKey().equals(itemName) && entry.getValue().contains(participantId))
+                .map(Map.Entry::getKey).sorted().findFirst();
+        if (other.isPresent()) {
+            blockedBy(participantId, other.get());
+        } else {
+            unblock(participantId);
+        }
     }
 
     private void withdrawItem(String itemName) {

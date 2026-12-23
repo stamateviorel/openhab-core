@@ -236,7 +236,7 @@ public class EnergyParticipantRegistryImpl extends
         if (cached != null && cached.generation() == current && cached.blocks().equals(blocks)) {
             return cached.effective();
         }
-        Resolution fresh = new Resolution(current, blocks, resolveNow());
+        Resolution fresh = new Resolution(current, blocks, resolveNow(blocks));
         resolution = fresh;
         return fresh.effective();
     }
@@ -254,7 +254,7 @@ public class EnergyParticipantRegistryImpl extends
     }
 
     /** Resolves the declarations into at most one per participant id. */
-    private Map<String, ParticipantDeclaration> resolveNow() {
+    private Map<String, ParticipantDeclaration> resolveNow(Map<String, Set<String>> blocks) {
         Map<String, ParticipantDeclaration> effective = new TreeMap<>();
         for (ParticipantDeclaration declaration : getAll()) {
             ParticipantDeclaration incumbent = effective.get(declaration.participantId());
@@ -269,7 +269,7 @@ public class EnergyParticipantRegistryImpl extends
                         declaration.participantId(), incumbent.sourceId(), declaration.sourceId());
             }
         }
-        applyBlocks(effective);
+        applyBlocks(effective, blocks);
         return Collections.unmodifiableMap(effective);
     }
 
@@ -277,12 +277,9 @@ public class EnergyParticipantRegistryImpl extends
      * Removes every identity a source has a declaration for and cannot read, unless the statement that survived
      * precedence is strictly more authoritative than the block.
      */
-    private void applyBlocks(Map<String, ParticipantDeclaration> effective) {
+    private void applyBlocks(Map<String, ParticipantDeclaration> effective, Map<String, Set<String>> blocks) {
         for (EnergyParticipantSource source : sources) {
-            if (!isEnabled(source.getSourceId())) {
-                continue;
-            }
-            for (String participantId : source.getBlockedParticipants()) {
+            for (String participantId : blocks.getOrDefault(source.getSourceId(), Set.of())) {
                 ParticipantDeclaration incumbent = effective.get(participantId);
                 if (incumbent == null || outranks(incumbent, source)) {
                     continue;

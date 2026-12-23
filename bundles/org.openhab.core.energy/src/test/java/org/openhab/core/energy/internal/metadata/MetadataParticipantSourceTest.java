@@ -91,6 +91,9 @@ public class MetadataParticipantSourceTest {
 
     private MetadataParticipantSource start(Metadata... existing) {
         when(metadataRegistryMock.stream()).thenReturn(Stream.of(existing));
+        for (Metadata metadata : existing) {
+            when(metadataRegistryMock.get(metadata.getUID())).thenReturn(metadata);
+        }
         MetadataParticipantSource source = new MetadataParticipantSource(metadataRegistryMock, configStatus);
         source.activate();
         source.addProviderChangeListener(new ProviderChangeListener<>() {
@@ -231,6 +234,7 @@ public class MetadataParticipantSourceTest {
 
         assertThat(participantIds(source), contains("Virtual_Heater"));
         verify(metadataRegistryMock).stream();
+        verify(metadataRegistryMock).get(new MetadataKey(EnergyMetadataParser.NAMESPACE, "Virtual_Heater"));
         verify(metadataRegistryMock).addRegistryChangeListener(source);
         verifyNoMoreInteractions(metadataRegistryMock);
     }
@@ -524,18 +528,19 @@ public class MetadataParticipantSourceTest {
     }
 
     /**
-     * Correcting a declaration declares first and lifts the block after, so no reader sees the identity unblocked
-     * while the corrected declaration is still missing. Listeners hear of it once both are done.
+     * Correcting a declaration declares first and lifts the block after, and the identity counts as blocked until
+     * listeners have heard of the declaration. So nobody sees the identity unblocked while the corrected declaration
+     * is still missing: listeners hear of it while it is blocked, and once more when the block is gone.
      */
     @Test
-    public void listenersHearOfACorrectedDeclarationOnceItIsDeclaredAndUnblocked() {
+    public void listenersHearOfACorrectedDeclarationWhileBlockedAndAgainOnceTheBlockIsGone() {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
-        List<Boolean> halfDoneWhenAdded = new ArrayList<>();
+        List<String> heard = new ArrayList<>();
         source.addProviderChangeListener(new ProviderChangeListener<>() {
             @Override
             public void added(Provider<ParticipantDeclaration> provider, ParticipantDeclaration element) {
-                halfDoneWhenAdded.add(source.getBlockedParticipants().contains(element.participantId())
-                        || !source.getAll().contains(element));
+                heard.add("added, declared " + source.getAll().contains(element) + ", blocked "
+                        + source.getBlockedParticipants().contains(element.participantId()));
             }
 
             @Override
@@ -545,13 +550,15 @@ public class MetadataParticipantSourceTest {
             @Override
             public void updated(Provider<ParticipantDeclaration> provider, ParticipantDeclaration oldElement,
                     ParticipantDeclaration element) {
+                heard.add("updated, declared " + source.getAll().contains(element) + ", blocked "
+                        + source.getBlockedParticipants().contains(element.participantId()));
             }
         });
 
         source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple")));
 
-        assertThat(halfDoneWhenAdded, contains(false));
+        assertThat(heard, contains("added, declared true, blocked true", "updated, declared true, blocked false"));
         assertThat(source.getBlockedParticipants(), is(empty()));
     }
 
@@ -640,5 +647,42 @@ public class MetadataParticipantSourceTest {
         select("intensive");
 
         assertThat(ownerOfBoiler(source), is("Boiler_A"));
+    }
+
+    @Test
+    public void anIdentityStaysBlockedWhileASecondUnreadableDeclarationClaimsIt() {
+        MetadataParticipantSource source = start();
+        source.added(energy("Heater_A", "consumer", Map.of("id", "heater", "profile", "unicycle")));
+        source.added(energy("Heater_B", "consumer", Map.of("id", "heater", "profile", "unicycle")));
+
+        source.removed(energy("Heater_A", "consumer", Map.of("id", "heater", "profile", "unicycle")));
+
+        assertThat(source.getBlockedParticipants(), contains("heater"));
+        assertThat(source.getBlockedItems().get("heater"), is("Heater_B"));
+
+        source.removed(energy("Heater_B", "consumer", Map.of("id", "heater", "profile", "unicycle")));
+
+        assertThat(source.getBlockedParticipants(), is(empty()));
+    }
+
+    @Test
+    public void aDeclarationThatWentWhileStartingIsNotDeclared() {
+        Metadata gone = energy("Wallbox_Current", "consumer", WALLBOX);
+        when(metadataRegistryMock.stream()).thenReturn(Stream.of(gone));
+        MetadataParticipantSource source = new MetadataParticipantSource(metadataRegistryMock, configStatus);
+
+        source.activate();
+
+        assertThat(source.getAll(), is(empty()));
+    }
+
+    @Test
+    public void aDurationTooLongToCountIsRefusedLikeAnyOtherUnreadableValue() {
+        MetadataParticipantSource source = start();
+
+        source.added(energy("Pool_Pump", "consumer", Map.of("profile", "simple", "minOn", "999999999999999999 d")));
+
+        assertThat(source.getAll(), is(empty()));
+        assertThat(source.getBlockedParticipants(), contains("Pool_Pump"));
     }
 }

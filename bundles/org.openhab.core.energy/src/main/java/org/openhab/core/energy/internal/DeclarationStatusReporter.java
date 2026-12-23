@@ -32,6 +32,7 @@ public interface DeclarationStatusReporter {
     void declarationAccepted(String itemName, List<String> warnings);
 
     /** Forgets everything reported about one item, which is what deleting its declaration means. */
+    /** Forgets what was reported about an Item whose declaration is gone. */
     void declarationWithdrawn(String itemName);
 
     /** Returns the reason of every declaration that is refused right now, by Item name. */

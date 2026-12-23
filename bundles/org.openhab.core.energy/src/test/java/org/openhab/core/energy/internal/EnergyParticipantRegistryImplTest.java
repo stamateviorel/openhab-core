@@ -17,10 +17,15 @@ import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -90,6 +95,15 @@ public class EnergyParticipantRegistryImplTest {
         @Override
         public boolean unblock(String participantId) {
             return super.unblock(participantId);
+        }
+
+        /** Declares what a corrected declaration says and lifts its block, as one change. */
+        void correct(EnergyParticipant participant, Runnable beforeListenersHear) {
+            atomically(() -> {
+                declare(participant);
+                unblock(participant.id());
+                beforeListenersHear.run();
+            });
         }
     }
 
@@ -535,5 +549,53 @@ public class EnergyParticipantRegistryImplTest {
 
         assertThat(heard, contains("added heating", "declared boiler", "added boiler"));
         assertThat(idsOf(registry.getParticipants()), contains("boiler", "heating"));
+    }
+
+    @Test
+    public void aLiftedBlockHoldsUntilListenersHeardOfTheDeclarationThatReplacesIt() {
+        contributedSource.declare(HEATING_AS_CONTRIBUTED);
+        registry.addProvider(contributedSource);
+        registry.addProvider(explicitSource);
+        explicitSource.block("heating");
+        List<String> seen = new ArrayList<>();
+
+        explicitSource.correct(HEATING, () -> seen.add(String.valueOf(registry.getParticipant("heating"))));
+
+        assertThat("no lower-ranked statement is taken in between", seen, contains("null"));
+        assertThat(registry.getParticipant("heating"), is(HEATING));
+    }
+
+    @Test
+    public void changesFromSeveralThreadsLeaveTheRegistryWithWhatTheSourceDeclares() throws InterruptedException {
+        registry.addProvider(explicitSource);
+        int threads = 4;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        try {
+            for (int thread = 0; thread < threads; thread++) {
+                String id = "device" + thread % 2;
+                executor.execute(() -> {
+                    try {
+                        start.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    for (int round = 0; round < 500; round++) {
+                        explicitSource.declare(EnergyConsumer.of(id, id + "_Switch", SimpleProfile.plain(), round));
+                        explicitSource.withdraw(id);
+                    }
+                    explicitSource.declare(EnergyConsumer.of(id, id + "_Switch", SimpleProfile.plain(), 1));
+                });
+            }
+            start.countDown();
+        } finally {
+            executor.shutdown();
+        }
+        assertThat(executor.awaitTermination(30, TimeUnit.SECONDS), is(true));
+
+        assertThat(registry.getAll(), hasSize(2));
+        assertThat(List.copyOf(registry.getAll()), is(explicitSource.getAll().stream()
+                .sorted(Comparator.comparing(ParticipantDeclaration::getUID)).toList()));
     }
 }
