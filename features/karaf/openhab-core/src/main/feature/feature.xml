@@ -170,6 +170,27 @@
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.automation.rest/${project.version}</bundle>
 	</feature>
 
+	<feature name="openhab-core-energy" version="${project.version}">
+		<feature>openhab-core-base</feature>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.engine/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.items/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.planning/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.battery/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.capacity/${project.version}</bundle>
+	</feature>
+
+	<feature name="openhab-core-energy-metering" version="${project.version}">
+		<feature>openhab-core-base</feature>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.metering/${project.version}</bundle>
+	</feature>
+
+	<feature name="openhab-core-energy-automation" version="${project.version}">
+		<feature>openhab-core-energy</feature>
+		<feature dependency="true">openhab-core-automation-module-script</feature>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.automation/${project.version}</bundle>
+	</feature>
+
 	<feature name="openhab-core-io-bin2json" description="Binary to JSON converter" version="${project.version}">
 		<feature>openhab-core-base</feature>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.io.bin2json/${project.version}</bundle>
@@ -235,27 +256,6 @@
 		<feature>openhab-core-base</feature>
 		<feature>openhab-core-io-transport-mdns</feature>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.io.rest.mdns/${project.version}</bundle>
-	</feature>
-
-	<feature name="openhab-core-energy" version="${project.version}">
-		<feature>openhab-core-base</feature>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.engine/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.items/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.planning/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.battery/${project.version}</bundle>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.capacity/${project.version}</bundle>
-	</feature>
-
-	<feature name="openhab-core-energy-metering" version="${project.version}">
-		<feature>openhab-core-base</feature>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.metering/${project.version}</bundle>
-	</feature>
-
-	<feature name="openhab-core-energy-automation" version="${project.version}">
-		<feature>openhab-core-energy</feature>
-		<feature dependency="true">openhab-core-automation-module-script</feature>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.automation/${project.version}</bundle>
 	</feature>
 
 	<feature name="openhab-core-io-rest-energy" version="${project.version}">
