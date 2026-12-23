@@ -64,7 +64,7 @@ public interface ItemStateReader {
      * measured from: the engine keeps no timers of its own, so a compressor's cooldown survives a
      * restart exactly where the site persists that Item with {@code restoreOnStartup}, and an
      * uncommanded OFF&rarr;ON transition starts the minimum runtime without the engine having to
-     * recognise who caused it.
+     * recognize who caused it.
      */
     default @Nullable Instant lastChange(String itemName) {
         return null;

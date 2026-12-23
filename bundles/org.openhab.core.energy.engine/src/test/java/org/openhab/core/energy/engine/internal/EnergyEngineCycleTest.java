@@ -307,7 +307,7 @@ public class EnergyEngineCycleTest {
     }
 
     @Test
-    public void anEvaluationRequestIsHonouredOnAFixedCadenceAndQueuedInsideTheDebounce() {
+    public void anEvaluationRequestIsHonoredOnAFixedCadenceAndQueuedInsideTheDebounce() {
         EnergyEngine fixedCadence = engine(Map.of("triggerDebounce", 5));
         assertThat(fixedCadence.triggerEvaluation(), is(true));
         verify(scheduler).submit(any(Runnable.class));
@@ -563,12 +563,12 @@ public class EnergyEngineCycleTest {
      */
     @Test
     public void aReadingOlderThanTheDeclaredAgeIsStale() {
-        EnergyProvider ageing = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID)
+        EnergyProvider aging = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID)
                 .withMaxReadingAge(Duration.ofSeconds(30));
         reader.putWatts("Grid_Power", 4000);
         reader.putLastUpdate("Grid_Power", clock.instant().minusSeconds(45));
 
-        assertThat(engine(Map.of(), ageing).runCycleNow().context().measurementsStale(), is(true));
+        assertThat(engine(Map.of(), aging).runCycleNow().context().measurementsStale(), is(true));
 
         EnergyProvider silent = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
         assertThat("the same frozen reading, undeclared, is not judged by its age",

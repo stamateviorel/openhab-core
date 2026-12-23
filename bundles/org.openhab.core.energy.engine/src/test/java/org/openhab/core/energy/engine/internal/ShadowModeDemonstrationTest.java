@@ -67,7 +67,7 @@ import org.openhab.core.test.java.JavaTest;
  * What is asserted is deliberately of three different kinds, because "it wrote nothing" deserves more than one
  * witness:
  * <ol>
- * <li><strong>Behavioural</strong> - decisions were computed, every one of them came back {@code SHADOWED}, and the
+ * <li><strong>Behavioral</strong> - decisions were computed, every one of them came back {@code SHADOWED}, and the
  * actuation sink was never handed anything.</li>
  * <li><strong>Observable</strong> - the "would have applied" lines really are in the log, captured from the engine's
  * own SLF4J logger, so an operator running this on a live site has the side-by-side comparison the requirement
@@ -371,18 +371,18 @@ public class ShadowModeDemonstrationTest extends JavaTest {
      */
     @Test
     public void theBundleContainsNoCodePathThatWritesToAnItem() throws IOException {
-        List<String> offences = new ArrayList<>();
+        List<String> offenses = new ArrayList<>();
         for (Path file : mainSources()) {
             String code = codeOf(file);
             for (String forbidden : List.of("sendCommand", "postUpdate", "ItemEventFactory", "ItemCommandEvent",
                     "ItemStateEvent", "ItemStateUpdatedEvent", "ItemTimeSeriesEvent", "setState(", "send(")) {
                 if (code.contains(forbidden)) {
-                    offences.add(file.getFileName() + " calls " + forbidden);
+                    offenses.add(file.getFileName() + " calls " + forbidden);
                 }
             }
         }
 
-        assertThat(offences, is(empty()));
+        assertThat(offenses, is(empty()));
     }
 
     /**
@@ -416,7 +416,7 @@ public class ShadowModeDemonstrationTest extends JavaTest {
     }
 
     /**
-     * The behavioural half of the same compensation: run the real site through several cycles with a publisher
+     * The behavioral half of the same compensation: run the real site through several cycles with a publisher
      * bound, and check what actually came out.
      * <p>
      * A grep proves the bundle cannot build an Item event. This proves it does not post one - every event a live
@@ -525,26 +525,26 @@ public class ShadowModeDemonstrationTest extends JavaTest {
     @Test
     public void theOnlyPersistenceAccessInTheBundleIsReadingTheConfiguration() throws IOException {
         List<String> touchingPersistence = new ArrayList<>();
-        List<String> offences = new ArrayList<>();
+        List<String> offenses = new ArrayList<>();
         for (Path file : mainSources()) {
             String code = codeOf(file);
             if (code.contains("org.openhab.core.persistence")) {
                 touchingPersistence.add(file.getFileName().toString());
             }
             // the two configuration types are the whole of the permitted surface, so they are taken out first and
-            // whatever is left of the persistence API in this file is an offence
+            // whatever is left of the persistence API in this file is an offense
             String scanned = code.replace("PersistenceServiceConfigurationRegistry", "")
                     .replace("PersistenceServiceConfiguration", "");
             for (String forbidden : List.of("PersistenceService", "PersistenceManager", "FilterCriteria",
                     "HistoricItem", ".store(", ".query(")) {
                 if (scanned.contains(forbidden)) {
-                    offences.add(file.getFileName() + " uses " + forbidden);
+                    offenses.add(file.getFileName() + " uses " + forbidden);
                 }
             }
         }
 
         // the engine, which receives the registry in its DS constructor, and the reader it hands it to
         assertThat(touchingPersistence, containsInAnyOrder("RegistryItemStateReader.java", "EnergyEngine.java"));
-        assertThat(offences, is(empty()));
+        assertThat(offenses, is(empty()));
     }
 }

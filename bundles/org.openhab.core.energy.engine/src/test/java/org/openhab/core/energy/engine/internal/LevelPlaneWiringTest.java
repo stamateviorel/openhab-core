@@ -214,7 +214,7 @@ public class LevelPlaneWiringTest {
     /**
      * The other half of the same guarantee, and the one a clock inside the level plane used to break: the plan slot
      * is looked up at the snapshot's instant, and the only clock in the picture is the engine's. Here the two
-     * neighbouring slots carry different levels, so a component answering from a clock of its own would sooner or
+     * neighboring slots carry different levels, so a component answering from a clock of its own would sooner or
      * later answer for the wrong slot.
      */
     @Test

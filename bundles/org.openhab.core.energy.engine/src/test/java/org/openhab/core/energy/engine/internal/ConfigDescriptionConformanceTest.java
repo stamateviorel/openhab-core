@@ -64,7 +64,7 @@ import org.w3c.dom.NodeList;
  * when nothing is configured at all - checked both with the raw declared text and with the typed values the
  * framework materialises them into;</li>
  * <li>the two level derivations still agree on the acceptance fixture when the percentile one runs on the declared
- * defaults, which is the behaviour the original divergence broke.</li>
+ * defaults, which is the behavior the original divergence broke.</li>
  * </ol>
  *
  * @author Stamate Viorel - Initial contribution
@@ -144,7 +144,7 @@ public class ConfigDescriptionConformanceTest {
     }
 
     /**
-     * The behavioural half: an operator who saves the Energy Levels page untouched and then switches the derivation
+     * The behavioral half: an operator who saves the Energy Levels page untouched and then switches the derivation
      * to percentiles must get the same classification of the acceptance fixture as the fixed-count default gives.
      *
      * @throws Exception if the configuration description cannot be read

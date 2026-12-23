@@ -18,6 +18,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.BeforeEach;
@@ -222,13 +226,13 @@ public class ProgrammaticParticipantSourceTest {
 
     @Test
     public void concurrentDeclareAndWithdrawNeverLeaveAnOrphanedDeclaration() throws Exception {
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
             for (int round = 0; round < 200; round++) {
-                java.util.concurrent.Future<?> declaring = pool.submit(() -> source.declare(SCRIPT, POOL_PUMP));
-                java.util.concurrent.Future<?> withdrawing = pool.submit(() -> source.withdraw(SCRIPT, "pool"));
-                declaring.get();
-                withdrawing.get();
+                Future<?> declaring = pool.submit(() -> source.declare(SCRIPT, POOL_PUMP));
+                Future<?> withdrawing = pool.submit(() -> source.withdraw(SCRIPT, "pool"));
+                declaring.get(10, TimeUnit.SECONDS);
+                withdrawing.get(10, TimeUnit.SECONDS);
                 source.withdraw(SCRIPT, "pool");
                 assertThat("round " + round, source.getAll(), is(empty()));
             }

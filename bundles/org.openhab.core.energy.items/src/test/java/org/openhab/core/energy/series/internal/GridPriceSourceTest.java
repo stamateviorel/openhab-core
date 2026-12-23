@@ -416,7 +416,7 @@ public class GridPriceSourceTest {
      * An item carries a number and says nothing about its denomination. A guessed {@code EUR} is not a harmless
      * placeholder: it is what {@code describe()} renders onto a settings page, and it is what the composition's
      * currency guard compares a second component against, so a site running in another currency is either quietly
-     * mislabelled or told that its own two components disagree.
+     * mislabeled or told that its own two components disagree.
      */
     @Test
     public void theCurrencyHasNoDefaultAndNothingIsReadWithoutIt() {
@@ -459,7 +459,7 @@ public class GridPriceSourceTest {
     public void bothATypedPriceAndABareNumberAreAccepted() {
         FakeStore typed = new FakeStore();
         // built from the unit rather than parsed from text: an unregistered currency has no format alias, which is
-        // the same finding the engine bundle's PriceModellingLimitsTest pins
+        // the same finding the engine bundle's PriceModelingLimitsTest pins
         typed.put(ITEM, TOMORROW, new QuantityType<>(0.10,
                 EnergyPriceUnits.priceUnit(EnergyPriceUnits.currency("EUR"), Units.KILOWATT_HOUR)));
         typed.put(ITEM, TOMORROW.plus(Duration.ofHours(1)), new QuantityType<>(0.20,

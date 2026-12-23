@@ -157,8 +157,6 @@ public class ParticipantModelTest {
     @Test
     public void anUndeclaredPriorityIsTheSameHundredOnEveryDeclarationPath() {
         assertThat(EnergyParticipant.DEFAULT_PRIORITY, is(100));
-        assertThat(EnergyConsumer.DEFAULT_PRIORITY, is(EnergyParticipant.DEFAULT_PRIORITY));
-        assertThat(EnergyProvider.DEFAULT_PRIORITY, is(EnergyParticipant.DEFAULT_PRIORITY));
         assertThat(EnergyConsumer.of("Boiler_Switch", SimpleProfile.plain()).priority(), is(100));
         assertThat(EnergyProvider.of("Battery_Power", ProviderRole.BATTERY).priority(), is(100));
         assertThat(EnergyProvider
@@ -167,7 +165,7 @@ public class ParticipantModelTest {
     }
 
     /**
-     * Identity is the name of the Item carrying the declaration, so two statements about one device are recognisable
+     * Identity is the name of the Item carrying the declaration, so two statements about one device are recognizable
      * as such without either side coordinating with the other.
      */
     @Test
@@ -321,19 +319,19 @@ public class ParticipantModelTest {
 
     /**
      * The requirement's _An inverter that disagrees_ scenario: a device that counts the other way round is
-     * normalised at its own boundary, and nothing above the declaration knows it disagreed.
+     * normalized at its own boundary, and nothing above the declaration knows it disagreed.
      */
     @Test
-    public void aDeviceThatCountsTheOtherWayRoundIsNormalisedAtTheEdge() {
+    public void aDeviceThatCountsTheOtherWayRoundIsNormalizedAtTheEdge() {
         EnergyProvider hybrid = EnergyProvider
                 .controllable("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Setpoint", -3000, 3000, null)
                 .inverted();
 
         assertThat(hybrid.invert(), is(true));
-        assertThat("the inverter reports charging as -2000", hybrid.normalise(-2000), closeTo(2000, 0.001));
-        assertThat("and the setpoint takes the same road back", hybrid.normalise(3000), closeTo(-3000, 0.001));
+        assertThat("the inverter reports charging as -2000", hybrid.normalize(-2000), closeTo(2000, 0.001));
+        assertThat("and the setpoint takes the same road back", hybrid.normalize(3000), closeTo(-3000, 0.001));
         assertThat("an agreeing device is untouched",
-                EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID).normalise(-2000), closeTo(-2000, 0.001));
+                EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID).normalize(-2000), closeTo(-2000, 0.001));
     }
 
     /**

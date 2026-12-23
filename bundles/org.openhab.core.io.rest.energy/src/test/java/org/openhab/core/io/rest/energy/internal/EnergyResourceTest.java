@@ -352,7 +352,7 @@ public class EnergyResourceTest {
     }
 
     @Test
-    public void theSolarForecastCorrectionSurvivesTheLabelling() {
+    public void theSolarForecastCorrectionSurvivesTheLabeling() {
         EnergyCycleDTO cycle = new EnergyCycleDTO();
         StaleReadingDTO stale = new StaleReadingDTO();
         stale.item = "PV_Power";

@@ -29,10 +29,10 @@ public enum DecisionKind {
     /** Keeps the site within its declared electrical limits, e.g. a peak-shaving throttle. */
     ELECTRICAL_LIMIT,
 
-    /** Honours a declared device protection: minimum runtime, cooldown or {@link SimpleProfile#maxOff()}. */
+    /** Honors a declared device protection: minimum runtime, cooldown or {@link SimpleProfile#maxOff()}. */
     DEVICE_PROTECTION,
 
-    /** Honours a {@link LevelGate} against the current site {@link EnergyLevel}. */
+    /** Honors a {@link LevelGate} against the current site {@link EnergyLevel}. */
     LEVEL_GATE,
 
     /** Optimizes cost, self-consumption or comfort. The default kind. */

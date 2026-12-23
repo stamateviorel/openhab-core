@@ -148,7 +148,7 @@ public class CarbonSeriesPlaneTest {
 
     /**
      * The intensity question is asked of the unit rather than of a flag, so a source that publishes core's own
-     * {@code g/kWh} gets the full behaviour without knowing the question exists.
+     * {@code g/kWh} gets the full behavior without knowing the question exists.
      */
     @Test
     public void whetherASeriesIsAnIntensityIsAskedOfItsUnit() {

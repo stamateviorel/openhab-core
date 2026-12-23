@@ -14,6 +14,7 @@ package org.openhab.core.energy.util;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -51,7 +52,7 @@ public final class ConfigLists {
     /** Reads a multi-valued parameter as a set, in the configured order. */
     public static Set<String> toSet(@Nullable Object value) {
         List<String> entries = toList(value);
-        return entries.isEmpty() ? Set.of() : Set.copyOf(new LinkedHashSet<>(entries));
+        return entries.isEmpty() ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(entries));
     }
 
     private static void add(List<String> entries, String value) {

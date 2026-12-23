@@ -17,7 +17,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 /**
  * The sign convention for every reading, setpoint and derived figure: grid positive = export, PV positive =
  * producing, battery positive = charging, consumers positive = consuming. A setpoint takes the sign of its provider's
- * reading; a device that counts the other way round is normalised at the edge, see {@link EnergyProvider#invert()}.
+ * reading; a device that counts the other way round is normalized at the edge, see {@link EnergyProvider#invert()}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -28,13 +28,13 @@ public final class SignConvention {
     }
 
     /**
-     * Normalises a raw device reading or setpoint onto the site convention.
+     * Normalizes a raw device reading or setpoint onto the site convention.
      *
      * @param rawWatts the value as the device reports or accepts it
      * @param invert whether the device counts the opposite way round
      * @return the value in the site convention
      */
-    public static double normalise(double rawWatts, boolean invert) {
+    public static double normalize(double rawWatts, boolean invert) {
         return invert ? -rawWatts : rawWatts;
     }
 

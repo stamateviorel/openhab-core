@@ -31,7 +31,7 @@ import org.openhab.core.energy.window.selection.WindowRequest;
 import org.openhab.core.energy.window.selection.WindowSelection;
 
 /**
- * The behaviours the requirements demand but no scenario spells out: non-uniform and gapped series, the tie-break,
+ * The behaviors the requirements demand but no scenario spells out: non-uniform and gapped series, the tie-break,
  * and what happens when a request does not fit the data.
  * <p>
  * "Independent of the market time resolution" is the requirement's wording, and these tests are what makes it true
@@ -59,7 +59,7 @@ public class SlotSpacingAndTieBreakTest {
     }
 
     /**
-     * A percentile threshold is a price, so it cannot split a tie; a fixed count can. This is the whole behavioural
+     * A percentile threshold is a price, so it cannot split a tie; a fixed count can. This is the whole behavioral
      * difference between the two derivations.
      */
     @Test
@@ -191,7 +191,7 @@ public class SlotSpacingAndTieBreakTest {
      * Excluding slots is how a second load is scheduled around a first one, for both strategies.
      */
     @Test
-    public void exclusionsAreHonouredByBothStrategies() {
+    public void exclusionsAreHonoredByBothStrategies() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 1, 1, 5, 2, 2);
         SlotSelection taken = SlotSelection.of(0, 1);
 

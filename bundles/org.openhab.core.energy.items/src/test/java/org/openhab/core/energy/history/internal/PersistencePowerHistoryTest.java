@@ -125,7 +125,7 @@ public class PersistencePowerHistoryTest {
                 new EnergySample(FROM, 14.0), new EnergySample(Instant.parse("2026-12-04T10:10:00Z"), null)));
     }
 
-    /** A service that honours the page size and page number, over readings one second apart. */
+    /** A service that honors the page size and page number, over readings one second apart. */
     private void pagedService(int count) {
         when(service.query(org.mockito.ArgumentMatchers.any(FilterCriteria.class))).thenAnswer(call -> {
             FilterCriteria filter = call.getArgument(0);

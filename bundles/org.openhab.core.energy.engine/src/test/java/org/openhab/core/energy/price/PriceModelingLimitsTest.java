@@ -32,18 +32,18 @@ import org.openhab.core.library.unit.CurrencyUnits;
 import org.openhab.core.library.unit.Units;
 
 /**
- * The refusals, and the three places where core's own price modelling does not reach as far as the price requirements
+ * The refusals, and the three places where core's own price modeling does not reach as far as the price requirements
  * assume.
  * <p>
  * Every test here is worth more as a report entry than as code. Two of them assert that something <em>throws</em> or
  * <em>fails</em> in core, which is unusual in a test suite and deliberate: those are claims about core's
- * behaviour, and a claim about behaviour that is not pinned by a test decays into folklore the first
+ * behavior, and a claim about behavior that is not pinned by a test decays into folklore the first
  * time somebody tries it and gets a different answer.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public class PriceModellingLimitsTest {
+public class PriceModelingLimitsTest {
 
     private static final ZoneId HELSINKI = ZoneId.of("Europe/Helsinki");
     private static final ZoneId PARIS = ZoneId.of("Europe/Paris");

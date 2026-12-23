@@ -129,7 +129,7 @@ public class PlanConfigDescriptionTest {
      * instead of the two instances, and a ninth added tomorrow is covered the moment it is declared.
      * <p>
      * The type is not asserted, only that <em>some</em> severity carries the key, because whether a condition is a
-     * warning or a note is the reporting component's judgement and not this test's business.
+     * warning or a note is the reporting component's judgment and not this test's business.
      *
      * @throws Exception if the properties bundle cannot be read
      */

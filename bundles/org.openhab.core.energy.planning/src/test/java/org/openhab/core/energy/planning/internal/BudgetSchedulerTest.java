@@ -31,7 +31,7 @@ import org.openhab.core.energy.window.selection.WindowSelection;
  * The requirement's own fixture pair cannot discriminate a real budget scheduler from a naive exclusion scheduler,
  * because 9 kW and 3 kW under a 10 kW budget can never share a slot whatever the scheduler does. So the scenarios
  * are tested here, and a separate case covers the part the fixture cannot reach: two loads that genuinely fit
- * together, which a scheduler that excludes globally would serialise for no reason.
+ * together, which a scheduler that excludes globally would serialize for no reason.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -45,7 +45,7 @@ public class BudgetSchedulerTest {
      * priority 2 takes the next best one that does not overlap it, because 9 + 3 crosses the 10 kW budget.
      */
     @Test
-    public void aLowerPriorityNumberTakesTheBestWindowAndTheOtherIsSerialised() {
+    public void aLowerPriorityNumberTakesTheBestWindowAndTheOtherIsSerialized() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 5, 1, 2, 9, 4);
         BudgetPlan plan = new BudgetScheduler().schedule(prices, 10_000,
                 List.of(BudgetedLoad.declared("boiler", 3_000, 2, WindowRequest.ofSlots(1)),
@@ -76,11 +76,11 @@ public class BudgetSchedulerTest {
 
     /**
      * The case the requirement's fixture pair cannot reach: two loads that genuinely fit together must be allowed
-     * to share a slot. A scheduler that closes a slot as soon as anything is booked there would serialise these,
+     * to share a slot. A scheduler that closes a slot as soon as anything is booked there would serialize these,
      * and the budget would be acting as a mutex rather than a limit.
      */
     @Test
-    public void loadsThatFitTogetherAreNotSerialisedForNoReason() {
+    public void loadsThatFitTogetherAreNotSerializedForNoReason() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 1, 9, 9, 9);
         BudgetPlan plan = new BudgetScheduler().schedule(prices, 10_000,
                 List.of(BudgetedLoad.declared("car", 4_000, 1, WindowRequest.ofSlots(1)),

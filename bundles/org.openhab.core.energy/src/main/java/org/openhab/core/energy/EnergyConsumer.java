@@ -57,9 +57,6 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
         @Nullable Duration maxReadingAge, @Nullable String meterItemName, ChargeMode chargeMode,
         @Nullable String modeItemName) implements EnergyParticipant {
 
-    /** The priority a consumer declaring none is placed at. */
-    public static final int DEFAULT_PRIORITY = EnergyParticipant.DEFAULT_PRIORITY;
-
     /**
      * The canonical allocation order: better priority first, ties broken on the participant id so that the order is
      * total, stateless and independent of registration or iteration order.

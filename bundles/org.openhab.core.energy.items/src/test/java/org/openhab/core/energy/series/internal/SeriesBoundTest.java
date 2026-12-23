@@ -76,19 +76,19 @@ public class SeriesBoundTest {
      */
     @Test
     public void thisBundleWritesToNoItemEither() throws IOException {
-        List<String> offences = new ArrayList<>();
+        List<String> offenses = new ArrayList<>();
         for (Path file : mainSources()) {
             String code = codeOf(file);
             for (String forbidden : List.of("sendCommand", "postUpdate", "ItemEventFactory", "ItemCommandEvent",
                     "ItemStateEvent", "ItemStateUpdatedEvent", "ItemTimeSeriesEvent", "setState(", "EventPublisher",
                     "ItemRegistry")) {
                 if (code.contains(forbidden)) {
-                    offences.add(file.getFileName() + " uses " + forbidden);
+                    offenses.add(file.getFileName() + " uses " + forbidden);
                 }
             }
         }
 
-        assertThat(offences, is(empty()));
+        assertThat(offenses, is(empty()));
     }
 
     /**
@@ -100,7 +100,7 @@ public class SeriesBoundTest {
     @Test
     public void persistenceIsQueriedAndNeverStoredTo() throws IOException {
         List<String> querying = new ArrayList<>();
-        List<String> offences = new ArrayList<>();
+        List<String> offenses = new ArrayList<>();
         for (Path file : mainSources()) {
             String code = codeOf(file);
             if (code.contains(".query(")) {
@@ -108,13 +108,13 @@ public class SeriesBoundTest {
             }
             for (String forbidden : List.of(".store(", "ModifiablePersistenceService", ".remove(")) {
                 if (code.contains(forbidden)) {
-                    offences.add(file.getFileName() + " uses " + forbidden);
+                    offenses.add(file.getFileName() + " uses " + forbidden);
                 }
             }
         }
 
         assertThat("the reader is the only thing that queries", querying, contains("ItemPriceSeriesReader.java"));
-        assertThat(offences, is(empty()));
+        assertThat(offenses, is(empty()));
     }
 
     /**

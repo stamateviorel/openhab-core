@@ -47,7 +47,7 @@ import org.openhab.core.library.unit.Units;
  * The freeze half - refusing increases - lives in the electrical-limit floor and is asserted there. What is asserted
  * here is the floor half, one case per profile class, plus the three things it must <em>not</em> do. Getting the
  * protection case backwards would shed a compressor inside its minimum runtime every time a measurement bridge went
- * quiet, which is a safety bug rather than a behavioural preference.
+ * quiet, which is a safety bug rather than a behavioral preference.
  *
  * @author Stamate Viorel - Initial contribution
  */

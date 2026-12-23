@@ -24,7 +24,7 @@ import org.openhab.core.energy.engine.support.BatterySettings;
  * a discharge is negative.
  *
  * <p>
- * The base behaviour is self-consumption: the battery absorbs the solar surplus the site would export and covers
+ * The base behavior is self-consumption: the battery absorbs the solar surplus the site would export and covers
  * the load it would import, which is the battery reading moved by the grid reading. Nothing is ever exported from
  * the battery, since a discharge only grows until the grid reads zero, and nothing is imported to charge it.
  *

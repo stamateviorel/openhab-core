@@ -219,7 +219,7 @@ public class EnergyContextFactory {
 
     private ParticipantState readProvider(EnergyProvider provider, Set<Integer> phases, boolean pending,
             SiteReadings site) {
-        OptionalDouble reading = normalise(readWatts(provider.id(), provider.itemName(), site.gaps), provider.invert());
+        OptionalDouble reading = normalize(readWatts(provider.id(), provider.itemName(), site.gaps), provider.invert());
         addStale(site.staleReadings, staleOf(provider.id(), provider.itemName(), roleOf(provider.role()), null, reading,
                 site.now, maxAgeOf(provider, site.request, provider.role() == ProviderRole.GRID)));
         site.provider(provider, reading);
@@ -316,7 +316,7 @@ public class EnergyContextFactory {
             if (item == null) {
                 continue;
             }
-            OptionalDouble reading = normalise(readWatts(grid.id(), item, gaps), grid.invert());
+            OptionalDouble reading = normalize(readWatts(grid.id(), item, gaps), grid.invert());
             StaleReading found = staleOf(grid.id(), item, StaleReading.Role.GRID_PHASE, phase, reading, now,
                     maxAgeOf(grid, request, true));
             if (found != null) {
@@ -576,9 +576,9 @@ public class EnergyContextFactory {
         return state == null ? null : state.toFullString();
     }
 
-    /** Normalises a raw device reading onto the site's one sign convention. */
-    private static OptionalDouble normalise(OptionalDouble raw, boolean invert) {
-        return raw.isEmpty() ? raw : OptionalDouble.of(SignConvention.normalise(raw.getAsDouble(), invert));
+    /** Normalizes a raw device reading onto the site's one sign convention. */
+    private static OptionalDouble normalize(OptionalDouble raw, boolean invert) {
+        return raw.isEmpty() ? raw : OptionalDouble.of(SignConvention.normalize(raw.getAsDouble(), invert));
     }
 
     /**

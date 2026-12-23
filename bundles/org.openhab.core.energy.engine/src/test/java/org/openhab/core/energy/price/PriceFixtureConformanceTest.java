@@ -232,7 +232,7 @@ public class PriceFixtureConformanceTest {
 
     /**
      * A grid-price pipeline that only scales and shifts cannot reorder the day, so a site that adds VAT and a
-     * transfer fee optimises in exactly the same hours it would have without them. The point is not that the
+     * transfer fee optimizes in exactly the same hours it would have without them. The point is not that the
      * adjustments do nothing - the numbers change - but that the vector's answer is stable under them.
      *
      * @throws PriceCompositionException never, and the test fails if it does

@@ -199,7 +199,7 @@ public class EnergyResource implements RESTResource {
     }
 
     /** Gives each stale reading the name its participant is known by, on a copy of the cycle. */
-    private @Nullable EnergyCycleDTO labelled(@Nullable EnergyCycleDTO cycle) {
+    private @Nullable EnergyCycleDTO labeled(@Nullable EnergyCycleDTO cycle) {
         if (cycle == null || cycle.staleReadings.isEmpty()) {
             return cycle;
         }
@@ -230,7 +230,7 @@ public class EnergyResource implements RESTResource {
         dto.actuating = status.isActuating();
         dto.actuationNote = status.getActuationNote();
         EnergyEngineStatus.LastCycle last = status.getLastCycle();
-        dto.lastCycle = labelled(last.summary());
+        dto.lastCycle = labeled(last.summary());
         for (EnergyDecisionDTO decision : last.decisions()) {
             EnergyParticipant participant = registry.getParticipant(decision.participantId);
             String label = participant == null ? decision.participantId : labels.of(participant).label();

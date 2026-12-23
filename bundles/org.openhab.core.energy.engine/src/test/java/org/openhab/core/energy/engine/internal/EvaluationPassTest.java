@@ -209,7 +209,7 @@ public class EvaluationPassTest {
      * <p>
      * The boiler of this fixture declares no protection parameters at all, which is the requirement's own <em>A claim
      * with nothing behind it</em> scenario. A contributed decision never rises above the level gate on a label alone; a
-     * claim the engine can check for itself is honoured (see the three tests below).
+     * claim the engine can check for itself is honored (see the three tests below).
      */
     @Test
     public void aContributedClaimWithNothingBehindItIsDemotedToTheLevelGate() {
@@ -228,10 +228,10 @@ public class EvaluationPassTest {
 
     /**
      * The binding that really does know the compressor. A contributed algorithm proposing exactly what the
-     * participant's own declared, currently-due protection requires is honoured at the device-protection rung.
+     * participant's own declared, currently-due protection requires is honored at the device-protection rung.
      */
     @Test
-    public void aContributedClaimTheDeclarationCorroboratesIsHonouredAtThatRung() {
+    public void aContributedClaimTheDeclarationCorroboratesIsHonoredAtThatRung() {
         Decision claimed = new Decision("fridge", ControlAction.on(), "fridge-binding", 0,
                 DecisionKind.DEVICE_PROTECTION, "the compressor has been off too long");
 
@@ -242,7 +242,7 @@ public class EvaluationPassTest {
     }
 
     /**
-     * A declared protection that is due is not a general-purpose licence: the third conjunct is that the rendered
+     * A declared protection that is due is not a general-purpose license: the third conjunct is that the rendered
      * action is the one the protection <em>requires</em>. A cooldown that is still running requires the device to
      * stay off, so a claim to that rung in order to start it is not corroborated by it.
      */
@@ -278,7 +278,7 @@ public class EvaluationPassTest {
     }
 
     /**
-     * Corroboration is a check, not a channel: which claim is honoured is a function of the snapshot and the
+     * Corroboration is a check, not a channel: which claim is honored is a function of the snapshot and the
      * declaration, never of which contributor asked or of the order they asked in.
      */
     @Test

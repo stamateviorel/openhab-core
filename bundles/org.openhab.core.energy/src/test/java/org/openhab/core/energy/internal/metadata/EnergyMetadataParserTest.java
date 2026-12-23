@@ -231,9 +231,9 @@ public class EnergyMetadataParserTest {
         assertThat(
                 EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
                         Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2, "programs", "eco", "programItem",
-                                "P", "eco_colour", "blue"))
+                                "P", "eco_color", "blue"))
                         .warnings(),
-                contains("program 'eco': unknown key 'colour' is ignored"));
+                contains("program 'eco': unknown key 'color' is ignored"));
     }
 
     @Test
@@ -440,8 +440,7 @@ public class EnergyMetadataParserTest {
     @Test
     public void anUndeclaredPriorityFallsBackToTheDocumentedDefault() throws EnergyMetadataParseException {
         assertThat(consumer("Pool_Pump", Map.of("profile", "simple")).priority(),
-                is(EnergyMetadataParser.DEFAULT_PRIORITY));
-        assertThat(EnergyMetadataParser.DEFAULT_PRIORITY, is(EnergyParticipant.DEFAULT_PRIORITY));
+                is(EnergyParticipant.DEFAULT_PRIORITY));
     }
 
     /**
@@ -451,12 +450,12 @@ public class EnergyMetadataParserTest {
     @Test
     public void aProviderCarriesAPriorityOnTheConsumerScale() throws EnergyMetadataParseException {
         assertThat(provider("Battery_Power", Map.of("role", "battery")).priority(),
-                is(EnergyMetadataParser.DEFAULT_PRIORITY));
+                is(EnergyParticipant.DEFAULT_PRIORITY));
         assertThat(provider("Battery_Power", Map.of("role", "battery", "priority", 40)).priority(), is(40));
     }
 
     /**
-     * Scenario: An unrecognised profile class is not defaulted - the absent half of it.
+     * Scenario: An unrecognized profile class is not defaulted - the absent half of it.
      * <p>
      * This test used to assert the opposite, under the name {@code anUndeclaredProfileFallsBackToTheDocumentedDefault}
      * and with an explicit assertion that nothing was even reported. An absent class is now a configuration error like

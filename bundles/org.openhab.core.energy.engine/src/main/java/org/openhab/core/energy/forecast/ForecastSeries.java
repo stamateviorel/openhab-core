@@ -172,13 +172,13 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
     }
 
     /**
-     * Returns this series normalised onto the site's {@link SignConvention}.
+     * Returns this series normalized onto the site's {@link SignConvention}.
      *
      * @param invert whether the source counts the opposite way round
-     * @return the normalised series, or this one when nothing has to change
+     * @return the normalized series, or this one when nothing has to change
      */
-    public ForecastSeries normalised(boolean invert) {
-        return invert ? mapValues(value -> SignConvention.normalise(value, true)) : this;
+    public ForecastSeries normalized(boolean invert) {
+        return invert ? mapValues(value -> SignConvention.normalize(value, true)) : this;
     }
 
     /**

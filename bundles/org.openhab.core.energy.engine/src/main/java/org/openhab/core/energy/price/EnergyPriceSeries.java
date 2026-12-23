@@ -197,10 +197,10 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns this series relabelled as per another unit of energy, without touching the numbers.
+     * Returns this series relabeled as per another unit of energy, without touching the numbers.
      *
      * @param newEnergyUnit the unit of energy the prices are per
-     * @return the relabelled series
+     * @return the relabeled series
      */
     public EnergyPriceSeries withEnergyUnit(Unit<Energy> newEnergyUnit) {
         return new EnergyPriceSeries(values, currency, newEnergyUnit, marketZone, direction);

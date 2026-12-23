@@ -37,7 +37,7 @@ public class ReadOnlyItemAccessTest {
     /** No compiled class may reference item events, the ItemRegistry or an EventPublisher. */
     @Test
     public void theCompiledBundleCannotResolveAnyItemWritingType() throws IOException {
-        List<String> offences = new ArrayList<>();
+        List<String> offenses = new ArrayList<>();
         List<String> readingMetadata = new ArrayList<>();
         Path classes = Path.of("target", "classes");
         assertThat(Files.isDirectory(classes), is(true));
@@ -48,7 +48,7 @@ public class ReadOnlyItemAccessTest {
                 for (String forbidden : List.of("org/openhab/core/items/events", "org/openhab/core/items/ItemRegistry",
                         "org/openhab/core/events/EventPublisher")) {
                     if (constantPool.contains(forbidden)) {
-                        offences.add(file.getFileName() + " references " + forbidden);
+                        offenses.add(file.getFileName() + " references " + forbidden);
                     }
                 }
                 if (constantPool.contains("org/openhab/core/items/MetadataRegistry")) {
@@ -57,7 +57,7 @@ public class ReadOnlyItemAccessTest {
             }
         }
 
-        assertThat(offences, is(empty()));
+        assertThat(offenses, is(empty()));
         assertThat("the scan must see a reference at all, or it proves nothing", readingMetadata, is(not(empty())));
     }
 }

@@ -194,7 +194,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             if (!message.equals(reportedByItemName.put(itemName, message))) {
                 logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
             }
-            configStatus.declarationRejected(itemName, e.getMessage() + " - the device stays unmanaged");
+            configStatus.declarationRejected(itemName, message + " - the device stays unmanaged");
             return;
         }
         String participantId = parsed.participant().id();

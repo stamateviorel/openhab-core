@@ -45,7 +45,7 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * One test per {@code #### Scenario:} of the {@code energy-levels} capability, plus the behaviours those scenarios
+ * One test per {@code #### Scenario:} of the {@code energy-levels} capability, plus the behaviors those scenarios
  * imply but do not spell out.
  * <p>
  * The scenarios covered here are <em>Numeric exchange</em>, <em>Mode round trip</em>, <em>Overcapacity drives mode

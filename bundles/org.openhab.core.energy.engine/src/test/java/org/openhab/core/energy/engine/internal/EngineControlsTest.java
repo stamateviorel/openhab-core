@@ -290,7 +290,7 @@ public class EngineControlsTest extends JavaTest {
 
     /**
      * The same stop, arriving from the configuration admin rather than through {@code setStopped}, stops the same
-     * cycle at the same point. One control must not have two behaviours decided by which route the operator took, so
+     * cycle at the same point. One control must not have two behaviors decided by which route the operator took, so
      * a configuration landing mid-cycle reconfigures the gate the cycle is already holding rather than handing the
      * engine a second one the cycle in flight will never look at.
      */

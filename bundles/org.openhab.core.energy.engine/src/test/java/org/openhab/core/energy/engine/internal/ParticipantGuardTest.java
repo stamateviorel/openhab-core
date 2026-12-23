@@ -45,7 +45,7 @@ import org.openhab.core.library.unit.Units;
  * The engine-owned prohibitions a single decision meets: the hands-off flag, the user-declared level gate and the
  * readiness interlock.
  * <p>
- * The point of these tests is not that the built-in algorithm honours them; that was already true. It is that a
+ * The point of these tests is not that the built-in algorithm honors them; that was already true. It is that a
  * <em>contributed</em> algorithm, which anyone may supply, meets the
  * same prohibitions whichever algorithm produced the decision.
  *

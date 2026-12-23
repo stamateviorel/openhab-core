@@ -247,7 +247,7 @@ class RolledHistory {
             for (int i = 0; i < run.size(); i++) {
                 figures.add(run.get(i), rows.get(i));
             }
-            runWarnings.messages.stream().filter(m -> !runWarnings.setup.contains(m)).map(RolledHistory::normalise)
+            runWarnings.messages.stream().filter(m -> !runWarnings.setup.contains(m)).map(RolledHistory::normalize)
                     .forEach(warnings::add);
             store(context, run, rows, runWarnings, now);
         }
@@ -321,7 +321,7 @@ class RolledHistory {
     /** Keeps the rows of the whole hours of a run that have ended, and are not going to change. */
     private void store(Context context, List<Piece> run, List<Double[]> rows, HistoryWarnings warnings, Instant now) {
         List<String> kept = new ArrayList<>();
-        warnings.messages.stream().filter(m -> !warnings.setup.contains(m)).map(RolledHistory::normalise).forEach(m -> {
+        warnings.messages.stream().filter(m -> !warnings.setup.contains(m)).map(RolledHistory::normalize).forEach(m -> {
             if (!kept.contains(m)) {
                 kept.add(m);
             }
@@ -371,7 +371,7 @@ class RolledHistory {
     }
 
     /** The count and the date of the unknown spans differ from one hour to the next, so they are left out. */
-    private static String normalise(String message) {
+    private static String normalize(String message) {
         Matcher matcher = SPANS.matcher(message);
         return matcher.matches() ? matcher.group(1) + ": span(s) without a known value" : message;
     }

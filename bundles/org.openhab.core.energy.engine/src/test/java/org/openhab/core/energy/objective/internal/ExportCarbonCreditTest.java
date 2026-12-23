@@ -28,7 +28,7 @@ import org.openhab.core.energy.window.SlotSeries;
 /**
  * The <em>Carbon credit for exported energy</em> requirement - a requirement with no production system
  * behind it, which is why this file asserts its <em>reversibility</em> as carefully
- * as it asserts its behaviour.
+ * as it asserts its behavior.
  * <p>
  * Four things are pinned:
  * <ol>

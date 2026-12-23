@@ -152,7 +152,7 @@ public sealed interface ControlAction permits ControlAction.SetPower, ControlAct
     /**
      * Creates a power setpoint.
      *
-     * @param watts the requested power in watts, negative for a charging battery
+     * @param watts the requested power in watts, positive for a charging battery
      */
     static ControlAction watts(double watts) {
         return new SetPower(new QuantityType<>(watts, Units.WATT));

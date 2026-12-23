@@ -22,7 +22,7 @@ import org.openhab.core.energy.engine.Decision;
  * The two operator controls, which are independent. Shadow mode decides whether a decision may be
  * written: it is layered - global, per algorithm, per participant - and a fresh install starts in it.
  * The master stop decides whether the engine runs at all and starts released; a stop engaged while a
- * cycle is in flight is still honoured per decision.
+ * cycle is in flight is still honored per decision.
  *
  * @author Stamate Viorel - Initial contribution
  */

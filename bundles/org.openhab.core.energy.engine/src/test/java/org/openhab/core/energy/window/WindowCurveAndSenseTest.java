@@ -241,11 +241,11 @@ public class WindowCurveAndSenseTest {
     }
 
     /**
-     * The price-flavoured aliases are the same objects as the neutral names, so no caller has two behaviours to keep
+     * The price-flavored aliases are the same objects as the neutral names, so no caller has two behaviors to keep
      * in step.
      */
     @Test
-    public void thePriceFlavouredNamesAreTheNeutralOnes() {
+    public void thePriceFlavoredNamesAreTheNeutralOnes() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 3, 1, 4);
 
         assertThat(SelectionStrategy.cheapestSlots().select(prices, 2),

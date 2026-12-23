@@ -254,7 +254,7 @@ public class EnergyPlanCoordinatorTest {
      * A surplus forecast built from solar alone is handed over, and reported as production rather than surplus.
      * <p>
      * The quantity the self-consumption objective needs is not defined by any requirement. What this proves is
-     * that the approximation is labelled where it is built, so a site optimising on an upper bound is told it is.
+     * that the approximation is labeled where it is built, so a site optimizing on an upper bound is told it is.
      */
     @Test
     public void aSurplusForecastWithoutADemandForecastIsReportedAsProductionOnly() {

@@ -39,8 +39,8 @@ import org.slf4j.LoggerFactory;
  * A proposal naming a participant the cycle does not know is rejected with a reason.
  *
  * <p>
- * A contributed algorithm cannot claim a rung above the level gate by labelling its decision. The
- * claim is honoured only when the participant's own declaration corroborates it (see {@link
+ * A contributed algorithm cannot claim a rung above the level gate by labeling its decision. The
+ * claim is honored only when the participant's own declaration corroborates it (see {@link
  * DeclaredProtections#corroborate}); otherwise the decision is demoted to the level gate and carries
  * the reason in {@link Decision#reason()}.
  *
@@ -125,7 +125,7 @@ public class EvaluationPass {
         if (refusal.isEmpty()) {
             logger.debug(
                     "Algorithm '{}' claimed {} for '{}' and the participant's own declaration corroborates it, "
-                            + "so it is honoured at that rung",
+                            + "so it is honored at that rung",
                     algorithm.getId(), proposal.kind(), proposal.participantId());
             return proposal;
         }

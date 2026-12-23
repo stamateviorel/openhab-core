@@ -226,7 +226,7 @@ public class MetadataParticipantSourceTest {
      * collaborator this source ever touches.
      */
     @Test
-    public void aDeviceModelledWithoutAThingIsDeclaredJustTheSame() {
+    public void aDeviceModeledWithoutAThingIsDeclaredJustTheSame() {
         MetadataParticipantSource source = start(energy("Virtual_Heater", "consumer", Map.of("profile", "simple")));
 
         assertThat(participantIds(source), contains("Virtual_Heater"));

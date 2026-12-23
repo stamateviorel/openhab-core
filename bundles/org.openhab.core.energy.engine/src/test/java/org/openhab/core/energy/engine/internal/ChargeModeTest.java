@@ -183,7 +183,7 @@ public class ChargeModeTest {
     }
 
     @Test
-    public void autoKeepsTheProfileBehaviour() {
+    public void autoKeepsTheProfileBehavior() {
         assertThat(evaluate(-4000, idle(car(ChargeMode.AUTO, BelowMinimum.HOLD))), is(empty()));
         assertThat(amperes(evaluate(-6000, charging(car(ChargeMode.AUTO, BelowMinimum.HOLD), 12)).get(0)), is(6.0));
     }

@@ -74,9 +74,6 @@ public final class EnergyMetadataParser {
     /** The metadata value declaring a consumer. */
     public static final String VALUE_CONSUMER = "consumer";
 
-    /** The allocation priority assumed when a participant declares none. */
-    public static final int DEFAULT_PRIORITY = EnergyParticipant.DEFAULT_PRIORITY;
-
     private static final String KEY_ID = "id";
     private static final String KEY_PRIORITY = "priority";
     private static final String KEY_SINK = "sink";
@@ -308,7 +305,7 @@ public final class EnergyMetadataParser {
         }
         String returnMeterItemName = text(configuration, KEY_RETURN_METER);
         if (returnMeterItemName != null && role.isProduction()) {
-            warnings.add("'" + KEY_RETURN_METER + "' does nothing for a " + role.names().get(0)
+            warnings.add("'" + KEY_RETURN_METER + "' does nothing for a " + role.names().getFirst()
                     + " provider and is ignored");
             returnMeterItemName = null;
         }
@@ -425,7 +422,7 @@ public final class EnergyMetadataParser {
 
     private static int priority(Map<String, Object> configuration) throws EnergyMetadataParseException {
         Integer declared = integer(configuration, KEY_PRIORITY);
-        return declared != null ? declared : DEFAULT_PRIORITY;
+        return declared != null ? declared : EnergyParticipant.DEFAULT_PRIORITY;
     }
 
     /** Resolves the declared profile class, which a consumer must state. */
@@ -607,7 +604,7 @@ public final class EnergyMetadataParser {
             throw new EnergyMetadataParseException("unknown energy level '" + declared + "', use "
                     + humanList(
                             Arrays.stream(EnergyLevel.values()).map(v -> v.name().toLowerCase(Locale.ROOT)).toList())
-                    + " (or a code from 0 to 3, or " + ALWAYS + ")");
+                    + " (or a code from 0 to 3, or " + ALWAYS + ")", e);
         }
     }
 
@@ -782,7 +779,8 @@ public final class EnergyMetadataParser {
             QuantityType<?> quantity = new QuantityType<>(text);
             return new QuantityType<>(finite(quantity.doubleValue(), key), quantity.getUnit());
         } catch (IllegalArgumentException e) {
-            throw new EnergyMetadataParseException(key + " must be watts or a current like '6 A', not '" + text + "'");
+            throw new EnergyMetadataParseException(key + " must be watts or a current like '6 A', not '" + text + "'",
+                    e);
         }
     }
 
@@ -795,7 +793,7 @@ public final class EnergyMetadataParser {
         try {
             return DurationUtils.parse(text);
         } catch (IllegalArgumentException e) {
-            throw new EnergyMetadataParseException(key + " must be a duration like '45 m', not '" + text + "'");
+            throw new EnergyMetadataParseException(key + " must be a duration like '45 m', not '" + text + "'", e);
         }
     }
 }

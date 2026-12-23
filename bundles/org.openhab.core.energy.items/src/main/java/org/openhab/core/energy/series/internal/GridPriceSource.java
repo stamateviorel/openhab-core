@@ -544,9 +544,9 @@ public class GridPriceSource implements EnergyPriceSource {
          * @return the role, or {@code null} when nothing matches
          */
         private static @Nullable PriceRole role(String name) {
-            String normalised = name.replace("_", "").replace("-", "").toLowerCase(Locale.ROOT);
+            String normalized = name.replace("_", "").replace("-", "").toLowerCase(Locale.ROOT);
             for (PriceRole candidate : PriceRole.values()) {
-                if (candidate.name().replace("_", "").toLowerCase(Locale.ROOT).equals(normalised)) {
+                if (candidate.name().replace("_", "").toLowerCase(Locale.ROOT).equals(normalized)) {
                     return candidate;
                 }
             }

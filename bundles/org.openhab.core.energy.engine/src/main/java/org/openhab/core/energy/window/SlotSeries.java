@@ -185,7 +185,7 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
      *
      * @param fromIndex the first slot index of the range
      * @param toIndexInclusive the last slot index of the range
-     * @return {@code true} if every neighbouring pair in the range abuts
+     * @return {@code true} if every neighboring pair in the range abuts
      * @throws IndexOutOfBoundsException if either index is out of range
      */
     public boolean isContiguous(int fromIndex, int toIndexInclusive) {

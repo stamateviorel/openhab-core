@@ -69,7 +69,7 @@ public class EnergyEventFactory extends AbstractEventFactory {
         return new EnergyDecisionEvent(topic, serializePayload(decision), null, decision);
     }
 
-    /** Creates the event summarising one cycle. */
+    /** Creates the event summarizing one cycle. */
     public static EnergyCycleEvent createCycleEvent(EnergyCycleDTO cycle) {
         return new EnergyCycleEvent(CYCLE_EVENT_TOPIC, serializePayload(cycle), null, cycle);
     }

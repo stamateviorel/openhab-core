@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy;
 
+import java.util.Collections;
 import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.TreeMap;
@@ -60,7 +61,7 @@ public record ElectricalLimits(@Nullable QuantityType<Power> totalBudget,
             ModelChecks.requireNotNegative(budget, "phaseBudget");
             copy.put(phase, budget);
         }
-        phaseBudgets = Map.copyOf(copy);
+        phaseBudgets = Collections.unmodifiableMap(copy);
     }
 
     /** Returns the limits of a site that declares none. */

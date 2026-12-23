@@ -107,7 +107,7 @@ public class PriceDataScenarioTest {
 
     /**
      * The same rule when the two publications do not share a geometry, which {@code Time resolution} makes routine: a
-     * quarter-hourly correction covering one hour replaces that hour and leaves the neighbours alone.
+     * quarter-hourly correction covering one hour replaces that hour and leaves the neighbors alone.
      * <p>
      * <strong>This is where a naive {@link TimeSeries.Policy#REPLACE} would be wrong</strong>, and the test states the
      * hazard rather than only the happy path: {@code REPLACE} is scoped to the whole span between a series' first and
@@ -141,12 +141,12 @@ public class PriceDataScenarioTest {
      * <p>
      * The tariff is chosen so that it actually changes the answer. On spot alone the cheapest hour is hour 2; the
      * night tariff is cheap enough that the summed price moves the answer to hour 0, which is the whole point of
-     * composing before optimising.
+     * composing before optimizing.
      *
      * @throws PriceCompositionException never, and the test fails if it does
      */
     @Test
-    public void windowOptimisationRunsOnTheSummedEffectivePrice() throws PriceCompositionException {
+    public void windowOptimizationRunsOnTheSummedEffectivePrice() throws PriceCompositionException {
         EnergyPriceSeries spot = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.10, 0.12, 0.09,
                 0.11);
         EnergyPriceSeries tariff = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.01, 0.02, 0.05,

@@ -62,20 +62,20 @@ public class ForecastPlaneScenarioTest {
     }
 
     /**
-     * The other half of the same requirement: a source that counts the opposite way round is normalised at the edge,
+     * The other half of the same requirement: a source that counts the opposite way round is normalized at the edge,
      * so nothing downstream ever sees the disagreement.
      */
     @Test
-    public void aSourceThatDisagreesAboutTheSignIsNormalisedAtTheEdge() {
+    public void aSourceThatDisagreesAboutTheSignIsNormalizedAtTheEdge() {
         ForecastSeries asPublished = ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "inverted", Units.WATT,
                 ForecastFixtures.GENERATED_AT, -100, -2000, -3000);
 
-        ForecastSeries normalised = asPublished.normalised(true);
+        ForecastSeries normalized = asPublished.normalized(true);
 
-        assertThat(normalised.slotAt(0).value(), is(100.0));
-        assertThat(normalised.slotAt(1).value(), is(2000.0));
-        assertThat("nothing but the numbers changes", normalised.role(), is(asPublished.role()));
-        assertThat(normalised.generatedAt(), is(asPublished.generatedAt()));
+        assertThat(normalized.slotAt(0).value(), is(100.0));
+        assertThat(normalized.slotAt(1).value(), is(2000.0));
+        assertThat("nothing but the numbers changes", normalized.role(), is(asPublished.role()));
+        assertThat(normalized.generatedAt(), is(asPublished.generatedAt()));
     }
 
     /**
@@ -122,7 +122,7 @@ public class ForecastPlaneScenarioTest {
     }
 
     /**
-     * The maximisation is not a second search: it is the shared one, reading the series' own sense.
+     * The maximization is not a second search: it is the shared one, reading the series' own sense.
      * <p>
      * The assertion compares the forecast plane's answer on a higher-is-better series against the shared strategy's
      * answer on the <em>negated</em> series, and requires them to be identical, tie-break included. That equality is

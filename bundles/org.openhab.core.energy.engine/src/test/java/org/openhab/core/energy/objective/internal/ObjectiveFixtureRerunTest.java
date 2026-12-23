@@ -162,7 +162,7 @@ public class ObjectiveFixtureRerunTest {
      * them out of the active objective's ranking instead.
      * <p>
      * Whether levels should follow the objective is a site choice, so both are implemented and the shipped one
-     * is the behaviour that already exists.
+     * is the behavior that already exists.
      */
     @Test
     public void theLevelInputIsASeamAndItsShippedValueIsThePriceSeries() {

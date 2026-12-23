@@ -92,7 +92,7 @@ class EnergyFlowCalculator {
         return flows;
     }
 
-    /** The role a provider is totalled under: every producer other than PV counts as one. */
+    /** The role a provider is totaled under: every producer other than PV counts as one. */
     private static ProviderRole totalOf(ProviderRole role) {
         return role.isProduction() && role != ProviderRole.PV ? ProviderRole.PRODUCER : role;
     }
@@ -119,7 +119,7 @@ class EnergyFlowCalculator {
         if (raw == null) {
             flow.stale = true;
         } else {
-            flow.watts = SignConvention.normalise(raw, provider.invert());
+            flow.watts = SignConvention.normalize(raw, provider.invert());
         }
         return flow;
     }

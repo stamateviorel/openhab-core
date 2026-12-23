@@ -27,7 +27,7 @@ import org.openhab.core.energy.objective.OptimizationObjective;
 /**
  * <strong>The open question, kept open.</strong> Selecting the carbon objective on a site with no carbon source is
  * left to the site: there are three options and none is preferred. All three are implemented,
- * the choice is one configuration value, and this file asserts that they really are three different behaviours
+ * the choice is one configuration value, and this file asserts that they really are three different behaviors
  * rather than three names for one.
  * <p>
  * What the shipped default follows is not a verdict on that question. It is the disposition already on record
@@ -111,7 +111,7 @@ public class AbsentDataPlaneTest {
      * The three really are three: the same site and the same selection produce three different answers.
      */
     @Test
-    public void theThreeOptionsAreThreeDifferentBehaviours() {
+    public void theThreeOptionsAreThreeDifferentBehaviors() {
         ObjectiveInputs inputs = siteWithoutCarbon();
 
         ObjectiveResolution fallBack = ObjectiveFixtures
@@ -132,7 +132,7 @@ public class AbsentDataPlaneTest {
     }
 
     /**
-     * The second clause of the same behaviour: when even the fall-back has nothing to rank on, nothing ranks, and
+     * The second clause of the same behavior: when even the fall-back has nothing to rank on, nothing ranks, and
      * the level plane's own answer for an absent plan takes over - normal everywhere, plus whatever surplus
      * escalation is configured. Nothing here invents a plan out of no data.
      */

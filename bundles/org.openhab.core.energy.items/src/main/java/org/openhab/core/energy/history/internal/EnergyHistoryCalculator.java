@@ -526,7 +526,7 @@ class EnergyHistoryCalculator {
                 Double watts = sample.watts();
                 if (watts != null) {
                     if (next.isAfter(start)) {
-                        segments.add(new Segment(start, next, SignConvention.normalise(watts, invert)));
+                        segments.add(new Segment(start, next, SignConvention.normalize(watts, invert)));
                     }
                 } else if (next.isAfter(start)) {
                     firstUnknown = unknownSpans == 0 ? start : firstUnknown;

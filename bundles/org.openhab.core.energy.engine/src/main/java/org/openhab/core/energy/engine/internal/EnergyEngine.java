@@ -122,7 +122,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile @Nullable Remembered remembered;
     private volatile boolean nonEnforcementReported;
 
-    private final AtomicBoolean batteriesNeutralised = new AtomicBoolean();
+    private final AtomicBoolean batteriesNeutralized = new AtomicBoolean();
 
     private volatile SteeringSettings steering = SteeringSettings.defaults();
     private volatile BatterySettings batteries = BatterySettings.defaults();
@@ -192,7 +192,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     @Deactivate
     public void deactivate() {
         active = false;
-        neutraliseBatteries("deactivated");
+        neutralizeBatteries("deactivated");
         timer.stop();
         logger.debug("Energy engine deactivated");
     }
@@ -210,7 +210,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 return haltedCycle();
             }
             nonEnforcementReported = false;
-            batteriesNeutralised.set(false);
+            batteriesNeutralized.set(false);
 
             EnergyContext snapshot = contextFactory.createSnapshot(participants(), this::currentLevel,
                     new EnergyContextFactory.SnapshotRequest(config.limits(), tracker.pendingParticipants(),
@@ -270,7 +270,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         } else {
             logger.trace("Skipping an energy cycle: the master stop is engaged");
         }
-        neutraliseBatteries("master stop");
+        neutralizeBatteries("master stop");
         CycleOutcome halted = new CycleOutcome(EnergyContext.builder(clock.instant(), EnergyLevel.NORMAL).build(),
                 List.of(), gate.isShadow(), true);
         events.report(halted, Map.of());
@@ -379,9 +379,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
         logger.info("Energy engine master stop {}", stopped ? "engaged" : "released");
         if (stopped) {
-            neutraliseBatteries("master stop");
+            neutralizeBatteries("master stop");
         } else {
-            batteriesNeutralised.set(false);
+            batteriesNeutralized.set(false);
         }
         actuation.report(gate, configuration.actuationSinkId());
     }
@@ -390,8 +390,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      * Sends the batteries the engine steers back to neutral, once per stop. A stopped engine writes nothing else, but
      * a battery left on the setpoint of the last cycle keeps following a load that nobody is watching any more.
      */
-    private void neutraliseBatteries(String why) {
-        if (gate.isShadow() || !batteriesNeutralised.compareAndSet(false, true)) {
+    private void neutralizeBatteries(String why) {
+        if (gate.isShadow() || !batteriesNeutralized.compareAndSet(false, true)) {
             return;
         }
         List<NeutralOnStop> steering = algorithmSet.ofType(NeutralOnStop.class);

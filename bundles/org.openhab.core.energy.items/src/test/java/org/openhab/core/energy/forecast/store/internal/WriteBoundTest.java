@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
  * dependency between it
  * and the framework.
  * <p>
- * "May write" is a licence that grows if nobody writes the limits down. Its neighbour {@code org.openhab.core.energy}
+ * "May write" is a license that grows if nobody writes the limits down. Its neighbor {@code org.openhab.core.energy}
  * proves it writes nothing with five structural tests; the honest counterpart here is to prove that what this one
  * writes is history and one named Item's time series, and never a command or a state update that would move a device.
  *
@@ -71,18 +71,18 @@ public class WriteBoundTest {
      */
     @Test
     public void nothingInThisBundleCommandsAnItemOrChangesItsCurrentState() throws IOException {
-        List<String> offences = new ArrayList<>();
+        List<String> offenses = new ArrayList<>();
         for (Path file : mainSourcesOf(OWN_PACKAGE)) {
             String code = codeOf(file);
             for (String forbidden : List.of("sendCommand", "postUpdate", "ItemCommandEvent", "ItemStateEvent",
                     "ItemStateUpdatedEvent", "setState(")) {
                 if (code.contains(forbidden)) {
-                    offences.add(file.getFileName() + " calls " + forbidden);
+                    offenses.add(file.getFileName() + " calls " + forbidden);
                 }
             }
         }
 
-        assertThat(offences, is(empty()));
+        assertThat(offenses, is(empty()));
     }
 
     /**
@@ -136,18 +136,18 @@ public class WriteBoundTest {
      */
     @Test
     public void theFrameworkBundleStillNamesNoPersistenceCall() throws IOException {
-        List<String> offences = new ArrayList<>();
+        List<String> offenses = new ArrayList<>();
         for (Path file : mainSourcesOf(FRAMEWORK)) {
             String code = codeOf(file).replace("PersistenceServiceConfigurationRegistry", "")
                     .replace("PersistenceServiceConfiguration", "");
             for (String forbidden : List.of(".store(", ".query(", "FilterCriteria", "HistoricItem",
                     "ModifiablePersistenceService")) {
                 if (code.contains(forbidden)) {
-                    offences.add(file.getFileName() + " uses " + forbidden);
+                    offenses.add(file.getFileName() + " uses " + forbidden);
                 }
             }
         }
 
-        assertThat(offences, is(empty()));
+        assertThat(offenses, is(empty()));
     }
 }

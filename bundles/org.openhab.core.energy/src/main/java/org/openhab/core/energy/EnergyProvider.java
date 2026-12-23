@@ -39,7 +39,7 @@ import org.openhab.core.library.unit.Units;
  * @param maxPower the highest setpoint the provider accepts, or {@code null} if the provider is not controllable
  * @param socItemName the Item holding the state of charge, or {@code null} if the provider has no storage
  * @param priority the priority of this provider on the consumer scale, lower is better
- * @param invert whether the device counts the opposite way round and has to be normalised at the edge
+ * @param invert whether the device counts the opposite way round and has to be normalized at the edge
  * @param phaseItemNames the reading Item per phase index, empty when the provider reads only an aggregate
  * @param sinkId the actuation sink this provider's setpoints are written through, or {@code null} for the site-wide one
  * @param ackWindow how long a setpoint sent to this provider may go unacknowledged before it lapses, or {@code null} to
@@ -62,9 +62,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
         int priority, boolean invert, Map<Integer, String> phaseItemNames, @Nullable String sinkId,
         @Nullable Duration ackWindow, @Nullable QuantityType<?> ackTolerance, @Nullable Duration maxReadingAge,
         @Nullable String meterItemName, @Nullable String returnMeterItemName) implements EnergyParticipant {
-
-    /** The priority a provider declaring none is placed at, shared with {@link EnergyConsumer#DEFAULT_PRIORITY}. */
-    public static final int DEFAULT_PRIORITY = EnergyParticipant.DEFAULT_PRIORITY;
 
     /**
      * Validates the provider and takes an immutable, ordered copy of the per-phase reading Items.
@@ -169,7 +166,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     }
 
     /**
-     * Returns a copy whose readings and setpoints are normalised at the edge, for a device that counts the opposite way
+     * Returns a copy whose readings and setpoints are normalized at the edge, for a device that counts the opposite way
      * round.
      */
     public EnergyProvider inverted() {
@@ -241,13 +238,13 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     }
 
     /**
-     * Normalises a raw reading or setpoint of this device onto the site sign convention.
+     * Normalizes a raw reading or setpoint of this device onto the site sign convention.
      *
      * @param rawWatts the value as the device reports or accepts it
      * @return the value in the site convention
      */
-    public double normalise(double rawWatts) {
-        return SignConvention.normalise(rawWatts, invert);
+    public double normalize(double rawWatts) {
+        return SignConvention.normalize(rawWatts, invert);
     }
 
     /** Tests whether the engine may write a setpoint to this provider. */

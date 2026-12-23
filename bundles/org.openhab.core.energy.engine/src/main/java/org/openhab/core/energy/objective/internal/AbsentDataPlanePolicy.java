@@ -57,9 +57,9 @@ public enum AbsentDataPlanePolicy {
      * @return the policy, or empty if no policy carries that id
      */
     public static Optional<AbsentDataPlanePolicy> parse(String text) {
-        String normalised = text.trim().toLowerCase(Locale.ROOT);
+        String normalized = text.trim().toLowerCase(Locale.ROOT);
         for (AbsentDataPlanePolicy policy : values()) {
-            if (policy.id.equals(normalised)) {
+            if (policy.id.equals(normalized)) {
                 return Optional.of(policy);
             }
         }

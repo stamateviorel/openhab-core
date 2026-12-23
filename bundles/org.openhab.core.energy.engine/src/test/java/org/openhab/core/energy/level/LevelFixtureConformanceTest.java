@@ -93,7 +93,7 @@ public class LevelFixtureConformanceTest {
     /**
      * The two derivation strategies are a seam because neither is preferred. On the fixture - which
      * has no repeated price - they agree exactly, which is worth pinning: it means the open question is about
-     * behaviour on ties and on adaptivity, not about this vector.
+     * behavior on ties and on adaptivity, not about this vector.
      */
     @Test
     public void percentileDerivationAgreesWithFixedCountsOnTheTieFreeFixture() {

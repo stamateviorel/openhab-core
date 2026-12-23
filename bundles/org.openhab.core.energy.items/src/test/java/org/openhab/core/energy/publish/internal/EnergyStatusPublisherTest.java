@@ -217,11 +217,11 @@ public class EnergyStatusPublisherTest {
     }
 
     /**
-     * The participant conditions the framework reports on its pull surface are summarised here, which is the half of
+     * The participant conditions the framework reports on its pull surface are summarized here, which is the half of
      * "reported on one surface" that needed an Item.
      */
     @Test
-    public void participantConditionsAreSummarisedOnTheStatusItem() {
+    public void participantConditionsAreSummarizedOnTheStatusItem() {
         EnergyCycleDTO withGaps = cycle("NORMAL", 3, Map.of());
         withGaps.participantGaps = new TreeMap<>(Map.of("boiler", "it declares no rated power"));
         publisher.receive(cycleEvent(withGaps));
@@ -241,7 +241,7 @@ public class EnergyStatusPublisherTest {
     }
 
     /**
-     * The bound on the licence this package has: two Items, state updates only, nothing else. A command from here
+     * The bound on the license this package has: two Items, state updates only, nothing else. A command from here
      * would move a device that the framework deliberately refused to move.
      */
     @Test

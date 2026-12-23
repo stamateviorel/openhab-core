@@ -59,7 +59,7 @@ class CycleEventReporter {
 
     /**
      * Publishes what a finished cycle decided: one event per decision whose outcome changed, and
-     * one summarising the cycle whenever the summary changed or a decision was published.
+     * one summarizing the cycle whenever the summary changed or a decision was published.
      */
     void report(CycleOutcome outcome, Map<String, String> gaps) {
         EventPublisher target = publisher;
@@ -133,7 +133,7 @@ class CycleEventReporter {
         return dto;
     }
 
-    /** Builds the payload summarising one cycle. */
+    /** Builds the payload summarizing one cycle. */
     static EnergyCycleDTO cycleOf(CycleOutcome outcome, Map<String, String> gaps) {
         EnergyCycleDTO dto = new EnergyCycleDTO();
         dto.timestamp = outcome.context().timestamp().toString();

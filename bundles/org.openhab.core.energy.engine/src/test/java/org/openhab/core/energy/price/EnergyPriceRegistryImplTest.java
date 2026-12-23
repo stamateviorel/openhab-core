@@ -297,7 +297,7 @@ public class EnergyPriceRegistryImplTest {
      * The configuration page only offers the three consumption roles, but a site configuring from a file is not held
      * to the page's options. Summing a feed-in series into a consumption price produces a series whose sense is
      * inverted, and the plan derived from it blocks the cheapest hours of the day - a plausible-looking answer that
-     * is exactly backwards. <em>Feed-in pricing</em> requires the two to be modelled separately, so the accessor
+     * is exactly backwards. <em>Feed-in pricing</em> requires the two to be modeled separately, so the accessor
      * answers it and the composition refuses it.
      */
     @Test

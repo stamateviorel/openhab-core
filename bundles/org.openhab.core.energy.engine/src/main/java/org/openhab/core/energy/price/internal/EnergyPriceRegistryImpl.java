@@ -180,7 +180,7 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
             role(entry).ifPresentOrElse(role -> {
                 if (role == PriceRole.FEED_IN) {
                     logger.warn(
-                            "Ignoring price component '{}': the feed-in price is modelled separately and is read "
+                            "Ignoring price component '{}': the feed-in price is modeled separately and is read "
                                     + "through the feed-in accessor rather than summed into the consumption price",
                             entry);
                 } else {
@@ -268,9 +268,9 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
     }
 
     private static Optional<PriceRole> role(String name) {
-        String normalised = name.replace("_", "").toLowerCase(Locale.ROOT);
+        String normalized = name.replace("_", "").toLowerCase(Locale.ROOT);
         for (PriceRole role : PriceRole.values()) {
-            if (role.name().replace("_", "").toLowerCase(Locale.ROOT).equals(normalised)) {
+            if (role.name().replace("_", "").toLowerCase(Locale.ROOT).equals(normalized)) {
                 return Optional.of(role);
             }
         }

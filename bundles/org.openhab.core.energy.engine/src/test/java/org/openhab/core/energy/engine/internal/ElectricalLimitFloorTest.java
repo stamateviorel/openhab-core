@@ -512,7 +512,7 @@ public class ElectricalLimitFloorTest {
     /**
      * What the floor books is the larger of the declared figure and the live measurement <em>while the load is
      * running</em> - so an appliance that ignores the envelope it was given is constrained rather than hidden behind
-     * the command it did not honour.
+     * the command it did not honor.
      */
     @Test
     public void aDeviceThatIgnoresItsEnvelopeIsBookedAtWhatItActuallyDraws() {

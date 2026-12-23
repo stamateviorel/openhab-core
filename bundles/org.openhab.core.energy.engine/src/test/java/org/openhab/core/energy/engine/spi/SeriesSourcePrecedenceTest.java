@@ -50,7 +50,7 @@ import org.openhab.core.library.unit.Units;
  * made them agree, no test compared them, and each expressed it differently enough ({@code max} over an ascending
  * comparator, a descending {@code sort}, {@code min} over a reversed one) that a later edit to any one of them would
  * plausibly have changed only that plane. The user-visible failure is nasty precisely because it is quiet: a site
- * with two equally-ranked sources sees its price source honoured and its forecast source ignored, no error is logged
+ * with two equally-ranked sources sees its price source honored and its forecast source ignored, no error is logged
  * anywhere, and the symptom is "the plan is wrong sometimes".
  * <p>
  * So the rule now lives in {@code SourceRanking} and the three planes call it. That is only half a fix - a later

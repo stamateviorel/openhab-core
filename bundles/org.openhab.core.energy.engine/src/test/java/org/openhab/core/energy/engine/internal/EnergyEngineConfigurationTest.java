@@ -91,7 +91,7 @@ public class EnergyEngineConfigurationTest {
      * five-second default.
      */
     @Test
-    public void zeroIsHonouredWhereTheParameterAllowsIt() {
+    public void zeroIsHonoredWhereTheParameterAllowsIt() {
         assertThat(read(Map.of("triggerDebounce", 0)).triggerDebounce(), is(Duration.ZERO));
         assertThat(read(Map.of()).triggerDebounce(), is(EnergyEngineConfiguration.DEFAULT_TRIGGER_DEBOUNCE));
         assertThat(read(Map.of("staleAfter", 0)).staleAfter(), is(Duration.ZERO));

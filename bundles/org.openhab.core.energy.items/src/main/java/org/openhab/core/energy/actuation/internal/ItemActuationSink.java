@@ -221,7 +221,7 @@ public class ItemActuationSink implements ActuationSink {
     private static @Nullable QuantityType<?> signedCopy(QuantityType<?> value, Unit<?> unit) {
         QuantityType<?> converted = value.toUnit(unit);
         return converted == null ? null
-                : new QuantityType<>(SignConvention.normalise(converted.doubleValue(), true), converted.getUnit());
+                : new QuantityType<>(SignConvention.normalize(converted.doubleValue(), true), converted.getUnit());
     }
 
     private static boolean reports(State state, Command command) {
