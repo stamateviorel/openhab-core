@@ -16,14 +16,21 @@ import static java.util.Objects.requireNonNull;
 import static org.hamcrest.CoreMatchers.*;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.Hashtable;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -36,6 +43,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.openhab.core.OpenHAB;
+import org.openhab.core.auth.UserRegistry;
 import org.openhab.core.common.registry.AbstractRegistry;
 import org.openhab.core.config.core.Configuration;
 import org.openhab.core.items.GroupItem;
@@ -45,12 +53,15 @@ import org.openhab.core.library.items.SwitchItem;
 import org.openhab.core.storage.Storage;
 import org.openhab.core.storage.StorageService;
 import org.openhab.core.test.java.JavaOSGiTest;
+import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.runtime.ServiceComponentRuntime;
 import org.osgi.service.component.runtime.dto.ComponentDescriptionDTO;
 
 /**
  * @author Simon Kaufmann - Initial contribution
  * @author Kai Kreuzer - Verify managed item recovery after storage service restart
+ * @author Dan Cunningham - Verify saved settings apply without restarting the service
+ * @author Kai Kreuzer - Verify that other users get no access to the database
  */
 @NonNullByDefault
 public class JsonStorageServiceOSGiTest extends JavaOSGiTest {
@@ -106,6 +117,37 @@ public class JsonStorageServiceOSGiTest extends JavaOSGiTest {
         // test with valid file name
         escaped = st.urlEscapeUnwantedChars("Allowed.File.Name123");
         assertEquals("Allowed.File.Name123", escaped);
+    }
+
+    @Test
+    public void testDatabaseFoldersGiveOtherUsersNoPermissions() throws IOException {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        Path dbFolder = Path.of(OpenHAB.getUserDataFolder(), "jsondb");
+
+        assertNoPermissionsForOtherUsers(dbFolder);
+        assertNoPermissionsForOtherUsers(dbFolder.resolve("backup"));
+    }
+
+    @Test
+    public void testDatabaseFilesGiveOtherUsersNoPermissions() throws IOException {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        String name = UUID.randomUUID().toString();
+        JsonStorage<String> stringStorage = (JsonStorage<String>) storageService.<String> getStorage(name);
+
+        // until the default number of backups applies again after a test that changed it
+        waitForAssert(() -> {
+            stringStorage.put(KEY1, UUID.randomUUID().toString());
+            stringStorage.flush();
+            assertNotEquals(0, backupFileCount(name));
+        }, 15_000, 50);
+
+        assertNoPermissionsForOtherUsers(Path.of(OpenHAB.getUserDataFolder(), "jsondb", name + ".json"));
+        try (Stream<Path> files = Files.list(Path.of(OpenHAB.getUserDataFolder(), "jsondb", "backup"))) {
+            for (Path backup : files.filter(file -> file.getFileName().toString().endsWith("--" + name + ".json"))
+                    .toList()) {
+                assertNoPermissionsForOtherUsers(backup);
+            }
+        }
     }
 
     @Test
@@ -213,6 +255,51 @@ public class JsonStorageServiceOSGiTest extends JavaOSGiTest {
             items.remove(switchName);
             items.remove(groupName);
         }
+    }
+
+    /**
+     * Saving the settings used to restart the service, and with it every component keeping data in a storage. The user
+     * registry then looked empty for a moment, which made the login page offer to create a new administrator.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    public void savedSettingsApplyWithoutRestartingTheService() throws Exception {
+        UserRegistry userRegistry = requireNonNull(getService(UserRegistry.class));
+        ConfigurationAdmin configAdmin = requireNonNull(getService(ConfigurationAdmin.class));
+        org.osgi.service.cm.Configuration settings = configAdmin.getConfiguration("org.openhab.storage.json", null);
+        String name = "settings-" + UUID.randomUUID();
+        JsonStorage<String> existing = (JsonStorage<String>) storageService.<String> getStorage(name);
+
+        try {
+            settings.update(new Hashtable<>(Map.of("backup_files", "0")));
+
+            // once the storage has the new setting, a write leaves no backup behind
+            waitForAssert(() -> {
+                existing.put(KEY1, UUID.randomUUID().toString());
+                existing.flush();
+                assertEquals(0, backupFileCount(name));
+            }, 15_000, 50);
+            assertSame(storageService, getService(StorageService.class));
+            assertSame(userRegistry, getService(UserRegistry.class));
+        } finally {
+            settings.delete();
+        }
+    }
+
+    private static long backupFileCount(String storageName) {
+        try (Stream<Path> files = Files.list(Path.of(OpenHAB.getUserDataFolder(), "jsondb", "backup"))) {
+            return files.filter(file -> file.getFileName().toString().endsWith("--" + storageName + ".json")).count();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void assertNoPermissionsForOtherUsers(Path path) throws IOException {
+        Set<PosixFilePermission> others = Set.of(PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_WRITE,
+                PosixFilePermission.OTHERS_EXECUTE);
+        Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(path);
+        assertTrue(Collections.disjoint(permissions, others),
+                path + " has the permissions " + PosixFilePermissions.toString(permissions));
     }
 
     public static class DummyObject {

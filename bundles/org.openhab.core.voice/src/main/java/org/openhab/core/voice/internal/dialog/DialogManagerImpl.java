@@ -48,6 +48,7 @@ import org.openhab.core.voice.internal.VoiceConfigurationConstants;
 import org.openhab.core.voice.internal.VoiceI18nProvider;
 import org.openhab.core.voice.internal.VoiceServiceResolver;
 import org.openhab.core.voice.internal.text.InterpretationService;
+import org.openhab.core.voice.internal.text.conversation.ConversationManagerImpl;
 import org.openhab.core.voice.internal.tts.SpeechSynthesizer;
 import org.openhab.core.voice.stt.STTService;
 import org.openhab.core.voice.stt.STTServiceRegistry;
@@ -350,7 +351,16 @@ public class DialogManagerImpl implements DialogManager, DialogProcessor.DialogE
 
         logger.debug("Starting a new dialog for source {} ({})", context.source().getLabel(null),
                 context.source().getId());
-        return processor.start();
+        DTServiceHandle handle = null;
+        try {
+            handle = processor.start();
+            return handle;
+        } finally {
+            if (handle == null) {
+                // a dialog that failed to start must not block starting it again; a stop may have removed it already
+                dialogProcessors.remove(context.source().getId(), processor);
+            }
+        }
     }
 
     @Override
@@ -425,6 +435,10 @@ public class DialogManagerImpl implements DialogManager, DialogProcessor.DialogE
 
     @Override
     public void registerDialog(DialogRegistration registration) throws IllegalStateException {
+        String conversationId = registration.conversationId;
+        if (conversationId != null) {
+            ConversationManagerImpl.validateConversationId(conversationId);
+        }
         synchronized (dialogRegistrationStorage) {
             if (dialogRegistrationStorage.containsKey(registration.sourceId)) {
                 throw new IllegalStateException(
@@ -594,7 +608,12 @@ public class DialogManagerImpl implements DialogManager, DialogProcessor.DialogE
                     }
                 }
             } catch (IllegalStateException e) {
-                logger.debug("Unable to start dialog registration: {}", e.getMessage());
+                logger.debug("Unable to start dialog registration for source '{}': {}", dr.sourceId, e.getMessage());
+            } catch (IllegalArgumentException e) {
+                // registrations stored by earlier versions may have a conversation id that is no longer valid
+                logger.warn(
+                        "Unable to start dialog registration for source '{}': {}. Unregister the dialog and register it again with a valid conversation id.",
+                        dr.sourceId, e.getMessage());
             }
         }
     }

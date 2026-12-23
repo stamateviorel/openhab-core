@@ -51,6 +51,7 @@ import jakarta.ws.rs.core.SecurityContext;
 @Component(immediate = true, service = { PCMWebSocketAdapter.class, WebSocketAdapter.class })
 public class PCMWebSocketAdapter implements WebSocketAdapter {
     public static final String ADAPTER_ID = "audio-pcm";
+    private static final String COMPRESSION_EXTENSION = "permessage-deflate";
 
     private final Logger logger = LoggerFactory.getLogger(PCMWebSocketAdapter.class);
     private final ScheduledExecutorService executor = ThreadPoolManager.getScheduledPool("audio-pcm-websocket");
@@ -69,13 +70,22 @@ public class PCMWebSocketAdapter implements WebSocketAdapter {
         this.pingTask = executor.scheduleWithFixedDelay(this::pingHandlers, 10, 5, TimeUnit.SECONDS);
     }
 
-    protected void onSpeakerConnected(PCMWebSocketConnection speaker) throws IllegalStateException {
+    protected void onSpeakerConnected(PCMWebSocketConnection speaker) {
+        PCMWebSocketConnection previous;
         synchronized (webSocketConnections) {
-            if (getSpeakerConnection(speaker.getId()) != null) {
-                throw new IllegalStateException("Another speaker with the same id is already connected");
+            previous = webSocketConnections.stream().filter(
+                    connection -> !connection.equals(speaker) && connection.getId().equalsIgnoreCase(speaker.getId()))
+                    .findAny().orElse(null);
+            if (previous != null) {
+                webSocketConnections.remove(previous);
             }
             webSocketConnections.add(speaker);
             logger.debug("connected speakers {}", webSocketConnections.size());
+        }
+        // A client that reconnects, such as a reloaded page, replaces its old connection, which may not have closed
+        if (previous != null && !previous.equals(speaker)) {
+            logger.debug("speaker '{}' reconnected, closing its previous connection", speaker.getId());
+            previous.closeReplaced();
         }
     }
 
@@ -103,6 +113,9 @@ public class PCMWebSocketAdapter implements WebSocketAdapter {
     public @Nullable Object createWebSocket(JettyServerUpgradeRequest servletUpgradeRequest,
             JettyServerUpgradeResponse servletUpgradeResponse, SecurityContext securityContext) {
         logger.debug("creating connection");
+        // Removes compression which can cause audio streams to fail
+        servletUpgradeResponse.setExtensions(servletUpgradeResponse.getExtensions().stream()
+                .filter(extension -> !COMPRESSION_EXTENSION.equals(extension.getName())).toList());
         return new PCMWebSocketConnection(this, executor);
     }
 

@@ -17,9 +17,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.Principal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +35,8 @@ import org.jose4j.base64url.Base64Url;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -48,6 +55,7 @@ import jakarta.ws.rs.core.SecurityContext;
  * Tests for {@link TokenResource}.
  *
  * @author Gabor Bicskei - Initial contribution
+ * @author Dan Cunningham - Tests for adding sessions through the registry and for expired sessions
  */
 @NonNullByDefault
 @ExtendWith(MockitoExtension.class)
@@ -57,6 +65,8 @@ public class TokenResourceTest {
     /** PKCE code verifier and its S256 code challenge, taken from RFC 7636 Appendix B. */
     private static final String CODE_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     private static final String CODE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+    private static final String MAIN_UI = "http://openhab.local:8080";
 
     private @NonNullByDefault({}) TokenResource tokenResource;
 
@@ -156,8 +166,9 @@ public class TokenResourceTest {
 
         // Pending token should be cleared
         assertNull(user.getPendingToken());
-        // Session should be added
-        assertEquals(1, user.getSessions().size());
+        // Session should be added through the registry, which enforces the session limit
+        verify(userRegistryMock).addUserSession(eq(user),
+                argThat(session -> session.getRefreshToken().equals(dto.refresh_token)));
     }
 
     @Test
@@ -247,7 +258,7 @@ public class TokenResourceTest {
 
         assertTokenError(response, "invalid_request");
         assertNotNull(user.getPendingToken());
-        assertTrue(user.getSessions().isEmpty());
+        verify(userRegistryMock, never()).addUserSession(any(), any());
     }
 
     @Test
@@ -278,7 +289,7 @@ public class TokenResourceTest {
 
         assertTokenError(response, "invalid_grant");
         assertNotNull(user.getPendingToken());
-        assertTrue(user.getSessions().isEmpty());
+        verify(userRegistryMock, never()).addUserSession(any(), any());
     }
 
     // --- Refresh Token Grant ---
@@ -298,6 +309,39 @@ public class TokenResourceTest {
         TokenResponseDTO dto = (TokenResponseDTO) response.getEntity();
         assertEquals("mock.jwt.token", dto.access_token);
         assertEquals(refreshToken, dto.refresh_token);
+    }
+
+    @Test
+    public void refreshTokenGrantJustBeforeExpiryIsAccepted() {
+        String refreshToken = UUID.randomUUID().toString().replace("-", "");
+        ManagedUser user = createUserWithSession("testuser", refreshToken, UUID.randomUUID().toString(), "test-client",
+                "http://localhost/callback", "admin");
+        UserSession session = user.getSessions().getFirst();
+        session.setLastRefreshTime(Date.from(Instant.now().minus(UserSession.MAX_IDLE_TIME).plus(Duration.ofHours(1))));
+        when(userRegistryMock.getAll()).thenReturn(List.of(user));
+
+        Response response = callGetToken("refresh_token", null, null, "test-client", refreshToken, null, false, null);
+
+        assertEquals(200, response.getStatus());
+        verify(userRegistryMock, never()).removeUserSession(any(), any());
+    }
+
+    @Test
+    public void refreshTokenGrantForExpiredSessionIsRefusedAndRemovesTheSession() {
+        String refreshToken = UUID.randomUUID().toString().replace("-", "");
+        ManagedUser user = createUserWithSession("testuser", refreshToken, UUID.randomUUID().toString(), "test-client",
+                "http://localhost/callback", "admin");
+        UserSession session = user.getSessions().getFirst();
+        session.setLastRefreshTime(
+                Date.from(Instant.now().minus(UserSession.MAX_IDLE_TIME).minus(Duration.ofHours(1))));
+        when(userRegistryMock.getAll()).thenReturn(List.of(user));
+
+        Response response = callGetToken("refresh_token", null, null, "test-client", refreshToken, null, false, null);
+
+        // the same answer as for an unknown refresh token
+        assertTokenError(response, "invalid_grant");
+        verify(userRegistryMock).removeUserSession(user, session);
+        verify(jwtHelperMock, never()).getJwtAccessToken(any(), any(), any(), anyInt());
     }
 
     @Test
@@ -334,6 +378,7 @@ public class TokenResourceTest {
                 sessionCookie);
 
         assertEquals(200, response.getStatus());
+        verify(jwtHelperMock).getJwtAccessToken(user, "test-client", "admin", TokenResource.TOKEN_LIFETIME);
     }
 
     @Test
@@ -368,6 +413,43 @@ public class TokenResourceTest {
                 wrongCookie);
 
         assertTokenError(response, "invalid_grant");
+    }
+
+    /**
+     * RFC 6749 lets a public client leave out client_id when refreshing. The new token is still issued for the client
+     * the session belongs to.
+     */
+    @Test
+    public void refreshTokenGrantWithoutClientIdUsesTheSessionsClient() {
+        String refreshToken = UUID.randomUUID().toString().replace("-", "");
+        String sessionId = UUID.randomUUID().toString();
+        ManagedUser user = createUserWithSession("testuser", refreshToken, sessionId, MAIN_UI, MAIN_UI, "admin");
+        when(userRegistryMock.getAll()).thenReturn(List.of(user));
+
+        Response response = callGetToken("refresh_token", null, null, null, refreshToken, null, false, null);
+
+        assertEquals(200, response.getStatus());
+        verify(jwtHelperMock).getJwtAccessToken(user, MAIN_UI, "admin", TokenResource.TOKEN_LIFETIME);
+    }
+
+    /**
+     * A refresh token only works for the client it was issued to, even with the right session cookie.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "", "https://attacker.example", MAIN_UI + "/" })
+    public void refreshTokenGrantForAnotherClientFails(String clientId) {
+        String refreshToken = UUID.randomUUID().toString().replace("-", "");
+        String sessionId = UUID.randomUUID().toString();
+        ManagedUser user = createUserWithSession("testuser", refreshToken, sessionId, MAIN_UI, MAIN_UI, "admin");
+        user.getSessions().get(0).setSessionCookie(true);
+        when(userRegistryMock.getAll()).thenReturn(List.of(user));
+        Cookie sessionCookie = new Cookie.Builder(TokenResource.SESSIONID_COOKIE_NAME).value(sessionId).build();
+
+        Response response = callGetToken("refresh_token", null, MAIN_UI, clientId, refreshToken, null, false,
+                sessionCookie);
+
+        assertTokenError(response, "invalid_grant");
+        verify(jwtHelperMock, never()).getJwtAccessToken(any(), any(), any(), anyInt());
     }
 
     // --- Unsupported Grant Type ---
@@ -417,6 +499,27 @@ public class TokenResourceTest {
         Response response = tokenResource.getSessions(securityContextMock);
 
         assertEquals(200, response.getStatus());
+    }
+
+    @Test
+    public void expiredSessionsAreNotListed() throws Exception {
+        Principal principal = mock(Principal.class);
+        when(principal.getName()).thenReturn("testuser");
+        when(securityContextMock.getUserPrincipal()).thenReturn(principal);
+        ManagedUser user = new ManagedUser("testuser", "salt", "hash");
+        UserSession active = new UserSession(UUID.randomUUID().toString(), "rt1", "active-client",
+                "http://localhost/callback", "admin");
+        UserSession expired = new UserSession(UUID.randomUUID().toString(), "rt2", "expired-client",
+                "http://localhost/callback", "admin");
+        expired.setLastRefreshTime(Date.from(Instant.now().minus(UserSession.MAX_IDLE_TIME).minus(Duration.ofDays(1))));
+        user.setSessions(new ArrayList<>(List.of(active, expired)));
+        when(userRegistryMock.get("testuser")).thenReturn(user);
+
+        Response response = tokenResource.getSessions(securityContextMock);
+
+        String sessions = new String(((InputStream) response.getEntity()).readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(sessions.contains("active-client"));
+        assertFalse(sessions.contains("expired-client"));
     }
 
     // --- API Tokens Endpoint ---
@@ -564,7 +667,7 @@ public class TokenResourceTest {
         // Should have Set-Cookie header for root URI
         assertNotNull(response.getHeaders().get("Set-Cookie"));
         // Session should be marked with cookie flag
-        assertTrue(user.getSessions().get(0).hasSessionCookie());
+        verify(userRegistryMock).addUserSession(eq(user), argThat(UserSession::hasSessionCookie));
     }
 
     @Test

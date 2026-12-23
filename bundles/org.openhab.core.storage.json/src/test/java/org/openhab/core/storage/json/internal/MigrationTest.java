@@ -22,12 +22,14 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openhab.core.storage.json.internal.migration.RenamingTypeMigrator;
 import org.openhab.core.storage.json.internal.migration.TypeMigrationException;
 import org.openhab.core.storage.json.internal.migration.TypeMigrator;
@@ -44,18 +46,22 @@ import com.google.gson.JsonObject;
 public class MigrationTest {
     private static final String OBJECT_KEY = "foo";
     private static final String OBJECT_VALUE = "bar";
+    // Only the explicit flush() calls write, so that no scheduled commit can still write into the temporary directory
+    // when the test ends.
+    private static final int NO_AUTO_FLUSH = 1_000_000;
 
     private @NonNullByDefault({}) File tmpFile;
 
     @BeforeEach
-    public void setup() throws IOException {
-        tmpFile = Files.createTempFile("storage-debug", ".json").toFile();
-        tmpFile.deleteOnExit();
+    public void setup(@TempDir Path tmpDir) throws IOException {
+        // JsonStorageService creates this folder; without it every flush fails and leaves the storage dirty.
+        Files.createDirectory(tmpDir.resolve("backup"));
+        tmpFile = tmpDir.resolve("storage-debug.json").toFile();
 
         // store old class
         OldNameClass oldNameInstance = new OldNameClass(OBJECT_VALUE);
-        JsonStorage<OldNameClass> storage = new JsonStorage<>(tmpFile, this.getClass().getClassLoader(), 0, 0, 0,
-                List.of());
+        JsonStorage<OldNameClass> storage = new JsonStorage<>(tmpFile, this.getClass().getClassLoader(), 0,
+                NO_AUTO_FLUSH, NO_AUTO_FLUSH, List.of());
         storage.put(OBJECT_KEY, oldNameInstance);
         storage.flush();
     }
@@ -66,8 +72,8 @@ public class MigrationTest {
                 new RenamingTypeMigrator(OldNameClass.class.getName(), NewNameClass.class.getName()));
 
         // read new class
-        JsonStorage<NewNameClass> storage1 = new JsonStorage<>(tmpFile, this.getClass().getClassLoader(), 0, 0, 0,
-                List.of(typeMigrator));
+        JsonStorage<NewNameClass> storage1 = new JsonStorage<>(tmpFile, this.getClass().getClassLoader(), 0,
+                NO_AUTO_FLUSH, NO_AUTO_FLUSH, List.of(typeMigrator));
 
         NewNameClass newNameInstance = storage1.get(OBJECT_KEY);
 
@@ -89,8 +95,8 @@ public class MigrationTest {
     public void testRenameFieldMigration() throws TypeMigrationException {
         TypeMigrator typeMigrator = spy(new OldToNewFieldMigrator());
         // read new class
-        JsonStorage<NewFieldClass> storage1 = new JsonStorage<>(tmpFile, this.getClass().getClassLoader(), 0, 0, 0,
-                List.of(typeMigrator));
+        JsonStorage<NewFieldClass> storage1 = new JsonStorage<>(tmpFile, this.getClass().getClassLoader(), 0,
+                NO_AUTO_FLUSH, NO_AUTO_FLUSH, List.of(typeMigrator));
         NewFieldClass newNameInstance = storage1.get(OBJECT_KEY);
 
         verify(typeMigrator).getOldType();

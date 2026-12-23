@@ -13,8 +13,10 @@
 package org.openhab.core.io.websocket.event;
 
 import java.lang.reflect.Type;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -26,9 +28,11 @@ import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
 import org.eclipse.jetty.websocket.api.annotations.WebSocket;
+import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
+import org.openhab.core.events.EventFilter;
 import org.openhab.core.events.EventPublisher;
-import org.openhab.core.events.TopicEventFilter;
+import org.openhab.core.io.rest.EventStreamAccess;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,6 +45,7 @@ import com.google.gson.reflect.TypeToken;
  *
  * @author Jan N. Klug - Initial contribution
  * @author Florian Hotze - Add topic filter
+ * @author Dan Cunningham - Limit events, event sources and time series for clients without the administrator role
  */
 @WebSocket
 @NonNullByDefault
@@ -57,6 +62,7 @@ public class EventWebSocket implements Callback {
     private final Gson gson;
     private final EventPublisher eventPublisher;
     private final ItemEventUtility itemEventUtility;
+    private final boolean admin;
 
     // All access must be guarded by "this"
     private @Nullable Session session;
@@ -71,17 +77,18 @@ public class EventWebSocket implements Callback {
     private List<String> sourceFilter = List.of();
 
     // All access must be guarded by "this"
-    private @Nullable TopicEventFilter topicIncludeFilter = null;
+    private @Nullable EventFilter topicIncludeFilter = null;
 
     // All access must be guarded by "this"
-    private @Nullable TopicEventFilter topicExcludeFilter = null;
+    private @Nullable EventFilter topicExcludeFilter = null;
 
     public EventWebSocket(Gson gson, EventWebSocketAdapter wsAdapter, ItemEventUtility itemEventUtility,
-            EventPublisher eventPublisher) {
+            EventPublisher eventPublisher, boolean admin) {
         this.wsAdapter = wsAdapter;
         this.gson = gson;
         this.itemEventUtility = itemEventUtility;
         this.eventPublisher = eventPublisher;
+        this.admin = admin;
     }
 
     @OnWebSocketClose
@@ -142,6 +149,11 @@ public class EventWebSocket implements Callback {
                                 "", null, eventDTO.eventId);
                         break;
                     case "ItemTimeSeriesEvent":
+                        // A time series can replace the stored history of an Item, which the REST API only allows
+                        // administrators to change.
+                        if (!admin) {
+                            throw new EventProcessingException("ItemTimeSeriesEvent requires the administrator role.");
+                        }
                         Event itemTimeseriesEvent = itemEventUtility.createTimeSeriesEvent(eventDTO);
                         eventPublisher.post(itemTimeseriesEvent);
                         responseEvent = new EventDTO(WEBSOCKET_EVENT_TYPE, WEBSOCKET_TOPIC_PREFIX + "response/success",
@@ -164,9 +176,15 @@ public class EventWebSocket implements Callback {
                             responseEvent = new EventDTO(WEBSOCKET_EVENT_TYPE, WEBSOCKET_TOPIC_PREFIX + "filter/type",
                                     eventDTO.payload, null, eventDTO.eventId);
                         } else if ((WEBSOCKET_TOPIC_PREFIX + "filter/source").equals(eventDTO.topic)) {
+                            List<String> sources = Objects
+                                    .requireNonNullElse(gson.fromJson(eventDTO.payload, STRING_LIST_TYPE), List.of());
                             synchronized (this) {
-                                sourceFilter = Objects.requireNonNullElse(
-                                        gson.fromJson(eventDTO.payload, STRING_LIST_TYPE), List.of());
+                                // Clients without the administrator role only see sources without actors, so their
+                                // filter is compared without actors too. Otherwise it would tell them whether an event
+                                // came from a given user.
+                                sourceFilter = admin ? sources
+                                        : sources.stream().filter(Objects::nonNull).map(EventWebSocket::removeActors)
+                                                .toList();
                                 if (logger.isDebugEnabled()) {
                                     logger.debug("Setting source filter for connection to {}: {}",
                                             session.getRemoteSocketAddress(), sourceFilter);
@@ -177,8 +195,8 @@ public class EventWebSocket implements Callback {
                         } else if ((WEBSOCKET_TOPIC_PREFIX + "filter/topic").equals(eventDTO.topic)) {
                             List<String> topics = Objects
                                     .requireNonNullElse(gson.fromJson(eventDTO.payload, STRING_LIST_TYPE), List.of());
-                            TopicEventFilter includeFilter = TopicFilterMapper.mapTopicsToIncludeFilter(topics);
-                            TopicEventFilter excludeFilter = TopicFilterMapper.mapTopicsToExcludeFilter(topics);
+                            EventFilter includeFilter = TopicFilterMapper.mapTopicsToIncludeFilter(topics);
+                            EventFilter excludeFilter = TopicFilterMapper.mapTopicsToExcludeFilter(topics);
                             if (includeFilter != null || excludeFilter != null) {
                                 synchronized (this) {
                                     topicIncludeFilter = includeFilter;
@@ -228,11 +246,33 @@ public class EventWebSocket implements Callback {
         onClose(StatusCode.NO_CODE, message);
     }
 
+    /**
+     * Closes the connection after processing an event for it failed.
+     *
+     * @param error the cause of the failure
+     */
+    void close(Throwable error) {
+        Session session;
+        synchronized (this) {
+            session = this.session;
+        }
+        try {
+            if (session != null) {
+                session.close();
+            }
+        } catch (RuntimeException e) {
+            logger.debug("Closing the WebSocket session failed: {}", e.toString());
+        } finally {
+            // the connection must not receive further events, also if its session could not be closed
+            onClose(StatusCode.NO_CODE, Objects.requireNonNullElse(error.getMessage(), "<null>"));
+        }
+    }
+
     public void processEvent(Event event) {
         List<String> typeFilter;
         List<String> sourceFilter;
-        TopicEventFilter topicIncludeFilter;
-        TopicEventFilter topicExcludeFilter;
+        EventFilter topicIncludeFilter;
+        EventFilter topicExcludeFilter;
         String remoteIdentifier;
         Session session;
         synchronized (this) {
@@ -247,13 +287,30 @@ public class EventWebSocket implements Callback {
             logger.warn("Could not determine session for event '{}'", event);
             return;
         }
+        if (!EventStreamAccess.mayReceive(event.getType(), admin)) {
+            return;
+        }
         String source = event.getSource();
-        if ((source == null || !sourceFilter.contains(event.getSource()))
+        String visibleSource = admin || source == null ? source : removeActors(source);
+        if ((visibleSource == null || !sourceFilter.contains(visibleSource))
                 && (typeFilter.isEmpty() || typeFilter.contains(event.getType()))
                 && (topicIncludeFilter == null || topicIncludeFilter.apply(event))
                 && (topicExcludeFilter == null || !topicExcludeFilter.apply(event))) {
-            sendMessage(gson.toJson(new EventDTO(event)), session);
+            EventDTO eventDTO = new EventDTO(event);
+            eventDTO.source = visibleSource;
+            sendMessage(gson.toJson(eventDTO), session);
         }
+    }
+
+    /**
+     * Removes the actors from an event source, for example {@code org.openhab.core.io.rest$alice} becomes
+     * {@code org.openhab.core.io.rest}. Actors, such as user names and Channel UIDs, are only shown to administrators.
+     */
+    private static String removeActors(String source) {
+        return Arrays.stream(source.split(AbstractEvent.DELEGATION_SEPARATOR, -1)).map(part -> {
+            int actorStart = part.indexOf(AbstractEvent.ACTOR_SEPARATOR);
+            return actorStart < 0 ? part : part.substring(0, actorStart);
+        }).collect(Collectors.joining(AbstractEvent.DELEGATION_SEPARATOR));
     }
 
     private void sendMessage(String message, Session session) {

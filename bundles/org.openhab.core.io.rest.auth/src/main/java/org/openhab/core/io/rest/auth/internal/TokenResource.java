@@ -16,6 +16,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
 import java.util.UUID;
@@ -77,6 +78,7 @@ import jakarta.ws.rs.core.SecurityContext;
  * @author Wouter Born - Migrated to JAX-RS Whiteboard Specification
  * @author Wouter Born - Migrated to OpenAPI annotations
  * @author Yannick Schaus - Add API token operations
+ * @author Dan Cunningham - Add sessions through the user registry, refuse expired sessions
  */
 @Component(service = { RESTResource.class, TokenResource.class })
 @JakartarsResource
@@ -163,7 +165,8 @@ public class TokenResource implements RESTResource {
                     "User authentication is not managed by openHAB");
         }
 
-        Stream<UserSessionDTO> sessions = authenticatedUser.getSessions().stream().map(this::toUserSessionDTO);
+        Stream<UserSessionDTO> sessions = authenticatedUser.getSessions().stream()
+                .filter(session -> !session.isExpired(Instant.now())).map(this::toUserSessionDTO);
         return Response.ok(new Stream2JSONInputStream(sessions)).build();
     }
 
@@ -385,15 +388,13 @@ public class TokenResource implements RESTResource {
             }
         }
 
-        // add the new session to the user profile and clear the pending token information
-        authenticatedUser.getSessions().add(newSession);
         authenticatedUser.setPendingToken(null);
-        userRegistry.update(authenticatedUser);
+        userRegistry.addUserSession(authenticatedUser, newSession);
 
         return response.build();
     }
 
-    private Response processRefreshTokenGrant(String clientId, @Nullable String refreshToken,
+    private Response processRefreshTokenGrant(@Nullable String clientId, @Nullable String refreshToken,
             @Nullable Cookie sessionCookie) throws TokenEndpointException {
         if (refreshToken == null) {
             throw new TokenEndpointException(ErrorType.INVALID_REQUEST);
@@ -423,6 +424,12 @@ public class TokenResource implements RESTResource {
             throw new TokenEndpointException(ErrorType.INVALID_GRANT);
         }
         UserSession session = optSession.get();
+        if (session.isExpired(Instant.now())) {
+            logger.info("Not refreshing token for user {}, the session has expired",
+                    refreshTokenAuthenticatedUser.getName());
+            userRegistry.removeUserSession(refreshTokenAuthenticatedUser, session);
+            throw new TokenEndpointException(ErrorType.INVALID_GRANT);
+        }
 
         // if the cookie flag is present on the session, verify that the cookie is present and corresponds
         // to this session
@@ -432,9 +439,16 @@ public class TokenResource implements RESTResource {
                     session.getSessionId(), refreshTokenAuthenticatedUser.getName());
             throw new TokenEndpointException(ErrorType.INVALID_GRANT);
         }
+        String sessionClientId = session.getClientId();
+        // Public clients may leave out client_id when refreshing, so only a different one is refused.
+        if (clientId != null && !sessionClientId.equals(clientId)) {
+            logger.warn("Not refreshing token for user {}, client_id '{}' doesn't match the session's '{}'",
+                    refreshTokenAuthenticatedUser.getName(), clientId, sessionClientId);
+            throw new TokenEndpointException(ErrorType.INVALID_GRANT);
+        }
 
         // issue a new access token
-        String refreshedAccessToken = jwtHelper.getJwtAccessToken(refreshTokenAuthenticatedUser, clientId,
+        String refreshedAccessToken = jwtHelper.getJwtAccessToken(refreshTokenAuthenticatedUser, sessionClientId,
                 session.getScope(), TOKEN_LIFETIME);
 
         logger.debug("Refreshing session {} of user {}", session.getSessionId(),

@@ -28,12 +28,15 @@ import static org.openhab.core.voice.text.interpreter.rulebased.AbstractRuleBase
 import static org.openhab.core.voice.text.interpreter.rulebased.AbstractRuleBasedInterpreter.IS_SILENT_CONFIGURATION;
 import static org.openhab.core.voice.text.interpreter.rulebased.AbstractRuleBasedInterpreter.IS_TEMPLATE_CONFIGURATION;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -41,9 +44,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.items.GroupItem;
 import org.openhab.core.items.Item;
@@ -51,6 +56,7 @@ import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.items.Metadata;
 import org.openhab.core.items.MetadataKey;
 import org.openhab.core.items.MetadataRegistry;
+import org.openhab.core.items.events.ItemCommandEvent;
 import org.openhab.core.items.events.ItemEventFactory;
 import org.openhab.core.library.CoreItemFactory;
 import org.openhab.core.library.items.DimmerItem;
@@ -514,6 +520,121 @@ public class StandardInterpreterTest {
     }
 
     @Test
+    public void rulesAreCreatedOnceForLocaleWithRegion() throws InterpretationException {
+        var blindsItem = new RollershutterItem("blinds");
+        blindsItem.setLabel("blinds");
+        when(itemRegistryMock.getAll()).thenReturn(List.of(blindsItem));
+
+        int ruleCount = standardInterpreter.getRules(Locale.US).length;
+        assertEquals(ruleCount, standardInterpreter.getRules(Locale.US).length);
+        assertEquals(ruleCount, standardInterpreter.getRules(Locale.UK).length);
+        assertEquals(ruleCount, standardInterpreter.getRules(Locale.ENGLISH).length);
+        assertEquals(ruleCount, standardInterpreter.getRules(Locale.US).length);
+        // the English rules have been created only once
+        verify(itemRegistryMock, times(1)).getAll();
+
+        assertEquals(OK_RESPONSE, standardInterpreter.interpret(Locale.US, "open the blinds"));
+        verify(eventPublisherMock, times(1))
+                .post(ItemEventFactory.createCommandEvent(blindsItem.getName(), UpDownType.UP, any()));
+    }
+
+    @Test
+    public void invalidationWhileCreatingRulesKeepsRulesComplete() throws InterpretationException {
+        var lightItem = new SwitchItem("light");
+        lightItem.setLabel("Light");
+        // invalidate the interpreter each time the Items are read, i.e. while it creates its rules
+        when(itemRegistryMock.getAll()).thenAnswer(invocation -> {
+            itemPermissionResolver.modified(Map.of());
+            return List.of(lightItem);
+        });
+
+        assertEquals(OK_RESPONSE, standardInterpreter.interpret(Locale.ENGLISH, "turn on light"));
+        verify(eventPublisherMock, times(1)).post(ItemEventFactory.createCommandEvent("light", OnOffType.ON, any()));
+        reset(eventPublisherMock);
+        assertEquals(OK_RESPONSE, standardInterpreter.interpret(Locale.ENGLISH, "turn off light"));
+        verify(eventPublisherMock, times(1)).post(ItemEventFactory.createCommandEvent("light", OnOffType.OFF, any()));
+    }
+
+    @Test
+    public void rulesCreatedDuringInvalidationAreNotCached() {
+        var lightItem = new SwitchItem("light");
+        lightItem.setLabel("Light");
+        AtomicBoolean invalidateWhileCreatingRules = new AtomicBoolean(false);
+        when(itemRegistryMock.getAll()).thenAnswer(invocation -> {
+            if (invalidateWhileCreatingRules.getAndSet(false)) {
+                itemPermissionResolver.modified(Map.of());
+            }
+            return List.of(lightItem);
+        });
+
+        int completeRuleCount = standardInterpreter.getRules(Locale.ENGLISH).length;
+        invalidateWhileCreatingRules.set(true);
+        itemPermissionResolver.modified(Map.of());
+
+        // created while being invalidated: complete, but not cached
+        assertEquals(completeRuleCount, standardInterpreter.getRules(Locale.ENGLISH).length);
+        // created again and cached
+        assertEquals(completeRuleCount, standardInterpreter.getRules(Locale.ENGLISH).length);
+        assertEquals(completeRuleCount, standardInterpreter.getRules(Locale.ENGLISH).length);
+        verify(itemRegistryMock, times(3)).getAll();
+    }
+
+    @Test
+    public void itemTokensAreNotVisibleWhileBeingCreated() throws InterpretationException {
+        var lightItem = new SwitchItem("light");
+        lightItem.setLabel("Light");
+        AtomicBoolean interpretWhileCreatingTokens = new AtomicBoolean(false);
+        List<String> nestedResponses = new ArrayList<>();
+        when(itemRegistryMock.getAll()).thenAnswer(invocation -> {
+            // stands in for another thread interpreting while the Item tokens are created
+            if (interpretWhileCreatingTokens.getAndSet(false)) {
+                nestedResponses.add(standardInterpreter.interpret(Locale.ENGLISH, "turn off light"));
+            }
+            return List.of(lightItem);
+        });
+        // create the rules, so the next Item registry access is from creating the Item tokens
+        standardInterpreter.getRules(Locale.ENGLISH);
+        interpretWhileCreatingTokens.set(true);
+
+        assertEquals(OK_RESPONSE, standardInterpreter.interpret(Locale.ENGLISH, "turn on light"));
+        assertEquals(List.of(OK_RESPONSE), nestedResponses);
+        assertEquals(List.of("light:OFF", "light:ON"), postedCommands(2));
+    }
+
+    @Test
+    public void itemTokensCreatedDuringInvalidationAreNotCached() throws InterpretationException {
+        var lightItem = new SwitchItem("light");
+        lightItem.setLabel("Light");
+        var lampItem = new SwitchItem("lamp");
+        lampItem.setLabel("Lamp");
+        AtomicBoolean replaceItemsWhileCreatingTokens = new AtomicBoolean(false);
+        AtomicReference<List<Item>> items = new AtomicReference<>(List.of(lightItem));
+        when(itemRegistryMock.getAll()).thenAnswer(invocation -> {
+            List<Item> currentItems = items.get();
+            if (replaceItemsWhileCreatingTokens.getAndSet(false)) {
+                // the Items are changed after they have been read for creating the Item tokens
+                items.set(List.of(lampItem));
+                itemPermissionResolver.modified(Map.of());
+            }
+            return currentItems;
+        });
+        // create the rules, so the next Item registry access is from creating the Item tokens
+        standardInterpreter.getRules(Locale.ENGLISH);
+        replaceItemsWhileCreatingTokens.set(true);
+
+        assertEquals(OK_RESPONSE, standardInterpreter.interpret(Locale.ENGLISH, "turn on light"));
+        assertEquals(OK_RESPONSE, standardInterpreter.interpret(Locale.ENGLISH, "turn on lamp"));
+        assertEquals(List.of("light:ON", "lamp:ON"), postedCommands(2));
+    }
+
+    private List<String> postedCommands(int count) {
+        ArgumentCaptor<Event> eventCaptor = ArgumentCaptor.forClass(Event.class);
+        verify(eventPublisherMock, times(count)).post(eventCaptor.capture());
+        return eventCaptor.getAllValues().stream().map(ItemCommandEvent.class::cast)
+                .map(event -> event.getItemName() + ":" + event.getItemCommand()).toList();
+    }
+
+    @Test
     public void denyAccessToItemViaMetadata() {
         var lightItem = new SwitchItem("light");
         lightItem.setLabel("Light");
@@ -570,6 +691,35 @@ public class StandardInterpreterTest {
                     standardInterpreter.interpret(Locale.ENGLISH, "turn on light");
                 });
         assertEquals(noObjectsMessage(Locale.ENGLISH), exception.getMessage());
+    }
+
+    @Test
+    public void groupMembershipAddedWithoutRegistryEventIsRespected() throws InterpretationException {
+        var group = new GroupItem("privateItems");
+        var lightItem = new SwitchItem("light");
+        lightItem.setLabel("Light");
+
+        lenient().when(itemRegistryMock.getAll()).thenReturn(List.of(group, lightItem));
+        lenient().when(itemRegistryMock.get("privateItems")).thenReturn(group);
+
+        MetadataKey key = new MetadataKey(VOICE_SYSTEM_NAMESPACE, group.getName());
+        HashMap<String, Object> configuration = new HashMap<>();
+        configuration.put(PERMISSION_PROPERTY, ItemPermission.NO_ACCESS.name());
+        lenient().when(metadataRegistryMock.get(key)).thenReturn(new Metadata(key, "", configuration));
+
+        assertEquals(OK_RESPONSE, standardInterpreter.interpret(Locale.ENGLISH, "turn on light"));
+        verify(eventPublisherMock, times(1)).post(ItemEventFactory.createCommandEvent("light", OnOffType.ON, any()));
+
+        reset(eventPublisherMock);
+        // adds the group name to the Item without the ItemRegistry notifying its listeners
+        group.addMember(lightItem);
+
+        InterpretationException exception = org.junit.jupiter.api.Assertions.assertThrows(InterpretationException.class,
+                () -> {
+                    standardInterpreter.interpret(Locale.ENGLISH, "turn on light");
+                });
+        assertEquals(noObjectsMessage(Locale.ENGLISH), exception.getMessage());
+        verify(eventPublisherMock, never()).post(any());
     }
 
     @Test
@@ -639,6 +789,35 @@ public class StandardInterpreterTest {
                 () -> standardInterpreter.interpret(Locale.ENGLISH, "turn on light"));
         assertEquals(readOnlyMessage(Locale.ENGLISH), exception.getMessage());
         verify(eventPublisherMock, never()).post(any());
+    }
+
+    @Test
+    public void rejectCommandToGroupWhenMemberIsNotWritable() throws InterpretationException {
+        var group = new GroupItem("house", new SwitchItem("base"));
+        group.setLabel("House");
+        var lightItem = new SwitchItem("light");
+        lightItem.setLabel("Light");
+        var alarmItem = new SwitchItem("alarm");
+        alarmItem.setLabel("Alarm");
+        group.addMember(lightItem);
+        group.addMember(alarmItem);
+        lenient().when(itemRegistryMock.getAll()).thenReturn(List.of(group, lightItem, alarmItem));
+        lenient().when(itemRegistryMock.get("house")).thenReturn(group);
+
+        MetadataKey key = new MetadataKey(VOICE_SYSTEM_NAMESPACE, alarmItem.getName());
+        HashMap<String, Object> configuration = new HashMap<>();
+        configuration.put(PERMISSION_PROPERTY, ItemPermission.NO_ACCESS.name());
+        lenient().when(metadataRegistryMock.get(key)).thenReturn(new Metadata(key, "", configuration));
+
+        // Should throw exception because the command to the group would be forwarded to the denied member
+        UnrecoverableInterpretationException exception = assertThrows(UnrecoverableInterpretationException.class,
+                () -> standardInterpreter.interpret(Locale.ENGLISH, "turn on house"));
+        assertEquals(readOnlyMessage(Locale.ENGLISH), exception.getMessage());
+        verify(eventPublisherMock, never()).post(any());
+
+        // The writable member can still be commanded directly
+        assertEquals(OK_RESPONSE, standardInterpreter.interpret(Locale.ENGLISH, "turn on light"));
+        verify(eventPublisherMock, times(1)).post(ItemEventFactory.createCommandEvent("light", OnOffType.ON, any()));
     }
 
     @Test
