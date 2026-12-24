@@ -916,4 +916,13 @@ public class EnergyMetadataParserTest {
         assertThat(((BatchProfile) ((EnergyConsumer) parsed.participantFor("eco")).profile()).ratedPower(),
                 is(new QuantityType<>(900, Units.WATT)));
     }
+
+    @Test
+    public void aProgramNameWithNothingAfterItIsAnUnknownKey() throws EnergyMetadataParseException {
+        ParsedDeclaration parsed = EnergyMetadataParser.parse("Dishwasher_Start", "consumer",
+                Map.of("profile", "batch", "ratedPower", "2000 W", "runtime", "2 h", "programs", "eco", "programItem",
+                        "Dishwasher_Program", "eco_", "900 W"));
+
+        assertThat(parsed.warnings(), contains(containsString("'eco_'")));
+    }
 }

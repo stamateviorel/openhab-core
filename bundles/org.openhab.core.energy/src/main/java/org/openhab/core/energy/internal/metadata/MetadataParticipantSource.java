@@ -15,6 +15,7 @@ package org.openhab.core.energy.internal.metadata;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -110,15 +111,18 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     @Deactivate
     protected void deactivate() {
         metadataRegistry.removeRegistryChangeListener(this);
-        withdrawAll();
-        participantIdsByItemName.keySet().forEach(configStatus::declarationWithdrawn);
-        participantIdsByItemName.clear();
-        blockedIdsByItemName.keySet().forEach(configStatus::declarationWithdrawn);
-        blockedIdsByItemName.clear();
-        programmedByItemName.clear();
-        parsedByItemName.clear();
-        reportedByItemName.clear();
-        selectedByProgramItem.clear();
+        atomically(() -> {
+            withdrawAll();
+            Set<String> itemNames = new TreeSet<>(participantIdsByItemName.keySet());
+            itemNames.addAll(blockedIdsByItemName.keySet());
+            itemNames.forEach(itemName -> afterChanges(() -> configStatus.declarationWithdrawn(itemName)));
+            participantIdsByItemName.clear();
+            blockedIdsByItemName.clear();
+            programmedByItemName.clear();
+            parsedByItemName.clear();
+            reportedByItemName.clear();
+            selectedByProgramItem.clear();
+        });
     }
 
     /**
@@ -142,23 +146,32 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
 
     /** Declares every participant whose program Item changed with the values of the program it now names. */
     private void selectProgram(String programItem, @Nullable String program) {
-        selectedByProgramItem.put(programItem, Optional.ofNullable(program));
-        atomically(() -> programmedByItemName.forEach((itemName, parsed) -> {
-            if (programItem.equals(parsed.programItem())
-                    && itemName.equals(ownerOf(parsed.participant().id()).orElse(null))) {
-                declare(parsed.participantFor(program));
-                logger.debug("Item '{}' selects program '{}' of energy participant '{}'", programItem, program,
-                        parsed.participant().id());
-            }
-        }));
+        atomically(() -> {
+            selectedByProgramItem.put(programItem, Optional.ofNullable(program));
+            programmedByItemName.forEach((itemName, parsed) -> {
+                if (programItem.equals(parsed.programItem())
+                        && itemName.equals(ownerOf(parsed.participant().id()).orElse(null))) {
+                    declare(parsed.participantFor(program));
+                    logger.debug("Item '{}' selects program '{}' of energy participant '{}'", programItem, program,
+                            parsed.participant().id());
+                }
+            });
+        });
     }
 
+    /** Asks again which program every program Item names. A change heard of while asking is newer than the answer. */
     private void selectPrograms() {
         ProgramSelector selector = programSelector;
         programmedByItemName.values().stream().map(ParsedDeclaration::programItem).distinct().toList()
                 .forEach(programItem -> {
                     if (programItem != null) {
-                        selectProgram(programItem, selector == null ? null : selector.selectedProgram(programItem));
+                        Optional<String> known = selectedByProgramItem.get(programItem);
+                        String answer = selector == null ? null : selector.selectedProgram(programItem);
+                        atomically(() -> {
+                            if (Objects.equals(known, selectedByProgramItem.get(programItem))) {
+                                selectProgram(programItem, answer);
+                            }
+                        });
                     }
                 });
     }
@@ -220,7 +233,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
                 }
                 programmedByItemName.remove(itemName);
                 parsedByItemName.remove(itemName);
-                blockIdentitiesOf(itemName, metadata).forEach(this::settle);
+                claimsOfRefused(itemName, metadata).forEach(this::settle);
                 if (!message.equals(reportedByItemName.put(itemName, message))) {
                     logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
                 }
@@ -253,35 +266,52 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         } else {
             programmedByItemName.remove(itemName);
         }
-        if (previousId != null && !previousId.equals(participantId)) {
-            settle(previousId);
+        Set<String> affected = new TreeSet<>();
+        affected.add(participantId);
+        if (previousId != null) {
+            affected.add(previousId);
         }
-        // Declare before lifting the block: lifting first would let a lower-ranked statement win in between.
-        settle(participantId);
-        liftBlocks(itemName);
+        Set<String> refusedBefore = blockedIdsByItemName.remove(itemName);
+        if (refusedBefore != null) {
+            affected.addAll(refusedBefore);
+        }
+        affected.forEach(this::settle);
         logger.debug("Item '{}' declares energy participant '{}'", itemName, participantId);
     }
 
     /**
-     * Declares an id for the item that owns it, or withdraws it when no item claims it any more, and tells each
-     * claimant where it stands.
+     * Brings an id in line with the Items that claim it. The first claimant by name decides: its readable declaration
+     * is the one declared, its unreadable declaration blocks the id. Each claimant is told where it stands.
      */
     private void settle(String participantId) {
         Optional<String> owner = ownerOf(participantId);
+        Optional<String> refused = blockedIdsByItemName.entrySet().stream()
+                .filter(entry -> entry.getValue().contains(participantId)).map(Map.Entry::getKey).sorted().findFirst();
+        boolean blocks = refused.isPresent() && (owner.isEmpty() || refused.get().compareTo(owner.get()) < 0);
+        if (blocks && getBlockedItems().containsKey(participantId)) {
+            blockedBy(participantId, refused.get());
+        } else if (blocks) {
+            block(participantId, refused.get());
+        }
         if (owner.isEmpty()) {
             withdraw(participantId);
-            return;
-        }
-        ParsedDeclaration owning = parsedByItemName.get(owner.get());
-        if (owning != null) {
-            declare(owning.participantFor(programOf(owning.programItem())));
-        }
-        participantIdsByItemName.forEach((itemName, id) -> {
-            ParsedDeclaration parsed = parsedByItemName.get(itemName);
-            if (id.equals(participantId) && parsed != null) {
-                report(itemName, parsed, owner.get());
+        } else {
+            ParsedDeclaration owning = parsedByItemName.get(owner.get());
+            if (owning != null) {
+                declare(owning.participantFor(programOf(owning.programItem())));
             }
-        });
+            String blocker = blocks ? refused.get() : null;
+            participantIdsByItemName.forEach((itemName, id) -> {
+                ParsedDeclaration parsed = parsedByItemName.get(itemName);
+                if (id.equals(participantId) && parsed != null) {
+                    report(itemName, parsed, owner.get(), blocker);
+                }
+            });
+        }
+        // Declare before lifting the block: lifting first would let a lower-ranked statement win in between.
+        if (!blocks) {
+            unblock(participantId);
+        }
     }
 
     /** The first item by name among those whose readable declaration claims the id. */
@@ -290,8 +320,12 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
                 .map(Map.Entry::getKey).sorted().findFirst();
     }
 
-    private void report(String itemName, ParsedDeclaration parsed, String owner) {
+    private void report(String itemName, ParsedDeclaration parsed, String owner, @Nullable String blocker) {
         List<String> warnings = new ArrayList<>(parsed.warnings());
+        if (blocker != null) {
+            warnings.add("id '" + parsed.participant().id() + "' is claimed by item '" + blocker
+                    + "' too, whose declaration cannot be read and goes first; the device stays unmanaged");
+        }
         if (!owner.equals(itemName)) {
             warnings.add("id '" + parsed.participant().id() + "' is declared by item '" + owner
                     + "' too, which keeps it; this declaration is not used");
@@ -303,37 +337,20 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         afterChanges(() -> configStatus.declarationAccepted(itemName, warnings));
     }
 
-    /** Blocks every identity a refused declaration is about, and returns them. */
-    private Set<String> blockIdentitiesOf(String itemName, Metadata metadata) {
+    /** Notes the identities a refused declaration is about, and returns every identity this changes something for. */
+    private Set<String> claimsOfRefused(String itemName, Metadata metadata) {
         Set<String> identities = new TreeSet<>();
         identities.add(EnergyMetadataParser.participantId(itemName, metadata.getConfiguration()));
         String previousId = participantIdsByItemName.remove(itemName);
         if (previousId != null) {
             identities.add(previousId);
         }
-        Set<String> lifted = blockedIdsByItemName.getOrDefault(itemName, Set.of());
-        lifted.stream().filter(id -> !identities.contains(id)).forEach(id -> letGo(itemName, id));
-        blockedIdsByItemName.put(itemName, identities);
-        identities.forEach(id -> block(id, itemName));
-        return identities;
-    }
-
-    /** Lifts every block this item holds, which is what correcting or deleting its declaration means. */
-    private void liftBlocks(String itemName) {
-        blockedIdsByItemName.getOrDefault(itemName, Set.of()).forEach(id -> letGo(itemName, id));
-        blockedIdsByItemName.remove(itemName);
-    }
-
-    /** Lifts an item's block of an identity, unless the unreadable declaration of another item claims it too. */
-    private void letGo(String itemName, String participantId) {
-        Optional<String> other = blockedIdsByItemName.entrySet().stream()
-                .filter(entry -> !entry.getKey().equals(itemName) && entry.getValue().contains(participantId))
-                .map(Map.Entry::getKey).sorted().findFirst();
-        if (other.isPresent()) {
-            blockedBy(participantId, other.get());
-        } else {
-            unblock(participantId);
+        Set<String> affected = new TreeSet<>(identities);
+        Set<String> refusedBefore = blockedIdsByItemName.put(itemName, identities);
+        if (refusedBefore != null) {
+            affected.addAll(refusedBefore);
         }
+        return affected;
     }
 
     private void withdrawItem(String itemName) {
@@ -342,11 +359,16 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             reportedByItemName.remove(itemName);
             programmedByItemName.remove(itemName);
             parsedByItemName.remove(itemName);
-            liftBlocks(itemName);
+            Set<String> affected = new TreeSet<>();
+            Set<String> refusedBefore = blockedIdsByItemName.remove(itemName);
+            if (refusedBefore != null) {
+                affected.addAll(refusedBefore);
+            }
             String participantId = participantIdsByItemName.remove(itemName);
             if (participantId != null) {
-                settle(participantId);
+                affected.add(participantId);
             }
+            affected.forEach(this::settle);
         });
     }
 }

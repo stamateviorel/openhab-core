@@ -598,4 +598,45 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(List.copyOf(registry.getAll()), is(explicitSource.getAll().stream()
                 .sorted(Comparator.comparing(ParticipantDeclaration::getUID)).toList()));
     }
+
+    @Test
+    public void aSecondSourceWithASourceIdInUseIsIgnored() {
+        TestSource second = new TestSource("metadata", DeclarationOrigin.CONTRIBUTED);
+        second.declare(HEATING_AS_CONTRIBUTED);
+        registry.addProvider(explicitSource);
+
+        registry.addProvider(second);
+
+        assertThat(registry.getAll(), is(empty()));
+
+        registry.removeProvider(second);
+        explicitSource.declare(HEATING);
+
+        assertThat(registry.getParticipant("heating"), is(HEATING));
+    }
+
+    @Test
+    public void aListenerThatFailsDoesNotKeepLaterChangesFromBeingHeard() {
+        registry.addProvider(explicitSource);
+        registry.addRegistryChangeListener(new RegistryChangeListener<>() {
+            @Override
+            public void added(ParticipantDeclaration element) {
+                throw new IllegalStateException("a listener that fails");
+            }
+
+            @Override
+            public void removed(ParticipantDeclaration element) {
+            }
+
+            @Override
+            public void updated(ParticipantDeclaration oldElement, ParticipantDeclaration element) {
+            }
+        });
+
+        explicitSource.declare(HEATING);
+        explicitSource.declare(BOILER);
+
+        assertThat(registry.getParticipant("heating"), is(HEATING));
+        assertThat(registry.getParticipant("boiler"), is(BOILER));
+    }
 }

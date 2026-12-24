@@ -258,7 +258,8 @@ public final class EnergyMetadataParser {
             int separator = key.indexOf(PROGRAM_SEPARATOR);
             Map<String, Object> program = null;
             for (Map.Entry<String, Map<String, Object>> named : overrides.entrySet()) {
-                if (separator > 0 && named.getKey().equalsIgnoreCase(key.substring(0, separator))) {
+                if (separator > 0 && separator < key.length() - 1
+                        && named.getKey().equalsIgnoreCase(key.substring(0, separator))) {
                     program = named.getValue();
                 }
             }

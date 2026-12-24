@@ -685,4 +685,42 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getAll(), is(empty()));
         assertThat(source.getBlockedParticipants(), contains("Pool_Pump"));
     }
+
+    @Test
+    public void aBrokenDeclarationOnTheItemThatDoesNotHaveASharedIdLeavesTheOwnerInPlace() {
+        MetadataParticipantSource source = start(BOILER_A, BOILER_B);
+
+        source.updated(BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
+
+        assertThat(source.getBlockedParticipants(), is(empty()));
+        assertThat(participantIds(source), contains("boiler"));
+        assertThat(ownerOfBoiler(source), is("Boiler_A"));
+        assertThat(removed, is(empty()));
+    }
+
+    @Test
+    public void aBrokenDeclarationBlocksASharedIdOnceTheOwnerBeforeItIsDeleted() {
+        MetadataParticipantSource source = start(BOILER_A, BOILER_B);
+        source.updated(BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
+
+        source.removed(BOILER_A);
+
+        assertThat(source.getBlockedItems(), is(Map.of("boiler", "Boiler_B")));
+        assertThat(participantIds(source), is(empty()));
+    }
+
+    @Test
+    public void aBrokenDeclarationThatGoesFirstBlocksASharedIdAndTheOtherItemKeepsItsDeclaration() {
+        MetadataParticipantSource source = start(BOILER_A, BOILER_B);
+
+        source.updated(BOILER_A, energy("Boiler_A", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
+
+        assertThat(source.getBlockedItems(), is(Map.of("boiler", "Boiler_A")));
+        assertThat(ownerOfBoiler(source), is("Boiler_B"));
+
+        source.updated(BOILER_A, BOILER_A);
+
+        assertThat(source.getBlockedParticipants(), is(empty()));
+        assertThat(ownerOfBoiler(source), is("Boiler_A"));
+    }
 }

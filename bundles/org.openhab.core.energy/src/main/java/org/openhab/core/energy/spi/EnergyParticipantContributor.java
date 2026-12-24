@@ -22,6 +22,9 @@ import org.openhab.core.energy.EnergyParticipant;
  * <p>
  * When several contributors make a statement about the same participant id, the one whose contributor id sorts first
  * (natural {@link String} order) is the effective one; the others are kept and take over when it withdraws.
+ * <p>
+ * A contribution stays until it is withdrawn: it is not bound to the bundle of the caller. An add-on calls
+ * {@link #withdrawAll(String)} when it stops.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0

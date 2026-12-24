@@ -213,6 +213,11 @@ public class EnergyParticipantRegistryImpl extends
     @Override
     protected void addProvider(Provider<ParticipantDeclaration> provider) {
         if (provider instanceof EnergyParticipantSource source) {
+            if (sources.stream().anyMatch(known -> known.getSourceId().equals(source.getSourceId()))) {
+                logger.warn("Energy participant source id '{}' is in use already, {} is ignored", source.getSourceId(),
+                        source.getClass().getName());
+                return;
+            }
             sources.add(source);
             generation.incrementAndGet();
         }
@@ -222,7 +227,9 @@ public class EnergyParticipantRegistryImpl extends
     @Override
     protected void removeProvider(Provider<ParticipantDeclaration> provider) {
         if (provider instanceof EnergyParticipantSource source) {
-            sources.remove(source);
+            if (!sources.remove(source)) {
+                return;
+            }
             generation.incrementAndGet();
         }
         super.removeProvider(provider);
