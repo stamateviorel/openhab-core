@@ -1,0 +1,16 @@
+# Energy planning
+
+Adds two algorithms to the energy engine for devices that cannot simply follow the surplus.
+
+| Algorithm | For | What it does |
+|-----------|-----|--------------|
+| `batch-window` | a device that runs a program once started, like a dishwasher or a washing machine | starts it once and never interrupts it. With a deadline it picks the best uninterrupted window for the runtime before the deadline, and starts when that window begins or at the latest start that still finishes in time. When no window can be placed it starts as soon as the surplus covers the device. Without a deadline it starts on surplus or after the longest wait the site configured (`batchMaxWait`). |
+| `demand-window` | an on/off device that has to deliver an amount of energy by a deadline every day, like a boiler | counts what the device already drew since the previous deadline, also on spare solar, and runs what is missing in the best slots before the next one. The count is kept over a restart. |
+
+"Best" follows the objective the site chose: cheapest, most self-consumed or least carbon.
+Without an objective a program is placed on the solar forecast and a demand is run as late as still delivers it.
+Both algorithms show what they intend in the plan (`/rest/energy/plan`).
+
+The settings are part of the engine's settings.
+How a device declares a program or a demand is described with the `energy` metadata in the user documentation.
+How to write a module like this one is in the README of `org.openhab.core.energy.engine`.
