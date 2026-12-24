@@ -11,7 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * Checks shared by the energy bundles.
+ * Checks and parsing shared by the energy bundles.
  *
  * @author Stamate Viorel - Initial contribution
  */

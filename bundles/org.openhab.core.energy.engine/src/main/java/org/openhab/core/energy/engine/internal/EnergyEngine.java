@@ -1,0 +1,807 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.internal;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.common.ThreadPoolManager;
+import org.openhab.core.config.core.ConfigurableService;
+import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.engine.ActuationSink;
+import org.openhab.core.energy.engine.AlgorithmInfo;
+import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.EnergyAlgorithm;
+import org.openhab.core.energy.engine.EnergyAlgorithmRegistry;
+import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyEngineStatus;
+import org.openhab.core.energy.engine.OverrideInfo;
+import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.StaleReading;
+import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
+import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.Durations;
+import org.openhab.core.energy.engine.support.DynamicReference;
+import org.openhab.core.energy.engine.support.EngineUnits;
+import org.openhab.core.energy.engine.support.NeutralOnStop;
+import org.openhab.core.energy.engine.support.PowerEstimator;
+import org.openhab.core.energy.engine.support.SteeringSettings;
+import org.openhab.core.energy.events.dto.EnergyCycleDTO;
+import org.openhab.core.energy.events.dto.EnergyDecisionDTO;
+import org.openhab.core.energy.events.dto.SolarForecastDTO;
+import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
+import org.openhab.core.energy.level.CurrentLevelFunction;
+import org.openhab.core.events.EventPublisher;
+import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.persistence.registry.PersistenceServiceConfigurationRegistry;
+import org.osgi.framework.Constants;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Modified;
+import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The central engine: on every cycle it takes a single snapshot, evaluates every algorithm against
+ * it, resolves the conflicts, enforces the electrical-limit floor, and only then lets anything reach
+ * the actuation sink, past the master stop, the shadow gate and the acknowledgement window.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+@Component(immediate = true, service = { EnergyAlgorithmRegistry.class,
+        EnergyEngineStatus.class }, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL, property = Constants.SERVICE_PID
+                + "=" + EnergyConstants.CONFIGURATION_PID)
+@ConfigurableService(category = "system", label = "Energy Management", description_uri = EnergyConstants.CONFIG_URI)
+public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus {
+
+    public static final String THREAD_POOL_NAME = "energy";
+
+    private final Logger logger = LoggerFactory.getLogger(EnergyEngine.class);
+
+    private final CycleTimer timer;
+
+    private final Clock clock;
+    private final ItemStateReader itemReader;
+    private final EnergyContextFactory contextFactory;
+    private final ReentrantLock cycleLock = new ReentrantLock();
+    private final AlgorithmSet algorithmSet = new AlgorithmSet();
+    private final ActuationRouter actuation;
+    private final Object configurationLock = new Object();
+    private final RepeatedLineFilter decisionLines = new RepeatedLineFilter();
+    private final CycleEventReporter events = new CycleEventReporter();
+    private final DynamicReference<EventPublisher> eventPublisherRef = new DynamicReference<>();
+
+    private final EvaluationPass evaluationPass = new EvaluationPass();
+    private final AtomicLong rejectedDecisions = new AtomicLong();
+
+    private volatile EnergyEngineConfiguration configuration = EnergyEngineConfiguration.defaults();
+    private final ActuationGate gate = new ActuationGate(true, false, Set.of(), Set.of());
+    /** Replaced only while {@link #cycleLock} is held, so a cycle runs on one pipeline from start to end. */
+    private volatile CyclePipeline pipeline = new CyclePipeline(
+            new ElectricalLimitFloor(new PowerEstimator(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE)),
+            new EngineEnforcedParticipantGuard(), new SafeStatePass(),
+            new EngineAcknowledgementTracker(EnergyEngineConfiguration.DEFAULT_ACK_WINDOW, false));
+    private volatile Instant lastCycleAt = Instant.EPOCH;
+    private volatile @Nullable Remembered remembered;
+    private volatile boolean nonEnforcementReported;
+
+    private final AtomicBoolean batteriesNeutralized = new AtomicBoolean();
+
+    private volatile SteeringSettings steering = SteeringSettings.defaults();
+    private volatile BatterySettings batteries = BatterySettings.defaults();
+    private volatile @Nullable Boolean shadowOverride;
+    private volatile @Nullable Boolean stoppedOverride;
+    private volatile boolean configuredShadow;
+    private volatile boolean configuredStopped;
+
+    private volatile @Nullable EnergyConfigStatus configStatus;
+    private volatile @Nullable ParticipantSnapshotSource participantSnapshotSource;
+    private volatile @Nullable CurrentLevelFunction currentLevelFunction;
+    private volatile @Nullable SolarForecastCorrector solarForecastCorrector;
+    private volatile boolean active = true;
+
+    @Activate
+    public EnergyEngine(@Reference ItemRegistry itemRegistry,
+            @Reference PersistenceServiceConfigurationRegistry persistenceConfigurations,
+            Map<String, Object> properties) {
+        this(ThreadPoolManager.getScheduledPool(THREAD_POOL_NAME), Clock.systemUTC(),
+                new RegistryItemStateReader(itemRegistry, persistenceConfigurations), properties);
+    }
+
+    /**
+     * Creates the engine with everything injected: a scheduler that never fires, a fixed clock and a map-backed Item
+     * reader make a cycle a pure function call.
+     */
+    public EnergyEngine(ScheduledExecutorService scheduler, Clock clock, ItemStateReader reader,
+            Map<String, Object> properties) {
+        this.timer = new CycleTimer(scheduler, clock, this::runCycleSafely);
+        this.clock = clock;
+        this.itemReader = reader;
+        contextFactory = new EnergyContextFactory(reader, clock);
+        actuation = new ActuationRouter(clock);
+        steering = SteeringSettings.fromProperties(properties);
+        batteries = BatterySettings.fromProperties(properties);
+        applyConfiguration(read(properties));
+    }
+
+    @Activate
+    public void activate() {
+        active = true;
+        timer.every(configuration.cycleInterval());
+        logger.info("Energy management started in {} mode, evaluating every {}",
+                configuration.shadow() ? "shadow" : "live", Durations.describe(configuration.cycleInterval()));
+    }
+
+    @Modified
+    public void modified(Map<String, Object> properties) {
+        steering = SteeringSettings.fromProperties(properties);
+        batteries = BatterySettings.fromProperties(properties);
+        applyConfiguration(read(properties));
+        timer.every(configuration.cycleInterval());
+    }
+
+    /** Reads the configuration and logs whatever it had to reject. */
+    private EnergyEngineConfiguration read(Map<String, Object> properties) {
+        return EnergyEngineConfiguration.fromProperties(properties, rejected -> logger.warn("{}", rejected));
+    }
+
+    @Deactivate
+    public void deactivate() {
+        active = false;
+        neutralizeBatteries("deactivated");
+        timer.stop();
+        logger.debug("Energy engine deactivated");
+    }
+
+    /** Runs one cycle now, on the calling thread, under every guardrail. */
+    public CycleOutcome runCycleNow() {
+        cycleLock.lock();
+        try {
+            EnergyEngineConfiguration config = configuration;
+            CyclePipeline active = pipeline;
+            AcknowledgementTracker tracker = active.acknowledgements();
+            ActuationGate activeGate = gate;
+
+            if (activeGate.isStopped()) {
+                return haltedCycle();
+            }
+            nonEnforcementReported = false;
+            batteriesNeutralized.set(false);
+
+            EnergyContext snapshot = contextFactory.createSnapshot(participants(), this::currentLevel,
+                    new EnergyContextFactory.SnapshotRequest(config.limits(), tracker.pendingParticipants(),
+                            config.staleAfter(), config.batteryDischarge(), config.phaseCurrentItems(),
+                            config.phaseCurrentStaleAfter(), config.nominalVoltage(), batteries.reserveItem(),
+                            config.limitItem()));
+            tracker.observe(snapshot);
+            EnergyContext context = refreshPending(snapshot, tracker);
+            lastCycleAt = context.timestamp();
+            Map<String, String> gaps = new DeclarationGaps(contextFactory.readingGaps(), itemReader, batteries,
+                    configuration.nominalVoltage(), actuation.installedIds()).of(context);
+            reportDeclarationGaps(gaps, DeclarationGaps.notes(context));
+            SolarForecastDTO solarForecast = observeSolar(context);
+
+            List<DecisionOutcome> outcomes = new ArrayList<>();
+            EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms());
+            outcomes.addAll(evaluated.discarded());
+            EngineEnforcedParticipantGuard guard = active.participantGuard();
+            // withheld, shadowed or suppressed is decided before anything is booked, so a decision that will
+            // not be sent neither claims nor frees headroom
+            List<Decision> sendable = new ArrayList<>();
+            for (Decision winner : evaluated.winners()) {
+                Optional<String> veto = guard.veto(winner, context);
+                if (veto.isPresent()) {
+                    logger.debug("Withholding {}: {}", winner.describe(), veto.get());
+                    outcomes.add(DecisionOutcome.of(winner, DecisionStatus.WITHHELD, veto.get()));
+                } else {
+                    sendable.add(winner);
+                }
+            }
+            ElectricalLimitFloor.Result floored = active.limitFloor().apply(context, sendable, (decision,
+                    replaced) -> mayWrite(activeGate, decision, replaced) && !tracker.isSuppressed(decision, context));
+            outcomes.addAll(floored.rejected());
+
+            for (ElectricalLimitFloor.Admission admission : active.safeState().apply(context, floored.admitted())) {
+                outcomes.add(dispatch(admission, context, activeGate, active));
+            }
+            CycleOutcome outcome = new CycleOutcome(context, outcomes, activeGate.isShadow(), activeGate.isStopped());
+            count(outcome);
+            decisionLines.retainOnly(context.participants().keySet());
+            events.retainParticipants(context.participants().keySet());
+            logCycle(outcome);
+            events.report(outcome, gaps);
+            remember(outcome, gaps, solarForecast);
+            return outcome;
+        } finally {
+            cycleLock.unlock();
+        }
+    }
+
+    private CycleOutcome haltedCycle() {
+        if (!nonEnforcementReported) {
+            nonEnforcementReported = true;
+            logger.warn("The energy engine master stop is engaged: no evaluation runs, no contributed algorithm is "
+                    + "invoked, and the device protections the engine would enforce are not enforced while it lasts");
+        } else {
+            logger.trace("Skipping an energy cycle: the master stop is engaged");
+        }
+        neutralizeBatteries("master stop");
+        CycleOutcome halted = new CycleOutcome(EnergyContext.builder(clock.instant(), EnergyLevel.NORMAL).build(),
+                List.of(), gate.isShadow(), true);
+        events.report(halted, Map.of());
+        SolarForecastCorrector corrector = solarForecastCorrector;
+        remember(halted, Map.of(), corrector == null ? null : corrector.summary());
+        return halted;
+    }
+
+    private void remember(CycleOutcome outcome, Map<String, String> gaps, @Nullable SolarForecastDTO solarForecast) {
+        EnergyCycleDTO summary = CycleEventReporter.cycleOf(outcome, gaps);
+        summary.solarForecast = solarForecast;
+        remembered = new Remembered(outcome, summary, outcome.outcomes().stream()
+                .map(decisionOutcome -> CycleEventReporter.decisionOf(decisionOutcome, outcome)).toList());
+    }
+
+    /** The last cycle with its summaries, replaced as one so they always belong together. */
+    private record Remembered(CycleOutcome outcome, EnergyCycleDTO summary, List<EnergyDecisionDTO> decisions) {
+    }
+
+    @Override
+    public LastCycle getLastCycle() {
+        Remembered last = remembered;
+        return last == null ? LastCycle.NONE : new LastCycle(last.summary(), last.decisions());
+    }
+
+    @Override
+    public List<AlgorithmInfo> getAlgorithms() {
+        return algorithmSet.infos();
+    }
+
+    /**
+     * Counts rejected decisions, so an algorithm addressing a device nobody declared is a number an operator can see.
+     */
+    private void count(CycleOutcome outcome) {
+        long rejected = outcome.outcomes().stream().filter(each -> each.status() == DecisionStatus.REJECTED).count();
+        if (rejected > 0) {
+            rejectedDecisions.addAndGet(rejected);
+        }
+    }
+
+    public @Nullable CycleOutcome lastCycle() {
+        Remembered last = remembered;
+        return last == null ? null : last.outcome();
+    }
+
+    /** Returns how many decisions this engine has rejected since it started: unknown participants and sink refusals. */
+    public long rejectedDecisionCount() {
+        return rejectedDecisions.get();
+    }
+
+    @Override
+    public boolean triggerEvaluation() {
+        EnergyEngineConfiguration config = configuration;
+        if (gate.isStopped()) {
+            logger.trace("Refusing an evaluation trigger: the master stop is engaged");
+            return false;
+        }
+        timer.trigger(config.triggerDebounce(), lastCycleAt);
+        return true;
+    }
+
+    @Override
+    public boolean isShadow() {
+        return gate.isShadow();
+    }
+
+    public void setShadow(boolean shadow) {
+        synchronized (configurationLock) {
+            shadowOverride = shadow;
+            if (gate.isShadow() == shadow) {
+                return;
+            }
+            gate.setShadow(shadow);
+            configuration = configuration.withShadow(shadow);
+        }
+        logger.info("Energy engine shadow mode {}", shadow ? "engaged" : "released");
+        actuation.report(gate, configuration.actuationSinkId());
+    }
+
+    @Override
+    public boolean isStopped() {
+        return gate.isStopped();
+    }
+
+    public void setStopped(boolean stopped) {
+        synchronized (configurationLock) {
+            stoppedOverride = stopped;
+            if (gate.isStopped() == stopped) {
+                return;
+            }
+            gate.setStopped(stopped);
+            configuration = configuration.withStopped(stopped);
+            if (stopped) {
+                pipeline.acknowledgements().reset();
+            }
+        }
+        logger.info("Energy engine master stop {}", stopped ? "engaged" : "released");
+        if (stopped) {
+            neutralizeBatteries("master stop");
+        } else {
+            batteriesNeutralized.set(false);
+        }
+        actuation.report(gate, configuration.actuationSinkId());
+    }
+
+    /**
+     * Sends the batteries the engine steers back to neutral, once per stop. A stopped engine writes nothing else, but
+     * a battery left on the setpoint of the last cycle keeps following a load that nobody is watching any more.
+     */
+    private void neutralizeBatteries(String why) {
+        if (gate.isShadow() || !batteriesNeutralized.compareAndSet(false, true)) {
+            return;
+        }
+        List<NeutralOnStop> steering = algorithmSet.ofType(NeutralOnStop.class);
+        if (steering.isEmpty()) {
+            return;
+        }
+        try {
+            EnergyEngineConfiguration config = configuration;
+            EnergyContext context = contextFactory.createSnapshot(participants(), EnergyLevel.NORMAL,
+                    new EnergyContextFactory.SnapshotRequest(config.limits(), Set.of(), config.staleAfter()));
+            for (NeutralOnStop battery : steering) {
+                for (Decision decision : battery.neutralDecisions(context)) {
+                    if (!gate.allowsWriteIgnoringStop(decision)) {
+                        continue;
+                    }
+                    actuation.select(configuration.actuationSinkId(), context.participant(decision.participantId())
+                            .map(ParticipantState::participant).orElse(null)).dispatch(decision, context);
+                    logger.info("Energy engine {}: sent {} to neutral", why, decision.participantId());
+                }
+            }
+        } catch (RuntimeException e) {
+            logger.warn("Could not send the batteries back to neutral: {}", e.getMessage());
+            logger.debug("Sending the batteries back to neutral failed", e);
+        }
+    }
+
+    /**
+     * Registers an algorithm that carries its own identity: the path an add-on's OSGi service and a script class take.
+     */
+    @Override
+    public void registerAlgorithm(EnergyAlgorithm algorithm) {
+        registerAlgorithm(algorithm.getId(), algorithm.getPriority(), algorithm);
+    }
+
+    /**
+     * Registers an algorithm under an explicit identity: the path a script lambda takes, since it has no class name to
+     * derive an id from.
+     */
+    @Override
+    public void registerAlgorithm(String id, int priority, EnergyAlgorithm algorithm) {
+        algorithmSet.register(id, priority, algorithm);
+    }
+
+    @Override
+    public boolean unregisterAlgorithm(String id) {
+        return algorithmSet.unregister(id);
+    }
+
+    @Override
+    public List<OverrideInfo> getOverrides() {
+        return algorithmSet.overrides();
+    }
+
+    @Override
+    public List<EnergyAlgorithm> algorithms() {
+        return algorithmSet.ordered();
+    }
+
+    public EnergyEngineConfiguration getConfiguration() {
+        return configuration;
+    }
+
+    @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+    public void addAlgorithm(EnergyAlgorithm algorithm) {
+        algorithmSet.contribute(algorithm);
+    }
+
+    /** Unbinds a contributed algorithm. */
+    public void removeAlgorithm(EnergyAlgorithm algorithm) {
+        algorithmSet.withdraw(algorithm);
+    }
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    public void setConfigStatus(EnergyConfigStatus status) {
+        configStatus = status;
+    }
+
+    /** Unbinds it; the engine then reports its gaps to the log alone. */
+    public void unsetConfigStatus(EnergyConfigStatus status) {
+        if (Objects.equals(configStatus, status)) {
+            configStatus = null;
+        }
+    }
+
+    @Reference
+    public void setEventPublisher(EventPublisher eventPublisher) {
+        eventPublisherRef.set(eventPublisher);
+        events.setPublisher(eventPublisher);
+    }
+
+    public void unsetEventPublisher(EventPublisher eventPublisher) {
+        if (eventPublisherRef.unset(eventPublisher)) {
+            events.setPublisher(null);
+        }
+    }
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    public void setParticipantSnapshotSource(ParticipantSnapshotSource source) {
+        participantSnapshotSource = source;
+    }
+
+    /** Unbinds the source of participants; the engine then evaluates an empty site. */
+    public void unsetParticipantSnapshotSource(ParticipantSnapshotSource source) {
+        if (Objects.equals(participantSnapshotSource, source)) {
+            participantSnapshotSource = null;
+        }
+    }
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    public void setCurrentLevelFunction(CurrentLevelFunction function) {
+        currentLevelFunction = function;
+    }
+
+    /**
+     * Unbinds the level plane; the engine then computes {@link EnergyLevel#NORMAL} for every cycle.
+     */
+    public void unsetCurrentLevelFunction(CurrentLevelFunction function) {
+        if (Objects.equals(currentLevelFunction, function)) {
+            currentLevelFunction = null;
+        }
+    }
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    public void setSolarForecastCorrector(SolarForecastCorrector corrector) {
+        solarForecastCorrector = corrector;
+    }
+
+    /** Unbinds the solar forecast correction. */
+    public void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
+        if (Objects.equals(solarForecastCorrector, corrector)) {
+            solarForecastCorrector = null;
+        }
+    }
+
+    /**
+     * Shows the solar forecast correction the solar production of a cycle, before any algorithm plans with the
+     * forecast. A PV reading that is stale counts as no reading.
+     */
+    private @Nullable SolarForecastDTO observeSolar(EnergyContext context) {
+        SolarForecastCorrector corrector = solarForecastCorrector;
+        if (corrector == null) {
+            return null;
+        }
+        QuantityType<?> pv = context.pvPower();
+        OptionalDouble watts = pv == null
+                || context.staleReadings().stream().anyMatch(reading -> reading.role() == StaleReading.Role.PV)
+                        ? OptionalDouble.empty()
+                        : EngineUnits.watts(pv);
+        try {
+            return corrector.observe(context.timestamp(), watts.isPresent() ? watts.getAsDouble() : null);
+        } catch (RuntimeException e) {
+            // a forecast source is arbitrary code; it must not be able to stop the cycle
+            logger.warn("Correcting the solar forecast failed: {}", e.getMessage(), e);
+            return null;
+        }
+    }
+
+    @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+    public void addActuationSink(ActuationSink sink) {
+        actuation.add(sink);
+        String selected = configuration.actuationSinkId();
+        if (selected.isBlank() && !LoggingActuationSink.ID.equals(sink.getId())) {
+            logger.debug(
+                    "Actuation sink '{}' is available but not selected; set the 'actuationSink' parameter to use it",
+                    sink.getId());
+        }
+        rebuildDerivedComponents();
+    }
+
+    /** Unbinds a contributed actuation sink; the engine falls back to logging. */
+    public void removeActuationSink(ActuationSink sink) {
+        actuation.remove(sink);
+        rebuildDerivedComponents();
+    }
+
+    /**
+     * Takes one admitted decision to its fate: withheld by an engine-owned prohibition, then held back by shadow
+     * mode or the master stop, then suppressed while an earlier command is unacknowledged, and otherwise
+     * dispatched through the selected sink and recorded.
+     */
+    private DecisionOutcome dispatch(ElectricalLimitFloor.Admission admission, EnergyContext context,
+            ActuationGate activeGate, CyclePipeline active) {
+        AcknowledgementTracker tracker = active.acknowledgements();
+        Decision decision = admission.decision();
+        Optional<String> veto = active.participantGuard().veto(decision, context);
+        if (veto.isPresent()) {
+            logger.debug("Withholding {}: {}", decision.describe(), veto.get());
+            return new DecisionOutcome(decision, admission.original(), DecisionStatus.WITHHELD, veto.get());
+        }
+        if (!mayWrite(activeGate, decision, admission.original())) {
+            if (activeGate.isStopped()) {
+                if (isWorthReporting(decision, DecisionStatus.STOPPED)) {
+                    logger.info("Master stop engaged: would have applied {}", decision.describe());
+                } else {
+                    logger.debug("Master stop engaged: would have applied {}", decision.describe());
+                }
+                return new DecisionOutcome(decision, admission.original(), DecisionStatus.STOPPED,
+                        "the master stop was engaged while this cycle was in flight");
+            }
+            if (isWorthReporting(decision, DecisionStatus.SHADOWED)) {
+                logger.info("Shadow mode: would have applied {}", decision.describe());
+            } else {
+                logger.debug("Shadow mode: would have applied {}", decision.describe());
+            }
+            return new DecisionOutcome(decision, admission.original(), DecisionStatus.SHADOWED, admission.detail());
+        }
+        if (tracker.isSuppressed(decision, context)) {
+            logger.debug("Not re-sending {}: the previous command has not been acknowledged yet", decision.describe());
+            return new DecisionOutcome(decision, admission.original(), DecisionStatus.SUPPRESSED,
+                    "the previous command has not been acknowledged yet");
+        }
+        try {
+            actuation.select(configuration.actuationSinkId(),
+                    context.participant(decision.participantId()).map(ParticipantState::participant).orElse(null))
+                    .dispatch(decision, context);
+        } catch (RuntimeException e) {
+            logger.warn("Actuation of {} failed: {}", decision.describe(), e.getMessage());
+            logger.debug("The actuation sink threw", e);
+            return new DecisionOutcome(decision, admission.original(), DecisionStatus.REJECTED,
+                    "actuation failed: " + e.getMessage());
+        }
+        tracker.recordDispatch(decision, context.timestamp());
+        return new DecisionOutcome(decision, admission.original(), DecisionStatus.APPLIED, admission.detail());
+    }
+
+    /** A decision the floor made in place of another is shadowed whenever the one it replaces is. */
+    private static boolean mayWrite(ActuationGate gate, Decision decision, @Nullable Decision replaced) {
+        return gate.allowsWrite(decision) && (replaced == null || gate.allowsWrite(replaced));
+    }
+
+    private boolean isWorthReporting(Decision decision, DecisionStatus status) {
+        // one subject per participant and algorithm: two algorithms reaching different conclusions about one
+        // device in the same cycle would otherwise replace each other's line and both look new every cycle
+        return decisionLines.isNew(decision.participantId() + "\n" + decision.algorithmId(),
+                decisionIdentity(decision, status));
+    }
+
+    /**
+     * Names a decision without its reason, which may carry a growing elapsed time and would make every cycle's line
+     * look new.
+     */
+    static String decisionIdentity(Decision decision, DecisionStatus status) {
+        return status + " " + decision.participantId() + " " + decision.action().describe() + " "
+                + decision.algorithmId() + " " + decision.kind();
+    }
+
+    private Collection<EnergyParticipant> participants() {
+        ParticipantSnapshotSource source = participantSnapshotSource;
+        if (source == null) {
+            return List.of();
+        }
+        try {
+            return source.getParticipants();
+        } catch (RuntimeException e) {
+            logger.warn("The participant source failed; this cycle sees no participants: {}", e.getMessage());
+            logger.debug("The participant source threw", e);
+            return List.of();
+        }
+    }
+
+    /** Publishes the gaps to the pull surface, so they are machine-readable rather than a log line. */
+    private void reportDeclarationGaps(Map<String, String> gaps, Map<String, String> notes) {
+        EnergyConfigStatus status = configStatus;
+        if (status != null) {
+            status.participantGaps(gaps);
+            status.participantNotes(notes);
+        }
+    }
+
+    private EnergyLevel currentLevel(Instant moment, OptionalDouble surplusWatts) {
+        CurrentLevelFunction function = currentLevelFunction;
+        if (function == null) {
+            return EnergyLevel.NORMAL;
+        }
+        try {
+            return function.levelAt(moment, surplusWatts);
+        } catch (RuntimeException e) {
+            logger.warn("The level plane failed; this cycle assumes {}: {}", EnergyLevel.NORMAL, e.getMessage());
+            logger.debug("The level plane threw", e);
+            return EnergyLevel.NORMAL;
+        }
+    }
+
+    /** Rewrites the outstanding commands after the acknowledgement tracker has reconciled them. */
+    private EnergyContext refreshPending(EnergyContext context, AcknowledgementTracker tracker) {
+        Set<String> pending = tracker.pendingParticipants();
+        Map<String, ParticipantState> updated = new TreeMap<>();
+        boolean changed = false;
+        for (Map.Entry<String, ParticipantState> entry : context.participants().entrySet()) {
+            ParticipantState state = entry.getValue();
+            boolean isPending = pending.contains(entry.getKey());
+            ControlAction command = isPending ? tracker.outstanding(entry.getKey()) : null;
+            if (command != null && !command.equals(state.pendingCommand())) {
+                state = state.withPendingCommand(command);
+                changed = true;
+            } else if (state.commandPending() != isPending) {
+                state = state.withCommandPending(isPending);
+                changed = true;
+            }
+            updated.put(entry.getKey(), state);
+        }
+        if (!changed) {
+            return context;
+        }
+        return context.withParticipants(updated);
+    }
+
+    private void applyConfiguration(EnergyEngineConfiguration config) {
+        synchronized (configurationLock) {
+            if (config.shadow() != configuredShadow) {
+                shadowOverride = null;
+            }
+            if (config.stopped() != configuredStopped) {
+                stoppedOverride = null;
+            }
+            configuredShadow = config.shadow();
+            configuredStopped = config.stopped();
+            Boolean shadow = shadowOverride;
+            Boolean stopped = stoppedOverride;
+            EnergyEngineConfiguration effective = config;
+            if (shadow != null) {
+                effective = effective.withShadow(shadow);
+            }
+            if (stopped != null) {
+                effective = effective.withStopped(stopped);
+            }
+            configuration = effective;
+            rebuildDerivedComponents(effective);
+        }
+        logConfiguration();
+    }
+
+    /**
+     * Rebuilds what is derived from the configuration and the bound services, leaving the configured-versus-runtime
+     * reconciliation alone.
+     */
+    private void rebuildDerivedComponents() {
+        synchronized (configurationLock) {
+            rebuildDerivedComponents(configuration);
+        }
+        logConfiguration();
+    }
+
+    private void rebuildDerivedComponents(EnergyEngineConfiguration effective) {
+        SteeringSettings steps = steering;
+        PowerEstimator estimator = new PowerEstimator(effective.nominalVoltage());
+        gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
+                effective.shadowedParticipants());
+        AcknowledgementTracker tracker = createTracker(effective);
+        // a running cycle still records what it sends on the tracker it started with: wait for it, so that
+        // nothing it records is missing from what the new tracker takes over
+        cycleLock.lock();
+        try {
+            tracker.adopt(pipeline.acknowledgements());
+            pipeline = new CyclePipeline(new ElectricalLimitFloor(estimator, steps.currentStep(), steps.powerStep()),
+                    new EngineEnforcedParticipantGuard(estimator), new SafeStatePass(estimator), tracker);
+        } finally {
+            cycleLock.unlock();
+        }
+    }
+
+    /** What a cycle runs its decisions through, built together from one configuration. */
+    private record CyclePipeline(ElectricalLimitFloor limitFloor, EngineEnforcedParticipantGuard participantGuard,
+            SafeStatePass safeState, AcknowledgementTracker acknowledgements) {
+    }
+
+    private void logConfiguration() {
+        logger.debug(
+                "Energy engine configured: cycle every {}, shadow {}, master stop {}, acknowledgement handling '{}', "
+                        + "actuation sink '{}'",
+                configuration.cycleInterval(), configuration.shadow() ? "on" : "off",
+                configuration.stopped() ? "engaged" : "released", pipeline.acknowledgements().getId(),
+                configuration.actuationSinkId().isBlank() ? LoggingActuationSink.ID : configuration.actuationSinkId());
+        actuation.report(gate, configuration.actuationSinkId());
+    }
+
+    @Override
+    public boolean isActuating() {
+        return getActuationNote().isEmpty();
+    }
+
+    @Override
+    public String getActuationNote() {
+        return actuation.note(gate, configuration.actuationSinkId());
+    }
+
+    private AcknowledgementTracker createTracker(EnergyEngineConfiguration config) {
+        if (AdapterAcknowledgementTracker.ID.equals(config.ackHandlingId())) {
+            return new AdapterAcknowledgementTracker();
+        }
+        if (!EngineAcknowledgementTracker.ID.equals(config.ackHandlingId())) {
+            logger.warn("Unknown acknowledgement handling '{}'; falling back to '{}'", config.ackHandlingId(),
+                    EngineAcknowledgementTracker.ID);
+        }
+        return new EngineAcknowledgementTracker(config.ackWindow(), config.ackSuppressChangedCommands());
+    }
+
+    private void runCycleSafely() {
+        if (!active) {
+            return;
+        }
+        if (!cycleLock.tryLock()) {
+            logger.debug("Skipping an energy cycle: the previous one is still running");
+            return;
+        }
+        try {
+            runCycleNow();
+            actuation.report(gate, configuration.actuationSinkId());
+        } catch (RuntimeException e) {
+            logger.warn("Energy cycle failed: {}", e.getMessage());
+            logger.debug("The energy cycle threw", e);
+        } finally {
+            cycleLock.unlock();
+        }
+    }
+
+    private void logCycle(CycleOutcome outcome) {
+        if (!logger.isDebugEnabled()) {
+            return;
+        }
+        Map<DecisionStatus, Integer> counts = new TreeMap<>();
+        for (DecisionOutcome decisionOutcome : outcome.outcomes()) {
+            counts.merge(decisionOutcome.status(), 1, Integer::sum);
+        }
+        logger.debug("Energy cycle at {} ({} participants, level {}{}): {}", outcome.context().timestamp(),
+                outcome.context().participants().size(), outcome.context().level(),
+                outcome.context().measurementsStale() ? ", measurements stale" : "",
+                counts.isEmpty() ? "nothing to decide" : counts);
+        for (DecisionOutcome decisionOutcome : outcome.outcomes()) {
+            logger.debug("  {}", decisionOutcome.describe());
+        }
+    }
+}

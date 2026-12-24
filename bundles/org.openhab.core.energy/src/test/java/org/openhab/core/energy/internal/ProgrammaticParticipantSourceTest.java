@@ -17,6 +17,7 @@ import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -156,7 +157,7 @@ public class ProgrammaticParticipantSourceTest {
 
     @Test
     public void contributionAndWithdrawalReachTheRegistry() {
-        EnergyParticipantRegistryImpl registry = new EnergyParticipantRegistryImpl();
+        EnergyParticipantRegistryImpl registry = new EnergyParticipantRegistryImpl(Map.of());
         registry.addProvider(source);
 
         source.declare(SCRIPT, POOL_PUMP);

@@ -27,7 +27,10 @@ public enum DeclarationOrigin {
     EXPLICIT(100),
 
     /** An add-on, binding or script offered this participant programmatically. */
-    CONTRIBUTED(50);
+    CONTRIBUTED(50),
+
+    /** The system derived this participant by itself and offers it as a proposal. */
+    DISCOVERED(10);
 
     private final int rank;
 

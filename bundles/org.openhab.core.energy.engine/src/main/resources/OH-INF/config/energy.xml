@@ -1,0 +1,629 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config-description:config-descriptions
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:config-description="https://openhab.org/schemas/config-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/config-description/v1.0.0
+		https://openhab.org/schemas/config-description-1.0.0.xsd">
+
+	<config-description uri="system:energy">
+		<parameter-group name="operation">
+			<label>Operation</label>
+			<description>Whether the energy manager acts, only watches, or is paused.</description>
+		</parameter-group>
+		<parameter-group name="timing">
+			<label>Timing</label>
+			<description>How often the energy manager looks at the site.</description>
+		</parameter-group>
+		<parameter-group name="limits">
+			<label>Power Limits</label>
+			<description>How much power the site and its phases may draw.</description>
+		</parameter-group>
+		<parameter-group name="safety">
+			<label>Safety</label>
+			<description>Protection against bad measurements.</description>
+		</parameter-group>
+		<parameter-group name="commands">
+			<label>Device Commands</label>
+			<description>How commands to devices are sent and checked.</description>
+		</parameter-group>
+		<parameter-group name="steering">
+			<label>Device Steering</label>
+			<description>How the built-in algorithms steer setpoint, mode and program devices.</description>
+		</parameter-group>
+
+		<parameter-group name="battery">
+			<label>Home Battery</label>
+			<description>How the energy manager steers a home battery that has a control Item. It follows the grid meter so that
+				the
+				house uses its own solar power, keeps a reserve for outages and, if you switch it on, shifts charging to the
+				cheapest hours.</description>
+		</parameter-group>
+
+		<parameter-group name="capacity">
+			<label>Capacity Tariff</label>
+			<description>Where the grid operator bills the highest demand of a period, measured as the average import over a
+				metering slot, the energy manager can keep the site from setting a new peak.</description>
+		</parameter-group>
+
+		<parameter-group name="bands">
+			<label>Price Bands</label>
+			<description>How a day of prices is split into the four energy levels: cheapest (overcapacity), good (encouraged),
+				normal and to avoid (blocked).</description>
+		</parameter-group>
+		<parameter-group name="surplus">
+			<label>Spare Solar</label>
+			<description>Spare solar power at which the current energy level is raised.</description>
+		</parameter-group>
+
+		<parameter-group name="planning">
+			<label>Planning</label>
+			<description>How and how often the energy level plan is worked out.</description>
+		</parameter-group>
+		<parameter-group name="goal">
+			<label>What to Optimize For</label>
+			<description>What the energy manager aims for and what it does when the data for it is missing.</description>
+		</parameter-group>
+
+		<parameter-group name="declarations">
+			<label>Device Declarations</label>
+			<description>Which ways of declaring devices to the energy manager are accepted.</description>
+		</parameter-group>
+
+		<parameter-group name="status">
+			<label>Status Items</label>
+			<description>Items that show what the energy manager is doing.</description>
+		</parameter-group>
+
+		<parameter name="shadow" type="boolean" groupName="operation">
+			<label>Watch Only (switch nothing)</label>
+			<description>When on, the energy manager only logs what it would do and never switches anything. It starts on, so you
+				can compare its choices with your own automation before you let it take over.</description>
+			<default>true</default>
+		</parameter>
+		<parameter name="stopped" type="boolean" groupName="operation">
+			<label>Pause Energy Management</label>
+			<description>Stops everything. While on, the energy manager takes no measurements, makes no plans and enforces no
+				device protection. The one thing it still does, once, is set a home battery it steers back to neutral. Turn it off
+				to carry on.</description>
+			<default>false</default>
+		</parameter>
+		<parameter name="shadowedAlgorithms" type="text" multiple="true" groupName="operation">
+			<label>Strategies Kept Watch Only</label>
+			<description>Built-in strategies, by ID, that only log what they would do while Watch Only is off for everything
+				else. Use this to try them out one at a time.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="shadowedParticipants" type="text" multiple="true" groupName="operation">
+			<label>Devices Kept Watch Only (IDs)</label>
+			<description>Devices, by ID (the Item name unless the declaration sets an id), that only log what would be done while
+				Watch Only is off for everything else. Use this to hand devices over one at a time.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="cycleInterval" type="integer" unit="s" min="1" groupName="timing">
+			<label>Check the Site Every</label>
+			<description>How often, in seconds, the energy manager looks at the site and decides what to do.</description>
+			<default>60</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="triggerDebounce" type="integer" unit="s" min="0" groupName="timing">
+			<label>Minimum Time Between Triggered Evaluations</label>
+			<description>Shortest time in seconds between two evaluations that were triggered by a change instead of the regular
+				interval, such as a requested evaluation. 0 runs an evaluation for every request. A request that arrives sooner is
+				queued and runs when the time has passed.</description>
+			<default>5</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="budget" type="decimal" unit="W" min="0" groupName="limits">
+			<label>Site Power Budget</label>
+			<description>Total power the whole site may draw, in watts. Leave empty to work it out from the main fuse, as fuse
+				times number of phases times nominal phase voltage. With no main fuse set either, there is no total limit.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="phaseBudgets" type="text" groupName="limits">
+			<label>Power Budget per Phase</label>
+			<description>Power each phase may draw, written as phase:watts and separated by commas, for example
+				1:5750,2:5750,3:5750. Leave empty for no per-phase limit.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="nominalVoltage" type="decimal" unit="V" min="1" groupName="limits">
+			<label>Grid Voltage per Phase</label>
+			<description>The voltage of one phase, used to turn amperes into watts. 230 in most of Europe.</description>
+			<default>230</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="phaseCurrentLimit" type="decimal" unit="A" min="0" groupName="limits">
+			<label>Main Fuse per Phase</label>
+			<description>The rating of your main fuse in amperes, or the share of it you are willing to use. It limits every
+				phase listed under Current Reading per Phase, or all three when none is listed, unless Power Budget per Phase sets
+				that phase. When Site Power Budget is empty, it also sets that budget. Leave empty for no current limit.</description>
+		</parameter>
+		<parameter name="limitItem" type="text" groupName="limits">
+			<label>Outside Power Limit</label>
+			<description>An item carrying a power limit that is set from outside, in watts: a signal of your grid operator that
+				dims the connection, or a limit a rule sets. While the item holds a value, the site may draw no more than the lower
+				of it and the Site Power Budget, and flexible loads are held back to stay under it. An item without a value sets no
+				limit. Leave empty when nothing limits you from outside.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="phaseCurrentItems" type="text" groupName="limits">
+			<label>Current Reading per Phase</label>
+			<description>Items reporting the current the site draws from the grid on each phase, in amperes, written as
+				phase:Item and separated by commas, for example 1:Amps_L1,2:Amps_L2,3:Amps_L3. A plain number is read as amperes.
+				A
+				reading that cannot be read, or is older than the maximum age below, puts the site in its safe state. A negative
+				reading counts as no draw, and a reading without a sign counts as a draw even while exporting, which errs on the
+				safe side. Leave empty to rely on the grid meter's power readings.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="phaseCurrentStaleAfter" type="integer" unit="s" min="0" groupName="safety">
+			<label>Maximum Current Reading Age (seconds)</label>
+			<description>Age, in seconds, at which a current reading of a phase counts as outdated. The site then goes to its
+				safe state: no load is started, and running loads are brought to their minimum. Leave empty for 30 seconds. 0
+				turns
+				the age check off for these readings.</description>
+			<default>30</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="staleAfter" type="integer" unit="s" min="0" groupName="safety">
+			<label>Maximum Measurement Age (seconds)</label>
+			<description>Age, in seconds (not hours, unlike the forecast setting of the same name), at which a measurement counts
+				as outdated. Leave empty to check only the grid readings, at 300 seconds. 0 turns the age check off, so only a
+				measurement that cannot be read at all puts the site in its safe state. An outdated grid, solar or battery reading
+				puts the site in its safe state; an outdated device meter only stops that device's own reading from being used.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="actuationSink" type="text" groupName="commands">
+			<label>Send Commands Through</label>
+			<description>How commands reach your devices. Enter item to send them to the control Items of your devices. Leave
+				empty to only log them: then nothing is ever switched, even with Watch Only off. The status shows whether commands
+				are really being sent.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="ackHandling" type="text" groupName="commands">
+			<label>Confirmation Tracking</label>
+			<description>Who keeps track of commands that a device has not confirmed yet: the energy manager itself, or the
+				adapter that writes to the device.</description>
+			<default>engine</default>
+			<options>
+				<option value="engine">Tracked by the energy manager</option>
+				<option value="adapter">Tracked by the adapter</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="ackWindow" type="integer" unit="s" min="1" groupName="commands">
+			<label>Confirmation Wait Time</label>
+			<description>How long in seconds to wait for a device to report the value it was commanded to, before giving up on
+				that command and deciding again.</description>
+			<default>60</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="ackSuppressChangedCommands" type="boolean" groupName="commands">
+			<label>Hold Back Changed Commands</label>
+			<description>Also hold back a new command that differs from the one still waiting for confirmation.</description>
+			<default>false</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointCurrentStep" type="decimal" unit="A" min="0.1" groupName="steering">
+			<label>Current Step</label>
+			<description>Smallest change of a charging current that is sent to a device, in amperes. Currents are rounded down
+				to
+				this step.</description>
+			<default>1</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointPowerStep" type="decimal" unit="W" min="1" groupName="steering">
+			<label>Power Step</label>
+			<description>Smallest change of a power setpoint that is sent to a device, in watts. Powers are rounded down to this
+				step.</description>
+			<default>230</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointInterval" type="integer" unit="s" min="0" groupName="steering">
+			<label>Minimum Time Between Setpoint Changes</label>
+			<description>Shortest time in seconds between two changes of the setpoint of one device, so that a charger does not
+				follow every passing cloud.</description>
+			<default>60</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointStopDelay" type="integer" unit="s" min="0" groupName="steering">
+			<label>Stop Delay Below the Minimum</label>
+			<description>Seconds the surplus offered to a running device such as a charger stays below its minimum before it is
+				stopped, if it is declared to stop there, so that a passing cloud does not stop it.</description>
+			<default>300</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="setpointStartDelay" type="integer" unit="s" min="0" groupName="steering">
+			<label>Start Delay Above the Minimum</label>
+			<description>Seconds the surplus offered to a stopped device such as a charger covers its minimum before it is
+				started again.</description>
+			<default>120</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="switchOnDelay" type="integer" unit="s" min="0" groupName="steering">
+			<label>Switch-On Delay</label>
+			<description>Seconds the surplus has to cover an on/off device such as a boiler before it is switched on, so that a
+				passing gap in the clouds does not switch it.</description>
+			<default>120</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="switchOffDelay" type="integer" unit="s" min="0" groupName="steering">
+			<label>Switch-Off Delay</label>
+			<description>Seconds the surplus has to stay too small for a running on/off device before it is switched off, so that
+				a passing cloud does not switch it off.</description>
+			<default>300</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryDischarge" type="text" groupName="steering">
+			<label>Home Battery Discharge</label>
+			<description>Whether power the home battery delivers counts as surplus for the devices the energy manager switches on
+				with surplus. Counted (default): a device may run on what the battery delivers. Never counted: surplus is only what
+				the panels deliver. Counted for higher-priority devices: only a device with a better priority than the battery may
+				run on what the battery delivers.</description>
+			<default>ignore</default>
+			<options>
+				<option value="ignore">Counted (default)</option>
+				<option value="subtract">Never counted</option>
+				<option value="priority">Counted for higher-priority devices</option>
+			</options>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="modeDwell" type="integer" unit="min" min="0" groupName="steering">
+			<label>Minimum Time in a Mode</label>
+			<description>Shortest time in minutes a device such as a heat pump stays in a mode before the energy manager changes
+				it again, to protect its compressor.</description>
+			<default>15</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batchMaxWait" type="integer" unit="h" min="0" groupName="steering">
+			<label>Longest Wait for Surplus</label>
+			<description>Hours a program device such as a dishwasher that has no deadline waits for solar surplus before the
+				energy manager starts it anyway.</description>
+			<default>12</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="demandSatisfiedAfter" type="integer" unit="min" min="0" groupName="steering">
+			<label>Demand Satisfied After</label>
+			<description>Minutes a device with a daily energy demand, such as a boiler, has to stay switched on without drawing
+				power, after it has drawn some, before the energy manager takes its demand for the day as met and stops it. A boiler
+				thermostat that cuts out when the tank is hot looks like this. Needs a measurement of the device. 0 never takes it
+				as
+				met.</description>
+			<default>15</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryReserveSoc" type="decimal" unit="%" min="0" max="100" groupName="battery">
+			<label>Battery Reserve</label>
+			<description>Charge level in percent below which the energy manager never discharges the battery, so that it can
+				still back up the house in an outage. The battery's own controller may still go lower. Battery Reserve Item replaces
+				it while that Item has a reading.</description>
+			<default>10</default>
+		</parameter>
+		<parameter name="batteryReserveItem" type="text" groupName="battery">
+			<label>Battery Reserve Item</label>
+			<description>Name of an Item that holds the reserve in percent, for example a number you change from the user
+				interface or
+				an automation. While it has a reading it replaces Battery Reserve. Leave empty to use the fixed value.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryMaxSoc" type="decimal" unit="%" min="0" max="100" groupName="battery">
+			<label>Battery Upper Limit</label>
+			<description>State of charge in percent at which the energy manager stops charging the battery. 100 charges it
+				completely.</description>
+			<default>100</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryStrategy" type="text" groupName="battery">
+			<label>Battery Strategy</label>
+			<description>What the energy manager uses the home battery for. Self-consumption only stores spare solar power and
+				never charges from the grid. Price-aware also charges from the grid, or holds the charge, in a cheap hour when that
+				saves buying in a dearer hour the sun will not cover; it needs prices and the battery capacity.</description>
+			<default>self-consumption</default>
+			<options>
+				<option value="self-consumption">Self-consumption only</option>
+				<option value="price-aware">Price-aware, may charge from the grid</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="batteryGridCharge" type="boolean" groupName="battery">
+			<label>Charge From the Grid</label>
+			<description>Whether a price-aware battery may charge from the grid in a cheap hour. Switched off, it still holds its
+				charge through cheap hours for a dearer one, but only ever stores spare solar power. Switch it off when the inverter
+				does not follow a grid-charge command.</description>
+			<default>true</default>
+		</parameter>
+		<parameter name="batteryCapacity" type="decimal" min="0" groupName="battery">
+			<label>Battery Capacity</label>
+			<description>Usable capacity of the battery, in kWh. A price-aware battery needs it to work out how much to charge
+				from the grid; without it the battery is never charged from the grid, only held through cheap hours.</description>
+			<unitLabel>kWh</unitLabel>
+		</parameter>
+		<parameter name="batteryMinSpread" type="decimal" min="0" groupName="battery">
+			<label>Least Price Difference</label>
+			<description>Least difference between the price per kWh of a dearer hour and a cheaper one, after the storage losses,
+				for a price-aware battery to store energy for it. In the currency of your price source.</description>
+			<default>0.05</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryEfficiency" type="decimal" unit="%" min="1" max="100" groupName="battery">
+			<label>Battery Efficiency</label>
+			<description>Share of the energy put into the battery that comes out again, used to judge whether shifting energy to
+				a
+				dearer hour pays.</description>
+			<default>85</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryPlanHorizon" type="integer" unit="h" min="1" groupName="battery">
+			<label>Price Horizon</label>
+			<description>How many hours ahead a price-aware battery plans, as far as prices are known.</description>
+			<default>36</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batterySetpointStep" type="decimal" unit="W" min="1" groupName="battery">
+			<label>Battery Setpoint Step</label>
+			<description>Smallest change in watts of the battery setpoint that is sent. Smaller changes are held back, which
+				spares a
+				battery or inverter whose settings are stored in flash memory.</description>
+			<default>100</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batterySetpointInterval" type="integer" unit="s" min="1" groupName="battery">
+			<label>Time Between Battery Setpoints</label>
+			<description>Shortest time in seconds between two changes of the battery setpoint. Stopping a discharge at the
+				reserve is
+				not held back.</description>
+			<default>30</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryNeutralTimeout" type="integer" unit="s" min="1" groupName="battery">
+			<label>Battery Neutral Timeout</label>
+			<description>How long in seconds the grid or battery readings may be unusable before the battery is sent back to
+				neutral, a
+				setpoint of 0 W. The battery is also sent to neutral once when the energy manager is stopped.</description>
+			<default>900</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="batteryShaveMargin" type="decimal" unit="W" min="0" groupName="battery">
+			<label>Battery Import Margin</label>
+			<description>When the site has a power budget and the power it imports comes within this many watts of it, the
+				battery
+				discharges to hold the import below, even when it would otherwise be held back for the price or at the
+				reserve. Only an empty battery or the battery's own power limit stops it.</description>
+			<default>500</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="capacityTariff" type="text" groupName="capacity">
+			<label>Capacity Tariff</label>
+			<description>How your grid operator bills the demand peak. Monthly peak bills the highest metering slot of each
+				month, as the Flemish capacity tariff does. Top slots average bills the average of the highest slots of the
+				month.</description>
+			<default>none</default>
+			<options>
+				<option value="none">No capacity tariff</option>
+				<option value="monthly-peak">Highest slot of the month</option>
+				<option value="top-slots-average">Average of the highest slots of the month</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="capacityAction" type="text" groupName="capacity">
+			<label>When a New Peak Comes</label>
+			<description>Limit lets the battery carry the difference and then limits flexible loads, the least important first,
+				until the metering slot ends. Programs with a deadline are then also planned so that together they stay under the
+				peak. Observe only tracks the peak and shows it.</description>
+			<default>limit</default>
+			<options>
+				<option value="limit">Limit loads to keep the peak</option>
+				<option value="observe">Only track and show the peak</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+		</parameter>
+		<parameter name="capacityMinimumDemand" type="decimal" unit="W" min="0" groupName="capacity">
+			<label>Minimum Billed Demand</label>
+			<description>The demand the tariff bills even when the peak stays below it, in watts. The site may always draw up to
+				this without anything being limited. 2500 under the Flemish capacity tariff.</description>
+			<default>0</default>
+		</parameter>
+		<parameter name="capacitySlotLength" type="integer" unit="min" min="1" groupName="capacity">
+			<label>Metering Slot</label>
+			<description>The interval in minutes over which the grid operator averages the import, aligned to the clock.</description>
+			<default>15</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="capacityPeakSlots" type="integer" min="1" groupName="capacity">
+			<label>Highest Slots Averaged</label>
+			<description>How many of the highest metering slots of the month the top slots tariff averages.</description>
+			<default>3</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="capacityShedMargin" type="decimal" unit="W" min="0" groupName="capacity">
+			<label>Safety Margin</label>
+			<description>How far below the billed peak, in watts, the energy manager starts to act, so a short spike at the end
+				of
+				a slot does not set a new peak.</description>
+			<default>300</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="capacityLimitFast" type="boolean" groupName="capacity">
+			<label>Also Limit Fast Mode</label>
+			<description>Whether loads you put in fast mode are limited too. Off, fast mode is left alone and a new peak may be
+				set while it runs.</description>
+			<default>false</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="derivation" type="text" groupName="bands">
+			<label>How the Price Bands Are Cut</label>
+			<description>How the price bands are cut out of a day of prices: by a number of price periods per band, or by a share
+				of the day. The two only differ when several periods have the same price.</description>
+			<default>fixed-counts</default>
+			<options>
+				<option value="fixed-counts">Fixed number of slots per band</option>
+				<option value="percentiles">Fraction of the series per band</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="overcapacitySlots" type="integer" min="0" groupName="bands">
+			<label>Cheapest Periods</label>
+			<description>How many of the cheapest price periods of a day count as the cheapest level (overcapacity). Counted in
+				price periods, whatever their length: 4 is four hours of hourly prices but one hour of 15-minute prices. Leave empty
+				for 4, or use Cheapest Hours to give it in hours.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="encouragedSlots" type="integer" min="0" groupName="bands">
+			<label>Good Periods</label>
+			<description>How many of the next cheapest price periods count as a good time to use energy (encouraged). Counted in
+				price periods like Cheapest Periods. Leave empty for 4, or use Good Hours to give it in hours.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="blockedSlots" type="integer" min="0" groupName="bands">
+			<label>Most Expensive Periods</label>
+			<description>How many of the dearest price periods count as a time to avoid (blocked). Counted in price periods like
+				Cheapest Periods. Leave empty for 4, or use Most Expensive Hours to give it in hours.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="overcapacityHours" type="decimal" unit="h" min="0" groupName="bands">
+			<label>Cheapest Hours</label>
+			<description>The same as Cheapest Periods, in hours instead of price periods, so it does not change when your prices
+				go from hourly to 15-minute. Rounded to whole price periods. Ignored when Cheapest Periods is set.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="encouragedHours" type="decimal" unit="h" min="0" groupName="bands">
+			<label>Good Hours</label>
+			<description>The same as Good Periods, in hours instead of price periods. Rounded to whole price periods. Ignored
+				when Good Periods is set.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="blockedHours" type="decimal" unit="h" min="0" groupName="bands">
+			<label>Most Expensive Hours</label>
+			<description>The same as Most Expensive Periods, in hours instead of price periods. Rounded to whole price periods.
+				Ignored when Most Expensive Periods is set.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="overcapacityFraction" type="decimal" min="0" max="1" groupName="bands">
+			<label>Cheapest Share of the Day</label>
+			<description>Share of the day that counts as the cheapest level (overcapacity), between 0 and 1. Only used when the
+				price bands are cut by a share of the day. The default of one sixth is four hours of a day, whatever the length of a
+				price period.</description>
+			<default>0.16666666666666666</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="encouragedFraction" type="decimal" min="0" max="1" groupName="bands">
+			<label>Good Share of the Day</label>
+			<description>Share of the day that counts as a good time to use energy (encouraged), between 0 and 1. Only used when
+				the price bands are cut by a share of the day. The default of one sixth is four hours of a day, whatever the length
+				of a price period.</description>
+			<default>0.16666666666666666</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="blockedFraction" type="decimal" min="0" max="1" groupName="bands">
+			<label>Most Expensive Share of the Day</label>
+			<description>Share of the day that counts as a time to avoid (blocked), between 0 and 1. Only used when the price
+				bands are cut by a share of the day. The default of one sixth is four hours of a day, whatever the length of a price
+				period.</description>
+			<default>0.16666666666666666</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="encouragedFrom" type="decimal" unit="W" min="0" groupName="surplus">
+			<label>Spare Solar That Counts as a Good Time</label>
+			<description>Spare solar power in watts from which the current energy level is raised to a good time to use energy
+				(encouraged). Leave empty and spare solar never raises the level.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="overcapacityFrom" type="decimal" unit="W" min="0" groupName="surplus">
+			<label>Spare Solar That Counts as the Cheapest Time</label>
+			<description>Spare solar power in watts from which the current energy level is raised to the cheapest level
+				(overcapacity). Leave empty for twice Spare Solar That Counts as a Good Time.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="refreshInterval" type="integer" unit="s" min="0" groupName="planning">
+			<label>Update the Plan Every</label>
+			<description>How often, in seconds, the energy level plan is worked out again from the current prices, forecasts and
+				goal, so that new day-ahead prices are picked up. Leave empty for every 15 minutes (900 seconds). 0 works it out
+				again only when the configuration changes, which the system reports.</description>
+			<default>900</default>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="surplusForecast" type="boolean" groupName="planning">
+			<label>Forecast Spare Solar</label>
+			<description>Build a forecast of future spare solar power for the goals that use one, by taking the heating demand
+				forecast off the solar production forecast. Leave unset for automatic: the forecast is used when a heating demand
+				forecast is installed, and withheld when it would only repeat the solar production forecast. On forces it on, even
+				as production alone; off disables it.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="objective" type="text" groupName="goal">
+			<label>What to Optimize For</label>
+			<description>What the energy manager aims for: the lowest cost, using as much of your own solar power as possible, or
+				the lowest carbon. Lowest cost when left empty. A goal added by another add-on is chosen by its own ID, which is not
+				in this list.</description>
+			<default>cost</default>
+			<options>
+				<option value="cost">Lowest cost</option>
+				<option value="self-consumption">Maximum self-consumption</option>
+				<option value="carbon">Lowest carbon</option>
+			</options>
+		</parameter>
+		<parameter name="absentDataPlane" type="text" groupName="goal">
+			<label>When Data Is Missing</label>
+			<description>What happens when the selected goal has no data to rank on, for example the lowest-carbon goal on a site
+				with no carbon data source installed. A goal that cannot be served is never silently replaced by a different one.</description>
+			<default>hide</default>
+			<options>
+				<option value="fall-back">Optimize for cost instead, and report it</option>
+				<option value="hide">Do not offer a goal whose data is missing</option>
+				<option value="refuse">Plan nothing rather than optimize for something else</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="exportCarbonCredit" type="text" groupName="goal">
+			<label>Carbon Credit for Export</label>
+			<description>What a kilowatt-hour fed into the grid is worth to the lowest-carbon goal. By default the credit is
+				withdrawn while the feed-in price is negative, because a negative price means the market does not want the power, so
+				the generation it would replace is not replaced. This rule rests on reasoning alone, not on a published source;
+				choose the other option to overturn it.</description>
+			<default>withdraw-on-negative-price</default>
+			<options>
+				<option value="withdraw-on-negative-price">No credit while the feed-in price is negative</option>
+				<option value="always">Credit every export, whatever the price</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="levelInput" type="text" groupName="goal">
+			<label>Energy Levels Follow</label>
+			<description>Which data the four energy levels are derived from: the consumption price, or the ranking of the active
+				goal. Price is how energy levels have always been derived.</description>
+			<default>price</default>
+			<options>
+				<option value="price">The consumption price</option>
+				<option value="objective">The active goal's ranking</option>
+			</options>
+			<limitToOptions>true</limitToOptions>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="carbonSource" type="text" groupName="goal">
+			<label>Carbon Data Source</label>
+			<description>ID of the carbon data source to read when more than one is installed. Leave empty to use the highest
+				ranked one.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="declarationSources" type="text" multiple="true" groupName="declarations">
+			<label>Declaration Sources</label>
+			<description>Which ways of declaring devices to the energy manager are allowed, by ID: metadata (the energy metadata
+				of your Items), programmatic (declared by code such as a rule) and the ID of any add-on that contributes
+				declarations. Leave empty to allow all of them. Naming one runs the site on that one alone. When two of them
+				describe the same device, the winner is fixed: your own item metadata beats a declaration contributed by an add-on,
+				which beats a discovered proposal.</description>
+			<advanced>true</advanced>
+		</parameter>
+		<parameter name="publishItems" type="boolean" groupName="status">
+			<label>Publish Status Items</label>
+			<description>Provide the Items EnergyEngineStatus and EnergyCurrentLevel and keep them up to date with the last cycle
+				of the energy engine. Off by default: the Items appear in your model only when you ask for them.</description>
+			<default>false</default>
+			<advanced>true</advanced>
+		</parameter>
+	</config-description>
+
+</config-description:config-descriptions>

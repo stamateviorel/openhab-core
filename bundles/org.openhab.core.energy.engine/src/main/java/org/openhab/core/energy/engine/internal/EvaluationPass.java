@@ -1,0 +1,144 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.internal;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.DecisionKind;
+import org.openhab.core.energy.engine.EnergyAlgorithm;
+import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.support.EngineOwnedAlgorithm;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Runs every algorithm against the one snapshot of a cycle and resolves the conflicts between what
+ * they propose. The result does not depend on registration or hash order: algorithms run in (priority, id)
+ * order, proposals are grouped per participant, and each group is sorted by
+ * {@link ConstraintLadder#STRENGTH_ORDER}. The strongest proposal wins and the rest are superseded.
+ *
+ * <p>
+ * An algorithm that throws loses its proposals for that cycle only. A proposal naming a participant the cycle
+ * does not know is rejected with a reason.
+ *
+ * <p>
+ * A contributed algorithm cannot claim a rung above the level gate by labeling its decision. The claim is
+ * honored only when the participant's own declaration corroborates it (see
+ * {@link DeclaredProtections#corroborate}); otherwise the decision is demoted to the level gate and carries the
+ * reason in {@link Decision#reason()}.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public class EvaluationPass {
+
+    private final Logger logger = LoggerFactory.getLogger(EvaluationPass.class);
+
+    /** Returns the evaluation order: better priority first, ties on the id. */
+    public static List<EnergyAlgorithm> ordered(List<EnergyAlgorithm> algorithms) {
+        return algorithms.stream()
+                .sorted(Comparator.comparingInt(EnergyAlgorithm::getPriority).thenComparing(EnergyAlgorithm::getId))
+                .toList();
+    }
+
+    public Result run(EnergyContext context, List<EnergyAlgorithm> algorithms) {
+        List<DecisionOutcome> discarded = new ArrayList<>();
+        Map<String, List<Decision>> byParticipant = new TreeMap<>();
+
+        for (EnergyAlgorithm algorithm : ordered(algorithms)) {
+            List<Decision> proposals;
+            try {
+                // the copy also rejects a null list or null elements from a loosely typed script
+                proposals = List.copyOf(algorithm.evaluate(context));
+            } catch (RuntimeException e) {
+                // the trace goes to debug: a permanently broken algorithm would otherwise write one per cycle
+                logger.warn("Algorithm '{}' failed and is skipped for this cycle: {}", algorithm.getId(),
+                        e.getMessage());
+                logger.debug("Algorithm '{}' threw", algorithm.getId(), e);
+                continue;
+            }
+            for (Decision claimed : proposals) {
+                Decision proposal = admissibleKind(algorithm, claimed, context);
+                if (!context.participants().containsKey(proposal.participantId())) {
+                    logger.debug("Algorithm '{}' addressed '{}', which is not a participant of this cycle",
+                            algorithm.getId(), proposal.participantId());
+                    discarded.add(DecisionOutcome.of(proposal, DecisionStatus.REJECTED,
+                            "participant '" + proposal.participantId() + "' is not part of this cycle"));
+                    continue;
+                }
+                List<Decision> group = byParticipant.get(proposal.participantId());
+                if (group == null) {
+                    group = new ArrayList<>();
+                    byParticipant.put(proposal.participantId(), group);
+                }
+                group.add(proposal);
+            }
+        }
+
+        Comparator<Decision> strength = ConstraintLadder.STRENGTH_ORDER;
+        List<Decision> winners = new ArrayList<>();
+        for (Map.Entry<String, List<Decision>> entry : byParticipant.entrySet()) {
+            List<Decision> group = new ArrayList<>(entry.getValue());
+            group.sort(strength);
+            Decision winner = group.get(0);
+            winners.add(winner);
+            for (Decision loser : group.subList(1, group.size())) {
+                discarded.add(
+                        DecisionOutcome.of(loser, DecisionStatus.SUPERSEDED, "superseded by " + winner.describe()));
+                logger.trace("Decision {} superseded by {}", loser.describe(), winner.describe());
+            }
+        }
+        winners.sort(strength);
+        return new Result(winners, discarded);
+    }
+
+    private Decision admissibleKind(EnergyAlgorithm algorithm, Decision proposal, EnergyContext context) {
+        if (algorithm instanceof EngineOwnedAlgorithm
+                || ConstraintLadder.rank(proposal.kind()) >= ConstraintLadder.rank(DecisionKind.LEVEL_GATE)) {
+            return proposal;
+        }
+        String refusal = DeclaredProtections.corroborate(proposal, context);
+        if (refusal.isEmpty()) {
+            logger.debug(
+                    "Algorithm '{}' claimed {} for '{}' and the participant's own declaration corroborates it, "
+                            + "so it is honored at that rung",
+                    algorithm.getId(), proposal.kind(), proposal.participantId());
+            return proposal;
+        }
+        String note = "demoted from " + proposal.kind() + " to " + DecisionKind.LEVEL_GATE + " because " + refusal;
+        logger.debug("Algorithm '{}' claimed {} for '{}': {}", algorithm.getId(), proposal.kind(),
+                proposal.participantId(), note);
+        String claimedReason = proposal.reason();
+        return proposal.withKind(DecisionKind.LEVEL_GATE)
+                .withReason(claimedReason.isBlank() ? note : claimedReason + "; " + note);
+    }
+
+    /**
+     * What the evaluation pass made of one cycle.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    public record Result(List<Decision> winners, List<DecisionOutcome> discarded) {
+
+        public Result {
+            winners = List.copyOf(winners);
+            discarded = List.copyOf(discarded);
+        }
+    }
+}

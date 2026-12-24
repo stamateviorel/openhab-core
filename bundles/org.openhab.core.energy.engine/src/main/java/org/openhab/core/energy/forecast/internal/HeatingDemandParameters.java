@@ -1,0 +1,178 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.forecast.internal;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.config.core.ConfigParser;
+
+/**
+ * Site parameters for deriving a heating demand from a temperature forecast. Every value is optional and has no
+ * default; an undeclared value disables the part of the derivation that needs it.
+ *
+ * @param heatLossKilowattPerKelvin heating power the building needs per kelvin of difference to the outside
+ * @param baseTemperatureCelsius the outdoor temperature below which the building needs heat
+ * @param solarGainFactor kilowatt-hours of heating need displaced per kilowatt-hour of the solar series
+ * @param preheatHorizon how far ahead a temperature drop is looked for
+ * @param preheatDropKelvin how steep the drop has to be before demand is pulled forward
+ * @param preheatShare the fraction between 0 and 1 of the coming extra need that is pulled forward
+ * @param preheatModel whether pulled-forward energy is added to the total or moved within it
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public record HeatingDemandParameters(@Nullable Double heatLossKilowattPerKelvin,
+        @Nullable Double baseTemperatureCelsius, @Nullable Double solarGainFactor, @Nullable Duration preheatHorizon,
+        @Nullable Double preheatDropKelvin, @Nullable Double preheatShare, @Nullable PreheatModel preheatModel) {
+
+    /** The heat-loss coefficient parameter, in kW/K. */
+    public static final String CONFIG_HEAT_LOSS = "heatLoss";
+
+    /** The base-temperature parameter, in °C. */
+    public static final String CONFIG_BASE_TEMPERATURE = "baseTemperature";
+
+    /** The solar-gain factor parameter. */
+    public static final String CONFIG_SOLAR_GAIN = "solarGain";
+
+    /** The pre-heating horizon parameter, in hours. */
+    public static final String CONFIG_PREHEAT_HORIZON = "preheatHorizon";
+
+    /** The pre-heating drop-threshold parameter, in kelvin. */
+    public static final String CONFIG_PREHEAT_DROP = "preheatDrop";
+
+    /** The pre-heating share parameter, between 0 and 1. */
+    public static final String CONFIG_PREHEAT_SHARE = "preheatShare";
+
+    /** The pre-heating model parameter. */
+    public static final String CONFIG_PREHEAT_MODEL = "preheatModel";
+
+    /** Every configuration key this record reads. */
+    public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_HEAT_LOSS, CONFIG_BASE_TEMPERATURE, CONFIG_SOLAR_GAIN,
+            CONFIG_PREHEAT_HORIZON, CONFIG_PREHEAT_DROP, CONFIG_PREHEAT_SHARE, CONFIG_PREHEAT_MODEL);
+
+    /** Returns parameters with nothing declared. */
+    public static HeatingDemandParameters unconfigured() {
+        return new HeatingDemandParameters(null, null, null, null, null, null, null);
+    }
+
+    /**
+     * Returns parameters with only the linear heat-demand relation declared.
+     *
+     * @param heatLossKilowattPerKelvin the building's heat loss per kelvin
+     */
+    public static HeatingDemandParameters of(double heatLossKilowattPerKelvin, double baseTemperatureCelsius) {
+        return new HeatingDemandParameters(heatLossKilowattPerKelvin, baseTemperatureCelsius, null, null, null, null,
+                null);
+    }
+
+    /**
+     * Returns these parameters with a solar-gain factor.
+     *
+     * @param factor how much heating need one kilowatt-hour of the solar series displaces
+     */
+    public HeatingDemandParameters withSolarGain(double factor) {
+        return new HeatingDemandParameters(heatLossKilowattPerKelvin, baseTemperatureCelsius, factor, preheatHorizon,
+                preheatDropKelvin, preheatShare, preheatModel);
+    }
+
+    /** Returns these parameters with pre-heating declared. */
+    public HeatingDemandParameters withPreheat(Duration horizon, double dropKelvin, double share, PreheatModel model) {
+        return new HeatingDemandParameters(heatLossKilowattPerKelvin, baseTemperatureCelsius, solarGainFactor, horizon,
+                dropKelvin, share, model);
+    }
+
+    /** Tells whether the linear heat-demand relation can be evaluated. */
+    public boolean isDerivationConfigured() {
+        return heatLossKilowattPerKelvin != null && baseTemperatureCelsius != null;
+    }
+
+    /** Tells whether a solar forecast may reduce the derived demand. */
+    public boolean isSolarGainConfigured() {
+        return solarGainFactor != null;
+    }
+
+    /** Tells whether demand may be pulled forward ahead of a drop. */
+    public boolean isPreheatConfigured() {
+        return preheatHorizon != null && preheatDropKelvin != null && preheatShare != null && preheatModel != null;
+    }
+
+    /** Reads the parameters from component properties. An unreadable value is reported and left undeclared. */
+    public static HeatingDemandParameters fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
+        @Nullable
+        Double heatLoss = positive(properties, CONFIG_HEAT_LOSS, rejected);
+        @Nullable
+        Double base = number(properties, CONFIG_BASE_TEMPERATURE, rejected);
+        @Nullable
+        Double solarGain = positive(properties, CONFIG_SOLAR_GAIN, rejected);
+        @Nullable
+        Double drop = positive(properties, CONFIG_PREHEAT_DROP, rejected);
+        @Nullable
+        Double share = fraction(properties, CONFIG_PREHEAT_SHARE, rejected);
+        @Nullable
+        Double horizonHours = positive(properties, CONFIG_PREHEAT_HORIZON, rejected);
+        @Nullable
+        Duration horizon = horizonHours == null ? null
+                : Duration.ofSeconds(Math.round(horizonHours * Duration.ofHours(1).toSeconds()));
+        @Nullable
+        PreheatModel model = null;
+        @Nullable
+        Object declaredModel = properties.get(CONFIG_PREHEAT_MODEL);
+        if (declaredModel != null && !String.valueOf(declaredModel).isBlank()) {
+            model = PreheatModel.fromId(String.valueOf(declaredModel)).orElse(null);
+            if (model == null) {
+                rejected.accept("unknown pre-heating model '" + declaredModel + "'; not pre-heating at all");
+            }
+        }
+        return new HeatingDemandParameters(heatLoss, base, solarGain, horizon, drop, share, model);
+    }
+
+    private static @Nullable Double number(Map<String, Object> properties, String key, Consumer<String> rejected) {
+        @Nullable
+        Object value = properties.get(key);
+        if (value == null || String.valueOf(value).isBlank()) {
+            return null;
+        }
+        @Nullable
+        Double parsed = ConfigParser.valueAs(value, Double.class);
+        if (parsed == null || !Double.isFinite(parsed)) {
+            rejected.accept("'" + key + "' (" + value + ") is not a number; leaving it undeclared");
+            return null;
+        }
+        return parsed;
+    }
+
+    private static @Nullable Double positive(Map<String, Object> properties, String key, Consumer<String> rejected) {
+        @Nullable
+        Double parsed = number(properties, key, rejected);
+        if (parsed != null && parsed <= 0) {
+            rejected.accept("'" + key + "' (" + parsed + ") must be positive; leaving it undeclared");
+            return null;
+        }
+        return parsed;
+    }
+
+    private static @Nullable Double fraction(Map<String, Object> properties, String key, Consumer<String> rejected) {
+        @Nullable
+        Double parsed = number(properties, key, rejected);
+        if (parsed != null && (parsed < 0 || parsed > 1)) {
+            rejected.accept("'" + key + "' (" + parsed + ") must be between 0 and 1; leaving it undeclared");
+            return null;
+        }
+        return parsed;
+    }
+}

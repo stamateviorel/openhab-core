@@ -28,7 +28,7 @@ import org.openhab.core.library.unit.Units;
  * A consumer that takes a continuous setpoint between a minimum and a maximum - an EV charger being the archetype.
  * <p>
  * What happens when the surplus offered to it falls below its minimum is the owner's choice, {@link BelowMinimum}:
- * the device is either stopped or held at its minimum and the difference drawn
+ * the device is either stopped, with {@link ControlAction#stop()}, or held at its minimum and the difference drawn
  * from the grid.
  *
  * @param min the lowest setpoint the device accepts while running, in watts or amperes
