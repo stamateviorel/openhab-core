@@ -57,7 +57,10 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
 
     private final MetadataRegistry metadataRegistry;
     private final DeclarationStatusReporter configStatus;
-    private final ProgramSelector.ProgramListener programListener = this::selectProgram;
+    private final ProgramSelector.ProgramListener programListener = this::programHeard;
+
+    /** How many changes each program Item was heard to make, which tells a current answer from an overtaken one. */
+    private final Map<String, Long> heardByProgramItem = new ConcurrentHashMap<>();
     private volatile @Nullable ProgramSelector programSelector;
 
     /** The program each program Item was last known to name, so that no selector is asked while changes are made. */
@@ -144,6 +147,13 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         }
     }
 
+    private void programHeard(String programItem, @Nullable String program) {
+        atomically(() -> {
+            heardByProgramItem.put(programItem, heardByProgramItem.getOrDefault(programItem, 0L) + 1);
+            selectProgram(programItem, program);
+        });
+    }
+
     /** Declares every participant whose program Item changed with the values of the program it now names. */
     private void selectProgram(String programItem, @Nullable String program) {
         atomically(() -> {
@@ -165,10 +175,10 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         programmedByItemName.values().stream().map(ParsedDeclaration::programItem).distinct().toList()
                 .forEach(programItem -> {
                     if (programItem != null) {
-                        Optional<String> known = selectedByProgramItem.get(programItem);
+                        Long heard = heardByProgramItem.get(programItem);
                         String answer = selector == null ? null : selector.selectedProgram(programItem);
                         atomically(() -> {
-                            if (Objects.equals(known, selectedByProgramItem.get(programItem))) {
+                            if (Objects.equals(heard, heardByProgramItem.get(programItem))) {
                                 selectProgram(programItem, answer);
                             }
                         });
@@ -341,6 +351,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     private Set<String> claimsOfRefused(String itemName, Metadata metadata) {
         Set<String> identities = new TreeSet<>();
         identities.add(EnergyMetadataParser.participantId(itemName, metadata.getConfiguration()));
+        // The id the Item had while it could be read stays claimed for this one edit only, as after a restart.
         String previousId = participantIdsByItemName.remove(itemName);
         if (previousId != null) {
             identities.add(previousId);

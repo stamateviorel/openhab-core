@@ -723,4 +723,45 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getBlockedParticipants(), is(empty()));
         assertThat(ownerOfBoiler(source), is("Boiler_A"));
     }
+
+    @Test
+    public void aProgramHeardOfWhileTheSelectorIsAskedIsNotOverwrittenByItsAnswer() {
+        MetadataParticipantSource source = start(energy("Dishwasher_Start", "consumer", DISHWASHER));
+        List<ProgramSelector.ProgramListener> listeners = new ArrayList<>();
+        ProgramSelector overtaken = new ProgramSelector() {
+            @Override
+            public @Nullable String selectedProgram(String itemName) {
+                listeners.forEach(listener -> listener.programSelected(itemName, "eco"));
+                listeners.forEach(listener -> listener.programSelected(itemName, null));
+                return "intensive";
+            }
+
+            @Override
+            public void addProgramListener(ProgramListener listener) {
+                listeners.add(listener);
+            }
+
+            @Override
+            public void removeProgramListener(ProgramListener listener) {
+                listeners.remove(listener);
+            }
+        };
+
+        source.setProgramSelector(overtaken);
+
+        assertThat(ratedWatts(source), is(2000.0));
+    }
+
+    @Test
+    public void stoppingWithdrawsEveryDeclarationAndEveryReport() {
+        MetadataParticipantSource source = start(energy("Wallbox_Current", "consumer", WALLBOX),
+                energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
+
+        source.deactivate();
+
+        assertThat(source.getAll(), is(empty()));
+        assertThat(source.getBlockedParticipants(), is(empty()));
+        assertThat(configStatus.getConfigStatus(), is(empty()));
+        assertThat(removed, hasSize(1));
+    }
 }

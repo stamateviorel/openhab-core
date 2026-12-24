@@ -28,7 +28,7 @@ import org.openhab.core.common.registry.Provider;
 @NonNullByDefault
 public interface EnergyParticipantSource extends Provider<ParticipantDeclaration> {
 
-    /** Returns the stable id of this source. */
+    /** Returns the stable id of this source, which no other source has: a second source with it is ignored. */
     String getSourceId();
 
     /** Returns the origin every declaration of this source carries. */
