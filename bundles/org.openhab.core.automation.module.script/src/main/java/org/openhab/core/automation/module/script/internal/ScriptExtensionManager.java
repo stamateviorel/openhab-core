@@ -30,6 +30,8 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * This manager allows a script import extension providers
@@ -39,6 +41,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 @Component(service = { ScriptExtensionManager.class, ScriptExtensionAccessor.class })
 @NonNullByDefault
 public class ScriptExtensionManager implements ScriptExtensionAccessor {
+    private final Logger logger = LoggerFactory.getLogger(ScriptExtensionManager.class);
 
     private final Set<ScriptExtensionProvider> scriptExtensionProviders = new CopyOnWriteArraySet<>();
 
@@ -97,6 +100,24 @@ public class ScriptExtensionManager implements ScriptExtensionAccessor {
         }
 
         return defaultPresets;
+    }
+
+    /**
+     * Tells every provider that an engine has been created for a script. A provider that fails does not keep the
+     * others, or the script, from going on.
+     *
+     * @param scriptEngine the engine that runs the script
+     * @param scriptIdentifier the identifier of the script the engine belongs to
+     */
+    public void scriptEngineCreated(ScriptEngine scriptEngine, String scriptIdentifier) {
+        for (ScriptExtensionProvider provider : scriptExtensionProviders) {
+            try {
+                provider.scriptEngineCreated(scriptIdentifier, scriptEngine);
+            } catch (RuntimeException e) {
+                logger.warn("Script extension provider {} failed on the new engine of '{}': {}",
+                        provider.getClass().getName(), scriptIdentifier, e.getMessage(), e);
+            }
+        }
     }
 
     public void importDefaultPresets(ScriptEngineFactory engineProvider, ScriptEngine scriptEngine,

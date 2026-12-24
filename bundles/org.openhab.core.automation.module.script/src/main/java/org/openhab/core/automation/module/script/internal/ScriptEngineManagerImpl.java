@@ -132,6 +132,7 @@ public class ScriptEngineManagerImpl implements ScriptEngineManager {
                     scriptExManager.put("scriptExtension", wrapper);
                     scriptExManager.put("se", wrapper);
                     engineFactory.scopeValues(engine, scriptExManager);
+                    scriptExtensionManager.scriptEngineCreated(engine, engineIdentifier);
                     scriptExtensionManager.importDefaultPresets(engineFactory, engine, engineIdentifier);
                     loadedScriptEngineInstances.put(engineIdentifier, result);
                     logger.debug("Added ScriptEngine for language '{}' with identifier: {}", scriptType,
