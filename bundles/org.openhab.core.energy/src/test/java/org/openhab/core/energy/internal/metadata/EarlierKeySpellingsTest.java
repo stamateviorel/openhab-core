@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.time.Duration;
 import java.time.LocalTime;
 import java.util.Map;
+import java.util.Objects;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
@@ -47,10 +48,11 @@ public class EarlierKeySpellingsTest {
 
     @Test
     public void aDemandInKilowattHoursWithADeadlineHourIsRead() throws EnergyMetadataParseException {
-        Demand demand = consumer(Map.of("profile", "simple", "demandKwh", 4, "deadlineHour", 7)).demand();
+        Demand demand = Objects
+                .requireNonNull(consumer(Map.of("profile", "simple", "demandKwh", 4, "deadlineHour", 7)).demand());
 
-        assertThat(demand == null ? null : demand.kilowattHours(), is(4.0));
-        assertThat(demand == null ? null : demand.deadline(), is(Deadline.daily(LocalTime.of(7, 0))));
+        assertThat(demand.kilowattHours(), is(4.0));
+        assertThat(demand.deadline(), is(Deadline.daily(LocalTime.of(7, 0))));
     }
 
     @Test

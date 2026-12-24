@@ -14,6 +14,7 @@ package org.openhab.core.energy.internal.metadata;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -89,11 +90,30 @@ public class MetadataParticipantSourceTest {
         return new Metadata(new MetadataKey(EnergyMetadataParser.NAMESPACE, itemName), value, configuration);
     }
 
+    /** What the metadata registry holds, which is what the source believes when an event and the registry differ. */
+    private final Map<MetadataKey, Metadata> held = new HashMap<>();
+
+    private void tellAdded(MetadataParticipantSource source, Metadata metadata) {
+        held.put(metadata.getUID(), metadata);
+        source.added(metadata);
+    }
+
+    private void tellUpdated(MetadataParticipantSource source, Metadata oldMetadata, Metadata metadata) {
+        held.put(metadata.getUID(), metadata);
+        source.updated(oldMetadata, metadata);
+    }
+
+    private void tellRemoved(MetadataParticipantSource source, Metadata metadata) {
+        held.remove(metadata.getUID());
+        source.removed(metadata);
+    }
+
     private MetadataParticipantSource start(Metadata... existing) {
         when(metadataRegistryMock.stream()).thenReturn(Stream.of(existing));
         for (Metadata metadata : existing) {
-            when(metadataRegistryMock.get(metadata.getUID())).thenReturn(metadata);
+            held.put(metadata.getUID(), metadata);
         }
+        when(metadataRegistryMock.get(any())).thenAnswer(invocation -> held.get(invocation.getArgument(0)));
         MetadataParticipantSource source = new MetadataParticipantSource(metadataRegistryMock, configStatus);
         source.activate();
         source.addProviderChangeListener(new ProviderChangeListener<>() {
@@ -144,7 +164,7 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start();
         source.setProgramSelector(programSelector);
 
-        source.added(energy("Dishwasher_Start", "consumer", DISHWASHER));
+        tellAdded(source, energy("Dishwasher_Start", "consumer", DISHWASHER));
 
         assertThat(ratedWatts(source), is(900.0));
     }
@@ -202,7 +222,7 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(energy("Dishwasher_Start", "consumer", DISHWASHER));
         source.setProgramSelector(programSelector);
 
-        source.removed(energy("Dishwasher_Start", "consumer", DISHWASHER));
+        tellRemoved(source, energy("Dishwasher_Start", "consumer", DISHWASHER));
         select("eco");
 
         assertThat(source.getAll(), is(empty()));
@@ -244,7 +264,7 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start();
         assertThat(source.getAll(), is(empty()));
 
-        source.added(energy("Wallbox_Current", "consumer", WALLBOX));
+        tellAdded(source, energy("Wallbox_Current", "consumer", WALLBOX));
 
         assertThat(participantIds(source), contains("Wallbox_Current"));
         assertThat(added, hasSize(1));
@@ -255,7 +275,7 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple", "priority", 2)));
 
-        source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "simple", "priority", 2)),
+        tellUpdated(source, energy("Boiler_Switch", "consumer", Map.of("profile", "simple", "priority", 2)),
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple", "priority", 5)));
 
         assertThat(participantIds(source), contains("Boiler_Switch"));
@@ -269,7 +289,7 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple", "priority", 2)));
 
-        source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "simple", "priority", 2)),
+        tellUpdated(source, energy("Boiler_Switch", "consumer", Map.of("profile", "simple", "priority", 2)),
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple", "priority", 2)));
 
         assertThat(updated, is(empty()));
@@ -279,7 +299,7 @@ public class MetadataParticipantSourceTest {
     public void aDeletedDeclarationWithdrawsItsParticipant() {
         MetadataParticipantSource source = start(energy("Wallbox_Current", "consumer", WALLBOX));
 
-        source.removed(energy("Wallbox_Current", "consumer", WALLBOX));
+        tellRemoved(source, energy("Wallbox_Current", "consumer", WALLBOX));
 
         assertThat(source.getAll(), is(empty()));
         assertThat(removed, hasSize(1));
@@ -319,11 +339,11 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
         assertThat(configStatus.getConfigStatus(), hasSize(1));
 
-        source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
+        tellUpdated(source, energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple")));
         assertThat(configStatus.getConfigStatus(), is(empty()));
 
-        source.removed(energy("Boiler_Switch", "consumer", Map.of("profile", "simple")));
+        tellRemoved(source, energy("Boiler_Switch", "consumer", Map.of("profile", "simple")));
         assertThat(configStatus.getConfigStatus(), is(empty()));
     }
 
@@ -362,7 +382,7 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(
                 energy("Boiler_Switch", "consumer", Map.of("id", "boiler", "profile", "simple")));
 
-        source.updated(energy("Boiler_Switch", "consumer", Map.of("id", "boiler", "profile", "simple")),
+        tellUpdated(source, energy("Boiler_Switch", "consumer", Map.of("id", "boiler", "profile", "simple")),
                 energy("Boiler_Switch", "consumer", Map.of("id", "kettle", "profile", "unicycle")));
 
         assertThat(source.getBlockedParticipants(), containsInAnyOrder("boiler", "kettle"));
@@ -378,16 +398,16 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
         assertThat(source.getBlockedParticipants(), contains("Boiler_Switch"));
 
-        source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
+        tellUpdated(source, energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple")));
         assertThat(source.getBlockedParticipants(), is(empty()));
         assertThat(participantIds(source), contains("Boiler_Switch"));
 
-        source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "simple")),
+        tellUpdated(source, energy("Boiler_Switch", "consumer", Map.of("profile", "simple")),
                 energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
         assertThat(source.getBlockedParticipants(), contains("Boiler_Switch"));
 
-        source.removed(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
+        tellRemoved(source, energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
         assertThat(source.getBlockedParticipants(), is(empty()));
     }
 
@@ -436,7 +456,7 @@ public class MetadataParticipantSourceTest {
     public void aDeclarationThatIsEditedIntoAnInvalidOneWithdrawsItsParticipant() {
         MetadataParticipantSource source = start(energy("Wallbox_Current", "consumer", WALLBOX));
 
-        source.updated(energy("Wallbox_Current", "consumer", WALLBOX),
+        tellUpdated(source, energy("Wallbox_Current", "consumer", WALLBOX),
                 energy("Wallbox_Current", "consumer", Map.of("profile", "controllable")));
 
         assertThat(source.getAll(), is(empty()));
@@ -448,7 +468,7 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(
                 energy("Wallbox_Current", "consumer", Map.of("profile", "simple", "id", "car")));
 
-        source.updated(energy("Wallbox_Current", "consumer", Map.of("profile", "simple", "id", "car")),
+        tellUpdated(source, energy("Wallbox_Current", "consumer", Map.of("profile", "simple", "id", "car")),
                 energy("Wallbox_Current", "consumer", Map.of("profile", "simple", "id", "car2")));
 
         assertThat(participantIds(source), contains("car2"));
@@ -501,8 +521,8 @@ public class MetadataParticipantSourceTest {
     public void metadataInOtherNamespacesIsIgnored() {
         MetadataParticipantSource source = start();
 
-        source.added(new Metadata(new MetadataKey("expire", "Wallbox_Current"), "5m", Map.of()));
-        source.removed(new Metadata(new MetadataKey("expire", "Wallbox_Current"), "5m", Map.of()));
+        tellAdded(source, new Metadata(new MetadataKey("expire", "Wallbox_Current"), "5m", Map.of()));
+        tellRemoved(source, new Metadata(new MetadataKey("expire", "Wallbox_Current"), "5m", Map.of()));
 
         assertThat(source.getAll(), is(empty()));
         assertThat(added, is(empty()));
@@ -555,7 +575,7 @@ public class MetadataParticipantSourceTest {
             }
         });
 
-        source.updated(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
+        tellUpdated(source, energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")),
                 energy("Boiler_Switch", "consumer", Map.of("profile", "simple")));
 
         assertThat(heard, contains("added, declared true, blocked true", "updated, declared true, blocked false"));
@@ -569,7 +589,7 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(first, second);
         assertThat(participantIds(source), contains("boiler"));
 
-        source.removed(first);
+        tellRemoved(source, first);
 
         assertThat(participantIds(source), contains("boiler"));
         assertThat(ownerOfBoiler(source), is("Boiler_B"));
@@ -605,7 +625,7 @@ public class MetadataParticipantSourceTest {
     public void whenTheOwnerOfASharedIdTakesAnotherIdTheOtherItemHasIt() {
         MetadataParticipantSource source = start(BOILER_A, BOILER_B);
 
-        source.updated(BOILER_A, energy("Boiler_A", "consumer", Map.of("id", "kettle", "profile", "simple")));
+        tellUpdated(source, BOILER_A, energy("Boiler_A", "consumer", Map.of("id", "kettle", "profile", "simple")));
 
         assertThat(participantIds(source), contains("boiler", "kettle"));
         assertThat(ownerOfBoiler(source), is("Boiler_B"));
@@ -616,7 +636,7 @@ public class MetadataParticipantSourceTest {
     public void whenTheOtherItemOfASharedIdTakesAnotherIdTheOwnerKeepsIt() {
         MetadataParticipantSource source = start(BOILER_A, BOILER_B);
 
-        source.updated(BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "kettle", "profile", "simple")));
+        tellUpdated(source, BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "kettle", "profile", "simple")));
 
         assertThat(participantIds(source), contains("boiler", "kettle"));
         assertThat(ownerOfBoiler(source), is("Boiler_A"));
@@ -627,10 +647,10 @@ public class MetadataParticipantSourceTest {
         MetadataParticipantSource source = start(BOILER_A, BOILER_B);
         Metadata broken = energy("Boiler_A", "consumer", Map.of("id", "boiler", "profile", "unicycle"));
 
-        source.updated(BOILER_A, broken);
+        tellUpdated(source, BOILER_A, broken);
         assertThat(source.getBlockedParticipants(), contains("boiler"));
 
-        source.removed(broken);
+        tellRemoved(source, broken);
 
         assertThat(source.getBlockedParticipants(), is(empty()));
         assertThat(participantIds(source), contains("boiler"));
@@ -652,15 +672,15 @@ public class MetadataParticipantSourceTest {
     @Test
     public void anIdentityStaysBlockedWhileASecondUnreadableDeclarationClaimsIt() {
         MetadataParticipantSource source = start();
-        source.added(energy("Heater_A", "consumer", Map.of("id", "heater", "profile", "unicycle")));
-        source.added(energy("Heater_B", "consumer", Map.of("id", "heater", "profile", "unicycle")));
+        tellAdded(source, energy("Heater_A", "consumer", Map.of("id", "heater", "profile", "unicycle")));
+        tellAdded(source, energy("Heater_B", "consumer", Map.of("id", "heater", "profile", "unicycle")));
 
-        source.removed(energy("Heater_A", "consumer", Map.of("id", "heater", "profile", "unicycle")));
+        tellRemoved(source, energy("Heater_A", "consumer", Map.of("id", "heater", "profile", "unicycle")));
 
         assertThat(source.getBlockedParticipants(), contains("heater"));
         assertThat(source.getBlockedItems().get("heater"), is("Heater_B"));
 
-        source.removed(energy("Heater_B", "consumer", Map.of("id", "heater", "profile", "unicycle")));
+        tellRemoved(source, energy("Heater_B", "consumer", Map.of("id", "heater", "profile", "unicycle")));
 
         assertThat(source.getBlockedParticipants(), is(empty()));
     }
@@ -680,7 +700,8 @@ public class MetadataParticipantSourceTest {
     public void aDurationTooLongToCountIsRefusedLikeAnyOtherUnreadableValue() {
         MetadataParticipantSource source = start();
 
-        source.added(energy("Pool_Pump", "consumer", Map.of("profile", "simple", "minOn", "999999999999999999 d")));
+        tellAdded(source,
+                energy("Pool_Pump", "consumer", Map.of("profile", "simple", "minOn", "999999999999999999 d")));
 
         assertThat(source.getAll(), is(empty()));
         assertThat(source.getBlockedParticipants(), contains("Pool_Pump"));
@@ -690,7 +711,7 @@ public class MetadataParticipantSourceTest {
     public void aBrokenDeclarationOnTheItemThatDoesNotHaveASharedIdLeavesTheOwnerInPlace() {
         MetadataParticipantSource source = start(BOILER_A, BOILER_B);
 
-        source.updated(BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
+        tellUpdated(source, BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
 
         assertThat(source.getBlockedParticipants(), is(empty()));
         assertThat(participantIds(source), contains("boiler"));
@@ -701,9 +722,9 @@ public class MetadataParticipantSourceTest {
     @Test
     public void aBrokenDeclarationBlocksASharedIdOnceTheOwnerBeforeItIsDeleted() {
         MetadataParticipantSource source = start(BOILER_A, BOILER_B);
-        source.updated(BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
+        tellUpdated(source, BOILER_B, energy("Boiler_B", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
 
-        source.removed(BOILER_A);
+        tellRemoved(source, BOILER_A);
 
         assertThat(source.getBlockedItems(), is(Map.of("boiler", "Boiler_B")));
         assertThat(participantIds(source), is(empty()));
@@ -713,12 +734,12 @@ public class MetadataParticipantSourceTest {
     public void aBrokenDeclarationThatGoesFirstBlocksASharedIdAndTheOtherItemKeepsItsDeclaration() {
         MetadataParticipantSource source = start(BOILER_A, BOILER_B);
 
-        source.updated(BOILER_A, energy("Boiler_A", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
+        tellUpdated(source, BOILER_A, energy("Boiler_A", "consumer", Map.of("id", "boiler", "profile", "unicycle")));
 
         assertThat(source.getBlockedItems(), is(Map.of("boiler", "Boiler_A")));
         assertThat(ownerOfBoiler(source), is("Boiler_B"));
 
-        source.updated(BOILER_A, BOILER_A);
+        tellUpdated(source, BOILER_A, BOILER_A);
 
         assertThat(source.getBlockedParticipants(), is(empty()));
         assertThat(ownerOfBoiler(source), is("Boiler_A"));
@@ -763,5 +784,42 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getBlockedParticipants(), is(empty()));
         assertThat(configStatus.getConfigStatus(), is(empty()));
         assertThat(removed, hasSize(1));
+    }
+
+    @Test
+    public void anUpdateThatArrivesAfterTheDeclarationWentIsDropped() {
+        Metadata wallbox = energy("Wallbox_Current", "consumer", WALLBOX);
+        MetadataParticipantSource source = start(wallbox);
+        tellRemoved(source, wallbox);
+
+        source.updated(wallbox, wallbox);
+
+        assertThat(source.getAll(), is(empty()));
+    }
+
+    @Test
+    public void aRemovalThatArrivesAfterANewerDeclarationLeavesThatInPlace() {
+        Metadata wallbox = energy("Wallbox_Current", "consumer", WALLBOX);
+        MetadataParticipantSource source = start(wallbox);
+
+        source.removed(wallbox);
+
+        assertThat(participantIds(source), contains("Wallbox_Current"));
+    }
+
+    @Test
+    public void aSelectorThatComesWhileADeclarationIsReadIsAskedForItsProgram() {
+        MetadataParticipantSource source = start();
+        Metadata dishwasher = energy("Dishwasher_Start", "consumer", DISHWASHER);
+        held.put(dishwasher.getUID(), dishwasher);
+        programs.put("Dishwasher_Program", "eco");
+        when(metadataRegistryMock.get(dishwasher.getUID())).thenAnswer(invocation -> {
+            source.setProgramSelector(programSelector);
+            return dishwasher;
+        }).thenReturn(dishwasher);
+
+        source.added(dishwasher);
+
+        assertThat(ratedWatts(source), is(900.0));
     }
 }
