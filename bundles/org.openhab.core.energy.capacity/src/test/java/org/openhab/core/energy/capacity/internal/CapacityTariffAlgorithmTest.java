@@ -1,0 +1,311 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.capacity.internal;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.Set;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.ChargeMode;
+import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.DecisionKind;
+import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.CapacitySettings;
+import org.openhab.core.energy.engine.support.SteeringSettings;
+import org.openhab.core.test.storage.VolatileStorageService;
+
+/**
+ * Tests for {@link CapacityTariffAlgorithm}.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public class CapacityTariffAlgorithmTest {
+
+    private static final Set<Integer> ALL = Set.of(1, 2, 3);
+    private static final EnergyConsumer CAR = wallbox("car", 10, 6, 32).withPhases(ALL).withMeasurement("car_Power");
+    private static final EnergyProvider BATTERY = EnergyProvider.controllable("battery", "Battery_Power",
+            ProviderRole.BATTERY, "Battery_Setpoint", -4000, 5000, "Battery_SoC");
+
+    private static CapacityTariffAlgorithm algorithm(Map<String, Object> extra) {
+        Map<String, Object> properties = new HashMap<>(Map.of("capacityTariff", "monthly-peak"));
+        properties.putAll(extra);
+        CapacityTariffAlgorithm algorithm = new CapacityTariffAlgorithm(CapacitySettings.fromProperties(properties),
+                SteeringSettings.defaults(), BatterySettings.defaults());
+        algorithm.setZone(ZoneOffset.UTC);
+        return algorithm;
+    }
+
+    private static Instant at(int minutes) {
+        return T0.plus(Duration.ofMinutes(minutes));
+    }
+
+    private static ParticipantState charging(double amperes) {
+        return ParticipantState.of(CAR).withReportedState(amperes + " A").withPhases(ALL)
+                .withMeasuredWatts(amperes * 230 * 3);
+    }
+
+    private static EnergyContext site(int minutes, double importWatts, ParticipantState... states) {
+        EnergyContext.Builder builder = EnergyContext.builder(at(minutes), EnergyLevel.NORMAL).gridWatts(-importWatts);
+        for (ParticipantState state : states) {
+            builder.participant(state);
+        }
+        return builder.build();
+    }
+
+    /** Draws 5000 W through the first slot, which makes 5000 W the month's billed peak. */
+    private static void fiveKilowattPeak(CapacityTariffAlgorithm algorithm) {
+        for (int minute = 0; minute < 15; minute += 5) {
+            algorithm.evaluate(site(minute, 5000));
+        }
+    }
+
+    private static double amperes(Decision decision) {
+        return ((ControlAction.SetCurrent) decision.action()).current().doubleValue();
+    }
+
+    private static EnergyPlanDTO plan(CapacityTariffAlgorithm algorithm) {
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(T0, T0, plan);
+        return plan;
+    }
+
+    @Test
+    public void withoutATariffNothingIsTrackedOrLimited() {
+        CapacityTariffAlgorithm algorithm = new CapacityTariffAlgorithm(CapacitySettings.defaults(),
+                SteeringSettings.defaults(), BatterySettings.defaults());
+
+        assertThat(algorithm.evaluate(site(0, 20000, charging(32))), is(empty()));
+        assertThat(plan(algorithm).capacity, is(nullValue()));
+        assertThat(algorithm.allowedImportWatts(site(0, 20000)), is(OptionalDouble.empty()));
+    }
+
+    @Test
+    public void aSlotHeadingAboveTheBilledPeakLimitsTheCarJustEnough() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+
+        List<Decision> decisions = algorithm.evaluate(site(15, 8000, charging(16)));
+
+        // the threshold is 5000 W less the 300 W margin; 3300 W off the car's 11040 W leaves 7740 W, 11 A
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(11.0));
+        assertThat(decisions.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(decisions.get(0).algorithmId(), is(CapacityTariffAlgorithm.ID));
+    }
+
+    @Test
+    public void theLimitHoldsForTheRestOfTheSlotAndEndsWithIt() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        algorithm.evaluate(site(15, 8000, charging(16)));
+
+        assertThat(algorithm.evaluate(site(20, 4000, charging(11))), hasSize(1));
+        assertThat(algorithm.evaluate(site(30, 3000, charging(11))), is(empty()));
+    }
+
+    @Test
+    public void belowTheBilledPeakNothingIsLimited() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+
+        assertThat(algorithm.evaluate(site(15, 4000, charging(16))), is(empty()));
+    }
+
+    @Test
+    public void theMinimumBilledDemandMayAlwaysBeDrawn() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
+
+        assertThat(algorithm.evaluate(site(0, 2000, charging(6))), is(empty()));
+        assertThat(algorithm.evaluate(site(15, 6000, charging(16))), hasSize(1));
+    }
+
+    @Test
+    public void observeOnlyReportsThePeak() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityAction", "observe"));
+        fiveKilowattPeak(algorithm);
+
+        assertThat(algorithm.evaluate(site(15, 8000, charging(16))), is(empty()));
+        EnergyPlanDTO.CapacityStatus status = plan(algorithm).capacity;
+        assertThat(status, is(notNullValue()));
+        assertThat(status.action, is("observe"));
+        assertThat(status.billedPeakW, is(5000.0));
+        assertThat(status.thresholdW, is(4700.0));
+        assertThat(status.importW, is(8000.0));
+        assertThat(algorithm.allowedImportWatts(site(15, 8000)), is(OptionalDouble.empty()));
+    }
+
+    @Test
+    public void plannedLoadsGetABudgetOnlyWhereTheSiteLimits() {
+        CapacityTariffAlgorithm limits = algorithm(Map.of());
+        assertThat(limits.plannedImportWatts(), is(OptionalDouble.empty()));
+        fiveKilowattPeak(limits);
+        assertThat(limits.plannedImportWatts(), is(OptionalDouble.empty()));
+        limits.evaluate(site(15, 5000));
+        assertThat(limits.plannedImportWatts().getAsDouble(), is(closeTo(4700, 1)));
+
+        CapacityTariffAlgorithm observes = algorithm(Map.of("capacityAction", "observe"));
+        fiveKilowattPeak(observes);
+        observes.evaluate(site(15, 5000));
+        assertThat(observes.plannedImportWatts(), is(OptionalDouble.empty()));
+    }
+
+    @Test
+    public void fastModeIsLeftAloneUnlessTheSiteSaysOtherwise() {
+        CapacityTariffAlgorithm keeps = algorithm(Map.of());
+        fiveKilowattPeak(keeps);
+        CapacityTariffAlgorithm limits = algorithm(Map.of("capacityLimitFast", true));
+        fiveKilowattPeak(limits);
+
+        ParticipantState fast = charging(16).withChargeMode(ChargeMode.FAST);
+        assertThat(keeps.evaluate(site(15, 8000, fast)), is(empty()));
+        assertThat(limits.evaluate(site(15, 8000, fast)), hasSize(1));
+    }
+
+    @Test
+    public void theBatteryCarriesThePeakBeforeAnyLoadIsLimited() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        ParticipantState battery = ParticipantState.of(BATTERY).withMeasuredWatts(0).withStateOfCharge(80);
+
+        EnergyContext context = site(15, 8000, charging(16), battery);
+
+        assertThat(algorithm.evaluate(context), is(empty()));
+        assertThat(algorithm.allowedImportWatts(context).getAsDouble(), is(closeTo(4700, 1)));
+    }
+
+    @Test
+    public void aBatteryAtItsReserveDoesNotCount() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        ParticipantState battery = ParticipantState.of(BATTERY).withMeasuredWatts(0).withStateOfCharge(10);
+
+        assertThat(algorithm.evaluate(site(15, 8000, charging(16), battery)), hasSize(1));
+    }
+
+    @Test
+    public void theMonthsPeakSurvivesARestart() {
+        VolatileStorageService storage = new VolatileStorageService();
+        CapacityTariffAlgorithm before = algorithm(Map.of());
+        before.setStorageService(storage);
+        fiveKilowattPeak(before);
+        before.evaluate(site(15, 1000));
+
+        CapacityTariffAlgorithm after = algorithm(Map.of());
+        after.setStorageService(storage);
+        after.evaluate(site(20, 1000));
+
+        assertThat(plan(after).capacity.billedPeakW, is(5000.0));
+    }
+
+    @Test
+    public void aNewMonthStartsFromNothing() {
+        VolatileStorageService storage = new VolatileStorageService();
+        CapacityTariffAlgorithm before = algorithm(Map.of());
+        before.setStorageService(storage);
+        fiveKilowattPeak(before);
+        before.evaluate(site(15, 1000));
+
+        CapacityTariffAlgorithm after = algorithm(Map.of());
+        after.setStorageService(storage);
+        after.evaluate(
+                EnergyContext.builder(T0.plus(Duration.ofDays(40)), EnergyLevel.NORMAL).gridWatts(-1000).build());
+
+        assertThat(plan(after).capacity.billedPeakW, is(0.0));
+    }
+
+    @Test
+    public void theTopSlotsTariffAveragesTheHighestSlots() {
+        CapacityTariffAlgorithm algorithm = algorithm(
+                Map.of("capacityTariff", "top-slots-average", "capacityPeakSlots", 2, "capacityAction", "observe"));
+        algorithm.evaluate(site(0, 6000));
+        algorithm.evaluate(site(15, 2000));
+        algorithm.evaluate(site(30, 1000));
+
+        assertThat(plan(algorithm).capacity.billedPeakW, is(4000.0));
+    }
+
+    @Test
+    public void aCarAlreadyAtItsMinimumIsStoppedAsTheLastResort() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+
+        List<Decision> decisions = algorithm.evaluate(site(15, 9000, charging(6)));
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.stop()));
+    }
+
+    @Test
+    public void aChargerDeclaredToHoldItsMinimumKeepsCharging() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        EnergyConsumer holding = holdingWallbox("car", 10, 6, 32).withPhases(ALL).withMeasurement("car_Power");
+        ParticipantState state = ParticipantState.of(holding).withReportedState("6.0 A").withPhases(ALL)
+                .withMeasuredWatts(6 * 230 * 3);
+
+        assertThat(algorithm.evaluate(site(15, 9000, state)), is(empty()));
+    }
+
+    @Test
+    public void theLessImportantCarIsLimitedFirst() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        EnergyConsumer important = wallbox("important", 10, 6, 32).withPhases(ALL).withMeasurement("i_Power");
+        EnergyConsumer spare = wallbox("spare", 40, 6, 32).withPhases(ALL).withMeasurement("s_Power");
+        ParticipantState first = ParticipantState.of(important).withReportedState("16.0 A").withPhases(ALL)
+                .withMeasuredWatts(16 * 230 * 3);
+        ParticipantState second = ParticipantState.of(spare).withReportedState("16.0 A").withPhases(ALL)
+                .withMeasuredWatts(16 * 230 * 3);
+
+        List<Decision> decisions = algorithm.evaluate(site(15, 8000, first, second));
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("spare"));
+        assertThat(amperes(decisions.get(0)), is(11.0));
+    }
+
+    @Test
+    public void aSinglePhaseCarIsLimitedByItsOwnPhase() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        EnergyConsumer car = wallbox("car", 10, 6, 32).withPhases(Set.of(1)).withMeasurement("car_Power");
+        ParticipantState state = ParticipantState.of(car).withReportedState("32.0 A").withPhases(Set.of(1))
+                .withMeasuredWatts(32 * 230);
+
+        List<Decision> decisions = algorithm.evaluate(site(15, 6000, state));
+
+        // 1300 W off 7360 W leaves 6060 W, 26 A on one phase
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(26.0));
+    }
+}
