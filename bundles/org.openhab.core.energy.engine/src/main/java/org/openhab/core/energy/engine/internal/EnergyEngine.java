@@ -681,6 +681,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      * Unbinds a contributed actuation sink; the engine falls back to logging. The batteries whose commands went through
      * it are first sent to neutral through it, while it can still take them.
      */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public void removeActuationSink(ActuationSink sink) {
         synchronized (configurationLock) {
             cycleLock.lock();
@@ -918,6 +919,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      * write to through another command target, is first sent to neutral through the gate and command target it was
      * written through, with no cycle in between.
      */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private void configureGate(EnergyEngineConfiguration effective, String sinkBefore) {
         ActuationGate next = new ActuationGate(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                 effective.shadowedParticipants());

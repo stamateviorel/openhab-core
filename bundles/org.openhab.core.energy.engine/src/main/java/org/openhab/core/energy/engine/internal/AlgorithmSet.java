@@ -44,6 +44,7 @@ final class AlgorithmSet {
      * Takes an algorithm contributed as an OSGi service. Of two with one id the one bound last is evaluated: a
      * replacement can be bound before the one it replaces is unbound.
      */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     void contribute(EnergyAlgorithm algorithm) {
         EnergyAlgorithm previous = contributed.add(algorithm);
         String id = algorithm.getId();
