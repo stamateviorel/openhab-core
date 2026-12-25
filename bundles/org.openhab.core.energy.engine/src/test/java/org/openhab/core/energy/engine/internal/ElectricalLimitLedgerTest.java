@@ -115,6 +115,64 @@ public class ElectricalLimitLedgerTest {
         assertThat(throttled.admitted(), hasSize(2));
     }
 
+    private static EnergyProvider steeredBattery() {
+        return EnergyProvider.controllable("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Setpoint", -5000,
+                5000, null);
+    }
+
+    @Test
+    public void aDischargeThatIsOnlyCommandedFreesNoTotalHeadroom() {
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(10000))
+                .uncontrolledWatts(8000).participant(ParticipantState.of(steeredBattery()).withMeasuredWatts(0))
+                .participant(ParticipantState.of(simple("heater", 2, 3000))).build();
+
+        ElectricalLimitFloor.Result result = floor.apply(context,
+                List.of(Decision.of("battery", ControlAction.watts(-3000), TEST_ALGORITHM, 1),
+                        Decision.of("heater", ControlAction.on(), TEST_ALGORITHM, 2)));
+
+        // 8000 W of house load and the 3000 W heater do not fit in 10000 W until the discharge is measured
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().participantId(), is("battery"));
+        assertThat(result.rejected().get(0).decision().participantId(), is("heater"));
+        assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
+    }
+
+    @Test
+    public void aDischargeThatIsOnlyCommandedFreesNoPhaseHeadroom() {
+        ElectricalLimits limits = ElectricalLimits.ofWatts(30000).withPhaseWatts(1, 3680).withPhaseWatts(2, 3680)
+                .withPhaseWatts(3, 3680);
+        // a battery on phase 1 only; a supply on undeclared phases is credited to none anyway
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(limits).uncontrolledWatts(2000)
+                .uncontrolledPhaseWatts(1, 2000)
+                .participant(ParticipantState.of(steeredBattery()).withPhases(Set.of(1)).withMeasuredWatts(0))
+                .participant(ParticipantState.of(simple("heater", 2, 3000))).build();
+
+        ElectricalLimitFloor.Result result = floor.apply(context,
+                List.of(Decision.of("battery", ControlAction.watts(-3000), TEST_ALGORITHM, 1),
+                        Decision.of("heater", ControlAction.on(), TEST_ALGORITHM, 2)));
+
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.rejected().get(0).decision().participantId(), is("heater"));
+    }
+
+    @Test
+    public void aMeasuredDischargeStillCountsThroughThePhaseReading() {
+        ElectricalLimits limits = ElectricalLimits.ofWatts(30000).withPhaseWatts(1, 3680).withPhaseWatts(2, 3680)
+                .withPhaseWatts(3, 3680);
+        // 3500 W of house load on phase 1, of which the discharging battery covers 3000 W
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(limits).uncontrolledWatts(3500)
+                .uncontrolledPhaseWatts(1, 500)
+                .participant(ParticipantState.of(steeredBattery()).withMeasuredWatts(-3000))
+                .participant(ParticipantState.of(simple("heater", 2, 3000))).build();
+
+        ElectricalLimitFloor.Result result = floor.apply(context,
+                List.of(Decision.of("battery", ControlAction.watts(-3000), TEST_ALGORITHM, 1),
+                        Decision.of("heater", ControlAction.on(), TEST_ALGORITHM, 2)));
+
+        assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted(), hasSize(2));
+    }
+
     @Test
     public void aWallboxDeclaredToHoldIsSentItsMinimumWhenItsReductionDoesNotFit() {
         ParticipantState holding = ParticipantState.of(holdingWallbox("ev", 1, 6, 32)).withPhases(Set.of(1, 2, 3))

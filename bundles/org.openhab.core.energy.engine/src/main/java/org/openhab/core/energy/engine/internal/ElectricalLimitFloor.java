@@ -63,7 +63,8 @@ import org.slf4j.LoggerFactory;
  * uncontrolled load (book what you subtract), a command still in flight, and the measured charging
  * of a battery. A decision that will not be sent, being shadowed or suppressed, replaces its
  * participant's booking only where it books more, so it never frees headroom. A
- * participant is booked at the larger of its declared figure and its live measurement. A
+ * consumer is booked at the larger of its declared figure and its live measurement, a provider at
+ * its declared figure but never below zero. A
  * participant that declares no phases is booked on every budgeted phase. While a safety input is
  * stale every increase is deferred except a device-protection decision, because a stale reading is
  * an unknown rather than a known overload. Watts are site load under the sign convention of
@@ -244,13 +245,21 @@ public class ElectricalLimitFloor {
     }
 
     /**
-     * Returns what the floor books for an action: the larger of the participant's declared figure
-     * and its live measurement. A device follows a command with a lag, so a reduction frees no
-     * headroom before the measurement shows it.
+     * Returns what the floor books for an action: for a consumer the larger of its declared figure
+     * and its live measurement, since a device follows a command with a lag, so a reduction frees no
+     * headroom before the measurement shows it. A provider is booked at its declared figure but never
+     * below zero: supply it is only told to give may never come, and what it supplies now is in the
+     * phase readings already.
      */
     private OptionalDouble bookedWatts(ParticipantState state, ControlAction action) {
         OptionalDouble declared = estimator.loadWatts(state, action);
-        if (declared.isEmpty() || state.provider().isPresent() || !state.hasMeasurement()) {
+        if (declared.isEmpty()) {
+            return declared;
+        }
+        if (state.provider().isPresent()) {
+            return OptionalDouble.of(Math.max(0, declared.getAsDouble()));
+        }
+        if (!state.hasMeasurement()) {
             return declared;
         }
         double measured = estimator.currentLoadWatts(state);
