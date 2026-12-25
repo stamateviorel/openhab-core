@@ -176,6 +176,23 @@ public class SurplusWalkSafetyTest {
         assertThat(on.get(0).action(), is(ControlAction.on()));
     }
 
+    @Test
+    public void aGridReadingTooOldToTrustStartsTheSwitchOnDelayAfresh() {
+        SurplusAllocation allocation = new SurplusAllocation(SteeringSettings.defaults());
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
+        ParticipantState off = ParticipantState.of(ratedBoiler("boiler", 1)).withReportedState("OFF")
+                .withMeasuredWatts(0);
+
+        assertThat(onOff.evaluate(at(T0, 4000, off)), is(empty()));
+        EnergyContext frozen = EnergyContext.builder(T0.plus(Duration.ofMinutes(1)), EnergyLevel.NORMAL).gridWatts(4000)
+                .measurementsStale(true).participant(off).build();
+        assertThat(onOff.evaluate(frozen), is(empty()));
+        assertThat(onOff.evaluate(at(T0.plus(Duration.ofMinutes(10)), 4000, off)), is(empty()));
+        List<Decision> on = onOff.evaluate(at(T0.plus(Duration.ofMinutes(15)), 4000, off));
+        assertThat(on, hasSize(1));
+        assertThat(on.get(0).action(), is(ControlAction.on()));
+    }
+
     private static EnergyContext at(Instant now, double gridWatts, ParticipantState state) {
         return EnergyContext.builder(now, EnergyLevel.NORMAL).gridWatts(gridWatts).participant(state).build();
     }

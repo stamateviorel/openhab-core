@@ -157,7 +157,8 @@ public final class SurplusWalk {
                 remembered.add(state.id());
             }
         }
-        memory.retain(remembered);
+        // a reading too old to trust times nothing either, so a delay starts afresh once it is current again
+        memory.retain(context.measurementsStale() ? Set.of() : remembered);
         return decisions;
     }
 
