@@ -66,7 +66,7 @@ import org.openhab.core.util.DurationUtils;
  * {@code ackTolerance} on a {@code controllable} consumer, which takes the unit of its {@code min}, and
  * {@code demand}, which refuses a bare number. A power may carry its own unit, as in {@code 2.4 kW}; {@code min},
  * {@code max} and {@code ackTolerance} also take amperes. The decimal separator is a dot, a comma in a number is
- * refused.
+ * refused; only an ISO-8601 duration may write a fraction of a second with a comma, as in {@code PT0,5S}.
  * <p>
  * A duration always carries a unit, either ISO-8601 or as in {@code 1h 30m}; a bare number is refused. A flag is
  * {@code true} or {@code false} in any case, nothing else.
@@ -108,14 +108,14 @@ import org.openhab.core.util.DurationUtils;
  * <td>provider, consumer</td>
  * <td>duration, above zero</td>
  * <td>none</td>
- * <td>How long a command may go unacknowledged before it lapses.</td>
+ * <td>The time within which a command is to be acknowledged.</td>
  * </tr>
  * <tr>
  * <td>{@code ackTolerance}</td>
  * <td>provider, consumer</td>
  * <td>power or current, not negative</td>
  * <td>none, an exact match is required</td>
- * <td>How far a reported value may sit from the commanded one and still acknowledge it. On a
+ * <td>The largest difference between a reported and a commanded value that counts as an acknowledgement. On a
  * {@code controllable} consumer a bare number takes the unit of {@code min}, and a tolerance in another
  * dimension than {@code min} is refused. Everywhere else a bare number is watts, and a power or a current is
  * accepted whatever the setpoint.</td>
@@ -125,7 +125,7 @@ import org.openhab.core.util.DurationUtils;
  * <td>provider, consumer</td>
  * <td>duration, above zero</td>
  * <td>none</td>
- * <td>How old a reading may be before it counts as stale.</td>
+ * <td>The age beyond which a reading is out of date.</td>
  * </tr>
  * <tr>
  * <td>{@code meter}</td>
@@ -156,7 +156,7 @@ import org.openhab.core.util.DurationUtils;
  * <td>power or current</td>
  * <td>none</td>
  * <td>Both are needed with {@code control}, and both in the same dimension, {@code min} not above {@code max}.
- * Without {@code control} the provider takes no setpoint and a warning says so, but they are still read and
+ * Without {@code control} they take no effect on a setpoint and a warning says so, but they are still read and
  * checked the same way, so a bad pair refuses the declaration.</td>
  * </tr>
  * <tr>
@@ -171,7 +171,8 @@ import org.openhab.core.util.DurationUtils;
  * <td>provider</td>
  * <td>{@code true} or {@code false}</td>
  * <td>{@code false}</td>
- * <td>The device counts the opposite way round and is normalized at the edge.</td>
+ * <td>The device counts the other way round to grid positive = export, PV positive = producing, battery positive
+ * = charging, as a battery that reports charging as negative.</td>
  * </tr>
  * <tr>
  * <td>{@code returnMeter}</td>
@@ -214,7 +215,7 @@ import org.openhab.core.util.DurationUtils;
  * <td>consumer</td>
  * <td>{@code true} or {@code false}</td>
  * <td>{@code false}</td>
- * <td>The consumer is read but never controlled.</td>
+ * <td>The consumer is not to be controlled; its values may still be read.</td>
  * </tr>
  * <tr>
  * <td>{@code phases}</td>
@@ -288,7 +289,8 @@ import org.openhab.core.util.DurationUtils;
  * <td>simple consumer</td>
  * <td>duration, zero or more</td>
  * <td>none</td>
- * <td>The shortest and longest time the device stays on, and stays off. A minimum may not exceed its maximum.</td>
+ * <td>The shortest and longest time the device is to stay on, and to stay off. A minimum may not exceed its
+ * maximum.</td>
  * </tr>
  * <tr>
  * <td>{@code min}, {@code max}</td>
@@ -302,8 +304,9 @@ import org.openhab.core.util.DurationUtils;
  * <td>controllable consumer</td>
  * <td>{@code stop}, {@code hold}</td>
  * <td>{@code stop}</td>
- * <td>What is done while the surplus offered to the device stays below {@code min}. {@code stop} runs on solar
- * only; {@code hold} keeps the device at {@code min} and draws the difference from the grid. Any case.</td>
+ * <td>What the owner wants while the surplus offered to the device stays below {@code min}. {@code stop}: solar
+ * only, the device is not to run; {@code hold}: the device is to keep {@code min}, the difference drawn from the
+ * grid. Any case.</td>
  * </tr>
  * <tr>
  * <td>{@code modes}</td>
@@ -319,7 +322,7 @@ import org.openhab.core.util.DurationUtils;
  * <td>comma-separated {@code name=power} pairs, as in {@code normal=800, forced=2400}</td>
  * <td>none</td>
  * <td>Each name must be one of {@code modes}, written the same way, case included. A draw is not
- * negative.</td>
+ * negative. A name given twice keeps its last draw.</td>
  * </tr>
  * <tr>
  * <td>{@code runtime}</td>
@@ -334,7 +337,7 @@ import org.openhab.core.util.DurationUtils;
  * <td>comma-separated numbers</td>
  * <td>none, the program draws {@code ratedPower} throughout</td>
  * <td>The draw as fractions of {@code ratedPower}, evenly spaced across {@code runtime}, none negative and not
- * all zero.</td>
+ * all zero. {@code ratedPower} times the highest fraction must be a finite number of watts.</td>
  * </tr>
  * <tr>
  * <td>{@code programs}</td>
@@ -404,8 +407,8 @@ import org.openhab.core.util.DurationUtils;
  * </tr>
  * </table>
  * <p>
- * This bundle only reads the values into the participant model. What a value means to a component that acts on it
- * is not defined here.
+ * The rules say what a value declares. This bundle only reads the values into the participant model and acts on
+ * none of them.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -644,7 +647,8 @@ public final class EnergyMetadataParser {
                     "a provider with a control item needs " + KEY_MIN + " and " + KEY_MAX);
         }
         if (controlItemName == null && (minPower != null || maxPower != null)) {
-            warnings.add(KEY_MIN + " and " + KEY_MAX + " do nothing without a " + KEY_CONTROL + " item");
+            warnings.add(
+                    KEY_MIN + " and " + KEY_MAX + " take no effect on a setpoint without a " + KEY_CONTROL + " item");
         }
         String returnMeterItemName = text(configuration, KEY_RETURN_METER);
         if (returnMeterItemName != null && role.isProduction()) {

@@ -36,19 +36,19 @@ import org.openhab.core.library.types.QuantityType;
  * @param priority the priority, lower is better
  * @param measureItemName the Item reporting measured power, or {@code null} if the consumer is unmetered
  * @param readyItemName the Item holding the readiness interlock, or {@code null} if the consumer is always ready
- * @param handsOff whether this consumer is to be left alone: it is read but never controlled
- * @param phases the phase indices (1, 2 or 3) this consumer draws on; empty exempts it from per-phase limits
+ * @param handsOff whether this consumer is declared hands-off: its values may be read, but it is not to be controlled
+ * @param phases the phase indices (1, 2 or 3) this consumer draws on, empty when it declares none
  * @param sinkId the id of the sink that carries commands to this consumer, or {@code null} if none is declared
- * @param ackWindow how long a command to this consumer may go unacknowledged before it lapses, or {@code null} if none
+ * @param ackWindow the time within which this consumer is declared to acknowledge a command, or {@code null} if none
  *            is declared
- * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it, not
- *            negative, or {@code null} to require an exact match; its dimension is checked only against the bounds of
- *            a {@link ControllableProfile}
- * @param maxReadingAge how old a reading from this consumer may be before it counts as stale, or {@code null} when it
- *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states count as stale either way
+ * @param ackTolerance the largest difference between a reported and a commanded value that is declared to count as an
+ *            acknowledgement, not negative, or {@code null} when only an exact match counts; its dimension is checked
+ *            only against the bounds of a {@link ControllableProfile}
+ * @param maxReadingAge the age beyond which a reading from this consumer is declared out of date, or {@code null} if
+ *            none is declared
  * @param meterItemName the Item holding the cumulative energy this consumer has used, or {@code null}
- * @param chargeMode the mode in force while no mode Item is declared or it holds no known mode
- * @param modeItemName the String Item holding the mode the user switches at runtime, or {@code null} for a fixed mode
+ * @param chargeMode the declared mode, which stands while no mode Item is declared or it holds no known mode
+ * @param modeItemName the String Item holding the mode the user selects at runtime, or {@code null} for a fixed mode
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -158,10 +158,10 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     }
 
     /**
-     * Returns a copy declaring how the user wants this consumer to be run, and optionally the Item that switches the
-     * mode at runtime.
+     * Returns a copy declaring how the user wants this consumer to be run, and optionally the Item that holds the mode
+     * at runtime.
      *
-     * @param declaredMode the mode in force while the Item is absent or holds no known mode
+     * @param declaredMode the declared mode, which stands while the Item is absent or holds no known mode
      * @param itemNameOfMode the String Item holding the mode, or {@code null} for a fixed mode
      */
     public EnergyConsumer withChargeMode(ChargeMode declaredMode, @Nullable String itemNameOfMode) {
@@ -169,7 +169,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
                 phases, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName, declaredMode, itemNameOfMode);
     }
 
-    /** Returns a copy marked hands-off: it is read but never controlled. */
+    /** Returns a copy declared hands-off: its values may be read, but it is not to be controlled. */
     public EnergyConsumer withHandsOff() {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, true, phases,
                 sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName, chargeMode, modeItemName);
@@ -194,7 +194,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     }
 
     /**
-     * Returns a copy declaring how long a command may go unacknowledged before it lapses.
+     * Returns a copy declaring the time within which a command is to be acknowledged.
      *
      * @throws IllegalArgumentException if the window is not positive
      */
@@ -204,7 +204,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     }
 
     /**
-     * Returns a copy that accepts a reported value within the declared band as an acknowledgement.
+     * Returns a copy declaring the band within which a reported value counts as an acknowledgement.
      *
      * @throws IllegalArgumentException if the band is negative, or not in the dimension of a Controllable profile's
      *             bounds
@@ -250,7 +250,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
         return readyItemName != null;
     }
 
-    /** Tests whether this consumer reports measured power. */
+    /** Tests whether this consumer declares an Item that reports measured power. */
     public boolean isMetered() {
         return measureItemName != null;
     }
@@ -261,8 +261,8 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     }
 
     /**
-     * Tests whether this consumer declares a device protection whose elapsed time is counted from the controlled Item's
-     * own state history.
+     * Tests whether this consumer has a {@link SimpleProfile} that declares {@code minOn}, {@code maxOn},
+     * {@code minOff} or {@code maxOff}.
      */
     public boolean declaresProtections() {
         return profile instanceof SimpleProfile simple && simple.declaresProtections();

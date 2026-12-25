@@ -27,7 +27,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public enum ChargeMode {
 
-    /** No preference: the consumer follows its profile, demand and deadline, as one that declares no mode. */
+    /** No preference: the same as declaring no mode, so the profile, demand and deadline stand on their own. */
     AUTO,
 
     /** The consumer is not to run. */

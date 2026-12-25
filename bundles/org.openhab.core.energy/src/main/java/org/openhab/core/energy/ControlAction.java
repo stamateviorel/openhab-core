@@ -20,7 +20,7 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * What an algorithm wants done to a participant: one of the control surfaces the four {@link PowerProfile} classes
+ * What is to be done to a participant: one of the control surfaces the four {@link PowerProfile} classes
  * expose, plus an explicit "leave it as it is".
  *
  * @author Stamate Viorel - Initial contribution
@@ -121,9 +121,8 @@ public sealed interface ControlAction permits ControlAction.SetPower, ControlAct
     }
 
     /**
-     * Stops a {@link ControllableProfile} consumer: its setpoint is set to zero in its own dimension, 0 A for a
-     * current and 0 W for a power, which is what charger bindings read as a pause. It is the only way a setpoint
-     * consumer is commanded below its minimum, and it never increases the site load.
+     * Stops a {@link ControllableProfile} consumer: a setpoint of zero in its own dimension, 0 A for a current and 0 W
+     * for a power. A stop never increases the site load.
      *
      * @author Stamate Viorel - Initial contribution
      */

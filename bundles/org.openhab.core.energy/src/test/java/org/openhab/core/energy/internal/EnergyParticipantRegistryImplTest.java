@@ -216,7 +216,7 @@ public class EnergyParticipantRegistryImplTest {
 
     /**
      * Scenario: An add-on and a user script declare the same participant - two contributed statements break their
-     * tie on {@code service.ranking}, so registering them in either order produces the same participant.
+     * tie on the ranking each source states, so registering them in either order produces the same participant.
      */
     @Test
     public void tiesBetweenContributedDeclarationsBreakOnServiceRanking() {
@@ -311,9 +311,8 @@ public class EnergyParticipantRegistryImplTest {
      * the device to somebody else</em>.
      * <p>
      * Withdrawing the malformed explicit declaration would promote the contributed one, and the device would carry on
-     * being steered on terms its owner never chose. A block therefore takes the identity out of the resolved view
-     * entirely: the blocking source withdraws its own declaration, and the contributed one stays on file, unused, until
-     * the block lifts.
+     * being steered on terms its owner never chose. A block therefore withdraws the source's own declaration and hides
+     * the contributed one instead of promoting it; the contributed one stays on file until the block lifts.
      */
     @Test
     public void aMalformedExplicitDeclarationBlocksTheParticipantInsteadOfPromotingTheContributedOne() {

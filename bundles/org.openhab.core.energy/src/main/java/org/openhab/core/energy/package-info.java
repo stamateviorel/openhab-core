@@ -15,7 +15,7 @@
  * management and how they may be controlled.
  * <p>
  * The types only declare: they say what a participant is and which values it carries. Nothing in this bundle acts on
- * a declaration; the components that do are separate bundles.
+ * a declaration.
  *
  * @author Stamate Viorel - Initial contribution
  */

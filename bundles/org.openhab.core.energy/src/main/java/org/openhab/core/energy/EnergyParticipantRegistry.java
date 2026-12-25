@@ -23,8 +23,10 @@ import org.openhab.core.energy.spi.ParticipantDeclaration;
 /**
  * The single place to ask which energy participants exist. The inherited {@link Registry} methods expose every
  * declaration; the {@code getParticipants()} family exposes the effective participants, one per id, resolved by origin
- * rank, then {@code service.ranking}, then source id. The registry has no managed provider, so
- * {@link Registry#add}, {@link Registry#update} and {@link Registry#remove} throw {@link IllegalStateException}.
+ * rank, then the ranking the source states
+ * ({@link org.openhab.core.energy.spi.EnergyParticipantSource#getServiceRanking()}), then source id; the OSGi
+ * {@code service.ranking} property is not read. The registry has no managed provider, so {@link Registry#add},
+ * {@link Registry#update} and {@link Registry#remove} throw {@link IllegalStateException}.
  * A source the site did not enable is not part of the registry: its declarations are neither listed nor resolved, and
  * listeners do not hear of them.
  * <p>

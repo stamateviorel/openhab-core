@@ -227,7 +227,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         try {
             return selector.selectedProgram(programItem);
         } catch (RuntimeException e) {
-            logger.warn("Cannot tell which program item '{}' names, running without one: {}", programItem,
+            logger.warn("Cannot tell which program item '{}' names, so none is selected: {}", programItem,
                     e.getMessage(), e);
             return null;
         }
@@ -387,7 +387,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         List<String> warnings = new ArrayList<>(parsed.warnings());
         if (blocker != null) {
             warnings.add("id '" + parsed.participant().id() + "' is claimed by item '" + blocker
-                    + "' too, whose declaration cannot be read and goes first; the device stays unmanaged");
+                    + "' too, whose declaration cannot be read and goes first; this declaration is not used");
         }
         if (!owner.equals(itemName)) {
             warnings.add("id '" + parsed.participant().id() + "' is declared by item '" + owner

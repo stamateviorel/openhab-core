@@ -37,19 +37,22 @@ import org.openhab.core.library.unit.Units;
  * @param itemName the Item holding the live power reading
  * @param role the role this provider plays
  * @param controlItemName the Item accepting a setpoint, or {@code null} if the provider is not controllable
- * @param minPower the lowest setpoint the provider accepts, or {@code null} if the provider is not controllable
- * @param maxPower the highest setpoint the provider accepts, or {@code null} if the provider is not controllable
+ * @param minPower the lowest setpoint the provider accepts, or {@code null} if none is declared; without a control Item
+ *            it is still checked, and it takes no effect on a setpoint
+ * @param maxPower the highest setpoint the provider accepts, or {@code null} if none is declared; without a control
+ *            Item it is still checked, and it takes no effect on a setpoint
  * @param socItemName the Item holding the state of charge, or {@code null} if the provider has no storage
  * @param priority the priority of this provider on the consumer scale, lower is better
- * @param invert whether the device counts the opposite way round and has to be normalized at the edge
+ * @param invert whether the device counts the opposite way round to the sign convention
  * @param phaseItemNames the reading Item per phase index, empty when the provider reads only an aggregate
  * @param sinkId the id of the sink that carries setpoints to this provider, or {@code null} if none is declared
- * @param ackWindow how long a setpoint sent to this provider may go unacknowledged before it lapses, or {@code null}
- *            if none is declared
- * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it, not
- *            negative, or {@code null} to require an exact match; its dimension is not checked
- * @param maxReadingAge how old this provider's reading may be before it counts as stale, or {@code null} when it
- *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states count as stale either way
+ * @param ackWindow the time within which this provider is declared to acknowledge a setpoint, or {@code null} if none
+ *            is declared
+ * @param ackTolerance the largest difference between a reported and a commanded value that is declared to count as an
+ *            acknowledgement, not negative, or {@code null} when only an exact match counts; its dimension is not
+ *            checked
+ * @param maxReadingAge the age beyond which this provider's reading is declared out of date, or {@code null} if none
+ *            is declared
  * @param meterItemName the Item holding a cumulative energy counter, or {@code null}: what a grid imported, a PV
  *            produced, a battery charged
  * @param returnMeterItemName the Item holding the opposite cumulative counter, or {@code null}: what a grid exported,
@@ -194,8 +197,8 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     }
 
     /**
-     * Returns a copy whose readings and setpoints are normalized at the edge, for a device that counts the opposite way
-     * round.
+     * Returns a copy declaring that the device counts the opposite way round to the sign convention, in its readings
+     * and setpoints.
      */
     public EnergyProvider inverted() {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority, true,
@@ -220,7 +223,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     }
 
     /**
-     * Returns a copy whose reading counts as stale once it is older than the declared age.
+     * Returns a copy declaring the age beyond which a reading is out of date.
      *
      * @throws IllegalArgumentException if the age is not positive
      */
@@ -231,9 +234,8 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
     }
 
     /**
-     * Returns a copy declaring the cumulative energy counters the history is taken from instead of the integrated
-     * power: what a grid imported, a producer produced, a battery charged, and what a grid exported or a battery
-     * discharged.
+     * Returns a copy declaring the cumulative energy counters: what a grid imported, a producer produced, a battery
+     * charged, and what a grid exported or a battery discharged.
      *
      * @param meter the Item of the first counter, or {@code null} for none
      * @param returnMeter the Item of the opposite counter, or {@code null} for none
@@ -258,7 +260,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
         return controlItemName != null;
     }
 
-    /** Tests whether this provider reports a state of charge. */
+    /** Tests whether this provider declares an Item that holds the state of charge. */
     public boolean hasStateOfCharge() {
         return socItemName != null;
     }

@@ -24,9 +24,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * An ON/OFF consumer - a DHW boiler, an immersion-heater stage, a fridge, a dumb resistive load.
- * <p>
- * The protection times are counted from the last state change of the controlled Item, so they survive a restart where
- * that Item is persisted.
  *
  * @param onThreshold the surplus above which the device may be switched on, or {@code null} if not declared
  * @param ratedPower the power the device draws while it is on, or {@code null} if not declared
@@ -107,7 +104,7 @@ public record SimpleProfile(@Nullable QuantityType<Power> onThreshold, @Nullable
         return ratedPower == null && onThreshold != null;
     }
 
-    /** Tests whether this profile declares a protection whose elapsed time is measured from device state history. */
+    /** Tests whether this profile declares {@code minOn}, {@code maxOn}, {@code minOff} or {@code maxOff}. */
     public boolean declaresProtections() {
         return minOn != null || maxOn != null || minOff != null || maxOff != null;
     }

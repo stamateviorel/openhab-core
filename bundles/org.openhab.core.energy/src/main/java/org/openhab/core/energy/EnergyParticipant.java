@@ -50,20 +50,22 @@ public sealed interface EnergyParticipant permits EnergyProvider, EnergyConsumer
     String sinkId();
 
     /**
-     * Returns how long a command to this participant may go unacknowledged before it lapses, or {@code null} if it
+     * Returns the time within which this participant is declared to acknowledge a command, or {@code null} if it
      * declares no window.
      */
     @Nullable
     Duration ackWindow();
 
     /**
-     * Returns how far a reported value may sit from the commanded one and still acknowledge it, or {@code null} if an
-     * exact match is required.
+     * Returns the largest difference between a reported and a commanded value that is declared to count as an
+     * acknowledgement, or {@code null} when only an exact match counts.
      */
     @Nullable
     QuantityType<?> ackTolerance();
 
-    /** Returns how old a reading from this participant may be before it counts as stale, or {@code null} if none. */
+    /**
+     * Returns the age beyond which a reading from this participant is declared out of date, or {@code null} if none.
+     */
     @Nullable
     Duration maxReadingAge();
 }
