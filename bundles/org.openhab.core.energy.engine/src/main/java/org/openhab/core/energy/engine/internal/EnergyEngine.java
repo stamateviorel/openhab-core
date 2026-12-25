@@ -230,7 +230,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             EnergyContext context = refreshPending(snapshot, tracker);
             lastCycleAt = context.timestamp();
             Map<String, String> gaps = new DeclarationGaps(contextFactory.readingGaps(), itemReader, batteries,
-                    configuration.nominalVoltage(), actuation.installedIds()).of(context);
+                    configuration.nominalVoltage(), actuation.installedIds(),
+                    participant -> actuation.deliveryGap(config.actuationSinkId(), participant)).of(context);
             reportDeclarationGaps(gaps, DeclarationGaps.notes(context));
             SolarForecastDTO solarForecast = observeSolar(context);
 
@@ -443,7 +444,13 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                     }
                     ActuationSink sink = actuation.select(sinkId, context.participant(decision.participantId())
                             .map(ParticipantState::participant).orElse(null));
-                    sink.dispatch(decision, context);
+                    try {
+                        sink.dispatch(decision, context);
+                    } catch (RuntimeException e) {
+                        logger.warn("Energy engine {}: could not send {} to neutral: {}", why, decision.participantId(),
+                                e.getMessage());
+                        continue;
+                    }
                     if (LoggingActuationSink.ID.equals(sink.getId())) {
                         logger.info("Energy engine {}: {} not sent to neutral, no command target took it, so it was "
                                 + "only logged", why, decision.participantId());

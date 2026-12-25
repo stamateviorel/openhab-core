@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import javax.measure.Unit;
@@ -34,11 +35,14 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.events.AbstractEvent;
+import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
+import org.openhab.core.events.EventSubscriber;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemNotFoundException;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.items.events.ItemEventFactory;
+import org.openhab.core.items.events.ItemStateUpdatedEvent;
 import org.openhab.core.library.items.NumberItem;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
@@ -67,15 +71,22 @@ import org.slf4j.LoggerFactory;
  * that counts the opposite way round is negated.
  * A hold sends nothing.
  * <p>
+ * A decision this sink cannot deliver, because the participant has no control Item, the Item does not exist or the
+ * Item cannot take the command, is refused with an {@link IllegalStateException} that names the Item and the reason.
+ * <p>
  * This sink acknowledges for itself: an identical command is not sent again while the Item does not report the
  * commanded value and the participant's acknowledgement window (60 seconds by default) has not run out. A different
  * command is sent at once.
+ * <p>
+ * It watches who updates the state of the control Items it is asked about. Autoupdate sets the state of an Item that no
+ * channel reports as soon as the Item receives a command, so for such an Item it reports a delivery gap: the state
+ * follows every command whether the device took it or not.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = ActuationSink.class)
-public class ItemActuationSink implements ActuationSink {
+@Component(service = { ActuationSink.class, EventSubscriber.class })
+public class ItemActuationSink implements ActuationSink, EventSubscriber {
 
     /**
      * The id this sink is selected by.
@@ -89,12 +100,16 @@ public class ItemActuationSink implements ActuationSink {
 
     static final Duration DEFAULT_WINDOW = Duration.ofSeconds(60);
 
+    /** The source of the state updates autoupdate makes in place of a channel. */
+    static final String AUTOUPDATE_SOURCE = "org.openhab.core.autoupdate";
+
     private static final double EPSILON = 1e-9;
 
     private final Logger logger = LoggerFactory.getLogger(ItemActuationSink.class);
     private final ItemRegistry itemRegistry;
     private final EventPublisher eventPublisher;
     private final Map<String, Sent> lastSent = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> setByAutoupdate = new ConcurrentHashMap<>();
 
     @Activate
     public ItemActuationSink(final @Reference ItemRegistry itemRegistry,
@@ -114,32 +129,53 @@ public class ItemActuationSink implements ActuationSink {
     }
 
     @Override
+    public Optional<String> deliveryGap(EnergyParticipant participant) {
+        String itemName = controlItemName(participant);
+        if (itemName == null || !setByAutoupdate.computeIfAbsent(itemName, name -> false)) {
+            return Optional.empty();
+        }
+        return Optional.of("commands to " + itemName + " are confirmed by autoupdate, not by the device, so a command "
+                + "the device never got goes unnoticed: link " + itemName + " to a channel that reports the device, "
+                + "or set autoupdate=\"false\" on it and update it from the device");
+    }
+
+    @Override
+    public Set<String> getSubscribedEventTypes() {
+        return Set.of(ItemStateUpdatedEvent.TYPE);
+    }
+
+    @Override
+    public void receive(Event event) {
+        if (event instanceof ItemStateUpdatedEvent update) {
+            setByAutoupdate.computeIfPresent(update.getItemName(),
+                    (name, before) -> AUTOUPDATE_SOURCE.equals(update.getSource()));
+        }
+    }
+
+    @Override
     public void dispatch(Decision decision, EnergyContext context) {
         if (decision.action() instanceof ControlAction.Hold) {
             return;
         }
         Optional<ParticipantState> state = context.participant(decision.participantId());
         if (state.isEmpty()) {
-            logger.debug("Not sending {}: the participant is not in the cycle", decision.describe());
-            return;
+            throw new IllegalStateException("participant '" + decision.participantId() + "' is not in the cycle");
         }
         EnergyParticipant participant = state.get().participant();
         String itemName = controlItemName(participant);
         if (itemName == null) {
-            logger.debug("Not sending {}: the participant has no control Item", decision.describe());
-            return;
+            throw new IllegalStateException("participant '" + participant.id() + "' has no control Item");
         }
         Item item;
         try {
             item = itemRegistry.getItem(itemName);
         } catch (ItemNotFoundException e) {
-            logger.debug("Not sending {}: Item '{}' does not exist", decision.describe(), itemName);
-            return;
+            throw new IllegalStateException("Item '" + itemName + "' does not exist");
         }
         Command command = toCommand(decision.action(), item, participant);
         if (command == null) {
-            logger.debug("Not sending {}: Item '{}' does not accept it", decision.describe(), itemName);
-            return;
+            throw new IllegalStateException("Item '" + itemName + "' of type " + item.getType() + " cannot take "
+                    + decision.action().describe());
         }
         if (reports(item.getState(), command)) {
             logger.debug("Not sending {}: Item '{}' already is {}", decision.describe(), itemName, command);

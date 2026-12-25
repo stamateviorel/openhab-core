@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -100,6 +101,27 @@ final class ActuationRouter {
         }
         logger.warn("Configured actuation sink '{}' is not available; logging instead of dispatching", selected);
         return loggingSink;
+    }
+
+    /**
+     * Returns what keeps the sink a participant's commands go through from seeing whether they arrive. Unlike
+     * {@link #select}, it says nothing about a sink that is missing.
+     *
+     * @param selected the sink id the site configured, blank for none
+     * @param participant the participant the commands are for
+     */
+    Optional<String> deliveryGap(String selected, EnergyParticipant participant) {
+        String declared = participant.sinkId();
+        ActuationSink sink = sinks.get(declared != null && !declared.isBlank() ? declared : selected);
+        if (sink == null) {
+            return Optional.empty();
+        }
+        try {
+            return sink.deliveryGap(participant);
+        } catch (RuntimeException e) {
+            logger.debug("Actuation sink '{}' could not tell how it sees its deliveries", sink.getId(), e);
+            return Optional.empty();
+        }
     }
 
     /**

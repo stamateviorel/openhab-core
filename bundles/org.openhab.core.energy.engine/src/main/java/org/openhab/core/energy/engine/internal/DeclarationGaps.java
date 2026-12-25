@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 import javax.measure.quantity.Power;
 
@@ -26,6 +27,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
@@ -57,6 +59,7 @@ final class DeclarationGaps {
     private final BatterySettings batteries;
     private final double nominalVoltage;
     private final Set<String> installedSinks;
+    private final Function<EnergyParticipant, Optional<String>> deliveryGaps;
 
     /**
      * @param readings the readings this cycle could not take, by participant id
@@ -64,14 +67,17 @@ final class DeclarationGaps {
      * @param batteries the battery settings in force
      * @param nominalVoltage the voltage a current is converted to power with
      * @param installedSinks the ids of the actuation sinks that are installed
+     * @param deliveryGaps what keeps the sink of a participant from seeing whether its commands arrive
      */
     DeclarationGaps(Map<String, String> readings, ItemStateReader items, BatterySettings batteries,
-            double nominalVoltage, Set<String> installedSinks) {
+            double nominalVoltage, Set<String> installedSinks,
+            Function<EnergyParticipant, Optional<String>> deliveryGaps) {
         this.readings = readings;
         this.items = items;
         this.batteries = batteries;
         this.nominalVoltage = nominalVoltage;
         this.installedSinks = installedSinks;
+        this.deliveryGaps = deliveryGaps;
     }
 
     /** Derives the gaps this cycle's declarations carry. */
@@ -115,6 +121,9 @@ final class DeclarationGaps {
             if (sink != null && !sink.isBlank() && !installedSinks.contains(sink)) {
                 found.add("it names the actuation sink '" + sink + "', which is not installed, so nothing is "
                         + "dispatched for it");
+            }
+            if (!handsOff) {
+                deliveryGaps.apply(state.participant()).ifPresent(found::add);
             }
             if (!found.isEmpty()) {
                 gaps.put(state.id(), String.join("; ", found));

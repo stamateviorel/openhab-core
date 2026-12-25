@@ -19,6 +19,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -34,6 +35,9 @@ import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
+import org.openhab.core.energy.engine.ActuationSink;
+import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.events.EnergyCycleEvent;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
@@ -55,12 +59,17 @@ public class ParticipantGapTest {
     private final EnergyProvider grid = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
 
     private Map<String, String> gaps(Map<String, Object> configuration, EnergyParticipant... participants) {
+        return gaps(configuration, new RecordingSink(), participants);
+    }
+
+    private Map<String, String> gaps(Map<String, Object> configuration, ActuationSink sink,
+            EnergyParticipant... participants) {
         EnergyParticipant[] all = new EnergyParticipant[participants.length + 1];
         all[0] = grid;
         System.arraycopy(participants, 0, all, 1, participants.length);
         EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(configuration));
         engine.setParticipantSnapshotSource(new FixedParticipants(all));
-        engine.addActuationSink(new RecordingSink());
+        engine.addActuationSink(sink);
         engine.setEventPublisher(published);
         reader.putWatts("Grid_Power", 0);
         clock.advance(Duration.ofMinutes(1));
@@ -134,5 +143,34 @@ public class ParticipantGapTest {
         assertThat(gaps(Map.of("phaseCurrentLimit", 25, "budget", 8000), heater),
                 hasEntry(is("heater"), containsString("max of 9000 W is above the site power budget of 8000 W")));
         assertThat(gaps(Map.of("phaseCurrentLimit", 32), wallbox), not(hasKey("wallbox")));
+    }
+
+    @Test
+    public void aSinkThatCannotSeeItsDeliveriesIsReportedForTheDevicesItSteers() {
+        EnergyProvider battery = EnergyProvider.controllable("battery", "Battery_Power", ProviderRole.BATTERY,
+                "Battery_Setpoint", -3000, 3000, null);
+        EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Switch", simple(null, 1000.0), 2).withHandsOff();
+        reader.putWatts("Battery_Power", 0).put("Heater_Switch", OnOffType.OFF);
+        ActuationSink autoupdated = new ActuationSink() {
+            @Override
+            public String getId() {
+                return "recording";
+            }
+
+            @Override
+            public void dispatch(Decision decision, EnergyContext context) {
+            }
+
+            @Override
+            public Optional<String> deliveryGap(EnergyParticipant participant) {
+                return Optional.of("commands to " + participant.id() + " are confirmed by autoupdate");
+            }
+        };
+
+        Map<String, String> gaps = gaps(Map.of(), autoupdated, battery, heater);
+
+        assertThat(gaps, hasEntry("battery", "commands to battery are confirmed by autoupdate"));
+        assertThat(gaps, not(hasKey("heater")));
+        assertThat(gaps(Map.of(), battery), not(hasKey("battery")));
     }
 }

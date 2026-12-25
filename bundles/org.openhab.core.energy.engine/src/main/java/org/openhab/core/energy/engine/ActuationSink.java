@@ -12,7 +12,10 @@
  */
 package org.openhab.core.energy.engine;
 
+import java.util.Optional;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.EnergyParticipant;
 
 /**
  * Where an admitted decision goes once every guardrail has passed.
@@ -35,6 +38,8 @@ public interface ActuationSink {
      *
      * @param decision the decision to carry out, already conflict-resolved, limit-checked and gate-approved
      * @param context the snapshot the decision was made against
+     * @throws RuntimeException if the decision cannot be carried out, with a message that says why; the engine then
+     *             records the decision as rejected and does not wait for it to be acknowledged
      */
     void dispatch(Decision decision, EnergyContext context);
 
@@ -46,5 +51,15 @@ public interface ActuationSink {
      */
     default boolean tracksAcknowledgements() {
         return false;
+    }
+
+    /**
+     * Tells what keeps this sink from seeing whether its commands for a participant reach the device.
+     *
+     * @param participant a participant whose commands go through this sink
+     * @return a sentence for the site, or an empty optional when nothing is known to keep the sink from seeing it
+     */
+    default Optional<String> deliveryGap(EnergyParticipant participant) {
+        return Optional.empty();
     }
 }

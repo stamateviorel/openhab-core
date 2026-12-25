@@ -14,12 +14,15 @@ package org.openhab.core.energy.actuation.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import javax.measure.Unit;
 
@@ -45,6 +48,7 @@ import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemNotFoundException;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.items.events.ItemCommandEvent;
+import org.openhab.core.items.events.ItemEventFactory;
 import org.openhab.core.library.items.NumberItem;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
@@ -151,26 +155,29 @@ class ItemActuationSinkTest {
     }
 
     @Test
-    void stopOfAStoppedOrNonNumericItemIsNotSent() throws Exception {
+    void stopOfAStoppedItemIsNotSent() throws Exception {
         numberItem("Wallbox", Units.AMPERE, new QuantityType<>(0, Units.AMPERE));
         EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));
-        item("Heater", List.of(OnOffType.class), OnOffType.ON);
-        EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
 
         sink.dispatch(decision(wallbox, ControlAction.stop()), context(T0, wallbox));
-        sink.dispatch(decision(heater, ControlAction.stop()), context(T0, heater));
 
         verifyNoInteractions(eventPublisher);
     }
 
     @Test
-    void incompatibleDimensionIsNotSent() throws Exception {
+    void stopOfANonNumericItemIsRefused() throws Exception {
+        item("Heater", List.of(OnOffType.class), OnOffType.ON);
+        EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
+
+        assertRefused(heater, ControlAction.stop(), "Item 'Heater'", "cannot take");
+    }
+
+    @Test
+    void incompatibleDimensionIsRefused() throws Exception {
         numberItem("Wallbox", Units.WATT, UnDefType.NULL);
         EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));
 
-        sink.dispatch(decision(wallbox, ControlAction.amperes(10)), context(T0, wallbox));
-
-        verifyNoInteractions(eventPublisher);
+        assertRefused(wallbox, ControlAction.amperes(10), "Item 'Wallbox'", "cannot take current=10 A");
     }
 
     @Test
@@ -198,12 +205,10 @@ class ItemActuationSinkTest {
     }
 
     @Test
-    void providerWithoutControlItemIsSkipped() {
+    void providerWithoutControlItemIsRefused() {
         EnergyProvider grid = EnergyProvider.of("Grid", ProviderRole.GRID);
 
-        sink.dispatch(decision(grid, ControlAction.watts(100)), context(T0, grid));
-
-        verifyNoInteractions(eventPublisher);
+        assertRefused(grid, ControlAction.watts(100), "participant 'Grid' has no control Item");
     }
 
     @Test
@@ -227,13 +232,11 @@ class ItemActuationSinkTest {
     }
 
     @Test
-    void nonNumericModeIsNotSentToANumericOnlyItem() throws Exception {
+    void nonNumericModeIsRefusedByANumericOnlyItem() throws Exception {
         item("Mode", List.of(DecimalType.class), UnDefType.NULL);
         EnergyConsumer pump = EnergyConsumer.of("Mode", ModeControllableProfile.of("off", "eco"));
 
-        sink.dispatch(decision(pump, ControlAction.mode("eco")), context(T0, pump));
-
-        verifyNoInteractions(eventPublisher);
+        assertRefused(pump, ControlAction.mode("eco"), "Item 'Mode'", "cannot take mode=eco");
     }
 
     @Test
@@ -247,43 +250,75 @@ class ItemActuationSinkTest {
     }
 
     @Test
-    void missingItemIsSkipped() throws Exception {
+    void missingItemIsRefused() throws Exception {
         when(itemRegistry.getItem("Heater")).thenThrow(new ItemNotFoundException("Heater"));
         EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
 
-        sink.dispatch(decision(heater, ControlAction.on()), context(T0, heater));
-
-        verifyNoInteractions(eventPublisher);
+        assertRefused(heater, ControlAction.on(), "Item 'Heater' does not exist");
     }
 
     @Test
-    void unsupportedCommandTypeIsSkipped() throws Exception {
+    void unsupportedCommandTypeIsRefused() throws Exception {
         item("Heater", List.of(StringType.class), UnDefType.NULL);
         EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
 
-        sink.dispatch(decision(heater, ControlAction.on()), context(T0, heater));
-
-        verifyNoInteractions(eventPublisher);
+        assertRefused(heater, ControlAction.on(), "Item 'Heater'", "cannot take ON");
     }
 
     @Test
-    void setpointToANonNumberItemIsSkipped() throws Exception {
+    void setpointToANonNumberItemIsRefused() throws Exception {
         item("Wallbox", List.of(OnOffType.class), UnDefType.NULL);
         EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));
 
-        sink.dispatch(decision(wallbox, ControlAction.amperes(10)), context(T0, wallbox));
+        assertRefused(wallbox, ControlAction.amperes(10), "Item 'Wallbox'", "cannot take current=10 A");
+    }
 
+    @Test
+    void powerSetpointToACurrentItemIsRefused() throws Exception {
+        numberItem("BatteryControl", Units.AMPERE, UnDefType.NULL);
+        EnergyProvider battery = EnergyProvider.controllable("battery", "BatteryPower", ProviderRole.BATTERY,
+                "BatteryControl", -5000, 5000, null);
+
+        assertRefused(battery, ControlAction.watts(-3000), "Item 'BatteryControl'", "cannot take power=-3000 W");
+    }
+
+    @Test
+    void participantMissingFromTheCycleIsRefused() {
+        EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
+        EnergyContext empty = EnergyContext.builder(T0, EnergyLevel.NORMAL).build();
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> sink.dispatch(decision(heater, ControlAction.on()), empty));
+
+        assertThat(refused.getMessage(), is("participant 'Heater' is not in the cycle"));
         verifyNoInteractions(eventPublisher);
     }
 
     @Test
-    void participantMissingFromTheCycleIsSkipped() {
-        EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
-        EnergyContext empty = EnergyContext.builder(T0, EnergyLevel.NORMAL).build();
+    void aControlItemThatOnlyAutoupdateSetsIsADeliveryGap() {
+        EnergyProvider battery = EnergyProvider.controllable("battery", "BatteryPower", ProviderRole.BATTERY,
+                "BatteryControl", -5000, 5000, null);
+        assertThat(sink.deliveryGap(battery), is(Optional.empty()));
 
-        sink.dispatch(decision(heater, ControlAction.on()), empty);
+        sink.receive(ItemEventFactory.createStateUpdatedEvent("BatteryControl", new QuantityType<>(-854, Units.WATT),
+                null, ItemActuationSink.AUTOUPDATE_SOURCE));
 
-        verifyNoInteractions(eventPublisher);
+        assertThat(sink.deliveryGap(battery).orElseThrow(),
+                containsString("commands to BatteryControl are confirmed by autoupdate, not by the device"));
+    }
+
+    @Test
+    void aControlItemADeviceReportsIsNoDeliveryGap() {
+        EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));
+        sink.deliveryGap(wallbox);
+
+        sink.receive(ItemEventFactory.createStateUpdatedEvent("Wallbox", new QuantityType<>(16, Units.AMPERE), null,
+                ItemActuationSink.AUTOUPDATE_SOURCE));
+        sink.receive(ItemEventFactory.createStateUpdatedEvent("Wallbox", new QuantityType<>(16, Units.AMPERE), null,
+                "org.openhab.core.thing$ocpp:connector:wallbox:charge-limit"));
+
+        assertThat(sink.deliveryGap(wallbox), is(Optional.empty()));
+        assertThat(sink.getSubscribedEventTypes(), is(Set.of("ItemStateUpdatedEvent")));
     }
 
     @Test
@@ -348,6 +383,16 @@ class ItemActuationSinkTest {
 
         sink.dispatch(decision(pump, ControlAction.watts(2500)), context(T0, pump));
 
+        verifyNoInteractions(eventPublisher);
+    }
+
+    private void assertRefused(EnergyParticipant participant, ControlAction action, String... parts) {
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> sink.dispatch(decision(participant, action), context(T0, participant)));
+
+        for (String part : parts) {
+            assertThat(refused.getMessage(), containsString(part));
+        }
         verifyNoInteractions(eventPublisher);
     }
 

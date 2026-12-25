@@ -20,6 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,7 @@ import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
@@ -292,5 +294,58 @@ public class EngineStopNeutralTest {
         assertThat(outcome.outcomes(), hasSize(1));
         assertThat(outcome.shadowed(), hasSize(1));
         assertThat(sent(), is(empty()));
+    }
+
+    @Test
+    public void aBatteryTheSinkCannotReachDoesNotKeepTheNextOneFromNeutral() {
+        EnergyProvider second = EnergyProvider.controllable("battery2", "Battery2_Power", ProviderRole.BATTERY,
+                "Battery2_Setpoint", -4000, 4000, null);
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0).putWatts("Battery2_Power", 0);
+        List<String> delivered = new ArrayList<>();
+        ActuationSink refusingTheFirst = new ActuationSink() {
+            @Override
+            public String getId() {
+                return "recording";
+            }
+
+            @Override
+            public void dispatch(Decision decision, EnergyContext context) {
+                if ("battery".equals(decision.participantId())) {
+                    throw new IllegalStateException("Item 'Battery_Setpoint' does not exist");
+                }
+                delivered.add(decision.participantId());
+            }
+        };
+        NeutralOnStop both = new NeutralOnStop() {
+            @Override
+            public String getId() {
+                return "both-batteries";
+            }
+
+            @Override
+            public int getPriority() {
+                return 50;
+            }
+
+            @Override
+            public List<Decision> evaluate(EnergyContext context) {
+                return List.of();
+            }
+
+            @Override
+            public List<Decision> neutralDecisions(EnergyContext context) {
+                return List.of(Decision.of("battery", NEUTRAL, getId(), getPriority()),
+                        Decision.of("battery2", NEUTRAL, getId(), getPriority()));
+            }
+        };
+        EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(Map.of("shadow", false)));
+        engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery, second));
+        engine.addActuationSink(refusingTheFirst);
+        engine.addAlgorithm(both);
+        engine.activate();
+
+        engine.deactivate();
+
+        assertThat(delivered, contains("battery2"));
     }
 }

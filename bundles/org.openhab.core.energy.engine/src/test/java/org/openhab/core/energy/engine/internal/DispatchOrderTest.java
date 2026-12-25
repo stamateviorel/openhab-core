@@ -22,6 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,6 +40,7 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
@@ -193,5 +195,56 @@ public class DispatchOrderTest {
         verify(submitted).cancel(false);
         queued.getValue().run();
         assertThat("a cycle that slipped through after deactivation does nothing", engine.lastCycle(), is(nullValue()));
+    }
+
+    /** Refuses every decision while told to, the way a sink does whose control Item is missing. */
+    private static final class RefusingSink implements ActuationSink {
+
+        private final List<Decision> delivered = new ArrayList<>();
+        private volatile boolean refusing = true;
+
+        @Override
+        public String getId() {
+            return "recording";
+        }
+
+        @Override
+        public void dispatch(Decision decision, EnergyContext context) {
+            if (refusing) {
+                throw new IllegalStateException("Item 'Battery_Setpoint' does not exist");
+            }
+            delivered.add(decision);
+        }
+    }
+
+    @Test
+    public void aDecisionTheSinkCannotDeliverIsRejectedAndNotAwaited() {
+        EnergyProvider battery = EnergyProvider.controllable("battery", "Battery_Power", ProviderRole.BATTERY,
+                "Battery_Setpoint", -3000, 3000, null);
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0).putWatts("Battery_Setpoint", 0);
+        RefusingSink refusing = new RefusingSink();
+        EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(Map.of("shadow", false)));
+        engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
+        engine.addActuationSink(refusing);
+        engine.registerAlgorithm("steer", 1,
+                context -> List.of(Decision.of("battery", ControlAction.watts(2000), "steer", 1)));
+
+        DecisionOutcome first = engine.runCycleNow().forParticipant("battery").orElseThrow();
+        clock.advance(Duration.ofSeconds(15));
+        CycleOutcome second = engine.runCycleNow();
+
+        assertThat(first.status(), is(DecisionStatus.REJECTED));
+        assertThat(first.detail(), is("actuation failed: Item 'Battery_Setpoint' does not exist"));
+        assertThat(second.forParticipant("battery").orElseThrow().status(), is(DecisionStatus.REJECTED));
+        assertThat(second.context().participant("battery").orElseThrow().commandPending(), is(false));
+        assertThat(engine.rejectedDecisionCount(), is(2L));
+
+        refusing.refusing = false;
+        clock.advance(Duration.ofSeconds(15));
+        assertThat(engine.runCycleNow().forParticipant("battery").orElseThrow().status(), is(DecisionStatus.APPLIED));
+        clock.advance(Duration.ofSeconds(15));
+        assertThat(engine.runCycleNow().forParticipant("battery").orElseThrow().status(),
+                is(DecisionStatus.SUPPRESSED));
+        assertThat(refusing.delivered, hasSize(1));
     }
 }
