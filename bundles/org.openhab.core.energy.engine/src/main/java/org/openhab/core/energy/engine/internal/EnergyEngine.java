@@ -389,14 +389,15 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 try {
                     sendToNeutral("shadow mode", algorithmSet.ofType(NeutralOnStop.class),
                             throughSelected(gate::allowsWriteIgnoringStop, configuration.actuationSinkId()));
-                    gate.setShadow(true);
                 } finally {
+                    gate.setShadow(true);
+                    configuration = configuration.withShadow(true);
                     cycleLock.unlock();
                 }
             } else {
                 gate.setShadow(false);
+                configuration = configuration.withShadow(false);
             }
-            configuration = configuration.withShadow(shadow);
         }
         logger.info("Energy engine shadow mode {}", shadow ? "engaged" : "released");
         actuation.report(gate, configuration.actuationSinkId());
@@ -571,8 +572,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 sendToNeutral("lost algorithm '" + algorithm.getId() + "'", List.of(battery),
                         throughSelected(gate::allowsWriteIgnoringStop, configuration.actuationSinkId()));
             }
-            algorithmSet.withdraw(algorithm);
         } finally {
+            algorithmSet.withdraw(algorithm);
             cycleLock.unlock();
         }
     }
@@ -695,8 +696,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                             (decision, participant) -> gate.allowsWriteIgnoringStop(decision)
                                     && actuation.route(sinkId, participant) == sink ? sink : null);
                 }
-                actuation.remove(sink);
             } finally {
+                actuation.remove(sink);
                 cycleLock.unlock();
             }
         }
@@ -945,9 +946,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                         return actuation.route(sinkAfter, participant) != before
                                 && !LoggingActuationSink.ID.equals(before.getId()) ? before : null;
                     });
+        } finally {
             gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                     effective.shadowedParticipants());
-        } finally {
             cycleLock.unlock();
         }
     }
