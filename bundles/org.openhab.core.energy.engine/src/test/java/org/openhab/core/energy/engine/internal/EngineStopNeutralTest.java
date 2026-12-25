@@ -45,8 +45,8 @@ import org.openhab.core.types.UnDefType;
 
 /**
  * A battery the engine writes to is sent to neutral whenever the engine stops writing to it: at deactivation, when the
- * algorithm steering it goes away, and when it becomes watch only. And a decision that is only logged does not keep a
- * participant off the safe-state floor.
+ * algorithm steering it goes away, when it becomes watch only, and when its command target goes away or another one is
+ * configured. And a decision that is only logged does not keep a participant off the safe-state floor.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -261,6 +261,88 @@ public class EngineStopNeutralTest {
         engine.runCycleNow();
 
         assertThat(sent(), contains(NEUTRAL));
+    }
+
+    @Test
+    public void losingTheCommandTargetSendsTheBatteryToNeutralThroughItFirst() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.runCycleNow();
+
+        engine.removeActuationSink(sink);
+        engine.runCycleNow();
+
+        assertThat(sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void losingACommandTargetTheBatteryDoesNotGoThroughSendsNothing() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        RecordingSink other = new RecordingSink("other");
+        engine.addActuationSink(other);
+
+        engine.removeActuationSink(other);
+
+        assertThat(sent(), is(empty()));
+        assertThat(other.dispatched(), is(empty()));
+    }
+
+    @Test
+    public void losingAReplacedCommandTargetSendsNothing() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        RecordingSink replacement = new RecordingSink();
+        engine.addActuationSink(replacement);
+
+        engine.removeActuationSink(sink);
+
+        assertThat(sent(), is(empty()));
+        assertThat(replacement.dispatched(), is(empty()));
+    }
+
+    @Test
+    public void losingTheCommandTargetInShadowModeOrAfterDeactivationSendsNothing() {
+        EnergyEngine shadowed = engine(Map.of("shadow", true));
+        shadowed.removeActuationSink(sink);
+        assertThat(sent(), is(empty()));
+
+        RecordingSink second = new RecordingSink();
+        EnergyEngine stopped = new EnergyEngine(scheduler, clock, reader, withRecordingSink(Map.of("shadow", false)));
+        stopped.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
+        stopped.addActuationSink(second);
+        stopped.addAlgorithm(new SteeringBattery());
+        stopped.activate();
+        stopped.deactivate();
+        stopped.removeActuationSink(second);
+        assertThat(second.dispatched(), hasSize(1));
+    }
+
+    @Test
+    public void configuringAnotherCommandTargetSendsTheBatteryToNeutralThroughTheOldOne() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        RecordingSink other = new RecordingSink("other");
+        engine.addActuationSink(other);
+        engine.runCycleNow();
+
+        Map<String, Object> moved = new HashMap<>(Map.of("shadow", false));
+        moved.put("actuationSink", "other");
+        engine.modified(moved);
+
+        assertThat(sent(), contains(CHARGE, NEUTRAL));
+        assertThat(other.dispatched(), is(empty()));
+    }
+
+    @Test
+    public void configuringACommandTargetWhereThereWasNoneSendsNothingThroughTheOldOne() {
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0).put("Battery_SoC", new DecimalType(50));
+        EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, Map.of("shadow", false));
+        engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
+        engine.addActuationSink(sink);
+        engine.addAlgorithm(steering);
+        engine.activate();
+        engine.runCycleNow();
+
+        engine.modified(withRecordingSink(Map.of("shadow", false)));
+
+        assertThat(sent(), is(empty()));
     }
 
     private EnergyEngine staleSite(Map<String, Object> configuration, ControlAction proposal) {

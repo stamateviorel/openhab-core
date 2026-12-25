@@ -366,7 +366,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 cycleLock.lock();
                 try {
                     sendToNeutral("shadow mode", algorithmSet.ofType(NeutralOnStop.class),
-                            gate::allowsWriteIgnoringStop, configuration.actuationSinkId());
+                            throughSelected(gate::allowsWriteIgnoringStop, configuration.actuationSinkId()));
                     gate.setShadow(true);
                 } finally {
                     cycleLock.unlock();
@@ -416,8 +416,23 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         if (gate.isShadow() || !batteriesNeutralized.compareAndSet(false, true)) {
             return;
         }
-        sendToNeutral(why, algorithmSet.ofType(NeutralOnStop.class), gate::allowsWriteIgnoringStop,
-                configuration.actuationSinkId());
+        sendToNeutral(why, algorithmSet.ofType(NeutralOnStop.class),
+                throughSelected(gate::allowsWriteIgnoringStop, configuration.actuationSinkId()));
+    }
+
+    /**
+     * Picks the sink a neutral decision goes through: the one the participant's commands go through now, if the
+     * decision passes the given test.
+     */
+    private NeutralRoute throughSelected(Predicate<Decision> written, String sinkId) {
+        return (decision, participant) -> written.test(decision) ? actuation.select(sinkId, participant) : null;
+    }
+
+    /** Picks the sink a neutral decision goes through, or none to leave the device alone. */
+    @FunctionalInterface
+    private interface NeutralRoute {
+        @Nullable
+        ActuationSink sinkFor(Decision decision, @Nullable EnergyParticipant participant);
     }
 
     /**
@@ -425,11 +440,10 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      *
      * @param why what is shown in the log as the cause
      * @param neutralizers the algorithms whose devices are sent to rest
-     * @param written tells whether a neutral decision is one the engine was writing before
-     * @param sinkId the command target to send through
+     * @param route the command target each neutral decision goes through, none for a device the engine was not
+     *            writing to
      */
-    private void sendToNeutral(String why, List<NeutralOnStop> neutralizers, Predicate<Decision> written,
-            String sinkId) {
+    private void sendToNeutral(String why, List<NeutralOnStop> neutralizers, NeutralRoute route) {
         if (neutralizers.isEmpty()) {
             return;
         }
@@ -439,11 +453,11 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                     new EnergyContextFactory.SnapshotRequest(config.limits(), Set.of(), config.staleAfter()));
             for (NeutralOnStop battery : neutralizers) {
                 for (Decision decision : battery.neutralDecisions(context)) {
-                    if (!written.test(decision)) {
+                    ActuationSink sink = route.sinkFor(decision, context.participant(decision.participantId())
+                            .map(ParticipantState::participant).orElse(null));
+                    if (sink == null) {
                         continue;
                     }
-                    ActuationSink sink = actuation.select(sinkId, context.participant(decision.participantId())
-                            .map(ParticipantState::participant).orElse(null));
                     try {
                         sink.dispatch(decision, context);
                     } catch (RuntimeException e) {
@@ -523,7 +537,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         try {
             if (active && !gate.isShadow() && algorithmSet.holds(algorithm)) {
                 sendToNeutral("lost algorithm '" + algorithm.getId() + "'", List.of(battery),
-                        gate::allowsWriteIgnoringStop, configuration.actuationSinkId());
+                        throughSelected(gate::allowsWriteIgnoringStop, configuration.actuationSinkId()));
             }
             algorithmSet.withdraw(algorithm);
         } finally {
@@ -634,9 +648,26 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         rebuildDerivedComponents();
     }
 
-    /** Unbinds a contributed actuation sink; the engine falls back to logging. */
+    /**
+     * Unbinds a contributed actuation sink; the engine falls back to logging. The batteries whose commands went through
+     * it are first sent to neutral through it, while it can still take them.
+     */
     public void removeActuationSink(ActuationSink sink) {
-        actuation.remove(sink);
+        synchronized (configurationLock) {
+            cycleLock.lock();
+            try {
+                if (active && !gate.isShadow() && actuation.holds(sink)) {
+                    String sinkId = configuration.actuationSinkId();
+                    sendToNeutral("lost command target '" + sink.getId() + "'",
+                            algorithmSet.ofType(NeutralOnStop.class),
+                            (decision, participant) -> gate.allowsWriteIgnoringStop(decision)
+                                    && actuation.route(sinkId, participant) == sink ? sink : null);
+                }
+                actuation.remove(sink);
+            } finally {
+                cycleLock.unlock();
+            }
+        }
         rebuildDerivedComponents();
     }
 
@@ -847,22 +878,34 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Installs the gate of a configuration. A battery the engine was writing to and will no longer write to is first
-     * sent to neutral through the gate and command target it was written through, with no cycle in between.
+     * Installs the gate of a configuration. A battery the engine was writing to and will no longer write to, or will
+     * write to through another command target, is first sent to neutral through the gate and command target it was
+     * written through, with no cycle in between.
      */
     private void configureGate(EnergyEngineConfiguration effective, String sinkBefore) {
         ActuationGate next = new ActuationGate(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                 effective.shadowedParticipants());
-        if (!gate.holdsBackMore(next)) {
+        String sinkAfter = effective.actuationSinkId();
+        if (!gate.holdsBackMore(next) && sinkAfter.equals(sinkBefore)) {
             gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                     effective.shadowedParticipants());
             return;
         }
         cycleLock.lock();
         try {
-            sendToNeutral("watch-only change", algorithmSet.ofType(NeutralOnStop.class),
-                    decision -> gate.allowsWriteIgnoringStop(decision) && !next.allowsWriteIgnoringStop(decision),
-                    sinkBefore);
+            sendToNeutral(sinkAfter.equals(sinkBefore) ? "watch-only change" : "command target change",
+                    algorithmSet.ofType(NeutralOnStop.class), (decision, participant) -> {
+                        if (!gate.allowsWriteIgnoringStop(decision)) {
+                            return null;
+                        }
+                        ActuationSink before = actuation.select(sinkBefore, participant);
+                        if (!next.allowsWriteIgnoringStop(decision)) {
+                            return before;
+                        }
+                        // a neutral through a target that only logs reaches no device
+                        return actuation.route(sinkAfter, participant) != before
+                                && !LoggingActuationSink.ID.equals(before.getId()) ? before : null;
+                    });
             gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                     effective.shadowedParticipants());
         } finally {

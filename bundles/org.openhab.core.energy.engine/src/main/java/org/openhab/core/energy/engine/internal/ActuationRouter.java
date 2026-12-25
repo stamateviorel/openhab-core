@@ -69,6 +69,24 @@ final class ActuationRouter {
         sinks.remove(sink.getId(), sink);
     }
 
+    /** Tells whether a sink is the one installed under its id. */
+    boolean holds(ActuationSink sink) {
+        return sinks.get(sink.getId()) == sink;
+    }
+
+    /**
+     * Returns the sink one decision is dispatched through, as {@link #select} does, without reporting a sink that is
+     * not available.
+     *
+     * @param selected the sink id the site configured, blank for none
+     * @param participant the participant the decision is for, or {@code null} if it is not known
+     */
+    ActuationSink route(String selected, @Nullable EnergyParticipant participant) {
+        String declared = participant == null ? null : participant.sinkId();
+        String id = declared != null && !declared.isBlank() ? declared : selected;
+        return id.isBlank() ? loggingSink : sinks.getOrDefault(id, loggingSink);
+    }
+
     /** The ids of the sinks that are installed. */
     Set<String> installedIds() {
         return sinks.keySet();
