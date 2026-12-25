@@ -106,6 +106,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private final ActuationRouter actuation;
     private final Object configurationLock = new Object();
     private final RepeatedLineFilter decisionLines = new RepeatedLineFilter();
+    private final RepeatedLineFilter failedDispatches = new RepeatedLineFilter();
     private final CycleEventReporter events = new CycleEventReporter();
     private final DynamicReference<EventPublisher> eventPublisherRef = new DynamicReference<>();
 
@@ -262,6 +263,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             CycleOutcome outcome = new CycleOutcome(context, outcomes, activeGate.isShadow(), activeGate.isStopped());
             count(outcome);
             decisionLines.retainOnly(context.participants().keySet());
+            failedDispatches.retainOnly(context.participants().keySet());
             events.retainParticipants(context.participants().keySet());
             logCycle(outcome);
             events.report(outcome, gaps);
@@ -717,16 +719,23 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             return new DecisionOutcome(decision, admission.original(), DecisionStatus.SUPPRESSED,
                     "the previous command has not been acknowledged yet");
         }
+        String subject = decision.participantId() + "\n" + decision.algorithmId();
         try {
             actuation.select(configuration.actuationSinkId(),
                     context.participant(decision.participantId()).map(ParticipantState::participant).orElse(null))
                     .dispatch(decision, context);
         } catch (RuntimeException e) {
-            logger.warn("Actuation of {} failed: {}", decision.describe(), e.getMessage());
+            if (failedDispatches.isNew(subject,
+                    decisionIdentity(decision, DecisionStatus.REJECTED) + " " + e.getMessage())) {
+                logger.warn("Actuation of {} failed: {}", decision.describe(), e.getMessage());
+            } else {
+                logger.debug("Actuation of {} failed again: {}", decision.describe(), e.getMessage());
+            }
             logger.debug("The actuation sink threw", e);
             return new DecisionOutcome(decision, admission.original(), DecisionStatus.REJECTED,
                     "actuation failed: " + e.getMessage());
         }
+        failedDispatches.forget(subject);
         tracker.recordDispatch(decision, context.timestamp());
         return new DecisionOutcome(decision, admission.original(), DecisionStatus.APPLIED, admission.detail());
     }

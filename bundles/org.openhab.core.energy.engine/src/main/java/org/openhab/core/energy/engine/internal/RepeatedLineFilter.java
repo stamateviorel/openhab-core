@@ -39,6 +39,11 @@ class RepeatedLineFilter {
         return !Objects.equals(lastLineBySubject.put(subject, line), line);
     }
 
+    /** Forgets the line of one subject, so that its next line is new whatever it says. */
+    void forget(String subject) {
+        lastLineBySubject.remove(subject);
+    }
+
     /**
      * Forgets every subject outside the given set, so that a device which leaves the site and comes
      * back is reported again rather than silently suppressed, and the map cannot grow without
