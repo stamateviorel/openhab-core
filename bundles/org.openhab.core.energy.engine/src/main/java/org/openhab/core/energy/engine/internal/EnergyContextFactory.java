@@ -65,7 +65,8 @@ import org.slf4j.LoggerFactory;
  * budgeted phase the grid import on that phase less each measured consumer's draw split evenly over
  * its declared phases. A phase with no reading is assumed to carry the whole uncontrolled load. A
  * grid or phase reading that is missing or older than its age puts the site in its safe state, and
- * so does a site with limits and no grid provider. A PV, battery or other production reading that is
+ * so does a site with limits and no grid provider, and a battery reading where the battery discharge
+ * counts against the surplus. A PV, battery or other production reading that is
  * missing or older than its age is left out and reported: it counts as zero in the site load, and the
  * surplus rests on the grid reading alone. A consumer meter that is missing or stale only
  * loses that consumer its measurement: its draw then stays in the uncontrolled load, which still
@@ -229,7 +230,10 @@ public class EnergyContextFactory {
         boolean grid = provider.role() == ProviderRole.GRID;
         StaleReading stale = staleOf(provider.id(), provider.itemName(), roleOf(provider.role()), null, reading,
                 site.now, maxAgeOf(provider, site.request, grid));
-        if (grid) {
+        // a discharge counted against the surplus cannot be left out without the surplus growing by it
+        boolean required = grid || provider.role() == ProviderRole.BATTERY
+                && site.request.batteryDischarge() != BatteryDischarge.IGNORE;
+        if (required) {
             addStale(site.staleReadings, stale);
         } else if (stale != null) {
             addStale(site.leftOut, stale);

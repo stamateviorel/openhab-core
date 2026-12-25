@@ -167,10 +167,14 @@
 		<parameter name="staleAfter" type="integer" unit="s" min="0" groupName="safety">
 			<label>Maximum Measurement Age (seconds)</label>
 			<description>Age, in seconds (not hours, unlike the forecast setting of the same name), at which a measurement counts
-				as outdated. Leave empty to check only the grid readings, at 300 seconds. 0 turns the age check off, so only a grid
-				measurement that cannot be read at all puts the site in its safe state. An outdated grid reading puts the site in
-				its safe state; an outdated solar, battery or other production reading is left out and reported, and an outdated
-				device meter only stops that device's own reading from being used.</description>
+				as outdated. Leave empty to check only the grid readings, at 300 seconds. 0 turns the age check off, so only a
+				measurement that cannot be read at all counts as outdated. An outdated grid reading puts the site in
+				its safe state,
+				and so does an outdated battery reading while the battery discharge counts against the surplus; an
+				outdated solar,
+				battery or other production reading is otherwise left out and reported, and an outdated device
+				meter only stops that
+				device's own reading from being used.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="actuationSink" type="text" groupName="commands">

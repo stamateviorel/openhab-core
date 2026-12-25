@@ -273,6 +273,39 @@ public class EnergyContextFactoryTest {
                 allOf(containsString("Battery_load"), containsString("no usable value")));
     }
 
+    private EnergyContext withLateBattery(BatteryDischarge discharge) {
+        EnergyProvider battery = EnergyProvider.of("battery", "Battery_load", ProviderRole.BATTERY)
+                .withMaxReadingAge(Duration.ofMinutes(5));
+        reader.putWatts("Grid_Power", 2000).putLastUpdate("Grid_Power", T0).putWatts("Battery_load", -1500)
+                .putLastUpdate("Battery_load", T0.minus(Duration.ofMinutes(7)));
+        return factory.createSnapshot(List.of(grid, battery), EnergyLevel.NORMAL,
+                new EnergyContextFactory.SnapshotRequest(ElectricalLimits.unlimited(), Set.of(), null, discharge,
+                        Map.of(), null, 230));
+    }
+
+    @Test
+    public void aLateBatteryReadingIsLeftOutWhenItsDischargeDoesNotCountAgainstTheSurplus() {
+        EnergyContext context = withLateBattery(BatteryDischarge.IGNORE);
+
+        assertThat(context.measurementsStale(), is(false));
+        assertThat(context.staleReadings(), is(empty()));
+        assertThat(context.batteryPower(), is(nullValue()));
+        assertThat(context.surplusWatts().getAsDouble(), is(2000.0));
+        assertThat(context.surplusWattsFor(1).getAsDouble(), is(2000.0));
+    }
+
+    @Test
+    public void aLateBatteryReadingPutsTheSiteInItsSafeStateWhenItsDischargeCountsAgainstTheSurplus() {
+        for (BatteryDischarge discharge : List.of(BatteryDischarge.SUBTRACT, BatteryDischarge.PRIORITY)) {
+            EnergyContext context = withLateBattery(discharge);
+
+            assertThat(discharge.key(), context.measurementsStale(), is(true));
+            assertThat(discharge.key(), context.staleReadings().stream().map(StaleReading::itemName).toList(),
+                    contains("Battery_load"));
+            assertThat(discharge.key(), factory.readingGaps().get("battery"), is(nullValue()));
+        }
+    }
+
     @Test
     public void everyStaleInputIsListedIncludingPhaseReadings() {
         reader.putWatts("Grid_Power", -4000).putWatts("Grid_L1", -1000).putWatts("Grid_L2", -1000)
