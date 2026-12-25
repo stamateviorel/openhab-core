@@ -64,9 +64,10 @@ import org.openhab.core.library.types.QuantityType;
  * signed surplus a consumer may claim ({@link EnergyContext#signedSurplusWattsFor(int)}) plus the
  * draw of those consumers. Each consumer is offered what is left after the better-priority ones, so
  * a shortfall falls on the worst priority first. What cannot be given up is never offered: the
- * minimum of a running setpoint consumer and the draw of an on/off consumer inside its minimum
- * runtime. A started on/off consumer is booked at its rated power, a started program at the first
- * sample of its load curve times its rated power.
+ * minimum of a running setpoint consumer, the draw of an on/off consumer inside its minimum
+ * runtime and the whole draw of a consumer whose mode is fast. A started on/off consumer is booked
+ * at its rated power, a started program at the first sample of its load curve times its rated
+ * power.
  *
  * <p>
  * A setpoint consumer is set to its offer rounded down to the setpoint step and clamped to its
@@ -132,6 +133,9 @@ public final class SurplusWalk {
                         ? simple(context, claim, simple, available, decisions, steerSimple, demands)
                         : controllable(context, claim, (ControllableProfile) claim.profile(), available, decisions);
                 granted += draw - claim.fixed();
+            } else {
+                // nothing is timed without a grid reading, so a delay starts afresh once it returns
+                memory.forget(claim.consumer().id());
             }
         }
         if (demands != null) {
@@ -206,8 +210,9 @@ public final class SurplusWalk {
             // a meter lags a switch-on, so a load that has only just switched is booked at its rating
             double draw = settling(context, state) ? Math.max(reflected, estimator.ratedLoadWatts(state).orElse(0))
                     : reflected;
-            boolean held = EngineProhibitions.protectionHolding(state, context).isPresent();
-            return Optional.of(Claim.switchedOn(state, consumer, profile, reflected, draw, held ? draw : 0));
+            boolean kept = EngineProhibitions.protectionHolding(state, context).isPresent()
+                    || state.chargeMode() == ChargeMode.FAST && profile.levelGate().permits(context.level());
+            return Optional.of(Claim.switchedOn(state, consumer, profile, reflected, draw, kept ? draw : 0));
         }
         if (consumer.profile() instanceof BatchProfile profile) {
             return Optional.of(Claim.idle(state, consumer, profile, state.isReportedOn()));
@@ -230,8 +235,9 @@ public final class SurplusWalk {
             double draw = !running ? 0
                     : state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : setpoint.orElse(0) * wattsPerUnit;
             double minimum = EngineUnits.minimumSetpoint(profile).orElse(0) * wattsPerUnit;
-            return Optional.of(new Claim(state, consumer, profile, running, draw, draw, Math.min(draw, minimum),
-                    wattsPerUnit, currentBased ? settings.currentStep() : settings.powerStep(), false));
+            double fixed = state.chargeMode() == ChargeMode.FAST ? draw : Math.min(draw, minimum);
+            return Optional.of(new Claim(state, consumer, profile, running, draw, draw, fixed, wattsPerUnit,
+                    currentBased ? settings.currentStep() : settings.powerStep(), false));
         }
         return Optional.empty();
     }
@@ -291,6 +297,7 @@ public final class SurplusWalk {
         EnergyConsumer consumer = claim.consumer();
         LevelGate gate = profile.levelGate();
         if (!gate.permits(context.level())) {
+            memory.forget(consumer.id());
             if (claim.running()) {
                 decisions.add(new Decision(consumer.id(), ControlAction.off(), AlgorithmIds.DEFAULT_SURPLUS,
                         consumer.priority(), DecisionKind.LEVEL_GATE,
@@ -301,6 +308,7 @@ public final class SurplusWalk {
         }
         ChargeMode mode = claim.state().chargeMode();
         if (mode == ChargeMode.OFF) {
+            memory.forget(consumer.id());
             if (claim.running()) {
                 decisions.add(new Decision(consumer.id(), ControlAction.off(), AlgorithmIds.DEFAULT_SURPLUS,
                         consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is off")
@@ -309,6 +317,7 @@ public final class SurplusWalk {
             return claim.fixed();
         }
         if (mode == ChargeMode.FAST) {
+            memory.forget(consumer.id());
             return start(claim, profile, decisions,
                     () -> new Decision(consumer.id(), ControlAction.on(), AlgorithmIds.DEFAULT_SURPLUS,
                             consumer.priority(), DecisionKind.OPTIMIZATION, "its mode is fast")
@@ -318,6 +327,7 @@ public final class SurplusWalk {
             DemandPlanner planner = demands;
             Optional<String> planned = planner.mustRun(context, claim.state(), consumer, profile);
             if (planned.isPresent()) {
+                memory.forget(consumer.id());
                 return start(claim, profile, decisions,
                         () -> planner.detail(consumer.id())
                                 .applyTo(new Decision(consumer.id(), ControlAction.on(), AlgorithmIds.DEMAND_WINDOW,
@@ -332,6 +342,7 @@ public final class SurplusWalk {
             Optional<String> met = demands.satisfied(consumer);
             boolean surplusHolds = steerSurplus && threshold.isPresent() && available >= threshold.getAsDouble();
             if (met.isPresent() && !surplusHolds) {
+                memory.forget(consumer.id());
                 decisions.add(new Decision(consumer.id(), ControlAction.off(), AlgorithmIds.DEMAND_WINDOW,
                         consumer.priority(), DecisionKind.OPTIMIZATION, met.get())
                         .withReasonCode(ReasonCodes.DEMAND_MET, Map.of("surplusW", ReasonCodes.round(available))));
@@ -339,6 +350,7 @@ public final class SurplusWalk {
             }
         }
         if (!steerSurplus) {
+            memory.forget(consumer.id());
             return claim.running() ? claim.draw() : 0;
         }
         if (onThreshold == null || threshold.isEmpty()) {

@@ -18,7 +18,9 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import javax.measure.quantity.Power;
@@ -26,6 +28,7 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.LevelGate;
@@ -33,6 +36,7 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.support.DemandPlanner;
 import org.openhab.core.energy.engine.support.SteeringSettings;
 import org.openhab.core.energy.surplus.internal.ControllableSurplusAlgorithm;
 import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
@@ -133,7 +137,66 @@ public class SurplusWalkSafetyTest {
         assertThat(off.get(0).action(), is(ControlAction.off()));
     }
 
+    @Test
+    public void aDemandRunStartsTheSwitchOffDelayAfresh() {
+        SurplusAllocation allocation = new SurplusAllocation(SteeringSettings.defaults());
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
+        DemandRun demand = new DemandRun();
+        allocation.joinDemands(demand);
+        EnergyConsumer boiler = ratedBoiler("boiler", 1).withDemand(Demand.kilowattHoursBy(4, LocalTime.of(7, 0)));
+        ParticipantState running = ParticipantState.of(boiler).withReportedState("ON").withMeasuredWatts(3000)
+                .withLastChangedAt(T0.minus(Duration.ofHours(1)));
+
+        assertThat(onOff.evaluate(at(T0, -2000, running)), is(empty()));
+        demand.running = true;
+        assertThat(onOff.evaluate(at(T0.plus(Duration.ofMinutes(1)), -2000, running)), is(empty()));
+        assertThat(onOff.evaluate(at(T0.plus(Duration.ofMinutes(40)), -2000, running)), is(empty()));
+        demand.running = false;
+        assertThat(onOff.evaluate(at(T0.plus(Duration.ofMinutes(41)), -2000, running)), is(empty()));
+        List<Decision> off = onOff.evaluate(at(T0.plus(Duration.ofMinutes(46)), -2000, running));
+        assertThat(off, hasSize(1));
+        assertThat(off.get(0).action(), is(ControlAction.off()));
+        assertThat(off.get(0).reason(), endsWith("for 5 min"));
+    }
+
+    @Test
+    public void aGapInTheGridReadingStartsTheSwitchOnDelayAfresh() {
+        SurplusAllocation allocation = new SurplusAllocation(SteeringSettings.defaults());
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
+        ParticipantState off = ParticipantState.of(ratedBoiler("boiler", 1)).withReportedState("OFF")
+                .withMeasuredWatts(0);
+
+        assertThat(onOff.evaluate(at(T0, 4000, off)), is(empty()));
+        EnergyContext noGrid = EnergyContext.builder(T0.plus(Duration.ofMinutes(1)), EnergyLevel.NORMAL)
+                .participant(off).build();
+        assertThat(onOff.evaluate(noGrid), is(empty()));
+        assertThat(onOff.evaluate(at(T0.plus(Duration.ofMinutes(10)), 4000, off)), is(empty()));
+        List<Decision> on = onOff.evaluate(at(T0.plus(Duration.ofMinutes(15)), 4000, off));
+        assertThat(on, hasSize(1));
+        assertThat(on.get(0).action(), is(ControlAction.on()));
+    }
+
     private static EnergyContext at(Instant now, double gridWatts, ParticipantState state) {
         return EnergyContext.builder(now, EnergyLevel.NORMAL).gridWatts(gridWatts).participant(state).build();
+    }
+
+    /**
+     * A demand planner that holds the consumer on while {@link #running} is set.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
+    private static final class DemandRun implements DemandPlanner {
+
+        private boolean running;
+
+        @Override
+        public Optional<String> mustRun(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
+                SimpleProfile profile) {
+            return running ? Optional.of("its demand has to be delivered now") : Optional.empty();
+        }
+
+        @Override
+        public void retain(Set<String> ids) {
+        }
     }
 }

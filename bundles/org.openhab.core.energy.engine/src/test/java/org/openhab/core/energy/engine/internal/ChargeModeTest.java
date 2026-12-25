@@ -182,6 +182,57 @@ public class ChargeModeTest {
         assertThat(decisions.get(0).participantId(), is("car"));
     }
 
+    private static EnergyConsumer houseCar(String id, ChargeMode mode) {
+        return EnergyConsumer
+                .of(id, id + "_Current", ControllableProfile.amperes(6, 32).withBelowMinimum(BelowMinimum.STOP), 30)
+                .withPhases(THREE_PHASES).withChargeMode(mode, null);
+    }
+
+    @Test
+    public void aFastConsumerWalkedLaterLendsNoneOfItsDrawToAMinsurplusOne() {
+        // car1 charges at 8 A (5520 W), car2 is fast at 32 A but takes 10 kW; the site imports 3520 W, so without
+        // car1 it would export 2000 W, short of car1's 6 A minimum
+        ParticipantState fast = ParticipantState.of(houseCar("car2", ChargeMode.FAST)).withReportedState("32 A")
+                .withPhases(THREE_PHASES).withMeasuredWatts(10000);
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(-3520)
+                .participant(charging(houseCar("car1", ChargeMode.MINSURPLUS), 8)).participant(fast).build();
+
+        List<Decision> decisions = controllable.evaluate(context);
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("car1"));
+        assertThat(amperes(decisions.get(0)), is(6.0));
+    }
+
+    @Test
+    public void aFastConsumerWalkedFirstLeavesTheRealSurplusToAMinsurplusOne() {
+        // car1 is fast and takes its full 32 A (22080 W); car2 charges at 8 A (5520 W) and the site exports 6400 W,
+        // so 11920 W is there for car2: 17 A
+        ParticipantState fast = ParticipantState.of(houseCar("car1", ChargeMode.FAST)).withReportedState("32 A")
+                .withPhases(THREE_PHASES).withMeasuredWatts(22080);
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(6400).participant(fast)
+                .participant(charging(houseCar("car2", ChargeMode.MINSURPLUS), 8)).build();
+
+        List<Decision> decisions = controllable.evaluate(context);
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("car2"));
+        assertThat(amperes(decisions.get(0)), is(17.0));
+    }
+
+    @Test
+    public void aSimpleConsumerInFastModeLendsNoneOfItsDrawToAConsumerWalkedBeforeIt() {
+        EnergyConsumer relay = simple("relay", 20, 3000).withChargeMode(ChargeMode.FAST, null);
+        // the car's 6 A are 4140 W and the site imports 1000 W: without the car 3140 W would be left, below its
+        // minimum, and the relay's 3000 W are not given up
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(-1000)
+                .participant(charging(car(ChargeMode.MINSURPLUS, BelowMinimum.STOP), 6))
+                .participant(ParticipantState.of(relay).withReportedState("ON").withMeasuredWatts(3000)).build();
+
+        assertThat(controllable.evaluate(context), is(empty()));
+        assertThat(onOff.evaluate(context), is(empty()));
+    }
+
     @Test
     public void autoKeepsTheProfileBehavior() {
         assertThat(evaluate(-4000, idle(car(ChargeMode.AUTO, BelowMinimum.HOLD))), is(empty()));
