@@ -20,6 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -145,7 +146,7 @@ public class EngineStopNeutralTest {
 
         Thread stop = new Thread(engine::deactivate);
         stop.start();
-        for (int tries = 0; tries < 500 && stop.getState() != Thread.State.WAITING
+        for (int tries = 0; tries < 500 && stop.getState() != Thread.State.TIMED_WAITING
                 && stop.getState() != Thread.State.TERMINATED; tries++) {
             Thread.sleep(10);
         }
@@ -154,6 +155,23 @@ public class EngineStopNeutralTest {
         stop.join(10_000);
 
         assertThat(sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void deactivationWaitsForARunningCycleOnlyUpToItsLimit() throws InterruptedException {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.setStopWait(Duration.ofMillis(100));
+        steering.release = new CountDownLatch(1);
+        Thread cycle = new Thread(scheduledCycle());
+        cycle.start();
+        assertThat(steering.evaluating.await(10, TimeUnit.SECONDS), is(true));
+
+        engine.deactivate();
+        List<ControlAction> atDeactivation = sent();
+        steering.release.countDown();
+        cycle.join(10_000);
+
+        assertThat(atDeactivation, contains(NEUTRAL));
     }
 
     @Test

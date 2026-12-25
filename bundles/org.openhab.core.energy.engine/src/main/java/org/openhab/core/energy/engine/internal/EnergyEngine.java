@@ -13,6 +13,7 @@
 package org.openhab.core.energy.engine.internal;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -24,6 +25,7 @@ import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
@@ -138,6 +140,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile @Nullable CurrentLevelFunction currentLevelFunction;
     private volatile @Nullable SolarForecastCorrector solarForecastCorrector;
     private volatile boolean active = true;
+    private volatile Duration stopWait = Duration.ofSeconds(5);
 
     /** Creates the engine as OSGi activates it. */
     @Activate
@@ -192,19 +195,36 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /**
      * Stops the cycle when OSGi deactivates the component, then sends the batteries to neutral once a running cycle has
-     * finished.
+     * finished. A cycle that has not finished within a few seconds is not waited for any longer: the neutral is sent
+     * anyway, and a setpoint that cycle still sends may follow it.
      */
     @Deactivate
     public void deactivate() {
         active = false;
         timer.stop();
-        cycleLock.lock();
+        boolean locked = false;
+        try {
+            locked = cycleLock.tryLock(stopWait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (!locked) {
+            logger.warn("Energy engine stopping: the running cycle has not finished within {}, so the batteries are "
+                    + "sent to neutral without waiting for it", Durations.describe(stopWait));
+        }
         try {
             neutralizeBatteries("deactivated");
         } finally {
-            cycleLock.unlock();
+            if (locked) {
+                cycleLock.unlock();
+            }
         }
         logger.debug("Energy engine deactivated");
+    }
+
+    /** Sets how long deactivation waits for a running cycle. */
+    void setStopWait(Duration wait) {
+        stopWait = wait;
     }
 
     /** Runs one cycle now, on the calling thread, under every guardrail. */
