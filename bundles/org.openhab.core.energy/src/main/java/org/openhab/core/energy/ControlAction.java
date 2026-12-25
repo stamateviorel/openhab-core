@@ -30,7 +30,7 @@ import org.openhab.core.library.unit.Units;
 public sealed interface ControlAction permits ControlAction.SetPower, ControlAction.SetCurrent, ControlAction.Switch,
         ControlAction.SetMode, ControlAction.Stop, ControlAction.Hold {
 
-    /** Returns a short human-readable rendering of the action, used in the engine's log lines. */
+    /** Returns a short human-readable rendering of the action, for log lines. */
     String describe();
 
     /**
@@ -136,8 +136,7 @@ public sealed interface ControlAction permits ControlAction.SetPower, ControlAct
     }
 
     /**
-     * An explicit "no change this cycle". A hold never increases the site load, so the electrical-limit floor never
-     * trims or defers it; it only accounts for what the participant already draws.
+     * An explicit "leave it as it is". A hold never increases the site load.
      *
      * @author Stamate Viorel - Initial contribution
      */

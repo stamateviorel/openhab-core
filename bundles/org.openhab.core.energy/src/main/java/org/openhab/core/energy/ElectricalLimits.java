@@ -27,7 +27,7 @@ import org.openhab.core.library.unit.Units;
 /**
  * The site's declared electrical limits: a total power budget and, where declared, a per-phase budget.
  *
- * @param totalBudget the maximum total site draw the engine may plan for, or {@code null} for unconstrained
+ * @param totalBudget the maximum total draw of the site, or {@code null} for unconstrained
  * @param phaseBudgets the maximum draw per phase number, empty for unconstrained
  *
  * @author Stamate Viorel - Initial contribution

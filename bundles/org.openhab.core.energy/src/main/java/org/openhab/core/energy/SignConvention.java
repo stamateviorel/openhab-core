@@ -67,8 +67,8 @@ public final class SignConvention {
     }
 
     /**
-     * Returns how much load a provider's own power counts as - the quantity an electrical-limit floor books against the
-     * site's limits.
+     * Returns how much load a provider's own power counts as: a battery's power as it stands, since charging is load,
+     * and the negated power of any other provider.
      *
      * @param role the provider role
      * @param providerWatts the provider's power in the site convention

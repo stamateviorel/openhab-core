@@ -24,28 +24,27 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.library.types.QuantityType;
 
 /**
- * A load the engine may steer, expressed through one of the four {@link PowerProfile} classes.
+ * A load that can be controlled, expressed through one of the four {@link PowerProfile} classes.
  * <p>
  * The factories and copy methods cover the usual shapes; prefer them to the canonical constructor, whose list of
  * components may grow.
  *
- * @param id the stable participant id, defaulting to the name of the Item carrying the declaration
- * @param itemName the Item the engine steers
+ * @param id the stable participant id
+ * @param itemName the Item that controls the load
  * @param profile the control surface of this consumer
  * @param demand the declared future demand, or {@code null} if the consumer declares none
- * @param priority the allocation priority, lower is better
+ * @param priority the priority, lower is better
  * @param measureItemName the Item reporting measured power, or {@code null} if the consumer is unmetered
  * @param readyItemName the Item holding the readiness interlock, or {@code null} if the consumer is always ready
- * @param handsOff whether the engine must leave this consumer alone; it still reads it
+ * @param handsOff whether this consumer is to be left alone: it is read but never controlled
  * @param phases the phase indices (1, 2 or 3) this consumer draws on; empty exempts it from per-phase limits
- * @param sinkId the actuation sink this consumer's decisions are written through, or {@code null} for the site-wide one
- * @param ackWindow how long a command to this consumer may go unacknowledged before it lapses, or {@code null} to use
- *            the engine's default
+ * @param sinkId the id of the sink that carries commands to this consumer, or {@code null} if none is declared
+ * @param ackWindow how long a command to this consumer may go unacknowledged before it lapses, or {@code null} if none
+ *            is declared
  * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it - an absolute
  *            quantity in the control Item's own dimension - or {@code null} to require an exact match
  * @param maxReadingAge how old a reading from this consumer may be before it counts as stale, or {@code null} when it
- *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states
- *            count as stale either way
+ *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states count as stale either way
  * @param meterItemName the Item holding the cumulative energy this consumer has used, or {@code null}
  * @param chargeMode the mode in force while no mode Item is declared or it holds no known mode
  * @param modeItemName the String Item holding the mode the user switches at runtime, or {@code null} for a fixed mode
@@ -61,7 +60,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
         @Nullable String modeItemName) implements EnergyParticipant {
 
     /**
-     * The canonical allocation order: better priority first, ties broken on the participant id so that the order is
+     * The canonical priority order: better priority first, ties broken on the participant id so that the order is
      * total, stateless and independent of registration or iteration order.
      */
     public static final Comparator<EnergyConsumer> PRIORITY_ORDER = Comparator.comparingInt(EnergyConsumer::priority)
@@ -110,7 +109,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
      * Creates a consumer identified by the Item carrying its declaration, with the default priority, no demand, no
      * measurement, no readiness interlock, no phase declaration and hands-off unset.
      *
-     * @param itemName the Item the engine steers, which is also the participant id
+     * @param itemName the Item that controls the load, which is also the participant id
      * @param profile the control surface of this consumer
      */
     public static EnergyConsumer of(String itemName, PowerProfile profile) {
@@ -121,9 +120,9 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
      * Creates a consumer with no demand, no measurement, no readiness interlock and no phase declaration.
      *
      * @param id the stable participant id
-     * @param itemName the Item the engine steers
+     * @param itemName the Item that controls the load
      * @param profile the control surface of this consumer
-     * @param priority the allocation priority, lower is better
+     * @param priority the priority, lower is better
      */
     public static EnergyConsumer of(String id, String itemName, PowerProfile profile, int priority) {
         return new EnergyConsumer(id, itemName, profile, null, priority, null, null, false, Set.of(), null, null, null,
@@ -158,7 +157,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     }
 
     /**
-     * Returns a copy declaring how eagerly the engine runs this consumer, and optionally the Item that switches the
+     * Returns a copy declaring how the user wants this consumer to be run, and optionally the Item that switches the
      * mode at runtime.
      *
      * @param declaredMode the mode in force while the Item is absent or holds no known mode
@@ -169,7 +168,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
                 phases, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName, declaredMode, itemNameOfMode);
     }
 
-    /** Returns a copy marked hands-off: the engine reads it and never steers it. */
+    /** Returns a copy marked hands-off: it is read but never controlled. */
     public EnergyConsumer withHandsOff() {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, true, phases,
                 sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName, chargeMode, modeItemName);
@@ -186,7 +185,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
                 modeItemName);
     }
 
-    /** Returns a copy whose decisions are written through the named actuation sink rather than the site-wide one. */
+    /** Returns a copy whose commands are carried by the named sink. */
     public EnergyConsumer withSink(String declaredSinkId) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, handsOff,
                 phases, declaredSinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName, chargeMode,
@@ -194,7 +193,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     }
 
     /**
-     * Returns a copy whose commands lapse after the declared window rather than after the engine's default.
+     * Returns a copy declaring how long a command may go unacknowledged before it lapses.
      *
      * @throws IllegalArgumentException if the window is not positive
      */
@@ -220,9 +219,8 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     }
 
     /**
-     * Returns the power figure scheduling and electrical limits book against this consumer: the maximum for a
-     * Controllable, the mean draw for a Batch, the rated power (or else the on-threshold, see
-     * {@link #ratingIsInferred()}) for a Simple, none for a ModeControllable.
+     * Returns the power figure of this consumer: the maximum for a Controllable, the mean draw for a Batch, the rated
+     * power (or else the on-threshold, see {@link #ratingIsInferred()}) for a Simple, none for a ModeControllable.
      */
     public Optional<QuantityType<?>> powerFigure() {
         return switch (profile) {
@@ -233,14 +231,17 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
         };
     }
 
-    /** Returns the power figure to book while admitting this consumer - deciding whether there is room to start it. */
+    /**
+     * Returns the power figure to expect when this consumer starts: the peak draw of a Batch program, otherwise
+     * {@link #powerFigure()}.
+     */
     public Optional<QuantityType<?>> admissionFigure() {
         return profile instanceof BatchProfile batch ? Optional.of(batch.admissionPower()) : powerFigure();
     }
 
-    /** Tests whether the figure this consumer is booked at was inferred rather than declared. */
+    /** Tests whether the power figure of this consumer was inferred rather than declared. */
     public boolean ratingIsInferred() {
-        return profile instanceof SimpleProfile simple && simple.ratingIsInferred() && simple.onThreshold() != null;
+        return profile instanceof SimpleProfile simple && simple.ratingIsInferred();
     }
 
     /** Tests whether this consumer declares a readiness interlock. */
@@ -259,7 +260,7 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     }
 
     /**
-     * Tests whether this consumer declares a device protection whose elapsed time is measured from the steered Item's
+     * Tests whether this consumer declares a device protection whose elapsed time is counted from the controlled Item's
      * own state history.
      */
     public boolean declaresProtections() {

@@ -21,7 +21,7 @@ import org.openhab.core.common.registry.Registry;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 
 /**
- * The single place the engine asks which energy participants exist. The inherited {@link Registry} methods expose every
+ * The single place to ask which energy participants exist. The inherited {@link Registry} methods expose every
  * declaration; the {@code getParticipants()} family exposes the effective participants, one per id, resolved by origin
  * rank, then {@code service.ranking}, then source id. The registry has no managed provider, so
  * {@link Registry#add}, {@link Registry#update} and {@link Registry#remove} throw {@link IllegalStateException}.

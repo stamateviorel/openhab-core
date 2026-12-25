@@ -33,7 +33,7 @@ import org.openhab.core.library.unit.Units;
  * The factories and copy methods cover the usual shapes; prefer them to the canonical constructor, whose list of
  * components may grow.
  *
- * @param id the stable participant id, defaulting to the name of the Item carrying the declaration
+ * @param id the stable participant id
  * @param itemName the Item holding the live power reading
  * @param role the role this provider plays
  * @param controlItemName the Item accepting a setpoint, or {@code null} if the provider is not controllable
@@ -43,14 +43,13 @@ import org.openhab.core.library.unit.Units;
  * @param priority the priority of this provider on the consumer scale, lower is better
  * @param invert whether the device counts the opposite way round and has to be normalized at the edge
  * @param phaseItemNames the reading Item per phase index, empty when the provider reads only an aggregate
- * @param sinkId the actuation sink this provider's setpoints are written through, or {@code null} for the site-wide one
- * @param ackWindow how long a setpoint sent to this provider may go unacknowledged before it lapses, or {@code null} to
- *            use the engine's default
+ * @param sinkId the id of the sink that carries setpoints to this provider, or {@code null} if none is declared
+ * @param ackWindow how long a setpoint sent to this provider may go unacknowledged before it lapses, or {@code null}
+ *            if none is declared
  * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it - an absolute
  *            quantity in the control Item's own dimension - or {@code null} to require an exact match
  * @param maxReadingAge how old this provider's reading may be before it counts as stale, or {@code null} when it
- *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states
- *            count as stale either way
+ *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states count as stale either way
  * @param meterItemName the Item holding a cumulative energy counter, or {@code null}: what a grid imported, a PV
  *            produced, a battery charged
  * @param returnMeterItemName the Item holding the opposite cumulative counter, or {@code null}: what a grid exported,
@@ -218,7 +217,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
                 invert, readings, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName, returnMeterItemName);
     }
 
-    /** Returns a copy whose setpoints are written through the named actuation sink rather than the site-wide one. */
+    /** Returns a copy whose setpoints are carried by the named sink. */
     public EnergyProvider withSink(String declaredSinkId) {
         return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, socItemName, priority,
                 invert, phaseItemNames, declaredSinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName,
@@ -259,7 +258,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
         return SignConvention.normalize(rawWatts, invert);
     }
 
-    /** Tests whether the engine may write a setpoint to this provider. */
+    /** Tests whether this provider accepts a setpoint, which it does when it declares a control Item. */
     public boolean isControllable() {
         return controlItemName != null;
     }
