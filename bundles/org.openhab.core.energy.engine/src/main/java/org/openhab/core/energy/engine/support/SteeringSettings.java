@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.config.core.ConfigParser;
-import org.openhab.core.energy.util.ConfigLists;
+import org.openhab.core.energy.engine.internal.ConfigLists;
 
 /**
  * The parameters the built-in steering algorithms read from the engine's configuration. They share

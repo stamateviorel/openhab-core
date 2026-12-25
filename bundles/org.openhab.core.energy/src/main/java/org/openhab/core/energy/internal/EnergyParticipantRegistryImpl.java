@@ -34,7 +34,6 @@ import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
-import org.openhab.core.energy.util.ConfigLists;
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;

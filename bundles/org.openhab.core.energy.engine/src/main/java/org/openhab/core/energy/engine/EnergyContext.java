@@ -34,7 +34,6 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
-import org.openhab.core.energy.util.ModelChecks;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
@@ -136,7 +135,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         requirePower(uncontrolledLoad, "uncontrolledLoad");
         Map<Integer, QuantityType<Power>> phaseCopy = new TreeMap<>();
         for (Map.Entry<Integer, QuantityType<Power>> entry : uncontrolledPhaseLoad.entrySet()) {
-            ModelChecks.requireCompatible(entry.getValue(), Units.WATT, "uncontrolledPhaseLoad");
+            EngineChecks.requireCompatible(entry.getValue(), Units.WATT, "uncontrolledPhaseLoad");
             phaseCopy.put(entry.getKey(), entry.getValue());
         }
         uncontrolledPhaseLoad = Collections.unmodifiableMap(phaseCopy);
@@ -147,7 +146,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
 
     private static void requirePower(@Nullable QuantityType<Power> value, String name) {
         if (value != null) {
-            ModelChecks.requireCompatible(value, Units.WATT, name);
+            EngineChecks.requireCompatible(value, Units.WATT, name);
         }
     }
 
@@ -254,7 +253,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         if (grid == null) {
             return OptionalDouble.empty();
         }
-        double total = ModelChecks.toDouble(grid, Units.WATT, "gridPower");
+        double total = EngineChecks.toDouble(grid, Units.WATT, "gridPower");
         for (ParticipantState state : participants.values()) {
             EnergyParticipant participant = state.participant();
             if (participant instanceof EnergyProvider provider && provider.role() == ProviderRole.BATTERY
@@ -285,7 +284,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
      */
     public double uncontrolledLoadWatts() {
         QuantityType<Power> load = uncontrolledLoad;
-        return load == null ? 0 : ModelChecks.toDouble(load, Units.WATT, "uncontrolledLoad");
+        return load == null ? 0 : EngineChecks.toDouble(load, Units.WATT, "uncontrolledLoad");
     }
 
     /**
@@ -296,7 +295,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
      */
     public double uncontrolledPhaseWatts(int phase) {
         QuantityType<Power> load = uncontrolledPhaseLoad.get(phase);
-        return load == null ? 0 : ModelChecks.toDouble(load, Units.WATT, "uncontrolledPhaseLoad");
+        return load == null ? 0 : EngineChecks.toDouble(load, Units.WATT, "uncontrolledPhaseLoad");
     }
 
     /**

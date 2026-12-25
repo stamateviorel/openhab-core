@@ -28,7 +28,6 @@ import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
-import org.openhab.core.energy.util.ModelChecks;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
@@ -87,7 +86,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
     public ParticipantState {
         QuantityType<Power> measured = measuredPower;
         if (measured != null) {
-            ModelChecks.requireCompatible(measured, Units.WATT, "measuredPower");
+            EngineChecks.requireCompatible(measured, Units.WATT, "measuredPower");
         }
         for (Integer phase : phases) {
             if (phase < 1) {
@@ -316,7 +315,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      */
     public double measuredWatts() {
         QuantityType<Power> measured = measuredPower;
-        return measured == null ? 0 : ModelChecks.toDouble(measured, Units.WATT, "measuredPower");
+        return measured == null ? 0 : EngineChecks.toDouble(measured, Units.WATT, "measuredPower");
     }
 
     /**

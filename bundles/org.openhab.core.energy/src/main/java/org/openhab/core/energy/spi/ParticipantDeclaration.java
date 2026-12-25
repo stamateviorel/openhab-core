@@ -67,7 +67,7 @@ public record ParticipantDeclaration(String sourceId, EnergyParticipant particip
      * @param participantId the declared participant id
      * @return the registry key
      */
-    public static String uid(String sourceId, String participantId) {
+    private static String uid(String sourceId, String participantId) {
         return sourceId + UID_SEPARATOR + participantId;
     }
 

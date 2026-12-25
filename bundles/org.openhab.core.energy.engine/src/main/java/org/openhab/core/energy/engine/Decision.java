@@ -20,7 +20,6 @@ import java.util.Map;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
-import org.openhab.core.energy.util.ModelChecks;
 
 /**
  * A single proposal from an algorithm: do this to that participant, this cycle. It is a proposal, not an order: the
@@ -62,8 +61,8 @@ public record Decision(String participantId, ControlAction action, String algori
      * @throws IllegalArgumentException if the participant or algorithm id is blank
      */
     public Decision {
-        participantId = ModelChecks.requireText(participantId, "participantId");
-        algorithmId = ModelChecks.requireText(algorithmId, "algorithmId");
+        participantId = EngineChecks.requireText(participantId, "participantId");
+        algorithmId = EngineChecks.requireText(algorithmId, "algorithmId");
         reasonParams = Collections.unmodifiableMap(new LinkedHashMap<>(reasonParams));
     }
 

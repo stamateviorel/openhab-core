@@ -10,14 +10,11 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.core.energy.util;
+package org.openhab.core.energy.internal;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -26,16 +23,15 @@ import org.eclipse.jdt.annotation.Nullable;
  * Reads a multi-valued configuration parameter.
  *
  * @author Stamate Viorel - Initial contribution
- * @since 5.4.0
  */
 @NonNullByDefault
-public final class ConfigLists {
+final class ConfigLists {
 
     private ConfigLists() {
     }
 
     /** Reads a multi-valued parameter as a list, in the configured order. */
-    public static List<String> toList(@Nullable Object value) {
+    static List<String> toList(@Nullable Object value) {
         if (value == null) {
             return List.of();
         }
@@ -48,12 +44,6 @@ public final class ConfigLists {
             }
         }
         return List.copyOf(entries);
-    }
-
-    /** Reads a multi-valued parameter as a set, in the configured order. */
-    public static Set<String> toSet(@Nullable Object value) {
-        List<String> entries = toList(value);
-        return entries.isEmpty() ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(entries));
     }
 
     private static void add(List<String> entries, String value) {

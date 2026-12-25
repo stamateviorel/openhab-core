@@ -31,7 +31,6 @@ import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.internal.metadata.EnergyMetadataParser.ParsedDeclaration;
-import org.openhab.core.energy.util.ModelChecks;
 import org.openhab.core.library.unit.Units;
 
 /**
@@ -66,7 +65,7 @@ public class EarlierKeySpellingsTest {
         BatchProfile batch = (BatchProfile) consumer(Map.of("profile", "batch", "ratedW", 2000, "runtimeHours", 2.5))
                 .profile();
 
-        assertThat(ModelChecks.toDouble(batch.ratedPower(), Units.WATT, "ratedPower"), is(2000.0));
+        assertThat(Objects.requireNonNull(batch.ratedPower().toUnit(Units.WATT)).doubleValue(), is(2000.0));
         assertThat(batch.runtime(), is(Duration.ofMinutes(150)));
     }
 
@@ -77,7 +76,7 @@ public class EarlierKeySpellingsTest {
                         "Dishwasher_Program", "eco_ratedW", 900, "eco_runtimeHours", 3.5));
 
         BatchProfile eco = (BatchProfile) ((EnergyConsumer) parsed.participantFor("eco")).profile();
-        assertThat(ModelChecks.toDouble(eco.ratedPower(), Units.WATT, "ratedPower"), is(900.0));
+        assertThat(Objects.requireNonNull(eco.ratedPower().toUnit(Units.WATT)).doubleValue(), is(900.0));
         assertThat(eco.runtime(), is(Duration.ofMinutes(210)));
     }
 
