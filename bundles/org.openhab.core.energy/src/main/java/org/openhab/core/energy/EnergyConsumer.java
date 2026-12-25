@@ -41,8 +41,9 @@ import org.openhab.core.library.types.QuantityType;
  * @param sinkId the id of the sink that carries commands to this consumer, or {@code null} if none is declared
  * @param ackWindow how long a command to this consumer may go unacknowledged before it lapses, or {@code null} if none
  *            is declared
- * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it - an absolute
- *            quantity in the control Item's own dimension - or {@code null} to require an exact match
+ * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it, not
+ *            negative, or {@code null} to require an exact match; its dimension is checked only against the bounds of
+ *            a {@link ControllableProfile}
  * @param maxReadingAge how old a reading from this consumer may be before it counts as stale, or {@code null} when it
  *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states count as stale either way
  * @param meterItemName the Item holding the cumulative energy this consumer has used, or {@code null}

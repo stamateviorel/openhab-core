@@ -156,7 +156,8 @@ import org.openhab.core.util.DurationUtils;
  * <td>power or current</td>
  * <td>none</td>
  * <td>Both are needed with {@code control}, and both in the same dimension, {@code min} not above {@code max}.
- * Without {@code control} they do nothing and a warning says so.</td>
+ * Without {@code control} the provider takes no setpoint and a warning says so, but they are still read and
+ * checked the same way, so a bad pair refuses the declaration.</td>
  * </tr>
  * <tr>
  * <td>{@code soc}</td>
@@ -225,14 +226,14 @@ import org.openhab.core.util.DurationUtils;
  * <tr>
  * <td>{@code demand}</td>
  * <td>consumer</td>
- * <td>energy with a unit, as in {@code 4 kWh}</td>
+ * <td>energy with a unit, as in {@code 4 kWh}, not negative</td>
  * <td>none</td>
  * <td>A bare number is refused. Needs {@code deadline}, and the other way round.</td>
  * </tr>
  * <tr>
  * <td>{@code deadline}</td>
  * <td>consumer</td>
- * <td>time of day, as in {@code 07:00}</td>
+ * <td>time of day, as in {@code 07:00} or {@code 07:00:30}, with a two-digit hour</td>
  * <td>none</td>
  * <td>Repeats every day. Needs {@code demand}.</td>
  * </tr>
@@ -248,9 +249,9 @@ import org.openhab.core.util.DurationUtils;
  * <td>consumer</td>
  * <td>{@code auto}, {@code off}, {@code surplus}, {@code minsurplus}, {@code fast}</td>
  * <td>{@code auto}</td>
- * <td>Any case. Applies to {@code controllable} consumers, and to {@code simple} ones except
- * {@code minsurplus}; for any other consumer a mode but {@code auto} is read as {@code auto} with a
- * warning.</td>
+ * <td>Any case. {@code auto} applies to every consumer. {@code off}, {@code surplus} and {@code fast} apply
+ * to {@code controllable} and {@code simple} consumers, {@code minsurplus} to {@code controllable} consumers
+ * only. Where a mode does not apply it is read as {@code auto} with a warning.</td>
  * </tr>
  * <tr>
  * <td>{@code modeItem}</td>
@@ -309,14 +310,16 @@ import org.openhab.core.util.DurationUtils;
  * <td>mode consumer</td>
  * <td>comma-separated names, at least two, none twice</td>
  * <td>required</td>
- * <td>The modes the device accepts, most restricted first.</td>
+ * <td>The modes the device accepts, most restricted first. Case counts: {@code Normal} and {@code normal} are
+ * two modes.</td>
  * </tr>
  * <tr>
  * <td>{@code modeDraws}</td>
  * <td>mode consumer</td>
  * <td>comma-separated {@code name=power} pairs, as in {@code normal=800, forced=2400}</td>
  * <td>none</td>
- * <td>Each name must be one of {@code modes}, written the same way. A draw is not negative.</td>
+ * <td>Each name must be one of {@code modes}, written the same way, case included. A draw is not
+ * negative.</td>
  * </tr>
  * <tr>
  * <td>{@code runtime}</td>
@@ -336,7 +339,7 @@ import org.openhab.core.util.DurationUtils;
  * <tr>
  * <td>{@code programs}</td>
  * <td>provider, consumer</td>
- * <td>comma-separated names of letters and digits, starting with a letter</td>
+ * <td>comma-separated names of ASCII letters and digits, starting with a letter</td>
  * <td>none</td>
  * <td>Names compared without case, none twice. Does nothing without {@code programItem}, and the other way
  * round; a warning says so.</td>
@@ -353,9 +356,11 @@ import org.openhab.core.util.DurationUtils;
  * <td>provider, consumer</td>
  * <td>as the key it overrides</td>
  * <td>none</td>
- * <td>Sets that key differently for the named program; any key but {@code id}. The part before the first
- * underscore is the program name, compared without case. The declaration with the overrides applied must
- * be valid on its own. A key with an underscore whose first part names no program is an unknown key.</td>
+ * <td>Sets that key differently for the named program; any key but {@code id}, {@code programs} and
+ * {@code programItem}. An {@code id} override refuses the declaration; a {@code programs} or
+ * {@code programItem} override is ignored with a warning. The part before the first underscore is the
+ * program name, compared without case. The declaration with the overrides applied must be valid on its own.
+ * A key with an underscore whose first part names no program is an unknown key.</td>
  * </tr>
  * </table>
  * <p>
@@ -382,7 +387,8 @@ import org.openhab.core.util.DurationUtils;
  * </tr>
  * <tr>
  * <td>{@code ratedW}</td>
- * <td>{@code ratedPower} in watts; ignored when {@code ratedPower} is also given</td>
+ * <td>{@code ratedPower}, taken as written, so a bare number is watts; ignored when {@code ratedPower} is
+ * also given</td>
  * </tr>
  * <tr>
  * <td>{@code level=never}</td>
@@ -477,8 +483,6 @@ public final class EnergyMetadataParser {
     private static final Set<String> CONTROLLABLE_KEYS = Set.of(KEY_MIN, KEY_MAX, KEY_BELOW_MINIMUM);
     private static final Set<String> MODE_KEYS = Set.of(KEY_MODES, KEY_MODE_DRAWS);
     private static final Set<String> BATCH_KEYS = Set.of(KEY_RATED_POWER, KEY_RUNTIME, KEY_SHAPE);
-
-    /** Provider keys that are recognized but not yet supported. */
 
     private EnergyMetadataParser() {
     }

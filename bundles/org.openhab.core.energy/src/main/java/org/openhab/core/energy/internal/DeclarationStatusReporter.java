@@ -31,7 +31,6 @@ public interface DeclarationStatusReporter {
     /** Records that a declaration was accepted, with whatever was redundant in it. */
     void declarationAccepted(String itemName, List<String> warnings);
 
-    /** Forgets everything reported about one item, which is what deleting its declaration means. */
     /** Forgets what was reported about an Item whose declaration is gone. */
     void declarationWithdrawn(String itemName);
 
