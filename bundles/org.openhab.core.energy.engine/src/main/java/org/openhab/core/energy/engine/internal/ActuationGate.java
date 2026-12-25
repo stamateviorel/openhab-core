@@ -85,6 +85,19 @@ public class ActuationGate {
         return !now.stopped() && now.allowsIgnoringStop(decision);
     }
 
+    /**
+     * Tells whether another gate would hold back some decision this one lets through, the master stop aside.
+     *
+     * @param next the gate to compare with
+     * @return {@code true} if the other gate shadows something this one does not
+     */
+    boolean holdsBackMore(ActuationGate next) {
+        State now = state.get();
+        State then = next.state.get();
+        return !now.shadow() && (then.shadow() || !now.shadowedAlgorithms().containsAll(then.shadowedAlgorithms())
+                || !now.shadowedParticipants().containsAll(then.shadowedParticipants()));
+    }
+
     /** The whole gate at one moment, so a test of a decision never mixes two configurations. */
     private record State(boolean shadow, boolean stopped, Set<String> shadowedAlgorithms,
             Set<String> shadowedParticipants) {

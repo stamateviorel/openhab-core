@@ -27,6 +27,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -188,12 +189,20 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return EnergyEngineConfiguration.fromProperties(properties, rejected -> logger.warn("{}", rejected));
     }
 
-    /** Stops the cycle when OSGi deactivates the component. */
+    /**
+     * Stops the cycle when OSGi deactivates the component, then sends the batteries to neutral once a running cycle has
+     * finished.
+     */
     @Deactivate
     public void deactivate() {
         active = false;
-        neutralizeBatteries("deactivated");
         timer.stop();
+        cycleLock.lock();
+        try {
+            neutralizeBatteries("deactivated");
+        } finally {
+            cycleLock.unlock();
+        }
         logger.debug("Energy engine deactivated");
     }
 
@@ -351,7 +360,18 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             if (gate.isShadow() == shadow) {
                 return;
             }
-            gate.setShadow(shadow);
+            if (shadow) {
+                cycleLock.lock();
+                try {
+                    sendToNeutral("shadow mode", algorithmSet.ofType(NeutralOnStop.class),
+                            gate::allowsWriteIgnoringStop, configuration.actuationSinkId());
+                    gate.setShadow(true);
+                } finally {
+                    cycleLock.unlock();
+                }
+            } else {
+                gate.setShadow(false);
+            }
             configuration = configuration.withShadow(shadow);
         }
         logger.info("Energy engine shadow mode {}", shadow ? "engaged" : "released");
@@ -394,22 +414,41 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         if (gate.isShadow() || !batteriesNeutralized.compareAndSet(false, true)) {
             return;
         }
-        List<NeutralOnStop> steering = algorithmSet.ofType(NeutralOnStop.class);
-        if (steering.isEmpty()) {
+        sendToNeutral(why, algorithmSet.ofType(NeutralOnStop.class), gate::allowsWriteIgnoringStop,
+                configuration.actuationSinkId());
+    }
+
+    /**
+     * Sends the devices some algorithms steer to rest.
+     *
+     * @param why what is shown in the log as the cause
+     * @param neutralizers the algorithms whose devices are sent to rest
+     * @param written tells whether a neutral decision is one the engine was writing before
+     * @param sinkId the command target to send through
+     */
+    private void sendToNeutral(String why, List<NeutralOnStop> neutralizers, Predicate<Decision> written,
+            String sinkId) {
+        if (neutralizers.isEmpty()) {
             return;
         }
         try {
             EnergyEngineConfiguration config = configuration;
             EnergyContext context = contextFactory.createSnapshot(participants(), EnergyLevel.NORMAL,
                     new EnergyContextFactory.SnapshotRequest(config.limits(), Set.of(), config.staleAfter()));
-            for (NeutralOnStop battery : steering) {
+            for (NeutralOnStop battery : neutralizers) {
                 for (Decision decision : battery.neutralDecisions(context)) {
-                    if (!gate.allowsWriteIgnoringStop(decision)) {
+                    if (!written.test(decision)) {
                         continue;
                     }
-                    actuation.select(configuration.actuationSinkId(), context.participant(decision.participantId())
-                            .map(ParticipantState::participant).orElse(null)).dispatch(decision, context);
-                    logger.info("Energy engine {}: sent {} to neutral", why, decision.participantId());
+                    ActuationSink sink = actuation.select(sinkId, context.participant(decision.participantId())
+                            .map(ParticipantState::participant).orElse(null));
+                    sink.dispatch(decision, context);
+                    if (LoggingActuationSink.ID.equals(sink.getId())) {
+                        logger.info("Energy engine {}: {} not sent to neutral, no command target took it, so it was "
+                                + "only logged", why, decision.participantId());
+                    } else {
+                        logger.info("Energy engine {}: sent {} to neutral", why, decision.participantId());
+                    }
                 }
             }
         } catch (RuntimeException e) {
@@ -463,9 +502,25 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         algorithmSet.contribute(algorithm);
     }
 
-    /** Unbinds a contributed algorithm. */
+    /**
+     * Unbinds a contributed algorithm. One that steers batteries first sends them to neutral, unless the engine has
+     * already been deactivated.
+     */
     public void removeAlgorithm(EnergyAlgorithm algorithm) {
-        algorithmSet.withdraw(algorithm);
+        if (!(algorithm instanceof NeutralOnStop battery)) {
+            algorithmSet.withdraw(algorithm);
+            return;
+        }
+        cycleLock.lock();
+        try {
+            if (active && !gate.isShadow()) {
+                sendToNeutral("lost algorithm '" + algorithm.getId() + "'", List.of(battery),
+                        gate::allowsWriteIgnoringStop, configuration.actuationSinkId());
+            }
+            algorithmSet.withdraw(algorithm);
+        } finally {
+            cycleLock.unlock();
+        }
     }
 
     /** Binds the configuration status surface the engine reports declaration gaps to. */
@@ -725,6 +780,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /** Installs a configuration, preserving anything an operator engaged at runtime. */
     private void applyConfiguration(EnergyEngineConfiguration config) {
         synchronized (configurationLock) {
+            String sinkBefore = configuration.actuationSinkId();
             if (config.shadow() != configuredShadow) {
                 shadowOverride = null;
             }
@@ -743,7 +799,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 effective = effective.withStopped(stopped);
             }
             configuration = effective;
-            rebuildDerivedComponents(effective);
+            rebuildDerivedComponents(effective, sinkBefore);
         }
         logConfiguration();
     }
@@ -754,17 +810,21 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
      */
     private void rebuildDerivedComponents() {
         synchronized (configurationLock) {
-            rebuildDerivedComponents(configuration);
+            rebuildDerivedComponents(configuration, configuration.actuationSinkId());
         }
         logConfiguration();
     }
 
-    /** Rebuilds the derived components from an already-resolved effective configuration. */
-    private void rebuildDerivedComponents(EnergyEngineConfiguration effective) {
+    /**
+     * Rebuilds the derived components from an already-resolved effective configuration.
+     *
+     * @param effective the configuration to build from
+     * @param sinkBefore the command target of the configuration it replaces
+     */
+    private void rebuildDerivedComponents(EnergyEngineConfiguration effective, String sinkBefore) {
         SteeringSettings steps = steering;
         PowerEstimator estimator = new PowerEstimator(effective.nominalVoltage());
-        gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
-                effective.shadowedParticipants());
+        configureGate(effective, sinkBefore);
         AcknowledgementTracker tracker = createTracker(effective);
         // a running cycle still records what it sends on the tracker it started with: wait for it, so that
         // nothing it records is missing from what the new tracker takes over
@@ -773,6 +833,30 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             tracker.adopt(pipeline.acknowledgements());
             pipeline = new CyclePipeline(new ElectricalLimitFloor(estimator, steps.currentStep(), steps.powerStep()),
                     new EngineEnforcedParticipantGuard(estimator), new SafeStatePass(estimator), tracker);
+        } finally {
+            cycleLock.unlock();
+        }
+    }
+
+    /**
+     * Installs the gate of a configuration. A battery the engine was writing to and will no longer write to is first
+     * sent to neutral through the gate and command target it was written through, with no cycle in between.
+     */
+    private void configureGate(EnergyEngineConfiguration effective, String sinkBefore) {
+        ActuationGate next = new ActuationGate(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
+                effective.shadowedParticipants());
+        if (!gate.holdsBackMore(next)) {
+            gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
+                    effective.shadowedParticipants());
+            return;
+        }
+        cycleLock.lock();
+        try {
+            sendToNeutral("watch-only change", algorithmSet.ofType(NeutralOnStop.class),
+                    decision -> gate.allowsWriteIgnoringStop(decision) && !next.allowsWriteIgnoringStop(decision),
+                    sinkBefore);
+            gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
+                    effective.shadowedParticipants());
         } finally {
             cycleLock.unlock();
         }
@@ -824,6 +908,10 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             return;
         }
         try {
+            if (!active) {
+                // deactivated between the check above and the lock: the batteries may already be at neutral
+                return;
+            }
             runCycleNow();
             actuation.report(gate, configuration.actuationSinkId());
         } catch (RuntimeException e) {

@@ -1,0 +1,248 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.internal;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.DecisionKind;
+import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.support.NeutralOnStop;
+import org.openhab.core.library.types.DecimalType;
+
+/**
+ * A battery the engine writes to is sent to neutral whenever the engine stops writing to it: at deactivation, when the
+ * algorithm steering it goes away, and when it becomes watch only.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+public class EngineStopNeutralTest {
+
+    private static final ControlAction CHARGE = ControlAction.watts(2000);
+    private static final ControlAction NEUTRAL = ControlAction.watts(0);
+
+    private final MutableClock clock = new MutableClock(T0);
+    private final MapItemStateReader reader = new MapItemStateReader();
+    private final RecordingSink sink = new RecordingSink();
+    private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
+
+    private final EnergyProvider grid = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
+    private final EnergyProvider battery = EnergyProvider.controllable("battery", "Battery_Power", ProviderRole.BATTERY,
+            "Battery_Setpoint", -4000, 4000, "Battery_SoC");
+
+    /** Charges the battery on every cycle, optionally waiting in the middle of one. */
+    private static final class SteeringBattery implements NeutralOnStop {
+
+        private final CountDownLatch evaluating = new CountDownLatch(1);
+        private volatile CountDownLatch release = new CountDownLatch(0);
+
+        @Override
+        public String getId() {
+            return "battery-steering";
+        }
+
+        @Override
+        public int getPriority() {
+            return 50;
+        }
+
+        @Override
+        public List<Decision> evaluate(EnergyContext context) {
+            evaluating.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return List.of(Decision.of("battery", CHARGE, getId(), getPriority()));
+        }
+
+        @Override
+        public List<Decision> neutralDecisions(EnergyContext context) {
+            return List.of(new Decision("battery", NEUTRAL, getId(), getPriority(), DecisionKind.DEVICE_PROTECTION,
+                    "back to neutral"));
+        }
+    }
+
+    private final SteeringBattery steering = new SteeringBattery();
+
+    private EnergyEngine engine(Map<String, Object> configuration) {
+        reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0).put("Battery_SoC", new DecimalType(50));
+        EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(configuration));
+        engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
+        engine.addActuationSink(sink);
+        engine.addAlgorithm(steering);
+        engine.activate();
+        return engine;
+    }
+
+    private Runnable scheduledCycle() {
+        ArgumentCaptor<Runnable> cycle = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).scheduleWithFixedDelay(cycle.capture(), anyLong(), anyLong(), any(TimeUnit.class));
+        return cycle.getValue();
+    }
+
+    private List<ControlAction> sent() {
+        return sink.dispatched().stream().map(Decision::action).toList();
+    }
+
+    private static Map<String, Object> live(String key, Object value) {
+        Map<String, Object> configuration = new HashMap<>();
+        configuration.put("shadow", false);
+        configuration.put(key, value);
+        return withRecordingSink(configuration);
+    }
+
+    @Test
+    public void deactivationWaitsForTheRunningCycleAndHasTheLastWord() throws InterruptedException {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        steering.release = new CountDownLatch(1);
+        Thread cycle = new Thread(scheduledCycle());
+        cycle.start();
+        assertThat(steering.evaluating.await(10, TimeUnit.SECONDS), is(true));
+
+        Thread stop = new Thread(engine::deactivate);
+        stop.start();
+        for (int tries = 0; tries < 500 && stop.getState() != Thread.State.WAITING
+                && stop.getState() != Thread.State.TERMINATED; tries++) {
+            Thread.sleep(10);
+        }
+        steering.release.countDown();
+        cycle.join(10_000);
+        stop.join(10_000);
+
+        assertThat(sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void aCycleTheTimerFiresAfterDeactivationSendsNothing() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        Runnable cycle = scheduledCycle();
+
+        engine.deactivate();
+        cycle.run();
+
+        assertThat(sent(), contains(NEUTRAL));
+    }
+
+    @Test
+    public void withdrawingTheBatteryAlgorithmSendsItsBatteryToNeutral() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        engine.removeAlgorithm(steering);
+
+        assertThat(sent(), contains(NEUTRAL));
+        assertThat(engine.algorithms(), is(empty()));
+    }
+
+    @Test
+    public void withdrawingItInShadowModeWritesNothing() {
+        EnergyEngine engine = engine(Map.of("shadow", true));
+
+        engine.removeAlgorithm(steering);
+
+        assertThat(sent(), is(empty()));
+        assertThat(engine.algorithms(), is(empty()));
+    }
+
+    @Test
+    public void withdrawingItAfterDeactivationDoesNotSendNeutralAgain() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        engine.deactivate();
+        engine.removeAlgorithm(steering);
+
+        assertThat(sent(), contains(NEUTRAL));
+    }
+
+    @Test
+    public void turningShadowOnInTheConfigurationSendsTheBatteryToNeutralFirst() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.runCycleNow();
+
+        engine.modified(withRecordingSink(Map.of("shadow", true)));
+        engine.runCycleNow();
+
+        assertThat(sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void listingTheBatteryAsWatchOnlySendsItToNeutral() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        engine.modified(live("shadowedParticipants", "battery"));
+        engine.runCycleNow();
+
+        assertThat(sent(), contains(NEUTRAL));
+    }
+
+    @Test
+    public void listingTheBatteryAlgorithmAsWatchOnlySendsItToNeutral() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        engine.modified(live("shadowedAlgorithms", "battery-steering"));
+        engine.runCycleNow();
+
+        assertThat(sent(), contains(NEUTRAL));
+    }
+
+    @Test
+    public void aWatchOnlyChangeThatKeepsWritingTheBatterySendsNothing() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        engine.modified(live("shadowedParticipants", "heating"));
+
+        assertThat(sent(), is(empty()));
+        engine.runCycleNow();
+        assertThat(sent(), contains(CHARGE));
+    }
+
+    @Test
+    public void aBatteryTheEngineDidNotWriteToIsLeftAlone() {
+        EnergyEngine engine = engine(live("shadowedParticipants", "battery"));
+
+        engine.modified(withRecordingSink(Map.of("shadow", true)));
+
+        assertThat(sent(), is(empty()));
+    }
+
+    @Test
+    public void turningShadowOnAtRuntimeSendsTheBatteryToNeutralFirst() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        engine.setShadow(true);
+        engine.runCycleNow();
+
+        assertThat(sent(), contains(NEUTRAL));
+    }
+}
