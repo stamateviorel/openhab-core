@@ -16,7 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.AlgorithmInfo;
@@ -38,17 +37,40 @@ import org.slf4j.LoggerFactory;
 final class AlgorithmSet {
 
     private final Logger logger = LoggerFactory.getLogger(AlgorithmSet.class);
-    private final List<EnergyAlgorithm> contributed = new CopyOnWriteArrayList<>();
+    private final ContributedAlgorithms contributed = new ContributedAlgorithms();
     private final Map<String, EnergyAlgorithm> registered = new ConcurrentHashMap<>();
 
+    /**
+     * Takes an algorithm contributed as an OSGi service. Of two with one id the one bound last is evaluated: a
+     * replacement can be bound before the one it replaces is unbound.
+     */
     void contribute(EnergyAlgorithm algorithm) {
-        contributed.add(algorithm);
-        logger.debug("Energy algorithm '{}' contributed", algorithm.getId());
+        EnergyAlgorithm previous = contributed.add(algorithm);
+        String id = algorithm.getId();
+        if (previous == null) {
+            logger.debug("Energy algorithm '{}' contributed", id);
+        } else if (previous == algorithm) {
+            logger.debug("Energy algorithm '{}' bound again; it is still evaluated once", id);
+        } else {
+            logger.info("Energy algorithm '{}' was contributed by a second object; the one bound last replaces the "
+                    + "other", id);
+        }
     }
 
-    void withdraw(EnergyAlgorithm algorithm) {
-        contributed.remove(algorithm);
-        logger.debug("Energy algorithm '{}' withdrawn", algorithm.getId());
+    /** Withdraws this very object; returns false when it is not held, for instance because a newer one replaced it. */
+    boolean withdraw(EnergyAlgorithm algorithm) {
+        boolean removed = contributed.remove(algorithm);
+        if (removed) {
+            logger.debug("Energy algorithm '{}' withdrawn", algorithm.getId());
+        } else {
+            logger.debug("Energy algorithm '{}' unbound, but it was not held any more", algorithm.getId());
+        }
+        return removed;
+    }
+
+    /** Tells whether this very object is evaluated, rather than a newer one with its id. */
+    boolean holds(EnergyAlgorithm algorithm) {
+        return contributed.holds(algorithm);
     }
 
     void register(String id, int priority, EnergyAlgorithm algorithm) {
@@ -66,7 +88,7 @@ final class AlgorithmSet {
 
     /** Returns the algorithms of the next cycle, in the order they will be evaluated in. */
     List<EnergyAlgorithm> ordered() {
-        List<EnergyAlgorithm> all = new ArrayList<>(contributed);
+        List<EnergyAlgorithm> all = new ArrayList<>(contributed.all());
         all.addAll(registered.values());
         return EvaluationPass.ordered(all);
     }
@@ -78,7 +100,7 @@ final class AlgorithmSet {
 
     /** Returns the overrides of the contributed algorithm that keeps them, or none. */
     List<OverrideInfo> overrides() {
-        for (EnergyAlgorithm algorithm : contributed) {
+        for (EnergyAlgorithm algorithm : contributed.all()) {
             if (algorithm instanceof EnergyOverrides overrides) {
                 return overrides.overrides();
             }

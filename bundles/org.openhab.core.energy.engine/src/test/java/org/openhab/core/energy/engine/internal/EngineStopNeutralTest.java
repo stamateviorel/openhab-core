@@ -171,6 +171,18 @@ public class EngineStopNeutralTest {
     }
 
     @Test
+    public void theLateUnbindOfAReplacedBatteryAlgorithmLeavesTheBatteryToItsReplacement() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        SteeringBattery replacement = new SteeringBattery();
+
+        engine.addAlgorithm(replacement);
+        engine.removeAlgorithm(steering);
+
+        assertThat(sent(), is(empty()));
+        assertThat(engine.algorithms(), contains(replacement));
+    }
+
+    @Test
     public void withdrawingItInShadowModeWritesNothing() {
         EnergyEngine engine = engine(Map.of("shadow", true));
 

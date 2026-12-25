@@ -512,7 +512,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /**
      * Unbinds a contributed algorithm. One that steers batteries first sends them to neutral, unless the engine has
-     * already been deactivated.
+     * already been deactivated or a newer algorithm with its id has replaced it and steers them on.
      */
     public void removeAlgorithm(EnergyAlgorithm algorithm) {
         if (!(algorithm instanceof NeutralOnStop battery)) {
@@ -521,7 +521,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
         cycleLock.lock();
         try {
-            if (active && !gate.isShadow()) {
+            if (active && !gate.isShadow() && algorithmSet.holds(algorithm)) {
                 sendToNeutral("lost algorithm '" + algorithm.getId() + "'", List.of(battery),
                         gate::allowsWriteIgnoringStop, configuration.actuationSinkId());
             }

@@ -18,7 +18,6 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -56,7 +55,7 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 public class EnergyPlanServiceImpl implements EnergyPlanService {
 
     private final Clock clock;
-    private final List<PlanContributor> contributors = new CopyOnWriteArrayList<>();
+    private final ContributedAlgorithms contributors = new ContributedAlgorithms();
 
     private volatile Supplier<PlannedLevelSchedule> levels = PlannedLevelSchedule::empty;
     private volatile @Nullable Object levelService;
@@ -143,16 +142,14 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
     /** Binds an algorithm; only the ones that plan ahead have anything to add. */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     public void addAlgorithm(EnergyAlgorithm algorithm) {
-        if (algorithm instanceof PlanContributor contributor) {
-            contributors.add(contributor);
+        if (algorithm instanceof PlanContributor) {
+            contributors.add(algorithm);
         }
     }
 
-    /** Unbinds an algorithm. */
+    /** Unbinds an algorithm; one a newer algorithm with its id has replaced is no longer held. */
     public void removeAlgorithm(EnergyAlgorithm algorithm) {
-        if (algorithm instanceof PlanContributor contributor) {
-            contributors.remove(contributor);
-        }
+        contributors.remove(algorithm);
     }
 
     /** Takes the sources of a test in place of the services. */
@@ -191,8 +188,10 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
                 plan.levels.add(slot);
             }
         }
-        for (PlanContributor contributor : contributors) {
-            contributor.contribute(now, until, plan);
+        for (EnergyAlgorithm algorithm : contributors.all()) {
+            if (algorithm instanceof PlanContributor contributor) {
+                contributor.contribute(now, until, plan);
+            }
         }
         plan.batteries.sort(Comparator.comparing(battery -> battery.participantId));
         plan.starts.sort(Comparator.<EnergyPlanDTO.PlannedStart, String> comparing(start -> start.start)
