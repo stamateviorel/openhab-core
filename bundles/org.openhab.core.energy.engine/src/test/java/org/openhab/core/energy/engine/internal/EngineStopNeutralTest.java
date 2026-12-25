@@ -200,6 +200,101 @@ public class EngineStopNeutralTest {
         assertThat(steering.toldNeutral, is(empty()));
     }
 
+    /** Starts a cycle that waits in the middle until released, then runs the call once it waits for that cycle. */
+    private void whileACycleRuns(Runnable call) throws InterruptedException {
+        steering.release = new CountDownLatch(1);
+        Thread cycle = new Thread(scheduledCycle());
+        cycle.start();
+        assertThat(steering.evaluating.await(10, TimeUnit.SECONDS), is(true));
+        Thread waiting = new Thread(call);
+        waiting.start();
+        for (int tries = 0; tries < 500 && waiting.getState() != Thread.State.WAITING
+                && waiting.getState() != Thread.State.TERMINATED; tries++) {
+            Thread.sleep(10);
+        }
+        steering.release.countDown();
+        cycle.join(10_000);
+        waiting.join(10_000);
+    }
+
+    @Test
+    public void withdrawingTheBatteryAlgorithmDuringACycleSendsTheNeutralAfterIt() throws InterruptedException {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        whileACycleRuns(() -> engine.removeAlgorithm(steering));
+
+        assertThat(sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void turningShadowOnDuringACycleSendsTheNeutralAfterIt() throws InterruptedException {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        whileACycleRuns(() -> engine.setShadow(true));
+
+        assertThat(sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void withdrawingABatteryAlgorithmThatIsWatchOnlySendsNothing() {
+        EnergyEngine engine = engine(live("shadowedAlgorithms", "battery-steering"));
+
+        engine.removeAlgorithm(steering);
+
+        assertThat(sent(), is(empty()));
+    }
+
+    @Test
+    public void aWatchOnlyChangeThatAlsoMovesTheCommandTargetSendsTheNeutralThroughTheOldOne() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        RecordingSink other = new RecordingSink("other");
+        engine.addActuationSink(other);
+
+        Map<String, Object> changed = live("shadowedParticipants", "battery");
+        changed.put("actuationSink", "other");
+        engine.modified(changed);
+        engine.runCycleNow();
+
+        assertThat(sent(), contains(NEUTRAL));
+        assertThat(other.dispatched(), is(empty()));
+    }
+
+    @Test
+    public void onceTheCommandTargetIsGoneALaterNeutralIsOnlyLogged() {
+        Logger engineLogger = (Logger) LoggerFactory.getLogger(EnergyEngine.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        engineLogger.addAppender(appender);
+        Level level = engineLogger.getLevel();
+        engineLogger.setLevel(Level.INFO);
+        try {
+            EnergyEngine engine = engine(Map.of("shadow", false));
+            engine.removeActuationSink(sink);
+
+            engine.removeAlgorithm(steering);
+
+            assertThat(sent(), contains(NEUTRAL));
+            assertThat(appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList(),
+                    hasItem(allOf(containsString("lost algorithm 'battery-steering'"), containsString("only logged"))));
+        } finally {
+            engineLogger.setLevel(level);
+            engineLogger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    public void stoppingTheEngineSendsNeutralOverAnOverrideOfTheBattery() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        OverrideAlgorithm overrides = new OverrideAlgorithm(clock);
+        engine.addAlgorithm(overrides);
+        overrides.override("battery", ControlAction.watts(3000), Duration.ofHours(1), "test");
+        engine.runCycleNow();
+
+        engine.deactivate();
+
+        assertThat(sent(), contains(ControlAction.watts(3000), NEUTRAL));
+    }
+
     @Test
     public void aCycleTheTimerFiresAfterDeactivationSendsNothing() {
         EnergyEngine engine = engine(Map.of("shadow", false));

@@ -44,6 +44,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
+import org.openhab.core.items.GroupItem;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemNotFoundException;
 import org.openhab.core.items.ItemRegistry;
@@ -280,6 +281,31 @@ class ItemActuationSinkTest {
                 "BatteryControl", -5000, 5000, null);
 
         assertRefused(battery, ControlAction.watts(-3000), "Item 'BatteryControl'", "cannot take power=-3000 W");
+    }
+
+    @Test
+    void aSwitchGroupTakesOnOff() throws Exception {
+        GroupItem group = mock(GroupItem.class);
+        when(group.getAcceptedCommandTypes()).thenReturn(List.of(OnOffType.class));
+        when(group.getState()).thenReturn(OnOffType.OFF);
+        when(itemRegistry.getItem("Heaters")).thenReturn(group);
+        EnergyConsumer heaters = EnergyConsumer.of("Heaters", SimpleProfile.plain());
+
+        sink.dispatch(decision(heaters, ControlAction.on()), context(T0, heaters));
+
+        assertThat(sent(), contains(OnOffType.ON));
+    }
+
+    @Test
+    void aSetpointToANumberGroupIsRefused() throws Exception {
+        GroupItem group = mock(GroupItem.class);
+        when(group.getAcceptedCommandTypes()).thenReturn(List.of(DecimalType.class, QuantityType.class));
+        when(group.getState()).thenReturn(UnDefType.NULL);
+        when(group.getType()).thenReturn("Group");
+        when(itemRegistry.getItem("Wallboxes")).thenReturn(group);
+        EnergyConsumer wallboxes = EnergyConsumer.of("Wallboxes", ControllableProfile.amperes(6, 32));
+
+        assertRefused(wallboxes, ControlAction.amperes(10), "Item 'Wallboxes'", "cannot take current=10 A");
     }
 
     @Test
