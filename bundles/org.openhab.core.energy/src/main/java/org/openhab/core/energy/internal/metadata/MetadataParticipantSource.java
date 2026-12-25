@@ -267,26 +267,13 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         ParsedDeclaration parsed;
         try {
             parsed = EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration());
-        } catch (EnergyMetadataParseException | RuntimeException e) {
+        } catch (EnergyMetadataParseException e) {
+            refuse(itemName, metadata, String.valueOf(e.getMessage()));
+            return;
+        } catch (RuntimeException e) {
             // Anything else the parser throws is a defect, but it refuses this one declaration only.
-            String message = e instanceof EnergyMetadataParseException ? String.valueOf(e.getMessage())
-                    : "the declaration cannot be read: " + e;
-            atomically(() -> {
-                if (!active || !isCurrent(metadata)) {
-                    return;
-                }
-                programmedByItemName.remove(itemName);
-                parsedByItemName.remove(itemName);
-                claimsOfRefused(itemName, metadata).forEach(this::settle);
-                if (!message.equals(reportedByItemName.put(itemName, message))) {
-                    logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
-                }
-                afterChanges(() -> {
-                    if (active) {
-                        configStatus.declarationRejected(itemName, message);
-                    }
-                });
-            });
+            logger.debug("Reading the energy declaration on item '{}' failed", itemName, e);
+            refuse(itemName, metadata, "the declaration cannot be read: " + e);
             return;
         }
         ProgramSelector asked = programSelector;
@@ -301,6 +288,25 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         if (!Objects.equals(asked, programSelector)) {
             selectPrograms();
         }
+    }
+
+    private void refuse(String itemName, Metadata metadata, String message) {
+        atomically(() -> {
+            if (!active || !isCurrent(metadata)) {
+                return;
+            }
+            programmedByItemName.remove(itemName);
+            parsedByItemName.remove(itemName);
+            claimsOfRefused(itemName, metadata).forEach(this::settle);
+            if (!message.equals(reportedByItemName.put(itemName, message))) {
+                logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
+            }
+            afterChanges(() -> {
+                if (active) {
+                    configStatus.declarationRejected(itemName, message);
+                }
+            });
+        });
     }
 
     /**
@@ -401,7 +407,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     /** Notes the identities a refused declaration is about, and returns every identity this changes something for. */
     private Set<String> claimsOfRefused(String itemName, Metadata metadata) {
         Set<String> identities = new TreeSet<>();
-        identities.add(EnergyMetadataParser.participantId(itemName, metadata.getConfiguration()));
+        identities.add(claimedId(itemName, metadata));
         // The id the Item had while it could be read stays claimed for this one edit only, as after a restart.
         String previousId = participantIdsByItemName.remove(itemName);
         if (previousId != null) {
@@ -413,6 +419,15 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             affected.addAll(refusedBefore);
         }
         return affected;
+    }
+
+    /** The id a refused declaration claims, or the Item name when even the id cannot be read. */
+    private static String claimedId(String itemName, Metadata metadata) {
+        try {
+            return EnergyMetadataParser.participantId(itemName, metadata.getConfiguration());
+        } catch (RuntimeException e) {
+            return itemName;
+        }
     }
 
     private void withdrawItem(MetadataKey key) {

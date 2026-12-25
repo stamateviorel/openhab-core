@@ -63,9 +63,10 @@ import org.openhab.core.util.DurationUtils;
  * declared one, is ignored with a warning. A value that cannot be read refuses the whole declaration.
  * <p>
  * A bare number, or a numeric metadata value, is watts wherever a power is read; the exceptions are
- * {@code ackTolerance}, which takes the unit of its setpoint, and {@code demand}, which refuses a bare number. A
- * power may carry its own unit, as in {@code 2.4 kW}; {@code min}, {@code max} and {@code ackTolerance} also take
- * amperes. The decimal separator is a dot, a comma in a number is refused.
+ * {@code ackTolerance} on a {@code controllable} consumer, which takes the unit of its {@code min}, and
+ * {@code demand}, which refuses a bare number. A power may carry its own unit, as in {@code 2.4 kW}; {@code min},
+ * {@code max} and {@code ackTolerance} also take amperes. The decimal separator is a dot, a comma in a number is
+ * refused.
  * <p>
  * A duration always carries a unit, either ISO-8601 or as in {@code 1h 30m}; a bare number is refused. A flag is
  * {@code true} or {@code false} in any case, nothing else.
@@ -114,10 +115,10 @@ import org.openhab.core.util.DurationUtils;
  * <td>provider, consumer</td>
  * <td>power or current, not negative</td>
  * <td>none, an exact match is required</td>
- * <td>How far a reported value may sit from the commanded one and still acknowledge it. A bare number takes
- * the unit of the setpoint it belongs to: {@code min} (else {@code max}) of a provider, {@code min} of a
- * controllable consumer; with no such bound it is watts. A tolerance in another dimension than that bound
- * is refused.</td>
+ * <td>How far a reported value may sit from the commanded one and still acknowledge it. On a
+ * {@code controllable} consumer a bare number takes the unit of {@code min}, and a tolerance in another
+ * dimension than {@code min} is refused. Everywhere else a bare number is watts, and a power or a current is
+ * accepted whatever the setpoint.</td>
  * </tr>
  * <tr>
  * <td>{@code maxAge}</td>
@@ -358,7 +359,9 @@ import org.openhab.core.util.DurationUtils;
  * </tr>
  * </table>
  * <p>
- * Alternative spellings are rewritten before the keys are read, also with a program prefix:
+ * Alternative spellings are rewritten before the keys are read, also with a program prefix. Where an
+ * alternative spelling and the key it stands for are both given, with the same prefix or none, the key wins and
+ * the alternative spelling is ignored:
  * <table>
  * <caption>Alternative spellings</caption>
  * <tr>
@@ -367,15 +370,15 @@ import org.openhab.core.util.DurationUtils;
  * </tr>
  * <tr>
  * <td>{@code demandKwh}</td>
- * <td>{@code demand}, written as a number of kilowatt-hours</td>
+ * <td>{@code demand}, written as a number of kilowatt-hours; ignored when {@code demand} is also given</td>
  * </tr>
  * <tr>
  * <td>{@code deadlineHour}</td>
- * <td>{@code deadline}, written as a whole hour from 0 to 23</td>
+ * <td>{@code deadline}, written as a whole hour from 0 to 23; ignored when {@code deadline} is also given</td>
  * </tr>
  * <tr>
  * <td>{@code runtimeHours}</td>
- * <td>{@code runtime}, written as a number of hours</td>
+ * <td>{@code runtime}, written as a number of hours; ignored when {@code runtime} is also given</td>
  * </tr>
  * <tr>
  * <td>{@code ratedW}</td>
@@ -383,7 +386,7 @@ import org.openhab.core.util.DurationUtils;
  * </tr>
  * <tr>
  * <td>{@code level=never}</td>
- * <td>{@code handsOff=true}, with a warning</td>
+ * <td>{@code handsOff=true}, with a warning; ignored with a warning when {@code handsOff} is also given</td>
  * </tr>
  * <tr>
  * <td>{@code level=always}</td>
@@ -648,8 +651,8 @@ public final class EnergyMetadataParser {
         return new EnergyProvider(id(itemName, configuration), itemName, role, controlItemName, minPower, maxPower,
                 socItemName, priority(configuration), flag(configuration, KEY_INVERT), phaseItems(configuration),
                 text(configuration, KEY_SINK), duration(configuration, KEY_ACK_WINDOW),
-                ackTolerance(configuration, minPower != null ? minPower : maxPower),
-                duration(configuration, KEY_MAX_AGE), text(configuration, KEY_METER), returnMeterItemName);
+                bound(configuration, KEY_ACK_TOLERANCE), duration(configuration, KEY_MAX_AGE),
+                text(configuration, KEY_METER), returnMeterItemName);
     }
 
     /**
@@ -1081,8 +1084,8 @@ public final class EnergyMetadataParser {
     }
 
     /**
-     * Reads the acknowledgement tolerance. A bare number is in the unit of the setpoint it belongs to, amperes for a
-     * current setpoint; without a setpoint bound it is watts, as every other bare quantity.
+     * Reads the acknowledgement tolerance of a consumer. A bare number is in the unit of the setpoint bound, amperes
+     * for a current setpoint; without a setpoint bound it is watts, as every other bare quantity.
      */
     private static @Nullable QuantityType<?> ackTolerance(Map<String, Object> configuration,
             @Nullable QuantityType<?> setpoint) throws EnergyMetadataParseException {

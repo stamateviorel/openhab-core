@@ -46,8 +46,8 @@ import org.openhab.core.library.unit.Units;
  * @param sinkId the id of the sink that carries setpoints to this provider, or {@code null} if none is declared
  * @param ackWindow how long a setpoint sent to this provider may go unacknowledged before it lapses, or {@code null}
  *            if none is declared
- * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it - an absolute
- *            quantity in the control Item's own dimension - or {@code null} to require an exact match
+ * @param ackTolerance how far the reported value may sit from the commanded one and still acknowledge it, not
+ *            negative, or {@code null} to require an exact match; its dimension is not checked
  * @param maxReadingAge how old this provider's reading may be before it counts as stale, or {@code null} when it
  *            declares no age; {@code UNDEF}, {@code NULL} and unreadable states count as stale either way
  * @param meterItemName the Item holding a cumulative energy counter, or {@code null}: what a grid imported, a PV
@@ -70,8 +70,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      *
      * @throws IllegalArgumentException if an identifier or Item name is blank, a controllable provider declares no
      *             complete clamp, the clamp bounds are not both powers or both currents, the minimum exceeds the
-     *             maximum, the tolerance band is negative or not in the dimension of the clamp, or a
-     *             phase index is not 1, 2 or 3
+     *             maximum, the tolerance band is negative, or a phase index is not 1, 2 or 3
      */
     public EnergyProvider {
         id = ModelChecks.requireText(id, "id");
@@ -112,10 +111,6 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
             requireDimension(minimum, "minPower");
         } else if (maximum != null) {
             requireDimension(maximum, "maxPower");
-        }
-        QuantityType<?> bound = minimum != null ? minimum : maximum;
-        if (ackTolerance != null && bound != null) {
-            ModelChecks.requireCompatible(ackTolerance, bound.getUnit(), "ackTolerance");
         }
         Map<Integer, String> readings = new TreeMap<>();
         phaseItemNames.forEach((phase, item) -> readings.put(ModelChecks.requirePhase(phase),
@@ -170,8 +165,8 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      * @param declaredControlItemName the Item accepting a setpoint
      * @param declaredMin the lowest setpoint, a power or a current
      * @param declaredMax the highest setpoint, in the same dimension as the lowest
-     * @throws IllegalArgumentException if the Item name is blank, the bounds are not both powers or both currents, the
-     *             minimum exceeds the maximum, or a declared tolerance band is not in the dimension of the clamp
+     * @throws IllegalArgumentException if the Item name is blank, the bounds are not both powers or both currents, or
+     *             the minimum exceeds the maximum
      */
     public EnergyProvider withControl(String declaredControlItemName, QuantityType<?> declaredMin,
             QuantityType<?> declaredMax) {

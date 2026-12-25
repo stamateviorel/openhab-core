@@ -502,18 +502,22 @@ public class ParticipantModelTest {
     }
 
     @Test
-    public void anAckToleranceMustBeInTheDimensionOfTheSetpoint() {
+    public void aControllableConsumerAckToleranceMustBeInTheDimensionOfItsSetpoint() {
         EnergyConsumer wallbox = EnergyConsumer.of("Wallbox_Current", ControllableProfile.amperes(6, 16));
         assertThat(wallbox.withAckTolerance(new QuantityType<>("0.5 A")).ackTolerance(),
                 is(new QuantityType<>("0.5 A")));
         assertThrows(IllegalArgumentException.class, () -> wallbox.withAckTolerance(new QuantityType<>("50 W")));
+    }
 
+    @Test
+    public void aProviderAckToleranceIsNotCheckedAgainstItsClamp() {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY)
                 .withControl("Battery_Setpoint", new QuantityType<>("-16 A"), new QuantityType<>("16 A"));
-        assertThrows(IllegalArgumentException.class,
-                () -> new EnergyProvider(battery.id(), battery.itemName(), battery.role(), battery.controlItemName(),
-                        battery.minPower(), battery.maxPower(), null, battery.priority(), false, Map.of(), null, null,
-                        new QuantityType<>("50 W"), null, null, null));
+        EnergyProvider tolerant = new EnergyProvider(battery.id(), battery.itemName(), battery.role(),
+                battery.controlItemName(), battery.minPower(), battery.maxPower(), null, battery.priority(), false,
+                Map.of(), null, null, new QuantityType<>("50 W"), null, null, null);
+
+        assertThat(tolerant.ackTolerance(), is(new QuantityType<>("50 W")));
     }
 
     @Test

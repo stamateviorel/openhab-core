@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
 import java.time.LocalTime;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -101,6 +103,42 @@ public class EarlierKeySpellingsTest {
 
         assertThat(((EnergyConsumer) batch.participant()).handsOff(), is(true));
         assertThat(batch.warnings(), hasItem(containsString("handsOff")));
+    }
+
+    /** Builds a configuration that keeps the given order of its keys. */
+    private static Map<String, Object> ordered(Object... keysAndValues) {
+        Map<String, Object> configuration = new LinkedHashMap<>();
+        for (int i = 0; i < keysAndValues.length; i += 2) {
+            configuration.put((String) keysAndValues[i], keysAndValues[i + 1]);
+        }
+        return configuration;
+    }
+
+    @Test
+    public void theCurrentKeyWinsOverAnEarlierSpellingInEitherOrder() throws EnergyMetadataParseException {
+        for (Map<String, Object> simple : List.of(
+                ordered("profile", "simple", "demand", "3 kWh", "demandKwh", 4, "deadline", "06:00", "deadlineHour", 7),
+                ordered("profile", "simple", "demandKwh", 4, "demand", "3 kWh", "deadlineHour", 7, "deadline",
+                        "06:00"))) {
+            Demand demand = Objects.requireNonNull(consumer(simple).demand());
+            assertThat(demand.kilowattHours(), is(3.0));
+            assertThat(demand.deadline(), is(Deadline.daily(LocalTime.of(6, 0))));
+        }
+        for (Map<String, Object> batch : List.of(
+                ordered("profile", "batch", "ratedPower", "1500 W", "ratedW", 2000, "runtime", "1 h", "runtimeHours",
+                        2),
+                ordered("profile", "batch", "ratedW", 2000, "ratedPower", "1500 W", "runtimeHours", 2, "runtime",
+                        "1 h"))) {
+            BatchProfile profile = (BatchProfile) consumer(batch).profile();
+            assertThat(Objects.requireNonNull(profile.ratedPower().toUnit(Units.WATT)).doubleValue(), is(1500.0));
+            assertThat(profile.runtime(), is(Duration.ofHours(1)));
+        }
+        for (Map<String, Object> handsOff : List.of(ordered("profile", "simple", "handsOff", false, "level", "never"),
+                ordered("profile", "simple", "level", "never", "handsOff", false))) {
+            ParsedDeclaration parsed = EnergyMetadataParser.parse("Sauna_Switch", "consumer", handsOff);
+            assertThat(((EnergyConsumer) parsed.participant()).handsOff(), is(false));
+            assertThat(parsed.warnings(), hasItem(containsString("'level=never' is ignored")));
+        }
     }
 
     @Test

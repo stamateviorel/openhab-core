@@ -313,6 +313,36 @@ public class MetadataParticipantSourceTest {
         assertThat(configStatus.getRejections().get("Broken_Switch"), containsString("cannot be shown"));
     }
 
+    /**
+     * An id that cannot even be read refuses its declaration, which then blocks the Item name, and the other
+     * declarations load, however the reading fails.
+     */
+    @Test
+    public void aDeclarationWhoseIdCannotBeReadIsRefusedUnderItsItemName() {
+        Object failsOddly = new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalStateException("cannot be shown");
+            }
+        };
+        Object failsPlainly = new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalArgumentException("cannot be shown either");
+            }
+        };
+
+        MetadataParticipantSource source = start(
+                energy("Broken_Switch", "consumer", Map.of("profile", "simple", "id", failsOddly)),
+                energy("Broken_Heater", "consumer", Map.of("profile", "simple", "id", failsPlainly)),
+                energy("Wallbox_Current", "consumer", WALLBOX));
+
+        assertThat(participantIds(source), contains("Wallbox_Current"));
+        assertThat(configStatus.getRejections().keySet(), containsInAnyOrder("Broken_Heater", "Broken_Switch"));
+        assertThat(source.getBlockedItems(),
+                is(Map.of("Broken_Heater", "Broken_Heater", "Broken_Switch", "Broken_Switch")));
+    }
+
     @Test
     public void aDeclarationMadeWhileRunningAppearsWithoutARestart() {
         MetadataParticipantSource source = start();

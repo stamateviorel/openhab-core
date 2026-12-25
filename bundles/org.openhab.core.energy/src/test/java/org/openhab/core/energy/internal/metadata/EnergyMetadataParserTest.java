@@ -524,8 +524,13 @@ public class EnergyMetadataParserTest {
         assertThat(wallbox.ackTolerance(), is(new QuantityType<>(1, Units.AMPERE)));
 
         EnergyProvider battery = provider("Battery_Power", Map.of("role", "battery", "control", "Battery_Setpoint",
-                "min", "-16 A", "max", "16 A", "ackTolerance", "0.5"));
-        assertThat(battery.ackTolerance(), is(new QuantityType<>(0.5, Units.AMPERE)));
+                "min", "-16 A", "max", "16 A", "ackTolerance", "100"));
+        assertThat("a provider takes power setpoints, so its bare tolerance is watts whatever its clamp",
+                battery.ackTolerance(), is(new QuantityType<>(100, Units.WATT)));
+
+        EnergyProvider uncontrolled = provider("Battery_Power",
+                Map.of("role", "battery", "min", "-16 A", "max", "16 A", "ackTolerance", 2));
+        assertThat(uncontrolled.ackTolerance(), is(new QuantityType<>(2, Units.WATT)));
 
         EnergyConsumer heater = consumer("Heater_Power",
                 Map.of("profile", "controllable", "min", "0", "max", "2000", "ackTolerance", 50));
@@ -533,11 +538,20 @@ public class EnergyMetadataParserTest {
     }
 
     @Test
-    public void anAckToleranceInAnotherDimensionThanTheSetpointIsRefused() {
+    public void anAckToleranceInAnotherDimensionThanTheSetpointIsRefusedOnAControllableConsumer() {
         assertThrows(EnergyMetadataParseException.class, () -> consumer("Wallbox_Current",
                 Map.of("profile", "controllable", "min", "6 A", "max", "16 A", "ackTolerance", "50 W")));
-        assertThrows(EnergyMetadataParseException.class, () -> provider("Battery_Power", Map.of("role", "battery",
-                "control", "Battery_Setpoint", "min", "-3000", "max", "3000", "ackTolerance", "1 A")));
+    }
+
+    @Test
+    public void aProviderAckToleranceIsNotCheckedAgainstItsClamp() throws EnergyMetadataParseException {
+        EnergyProvider amperes = provider("Battery_Power", Map.of("role", "battery", "control", "Battery_Setpoint",
+                "min", "-16 A", "max", "16 A", "ackTolerance", "100 W"));
+        assertThat(amperes.ackTolerance(), is(new QuantityType<>(100, Units.WATT)));
+
+        EnergyProvider watts = provider("Battery_Power", Map.of("role", "battery", "control", "Battery_Setpoint", "min",
+                "-3000", "max", "3000", "ackTolerance", "1 A"));
+        assertThat(watts.ackTolerance(), is(new QuantityType<>(1, Units.AMPERE)));
     }
 
     /**
