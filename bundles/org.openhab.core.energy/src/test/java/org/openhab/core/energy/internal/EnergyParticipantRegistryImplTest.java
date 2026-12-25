@@ -306,14 +306,7 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(Objects.requireNonNull(registry.getEffectiveDeclaration("heating")).sourceId(), is("binding"));
     }
 
-    /**
-     * Requirement: Malformed declarations are reported, never partially accepted - scenario <em>A typo does not hand
-     * the device to somebody else</em>.
-     * <p>
-     * Withdrawing the malformed explicit declaration would promote the contributed one, and the device would carry on
-     * being steered on terms its owner never chose. A block therefore withdraws the source's own declaration and hides
-     * the contributed one instead of promoting it; the contributed one stays on file until the block lifts.
-     */
+    /** A block withdraws the source's own declaration and hides the contributed one instead of promoting it. */
     @Test
     public void aMalformedExplicitDeclarationBlocksTheParticipantInsteadOfPromotingTheContributedOne() {
         explicitSource.declare(HEATING);
@@ -323,7 +316,7 @@ public class EnergyParticipantRegistryImplTest {
 
         explicitSource.block("heating");
 
-        assertThat("the device is unmanaged, not managed by somebody else", registry.getParticipant("heating"),
+        assertThat("the participant is left out, not taken over by somebody else", registry.getParticipant("heating"),
                 is(nullValue()));
         assertThat(idsOf(registry.getParticipants()), is(empty()));
         assertThat("only the contributed statement is still on file", registry.getDeclarations("heating"),
