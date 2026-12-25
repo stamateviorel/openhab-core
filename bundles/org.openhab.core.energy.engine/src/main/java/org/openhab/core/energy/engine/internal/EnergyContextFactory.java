@@ -118,6 +118,20 @@ public class EnergyContextFactory {
      */
     public EnergyContext createSnapshot(Collection<EnergyParticipant> participants, LevelResolver level,
             SnapshotRequest asked) {
+        return createSnapshot(participants, level, asked, true);
+    }
+
+    /**
+     * Reads a snapshot outside the cycle, which leaves what the cycle reports about its readings as it is: the gaps
+     * {@link #readingGaps()} returns and the log lines about readings that are too old or left out.
+     */
+    public EnergyContext createQuietSnapshot(Collection<EnergyParticipant> participants, EnergyLevel level,
+            SnapshotRequest request) {
+        return createSnapshot(participants, (moment, surplus) -> level, request, false);
+    }
+
+    private EnergyContext createSnapshot(Collection<EnergyParticipant> participants, LevelResolver level,
+            SnapshotRequest asked, boolean report) {
         Instant now = clock.instant();
         Map<String, List<String>> limitGaps = new TreeMap<>();
         SnapshotRequest request = withOutsideLimit(asked, limitGaps);
@@ -141,11 +155,13 @@ public class EnergyContextFactory {
         boolean noGridProvider = fileTotals(builder, site);
         filePhaseLoads(builder, site);
 
-        Map<String, String> joined = new TreeMap<>();
-        site.gaps.forEach((id, found) -> joined.put(id, String.join("; ", found)));
-        lastGaps = Map.copyOf(joined);
-        reportStaleChange(site.staleReadings, now);
-        reportLeftOutChange(site.leftOut, now);
+        if (report) {
+            Map<String, String> joined = new TreeMap<>();
+            site.gaps.forEach((id, found) -> joined.put(id, String.join("; ", found)));
+            lastGaps = Map.copyOf(joined);
+            reportStaleChange(site.staleReadings, now);
+            reportLeftOutChange(site.leftOut, now);
+        }
         boolean stale = !site.staleReadings.isEmpty() || noGridProvider || (!site.gridKnown && !site.grids.isEmpty());
         return builder.measurementsStale(stale).staleReadings(site.staleReadings).build();
     }

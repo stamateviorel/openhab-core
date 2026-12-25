@@ -472,7 +472,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
         try {
             EnergyEngineConfiguration config = configuration;
-            EnergyContext context = contextFactory.createSnapshot(participants(), EnergyLevel.NORMAL,
+            EnergyContext context = contextFactory.createQuietSnapshot(participants(), EnergyLevel.NORMAL,
                     new EnergyContextFactory.SnapshotRequest(config.limits(), Set.of(), config.staleAfter()));
             for (NeutralOnStop battery : neutralizers) {
                 for (Decision decision : battery.neutralDecisions(context)) {

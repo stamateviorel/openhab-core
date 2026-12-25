@@ -44,6 +44,12 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.support.NeutralOnStop;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.types.UnDefType;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * A battery the engine writes to is sent to neutral whenever the engine stops writing to it: at deactivation, when the
@@ -388,6 +394,34 @@ public class EngineStopNeutralTest {
         engine.modified(withRecordingSink(Map.of("shadow", false)));
 
         assertThat(sent(), is(empty()));
+    }
+
+    @Test
+    public void theNeutralLeavesWhatTheLogSaysAboutStaleReadingsAsItIs() {
+        Logger factoryLogger = (Logger) LoggerFactory.getLogger(EnergyContextFactory.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        factoryLogger.addAppender(appender);
+        Level level = factoryLogger.getLevel();
+        factoryLogger.setLevel(Level.INFO);
+        try {
+            reader.put("Amps_L1", new DecimalType(3)).putLastUpdate("Amps_L1", T0.minus(Duration.ofMinutes(5)));
+            Map<String, Object> configuration = new HashMap<>(Map.of("shadow", false));
+            configuration.put("phaseCurrentItems", "1:Amps_L1");
+            configuration.put("phaseCurrentLimit", 53);
+            EnergyEngine engine = engine(configuration);
+            engine.runCycleNow();
+
+            engine.setShadow(true);
+            engine.runCycleNow();
+
+            assertThat(sent(), hasItem(NEUTRAL));
+            assertThat(appender.list.stream().filter(event -> event.getLevel() == Level.INFO)
+                    .map(ILoggingEvent::getFormattedMessage).toList(), contains(containsString("Amps_L1")));
+        } finally {
+            factoryLogger.setLevel(level);
+            factoryLogger.detachAppender(appender);
+        }
     }
 
     private EnergyEngine staleSite(Map<String, Object> configuration, ControlAction proposal) {
