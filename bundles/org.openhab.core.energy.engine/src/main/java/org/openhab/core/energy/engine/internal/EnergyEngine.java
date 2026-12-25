@@ -470,12 +470,22 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                                 + "only logged", why, decision.participantId());
                     } else {
                         logger.info("Energy engine {}: sent {} to neutral", why, decision.participantId());
+                        tellNeutralSent(battery, decision.participantId(), context);
                     }
                 }
             }
         } catch (RuntimeException e) {
             logger.warn("Could not send the batteries back to neutral: {}", e.getMessage());
             logger.debug("Sending the batteries back to neutral failed", e);
+        }
+    }
+
+    private void tellNeutralSent(NeutralOnStop battery, String participantId, EnergyContext context) {
+        try {
+            battery.neutralSent(participantId, context.timestamp());
+        } catch (RuntimeException e) {
+            logger.debug("Energy algorithm '{}' could not take note of the neutral sent to {}", battery.getId(),
+                    participantId, e);
         }
     }
 

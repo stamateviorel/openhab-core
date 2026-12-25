@@ -383,6 +383,12 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         return neutralDecisions(context, "the energy manager stopped, back to neutral");
     }
 
+    /** Remembers the neutral, so that the setpoint of before is sent again once the guard lets a change through. */
+    @Override
+    public void neutralSent(String participantId, Instant at) {
+        guard.sentNeutral(participantId, at);
+    }
+
     private List<Decision> neutralDecisions(EnergyContext context, String reason) {
         List<Decision> decisions = new ArrayList<>();
         for (ParticipantState state : context.providers()) {

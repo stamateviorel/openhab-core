@@ -129,6 +129,22 @@ public class BatteryNeutralOnStopTest {
     }
 
     @Test
+    public void aBatteryTheEngineSentToNeutralGetsItsSetpointBackOnceTheGuardLetsAChangeThrough() {
+        EnergyEngine engine = engine(Map.of("shadow", false), "-1500 W");
+        engine.runCycleNow();
+        assertThat(sink.dispatched().stream().map(Decision::action).toList(), contains(ControlAction.watts(-1500)));
+
+        engine.setShadow(true);
+        engine.setShadow(false);
+        engine.runCycleNow();
+        clock.advance(BatterySettings.defaults().minInterval().plusSeconds(1));
+        engine.runCycleNow();
+
+        assertThat(sink.dispatched().stream().map(Decision::action).toList(),
+                contains(ControlAction.watts(-1500), ControlAction.watts(0), ControlAction.watts(-1500)));
+    }
+
+    @Test
     public void shuttingTheEngineDownAlsoSendsTheBatteryToNeutral() {
         EnergyEngine engine = engine(Map.of("shadow", false), "-1500 W");
 

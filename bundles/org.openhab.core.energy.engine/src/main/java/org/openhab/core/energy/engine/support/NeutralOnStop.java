@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.engine.support;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -36,4 +37,14 @@ public interface NeutralOnStop extends EnergyAlgorithm {
      * @return one decision per device that is not at rest
      */
     List<Decision> neutralDecisions(EnergyContext context);
+
+    /**
+     * Learns that the engine sent one of the devices this algorithm steers to rest, outside the algorithm's own
+     * decisions. What the algorithm last asked of the device is then no longer what the device does.
+     *
+     * @param participantId the device that was sent to rest
+     * @param at when it was sent
+     */
+    default void neutralSent(String participantId, Instant at) {
+    }
 }

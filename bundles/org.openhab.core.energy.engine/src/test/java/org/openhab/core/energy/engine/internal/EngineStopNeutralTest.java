@@ -20,6 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -70,6 +71,7 @@ public class EngineStopNeutralTest {
 
         private final CountDownLatch evaluating = new CountDownLatch(1);
         private volatile CountDownLatch release = new CountDownLatch(0);
+        private final List<String> toldNeutral = new ArrayList<>();
 
         @Override
         public String getId() {
@@ -96,6 +98,11 @@ public class EngineStopNeutralTest {
         public List<Decision> neutralDecisions(EnergyContext context) {
             return List.of(new Decision("battery", NEUTRAL, getId(), getPriority(), DecisionKind.DEVICE_PROTECTION,
                     "back to neutral"));
+        }
+
+        @Override
+        public void neutralSent(String participantId, Instant at) {
+            toldNeutral.add(participantId + "@" + at);
         }
     }
 
@@ -147,6 +154,26 @@ public class EngineStopNeutralTest {
         stop.join(10_000);
 
         assertThat(sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void theAlgorithmIsToldOfANeutralThatReachedACommandTarget() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+
+        engine.setShadow(true);
+
+        assertThat(steering.toldNeutral, contains("battery@" + T0));
+    }
+
+    @Test
+    public void theAlgorithmIsNotToldOfANeutralThatWasOnlyLogged() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.removeActuationSink(sink);
+        steering.toldNeutral.clear();
+
+        engine.deactivate();
+
+        assertThat(steering.toldNeutral, is(empty()));
     }
 
     @Test
