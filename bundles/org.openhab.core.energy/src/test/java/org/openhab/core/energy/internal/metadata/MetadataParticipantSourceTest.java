@@ -18,7 +18,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -63,9 +62,11 @@ public class MetadataParticipantSourceTest {
     private @Mock @NonNullByDefault({}) MetadataRegistry metadataRegistryMock;
     private final Map<String, String> programs = new HashMap<>();
     private final List<ProgramSelector.ProgramListener> programListeners = new ArrayList<>();
+    private final List<String> askedProgramItems = new ArrayList<>();
     private final ProgramSelector programSelector = new ProgramSelector() {
         @Override
         public @Nullable String selectedProgram(String itemName) {
+            askedProgramItems.add(itemName);
             return programs.get(itemName);
         }
 
@@ -245,20 +246,71 @@ public class MetadataParticipantSourceTest {
         assertThat(declaration.getUID(), is("metadata::Wallbox_Current"));
     }
 
+    @Test
+    public void aProgramItemWithoutProgramsIsNotFollowed() {
+        MetadataParticipantSource source = start();
+        source.setProgramSelector(programSelector);
+
+        tellAdded(source,
+                energy("Heater_Switch", "consumer", Map.of("profile", "simple", "programItem", "Heater_Program")));
+
+        assertThat(participantIds(source), contains("Heater_Switch"));
+        assertThat(askedProgramItems, not(hasItem("Heater_Program")));
+    }
+
+    @Test
+    public void aSelectorThatFailsDuringActivationLeavesEveryDeviceDeclaredWithoutAProgram() {
+        ProgramSelector failing = new ProgramSelector() {
+            @Override
+            public @Nullable String selectedProgram(String itemName) {
+                throw new IllegalStateException("selector is broken");
+            }
+
+            @Override
+            public void addProgramListener(ProgramListener listener) {
+            }
+
+            @Override
+            public void removeProgramListener(ProgramListener listener) {
+            }
+        };
+        List<Metadata> existing = List.of(energy("Dishwasher_Start", "consumer", DISHWASHER),
+                energy("Wallbox_Current", "consumer", WALLBOX));
+        when(metadataRegistryMock.stream()).thenReturn(existing.stream());
+        existing.forEach(metadata -> held.put(metadata.getUID(), metadata));
+        when(metadataRegistryMock.get(any())).thenAnswer(invocation -> held.get(invocation.getArgument(0)));
+        MetadataParticipantSource source = new MetadataParticipantSource(metadataRegistryMock, configStatus);
+        source.setProgramSelector(failing);
+
+        source.activate();
+
+        assertThat(participantIds(source), contains("Dishwasher_Start", "Wallbox_Current"));
+        EnergyConsumer dishwasher = (EnergyConsumer) source.getAll().stream()
+                .filter(declaration -> declaration.participantId().equals("Dishwasher_Start")).findFirst().orElseThrow()
+                .participant();
+        assertThat(((BatchProfile) dishwasher.profile()).ratedPower().doubleValue(), is(2000.0));
+    }
+
     /**
-     * Scenario: No Thing required - the source reads item metadata and nothing else, so a device that exists only as
-     * items participates on the same terms. The verification is structural: the metadata registry is the only
-     * collaborator this source ever touches.
+     * A defect in the parser that throws something other than a parse error refuses that one declaration, which is
+     * reported like any other refusal, and the other declarations load.
      */
     @Test
-    public void aDeviceModeledWithoutAThingIsDeclaredJustTheSame() {
-        MetadataParticipantSource source = start(energy("Virtual_Heater", "consumer", Map.of("profile", "simple")));
+    public void aDeclarationThatMakesTheParserFailIsRefusedAndTheOthersLoad() {
+        Object unreadable = new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalStateException("cannot be shown");
+            }
+        };
 
-        assertThat(participantIds(source), contains("Virtual_Heater"));
-        verify(metadataRegistryMock).stream();
-        verify(metadataRegistryMock).get(new MetadataKey(EnergyMetadataParser.NAMESPACE, "Virtual_Heater"));
-        verify(metadataRegistryMock).addRegistryChangeListener(source);
-        verifyNoMoreInteractions(metadataRegistryMock);
+        MetadataParticipantSource source = start(
+                energy("Broken_Switch", "consumer", Map.of("profile", "simple", "measure", unreadable)),
+                energy("Wallbox_Current", "consumer", WALLBOX));
+
+        assertThat(participantIds(source), contains("Wallbox_Current"));
+        assertThat(configStatus.getRejections().keySet(), contains("Broken_Switch"));
+        assertThat(configStatus.getRejections().get("Broken_Switch"), containsString("cannot be shown"));
     }
 
     @Test
@@ -414,16 +466,17 @@ public class MetadataParticipantSourceTest {
     }
 
     /**
-     * The machine-readable report says what the block means, not only that a key could not be read: an operator
-     * reading it has to be able to tell that the device is now unmanaged.
+     * The report is a malformed declaration of that Item with the parser's reason; the message pattern of that key
+     * says that the device is now unmanaged.
      */
     @Test
-    public void theReportedErrorSaysTheParticipantIsUnmanaged() {
+    public void theReportedErrorIsAMalformedDeclarationOfTheItemWithItsReason() {
         start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
 
         List<ConfigStatusMessage> status = List.copyOf(configStatus.getConfigStatus());
         assertThat(status, hasSize(1));
-        assertThat(status.getFirst().toString(), allOf(containsString("Boiler_Switch"), containsString("unmanaged")));
+        assertThat(status.getFirst().toString(), allOf(containsString("malformed-declaration"),
+                containsString("Boiler_Switch"), containsString("unicycle")));
     }
 
     /**

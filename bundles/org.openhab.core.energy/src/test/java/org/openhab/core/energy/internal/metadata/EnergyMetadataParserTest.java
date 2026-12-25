@@ -517,6 +517,29 @@ public class EnergyMetadataParserTest {
         assertThat(plain.ackTolerance(), is(nullValue()));
     }
 
+    @Test
+    public void aBareAckToleranceTakesTheUnitOfTheSetpoint() throws EnergyMetadataParseException {
+        EnergyConsumer wallbox = consumer("Wallbox_Current",
+                Map.of("profile", "controllable", "min", "6 A", "max", "16 A", "ackTolerance", 1));
+        assertThat(wallbox.ackTolerance(), is(new QuantityType<>(1, Units.AMPERE)));
+
+        EnergyProvider battery = provider("Battery_Power", Map.of("role", "battery", "control", "Battery_Setpoint",
+                "min", "-16 A", "max", "16 A", "ackTolerance", "0.5"));
+        assertThat(battery.ackTolerance(), is(new QuantityType<>(0.5, Units.AMPERE)));
+
+        EnergyConsumer heater = consumer("Heater_Power",
+                Map.of("profile", "controllable", "min", "0", "max", "2000", "ackTolerance", 50));
+        assertThat(heater.ackTolerance(), is(new QuantityType<>(50, Units.WATT)));
+    }
+
+    @Test
+    public void anAckToleranceInAnotherDimensionThanTheSetpointIsRefused() {
+        assertThrows(EnergyMetadataParseException.class, () -> consumer("Wallbox_Current",
+                Map.of("profile", "controllable", "min", "6 A", "max", "16 A", "ackTolerance", "50 W")));
+        assertThrows(EnergyMetadataParseException.class, () -> provider("Battery_Power", Map.of("role", "battery",
+                "control", "Battery_Setpoint", "min", "-3000", "max", "3000", "ackTolerance", "1 A")));
+    }
+
     /**
      * The declaration surface for the maximum reading age. It is optional, and its absence does not mean a reading
      * can never be stale - unreadable, {@code UNDEF} and {@code NULL} trip staleness on their own.

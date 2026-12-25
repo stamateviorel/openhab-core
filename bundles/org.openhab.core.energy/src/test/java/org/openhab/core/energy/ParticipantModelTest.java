@@ -490,4 +490,45 @@ public class ParticipantModelTest {
         assertThat(deadline.resolve(betweenTheTwo), is(Instant.parse("2026-10-25T01:30:00Z")));
         assertThat(deadline.resolve(afterBoth), is(Instant.parse("2026-10-26T01:30:00Z")));
     }
+
+    @Test
+    public void aBatchProgramTooLargeForAFinitePowerIsRefused() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new BatchProfile(new QuantityType<>(2000, Units.WATT), Duration.ofHours(1), LoadCurve.of(1e308)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new BatchProfile(new QuantityType<>(1e308, Units.WATT), Duration.ofHours(1), LoadCurve.of(2, 1)));
+        assertThat("the largest finite power is still a power",
+                BatchProfile.flat(1e308, Duration.ofHours(1)).admissionPower().doubleValue(), is(1e308));
+    }
+
+    @Test
+    public void anAckToleranceMustBeInTheDimensionOfTheSetpoint() {
+        EnergyConsumer wallbox = EnergyConsumer.of("Wallbox_Current", ControllableProfile.amperes(6, 16));
+        assertThat(wallbox.withAckTolerance(new QuantityType<>("0.5 A")).ackTolerance(),
+                is(new QuantityType<>("0.5 A")));
+        assertThrows(IllegalArgumentException.class, () -> wallbox.withAckTolerance(new QuantityType<>("50 W")));
+
+        EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY)
+                .withControl("Battery_Setpoint", new QuantityType<>("-16 A"), new QuantityType<>("16 A"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnergyProvider(battery.id(), battery.itemName(), battery.role(), battery.controlItemName(),
+                        battery.minPower(), battery.maxPower(), null, battery.priority(), false, Map.of(), null, null,
+                        new QuantityType<>("50 W"), null, null, null));
+    }
+
+    @Test
+    public void aProviderGainsAClampAndAStateOfChargeThroughItsCopyMethods() {
+        EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY)
+                .withStateOfCharge("Battery_SoC")
+                .withControl("Battery_Setpoint", new QuantityType<>("-16 A"), new QuantityType<>("16 A"));
+
+        assertThat(battery.isControllable(), is(true));
+        assertThat(battery.controlItemName(), is("Battery_Setpoint"));
+        assertThat(battery.minPower(), is(new QuantityType<>("-16 A")));
+        assertThat(battery.maxPower(), is(new QuantityType<>("16 A")));
+        assertThat(battery.socItemName(), is("Battery_SoC"));
+        assertThrows(IllegalArgumentException.class,
+                () -> battery.withControl("Battery_Setpoint", new QuantityType<>("-16 A"), new QuantityType<>("3 kW")));
+        assertThrows(IllegalArgumentException.class, () -> battery.withStateOfCharge(" "));
+    }
 }

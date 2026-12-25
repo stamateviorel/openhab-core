@@ -25,6 +25,9 @@ import org.openhab.core.library.types.QuantityType;
 
 /**
  * A load the engine may steer, expressed through one of the four {@link PowerProfile} classes.
+ * <p>
+ * The factories and copy methods cover the usual shapes; prefer them to the canonical constructor, whose list of
+ * components may grow.
  *
  * @param id the stable participant id, defaulting to the name of the Item carrying the declaration
  * @param itemName the Item the engine steers
@@ -68,7 +71,8 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
      * Validates the consumer and takes an immutable, numerically ordered copy of the phase set.
      *
      * @throws IllegalArgumentException if an identifier or Item name is blank, a phase is not 1, 2 or 3, a declared
-     *             duration is not positive, or the tolerance band is negative
+     *             duration is not positive, or the tolerance band is negative or, for a Controllable profile, not in
+     *             the dimension of its bounds
      */
     public EnergyConsumer {
         id = ModelChecks.requireText(id, "id");
@@ -88,6 +92,9 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
         phases = Collections.unmodifiableSet(new TreeSet<>(ModelChecks.requirePhases(phases)));
         ackWindow = ModelChecks.requirePositiveOrNull(ackWindow, "ackWindow");
         ackTolerance = ModelChecks.requireNonNegativeOrNull(ackTolerance, "ackTolerance");
+        if (ackTolerance != null && profile instanceof ControllableProfile controllable) {
+            ModelChecks.requireCompatible(ackTolerance, controllable.min().getUnit(), "ackTolerance");
+        }
         maxReadingAge = ModelChecks.requirePositiveOrNull(maxReadingAge, "maxReadingAge");
         String meter = meterItemName;
         if (meter != null) {
@@ -199,7 +206,8 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     /**
      * Returns a copy that accepts a reported value within the declared band as an acknowledgement.
      *
-     * @throws IllegalArgumentException if the band is negative
+     * @throws IllegalArgumentException if the band is negative, or not in the dimension of a Controllable profile's
+     *             bounds
      */
     public EnergyConsumer withAckTolerance(QuantityType<?> declaredTolerance) {
         return new EnergyConsumer(id, itemName, profile, demand, priority, measureItemName, readyItemName, handsOff,

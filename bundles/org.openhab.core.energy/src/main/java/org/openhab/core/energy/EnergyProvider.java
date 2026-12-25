@@ -29,6 +29,9 @@ import org.openhab.core.library.unit.Units;
  * <p>
  * Readings are signed grid positive = export, PV positive = producing, battery positive = charging. A setpoint takes
  * the same sign as the reading. A controllable provider must declare a {@code [minPower, maxPower]} clamp.
+ * <p>
+ * The factories and copy methods cover the usual shapes; prefer them to the canonical constructor, whose list of
+ * components may grow.
  *
  * @param id the stable participant id, defaulting to the name of the Item carrying the declaration
  * @param itemName the Item holding the live power reading
@@ -68,7 +71,7 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      *
      * @throws IllegalArgumentException if an identifier or Item name is blank, a controllable provider declares no
      *             complete clamp, the clamp bounds are not both powers or both currents, the minimum exceeds the
-     *             maximum, or a
+     *             maximum, the tolerance band is negative or not in the dimension of the clamp, or a
      *             phase index is not 1, 2 or 3
      */
     public EnergyProvider {
@@ -110,6 +113,10 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
             requireDimension(minimum, "minPower");
         } else if (maximum != null) {
             requireDimension(maximum, "maxPower");
+        }
+        QuantityType<?> bound = minimum != null ? minimum : maximum;
+        if (ackTolerance != null && bound != null) {
+            ModelChecks.requireCompatible(ackTolerance, bound.getUnit(), "ackTolerance");
         }
         Map<Integer, String> readings = new TreeMap<>();
         phaseItemNames.forEach((phase, item) -> readings.put(ModelChecks.requirePhase(phase),
@@ -156,6 +163,33 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
         return new EnergyProvider(id, itemName, role, controlItemName, new QuantityType<>(minWatts, Units.WATT),
                 new QuantityType<>(maxWatts, Units.WATT), socItemName, DEFAULT_PRIORITY, false, Map.of(), null, null,
                 null, null, null, null);
+    }
+
+    /**
+     * Returns a copy that accepts setpoints through the given Item within the given clamp.
+     *
+     * @param declaredControlItemName the Item accepting a setpoint
+     * @param declaredMin the lowest setpoint, a power or a current
+     * @param declaredMax the highest setpoint, in the same dimension as the lowest
+     * @throws IllegalArgumentException if the Item name is blank, the bounds are not both powers or both currents, the
+     *             minimum exceeds the maximum, or a declared tolerance band is not in the dimension of the clamp
+     */
+    public EnergyProvider withControl(String declaredControlItemName, QuantityType<?> declaredMin,
+            QuantityType<?> declaredMax) {
+        return new EnergyProvider(id, itemName, role, declaredControlItemName, declaredMin, declaredMax, socItemName,
+                priority, invert, phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName,
+                returnMeterItemName);
+    }
+
+    /**
+     * Returns a copy declaring the Item that holds the state of charge.
+     *
+     * @throws IllegalArgumentException if the Item name is blank
+     */
+    public EnergyProvider withStateOfCharge(String declaredSocItemName) {
+        return new EnergyProvider(id, itemName, role, controlItemName, minPower, maxPower, declaredSocItemName,
+                priority, invert, phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge, meterItemName,
+                returnMeterItemName);
     }
 
     /** Returns a copy carrying a priority on the consumer scale. */

@@ -183,7 +183,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
                 .forEach(programItem -> {
                     if (programItem != null) {
                         Long heard = heardByProgramItem.get(programItem);
-                        String answer = selector == null ? null : selector.selectedProgram(programItem);
+                        String answer = ask(selector, programItem);
                         atomically(() -> {
                             if (Objects.equals(selector, programSelector)
                                     && Objects.equals(heard, heardByProgramItem.get(programItem))) {
@@ -203,8 +203,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         ProgramSelector selector = programSelector;
         if (programItem != null) {
             Long heard = heardByProgramItem.get(programItem);
-            Optional<String> answer = Optional
-                    .ofNullable(selector == null ? null : selector.selectedProgram(programItem));
+            Optional<String> answer = Optional.ofNullable(ask(selector, programItem));
             atomically(() -> {
                 if (!active || !Objects.equals(selector, programSelector)) {
                     return;
@@ -217,6 +216,20 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
                     selectedByProgramItem.putIfAbsent(programItem, answer);
                 }
             });
+        }
+    }
+
+    /** Asks a selector which program an Item names; a selector that fails counts as naming none. */
+    private @Nullable String ask(@Nullable ProgramSelector selector, String programItem) {
+        if (selector == null) {
+            return null;
+        }
+        try {
+            return selector.selectedProgram(programItem);
+        } catch (RuntimeException e) {
+            logger.warn("Cannot tell which program item '{}' names, running without one: {}", programItem,
+                    e.getMessage(), e);
+            return null;
         }
     }
 
@@ -254,8 +267,10 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         ParsedDeclaration parsed;
         try {
             parsed = EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration());
-        } catch (EnergyMetadataParseException e) {
-            String message = String.valueOf(e.getMessage());
+        } catch (EnergyMetadataParseException | RuntimeException e) {
+            // Anything else the parser throws is a defect, but it refuses this one declaration only.
+            String message = e instanceof EnergyMetadataParseException ? String.valueOf(e.getMessage())
+                    : "the declaration cannot be read: " + e;
             atomically(() -> {
                 if (!active || !isCurrent(metadata)) {
                     return;
@@ -268,14 +283,16 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
                 }
                 afterChanges(() -> {
                     if (active) {
-                        configStatus.declarationRejected(itemName, message + " - the device stays unmanaged");
+                        configStatus.declarationRejected(itemName, message);
                     }
                 });
             });
             return;
         }
         ProgramSelector asked = programSelector;
-        follow(parsed.programItem());
+        if (!parsed.programs().isEmpty()) {
+            follow(parsed.programItem());
+        }
         atomically(() -> {
             if (active && isCurrent(metadata)) {
                 accept(itemName, parsed);
@@ -286,7 +303,11 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         }
     }
 
-    /** Whether the registry still holds a declaration that says what this one says. */
+    /**
+     * Whether the registry still holds a declaration that says what this one says. Called while this source's lock is
+     * held, it takes the registry's read lock; the registry calls its listeners only after releasing its own lock, so
+     * the two are never taken in the other order.
+     */
     private boolean isCurrent(Metadata metadata) {
         Metadata current = metadataRegistry.get(metadata.getUID());
         return current != null && current.getValue().equals(metadata.getValue())

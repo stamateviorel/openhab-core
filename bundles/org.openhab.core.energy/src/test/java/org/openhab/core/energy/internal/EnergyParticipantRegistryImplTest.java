@@ -17,11 +17,14 @@ import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,6 +34,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.common.registry.ProviderChangeListener;
 import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
@@ -38,6 +42,7 @@ import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 
 /**
@@ -306,8 +311,9 @@ public class EnergyParticipantRegistryImplTest {
      * the device to somebody else</em>.
      * <p>
      * Withdrawing the malformed explicit declaration would promote the contributed one, and the device would carry on
-     * being steered on terms its owner never chose. A block is therefore <em>not</em> a withdrawal: the identity leaves
-     * the resolved view entirely, while both statements stay in the registry so the block can lift by itself.
+     * being steered on terms its owner never chose. A block therefore takes the identity out of the resolved view
+     * entirely: the blocking source withdraws its own declaration, and the contributed one stays on file, unused, until
+     * the block lifts.
      */
     @Test
     public void aMalformedExplicitDeclarationBlocksTheParticipantInsteadOfPromotingTheContributedOne() {
@@ -321,7 +327,53 @@ public class EnergyParticipantRegistryImplTest {
         assertThat("the device is unmanaged, not managed by somebody else", registry.getParticipant("heating"),
                 is(nullValue()));
         assertThat(idsOf(registry.getParticipants()), is(empty()));
-        assertThat("both statements are still on file", registry.getDeclarations("heating"), hasSize(1));
+        assertThat("only the contributed statement is still on file", registry.getDeclarations("heating"),
+                contains(new ParticipantDeclaration("binding", HEATING_AS_CONTRIBUTED, DeclarationOrigin.CONTRIBUTED)));
+    }
+
+    /** A source that implements the interface directly may hand out its live set of blocked identities. */
+    @Test
+    public void aBlockThatMovesWithinALiveSetIsSeen() {
+        Set<String> liveBlocks = new HashSet<>(Set.of("heating"));
+        EnergyParticipantSource liveSource = new EnergyParticipantSource() {
+            @Override
+            public String getSourceId() {
+                return "live";
+            }
+
+            @Override
+            public DeclarationOrigin getOrigin() {
+                return DeclarationOrigin.EXPLICIT;
+            }
+
+            @Override
+            public Set<String> getBlockedParticipants() {
+                return liveBlocks;
+            }
+
+            @Override
+            public Collection<ParticipantDeclaration> getAll() {
+                return List.of();
+            }
+
+            @Override
+            public void addProviderChangeListener(ProviderChangeListener<ParticipantDeclaration> listener) {
+            }
+
+            @Override
+            public void removeProviderChangeListener(ProviderChangeListener<ParticipantDeclaration> listener) {
+            }
+        };
+        contributedSource.declare(HEATING_AS_CONTRIBUTED);
+        contributedSource.declare(GRID);
+        registry.addProvider(liveSource);
+        registry.addProvider(contributedSource);
+        assertThat(idsOf(registry.getParticipants()), contains("grid"));
+
+        liveBlocks.remove("heating");
+        liveBlocks.add("grid");
+
+        assertThat(idsOf(registry.getParticipants()), contains("heating"));
     }
 
     /**
@@ -640,7 +692,10 @@ public class EnergyParticipantRegistryImplTest {
     }
 
     @Test
-    public void aSourceIdCannotHoldTheSeparatorOfADeclarationUid() {
+    public void aSourceIdCannotHoldAColonSoThatNoTwoPairsOfIdsShareAUid() {
         assertThrows(IllegalArgumentException.class, () -> new TestSource("a::b", DeclarationOrigin.CONTRIBUTED));
+        assertThrows(IllegalArgumentException.class, () -> new TestSource("a:", DeclarationOrigin.CONTRIBUTED));
+        assertThrows(IllegalArgumentException.class, () -> new ParticipantDeclaration("a:",
+                EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID), DeclarationOrigin.CONTRIBUTED));
     }
 }
