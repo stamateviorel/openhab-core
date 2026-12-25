@@ -214,20 +214,18 @@ public class EnergyContextFactoryTest {
 
     @Test
     public void aStaleReadingIsNamedWithItsItemRoleAgeAndAllowedAge() {
-        EnergyProvider battery = EnergyProvider.of("battery", "Battery_load", ProviderRole.BATTERY)
-                .withMaxReadingAge(Duration.ofHours(1));
+        EnergyProvider patientGrid = grid.withMaxReadingAge(Duration.ofHours(1));
         Instant last = T0.minus(Duration.ofMinutes(66));
-        reader.putWatts("Grid_Power", 0).putWatts("Battery_load", 0).putLastUpdate("Grid_Power", T0)
-                .putLastUpdate("Battery_load", last);
+        reader.putWatts("Grid_Power", 0).putLastUpdate("Grid_Power", last);
 
-        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, grid, battery);
+        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, patientGrid);
 
         assertThat(context.measurementsStale(), is(true));
         assertThat(context.staleReadings(), hasSize(1));
         StaleReading found = context.staleReadings().getFirst();
-        assertThat(found.itemName(), is("Battery_load"));
-        assertThat(found.participantId(), is("battery"));
-        assertThat(found.role(), is(StaleReading.Role.BATTERY));
+        assertThat(found.itemName(), is("Grid_Power"));
+        assertThat(found.participantId(), is("grid"));
+        assertThat(found.role(), is(StaleReading.Role.GRID));
         assertThat(found.lastUpdate(), is(last));
         assertThat(found.allowedAge(), is(Duration.ofHours(1)));
         assertThat(found.neverUpdated(), is(false));
@@ -236,16 +234,43 @@ public class EnergyContextFactoryTest {
 
     @Test
     public void aReadingThatNeverReceivedAStateIsNamedAsNeverUpdated() {
-        reader.putWatts("Grid_Power", 0).put("PV_Power", UnDefType.NULL);
-        EnergyProvider pv = EnergyProvider.of("pv", "PV_Power", ProviderRole.PV);
+        reader.put("Grid_Power", UnDefType.NULL);
 
-        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, grid, pv);
+        EnergyContext context = snapshot(ElectricalLimits.unlimited(), null, grid);
 
         assertThat(context.measurementsStale(), is(true));
         StaleReading found = context.staleReadings().getFirst();
-        assertThat(found.itemName(), is("PV_Power"));
+        assertThat(found.itemName(), is("Grid_Power"));
         assertThat(found.neverUpdated(), is(true));
         assertThat(found.noValue(), is(true));
+    }
+
+    @Test
+    public void aLateOrMissingProductionOrBatteryReadingIsLeftOutAndReportedWithoutFreezingTheSite() {
+        EnergyProvider pv = EnergyProvider.of("pv", "PV_Power", ProviderRole.PV)
+                .withMaxReadingAge(Duration.ofMinutes(5));
+        EnergyProvider battery = EnergyProvider.of("battery", "Battery_load", ProviderRole.BATTERY);
+        EnergyProvider generator = EnergyProvider.of("genset", "Genset_Power", ProviderRole.GENERATOR);
+        Instant last = T0.minus(Duration.ofMinutes(7));
+        reader.putWatts("Grid_Power", -1500).putLastUpdate("Grid_Power", T0).putWatts("PV_Power", 4000)
+                .putLastUpdate("PV_Power", last).put("Battery_load", UnDefType.UNDEF).putWatts("Genset_Power", 500)
+                .putWatts("EV_Power", 1000);
+
+        EnergyContext context = snapshot(PHASES, null, grid, pv, battery, generator, ev);
+
+        assertThat(context.measurementsStale(), is(false));
+        assertThat(context.staleReadings(), is(empty()));
+        assertThat(context.pvPower(), is(nullValue()));
+        assertThat(context.batteryPower(), is(nullValue()));
+        assertThat(Objects.requireNonNull(context.participants().get("pv")).hasMeasurement(), is(false));
+        assertThat(Objects.requireNonNull(context.participants().get("battery")).hasMeasurement(), is(false));
+        assertThat("the site load rests on the grid reading and what is still current", context.uncontrolledLoadWatts(),
+                is(1000.0));
+        assertThat(context.surplusWatts().getAsDouble(), is(0.0));
+        assertThat(factory.readingGaps().get("pv"),
+                allOf(containsString("PV_Power"), containsString(last.toString()), containsString("5 min")));
+        assertThat(factory.readingGaps().get("battery"),
+                allOf(containsString("Battery_load"), containsString("no usable value")));
     }
 
     @Test

@@ -89,6 +89,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
 
     private final BatteryWriteGuard guard = new BatteryWriteGuard();
     private final AtomicReference<@Nullable Instant> unusableSince = new AtomicReference<>();
+    private final Map<String, Instant> readingLostSince = new ConcurrentHashMap<>();
     private final Map<String, Snapshot> plans = new ConcurrentHashMap<>();
 
     private volatile BatterySettings settings;
@@ -231,19 +232,28 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         Set<String> ids = context.providers().stream().map(ParticipantState::id).collect(Collectors.toSet());
         guard.retain(ids);
         plans.keySet().retainAll(ids);
+        readingLostSince.keySet().retainAll(ids);
         if (gridWatts.isEmpty() || context.measurementsStale()) {
             return unusableReadings(context, current);
         }
         unusableSince.set(null);
-        learn(context);
+        // a provider reading left out of the snapshot leaves the uncontrolled load wrong by what it stood for
+        if (context.providers().stream().allMatch(ParticipantState::hasMeasurement)) {
+            learn(context);
+        }
         List<Decision> decisions = new ArrayList<>();
         for (ParticipantState state : context.providers()) {
             Optional<EnergyProvider> maybeProvider = state.provider();
             if (maybeProvider.isEmpty() || maybeProvider.get().role() != ProviderRole.BATTERY
-                    || !maybeProvider.get().isControllable() || !state.hasMeasurement()) {
+                    || !maybeProvider.get().isControllable()) {
                 continue;
             }
             EnergyProvider battery = maybeProvider.get();
+            if (!state.hasMeasurement()) {
+                withoutReading(state, battery, context, current).ifPresent(decisions::add);
+                continue;
+            }
+            readingLostSince.remove(battery.id());
             Double reading = context.batteryReservePercent();
             OptionalDouble reserve = reading == null ? OptionalDouble.empty() : OptionalDouble.of(reading);
             double minWatts = bound(battery.minPower(), Double.NEGATIVE_INFINITY);
@@ -344,6 +354,24 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     /**
+     * Holds a battery without a usable reading of its own where it is, and sends it back to neutral once that has
+     * lasted the configured time. Its setpoint follows its own reading, so none can be worked out without one.
+     */
+    private Optional<Decision> withoutReading(ParticipantState state, EnergyProvider battery, EnergyContext context,
+            BatterySettings current) {
+        Instant now = context.timestamp();
+        Instant since = readingLostSince.computeIfAbsent(battery.id(), id -> now);
+        Duration lasted = Duration.between(since, now);
+        if (lasted.compareTo(current.neutralTimeout()) < 0 || guard.isNeutral(battery.id())) {
+            return Optional.empty();
+        }
+        Optional<Decision> neutral = neutralDecision(state, battery, "its reading " + battery.itemName()
+                + " has been left out for " + Durations.describe(lasted) + ", back to neutral");
+        neutral.ifPresent(decision -> guard.sentNeutral(battery.id(), now));
+        return neutral;
+    }
+
+    /**
      * Returns the decisions that send every steered battery that is not already at zero back to neutral, which is what
      * the engine asks for when it stops.
      *
@@ -363,14 +391,21 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
                     || !provider.get().isControllable()) {
                 continue;
             }
-            ControlAction neutral = ControlAction.watts(0);
-            String reported = state.reportedState();
-            if (reported == null || !EngineUnits.reportsExactly(neutral, reported)) {
-                decisions.add(new Decision(provider.get().id(), neutral, ID, provider.get().priority(),
-                        DecisionKind.DEVICE_PROTECTION, reason).withReasonCode(ReasonCodes.BATTERY_NEUTRAL, Map.of()));
-            }
+            neutralDecision(state, provider.get(), reason).ifPresent(decisions::add);
         }
         return decisions;
+    }
+
+    /** Returns the decision that sends one battery back to neutral, empty when it already reports zero. */
+    private static Optional<Decision> neutralDecision(ParticipantState state, EnergyProvider battery, String reason) {
+        ControlAction neutral = ControlAction.watts(0);
+        String reported = state.reportedState();
+        if (reported != null && EngineUnits.reportsExactly(neutral, reported)) {
+            return Optional.empty();
+        }
+        return Optional
+                .of(new Decision(battery.id(), neutral, ID, battery.priority(), DecisionKind.DEVICE_PROTECTION, reason)
+                        .withReasonCode(ReasonCodes.BATTERY_NEUTRAL, Map.of()));
     }
 
     /** Learns the house load from what this cycle measured. */

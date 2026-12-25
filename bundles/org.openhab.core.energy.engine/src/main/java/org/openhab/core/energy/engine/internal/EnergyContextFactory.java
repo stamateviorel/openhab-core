@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -64,7 +65,9 @@ import org.slf4j.LoggerFactory;
  * budgeted phase the grid import on that phase less each measured consumer's draw split evenly over
  * its declared phases. A phase with no reading is assumed to carry the whole uncontrolled load. A
  * grid or phase reading that is missing or older than its age puts the site in its safe state, and
- * so does a site with limits and no grid provider. A consumer meter that is missing or stale only
+ * so does a site with limits and no grid provider. A PV, battery or other production reading that is
+ * missing or older than its age is left out and reported: it counts as zero in the site load, and the
+ * surplus rests on the grid reading alone. A consumer meter that is missing or stale only
  * loses that consumer its measurement: its draw then stays in the uncontrolled load, which still
  * comes from the grid reading, so no limit is judged on it.
  *
@@ -86,6 +89,7 @@ public class EnergyContextFactory {
 
     private volatile Map<String, String> lastGaps = Map.of();
     private volatile Set<String> staleItems = Set.of();
+    private volatile Set<String> leftOutItems = Set.of();
 
     /** Creates the factory. */
     public EnergyContextFactory(ItemStateReader reader, Clock clock) {
@@ -140,6 +144,7 @@ public class EnergyContextFactory {
         site.gaps.forEach((id, found) -> joined.put(id, String.join("; ", found)));
         lastGaps = Map.copyOf(joined);
         reportStaleChange(site.staleReadings, now);
+        reportLeftOutChange(site.leftOut, now);
         boolean stale = !site.staleReadings.isEmpty() || noGridProvider || (!site.gridKnown && !site.grids.isEmpty());
         return builder.measurementsStale(stale).staleReadings(site.staleReadings).build();
     }
@@ -150,6 +155,7 @@ public class EnergyContextFactory {
         final SnapshotRequest request;
         final Map<String, List<String>> gaps = new TreeMap<>();
         final List<StaleReading> staleReadings = new ArrayList<>();
+        final List<StaleReading> leftOut = new ArrayList<>();
         final List<EnergyProvider> grids = new ArrayList<>();
         final Map<Integer, Double> steeredPhaseWatts = new HashMap<>();
         double pvWatts;
@@ -220,8 +226,16 @@ public class EnergyContextFactory {
     private ParticipantState readProvider(EnergyProvider provider, Set<Integer> phases, boolean pending,
             SiteReadings site) {
         OptionalDouble reading = normalize(readWatts(provider.id(), provider.itemName(), site.gaps), provider.invert());
-        addStale(site.staleReadings, staleOf(provider.id(), provider.itemName(), roleOf(provider.role()), null, reading,
-                site.now, maxAgeOf(provider, site.request, provider.role() == ProviderRole.GRID)));
+        boolean grid = provider.role() == ProviderRole.GRID;
+        StaleReading stale = staleOf(provider.id(), provider.itemName(), roleOf(provider.role()), null, reading,
+                site.now, maxAgeOf(provider, site.request, grid));
+        if (grid) {
+            addStale(site.staleReadings, stale);
+        } else if (stale != null) {
+            addStale(site.leftOut, stale);
+            gap(site.gaps, provider.id(), leftOutGap(stale));
+            reading = OptionalDouble.empty();
+        }
         site.provider(provider, reading);
         return providerState(provider, reading, phases, pending);
     }
@@ -581,15 +595,12 @@ public class EnergyContextFactory {
         return raw.isEmpty() ? raw : OptionalDouble.of(SignConvention.normalize(raw.getAsDouble(), invert));
     }
 
-    /**
-     * Tells whether a declared reading could not be read at all, which always trips the safe state
-     * - whether or not the site declared a staleness age.
-     */
+    /** Tells whether a declared reading could not be read at all, whether or not an age applies to it. */
     private boolean isUnreadable(String itemName, OptionalDouble reading) {
         if (reading.isPresent()) {
             return false;
         }
-        logger.debug("Declared reading '{}' has no usable state; the engine degrades to a safe state", itemName);
+        logger.debug("Declared reading '{}' has no usable state", itemName);
         return true;
     }
 
@@ -666,12 +677,49 @@ public class EnergyContextFactory {
                 found.stream().map(reading -> describe(reading, now)).collect(Collectors.joining("; ")));
     }
 
+    /** Says once, at INFO, which readings are left out, and again when they are all current. */
+    private void reportLeftOutChange(List<StaleReading> found, Instant now) {
+        Set<String> items = found.stream().map(StaleReading::itemName).collect(Collectors.toCollection(TreeSet::new));
+        Set<String> before = leftOutItems;
+        if (items.equals(before)) {
+            return;
+        }
+        leftOutItems = items;
+        if (items.isEmpty()) {
+            logger.info("The readings the energy manager left out are current again");
+            return;
+        }
+        logger.info(
+                "The energy manager leaves out readings that are too old or missing and goes on with the grid "
+                        + "reading: {}",
+                found.stream().map(reading -> describe(reading, now)).collect(Collectors.joining("; ")));
+    }
+
+    /**
+     * The gap filed for a reading that is left out. It names the last update rather than the age, so it holds still.
+     */
+    private static String leftOutGap(StaleReading reading) {
+        Instant last = reading.lastUpdate();
+        Duration allowed = reading.allowedAge();
+        String found;
+        if (reading.noValue()) {
+            found = "has no usable value";
+        } else if (last == null || allowed == null) {
+            found = "has no current value";
+        } else {
+            found = "was last updated at " + last + ", longer ago than the " + Durations.describe(allowed) + " allowed";
+        }
+        return "its reading " + reading.itemName() + " " + found
+                + ", so it is left out: it counts as zero in the site load and the surplus rests on the grid reading";
+    }
+
     private static String describe(StaleReading reading, Instant now) {
         Instant last = reading.lastUpdate();
         Duration allowed = reading.allowedAge();
         String since = last == null ? "never updated"
                 : "not updated for " + Durations.describe(Duration.between(last, now).abs());
-        return reading.itemName() + " (" + reading.participantId() + ", " + reading.role().name().toLowerCase() + "): "
+        return reading.itemName() + " (" + reading.participantId() + ", "
+                + reading.role().name().toLowerCase(Locale.ROOT) + "): "
                 + (reading.noValue() ? "no usable value, " : "") + since
                 + (allowed == null ? "" : ", allowed " + Durations.describe(allowed));
     }

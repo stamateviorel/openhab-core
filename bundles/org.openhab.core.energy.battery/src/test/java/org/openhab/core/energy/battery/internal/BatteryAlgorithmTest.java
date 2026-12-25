@@ -19,6 +19,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -389,6 +390,48 @@ public class BatteryAlgorithmTest {
         algorithm.evaluate(site(-1000, 0, 50).build());
 
         assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES), "-2000 W")), is(empty()));
+    }
+
+    private static EnergyContext withoutBatteryReadingAt(Instant moment) {
+        return EnergyContext.builder(moment, EnergyLevel.NORMAL).gridWatts(-1000)
+                .participant(ParticipantState.of(BATTERY).withStateOfCharge(50).withReportedState("-2000 W")).build();
+    }
+
+    @Test
+    public void aBatteryWhoseOwnReadingIsLeftOutIsHeldAndThenSentBackToNeutralOnce() {
+        assertThat(algorithm.evaluate(withoutBatteryReadingAt(T0)), is(empty()));
+        assertThat(algorithm.evaluate(withoutBatteryReadingAt(T0.plus(FIFTEEN_MINUTES).minusSeconds(1))), is(empty()));
+
+        List<Decision> neutral = algorithm.evaluate(withoutBatteryReadingAt(T0.plus(FIFTEEN_MINUTES)));
+
+        assertThat(neutral, hasSize(1));
+        assertThat(setpoint(neutral.get(0)), is(0.0));
+        assertThat(neutral.get(0).kind(), is(DecisionKind.DEVICE_PROTECTION));
+        assertThat(neutral.get(0).reason(), allOf(containsString("Battery_Power"), containsString("back to neutral")));
+        assertThat(algorithm.evaluate(withoutBatteryReadingAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(60))), is(empty()));
+    }
+
+    private static EnergyContext siteWithPv(Instant moment, ParticipantState pv) {
+        return EnergyContext.builder(moment, EnergyLevel.NORMAL).gridWatts(-1000).uncontrolledWatts(1500)
+                .participant(ParticipantState.of(BATTERY).withMeasuredWatts(0).withStateOfCharge(50)).participant(pv)
+                .build();
+    }
+
+    @Test
+    public void theHouseLoadIsNotLearnedWhileAProviderReadingIsLeftOut() {
+        EnergyProvider pv = EnergyProvider.of("pv", "PV_Power", ProviderRole.PV);
+        BatteryAlgorithm late = new BatteryAlgorithm(settings);
+        BatteryAlgorithm current = new BatteryAlgorithm(settings);
+        late.setLearning(new HouseLoadProfile(), ZoneOffset.UTC);
+        current.setLearning(new HouseLoadProfile(), ZoneOffset.UTC);
+        for (int minute = 0; minute <= 16; minute++) {
+            Instant moment = T0.plus(Duration.ofMinutes(minute));
+            late.evaluate(siteWithPv(moment, ParticipantState.of(pv)));
+            current.evaluate(siteWithPv(moment, ParticipantState.of(pv).withMeasuredWatts(500)));
+        }
+
+        assertThat(Arrays.stream(late.learnedLoad().state().days).sum(), is(0));
+        assertThat(Arrays.stream(current.learnedLoad().state().days).sum(), is(1));
     }
 
     private static EnergyContext siteAt(int seconds, double gridWatts, double soc) {

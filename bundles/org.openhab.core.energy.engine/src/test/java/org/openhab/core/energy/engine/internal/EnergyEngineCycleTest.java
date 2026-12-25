@@ -592,6 +592,36 @@ public class EnergyEngineCycleTest {
     }
 
     /**
+     * A PV reading that stops updating, as it does while the rule that fills it is reloaded, leaves the site running on
+     * the grid reading: a running load is neither switched off nor frozen, and a load is only started on what the grid
+     * exports.
+     */
+    @Test
+    public void aLatePvReadingLeavesTheSiteRunningOnTheGridReading() {
+        EnergyProvider pv = EnergyProvider.of("pv", "PV_Power", ProviderRole.PV)
+                .withMaxReadingAge(Duration.ofMinutes(5));
+        EnergyConsumer heating = simple("heating", 1, 3000);
+        reader.putWatts("Grid_Power", 0).putLastUpdate("Grid_Power", clock.instant()).putWatts("PV_Power", 4000)
+                .putLastUpdate("PV_Power", clock.instant().minus(Duration.ofMinutes(7)));
+        reader.put("heating_Switch", OnOffType.ON);
+        EnergyEngine engine = engine(Map.of(), grid, pv, heating);
+        engine.addAlgorithm(instantSurplus());
+
+        CycleOutcome running = engine.runCycleNow();
+
+        assertThat(running.context().measurementsStale(), is(false));
+        assertThat(running.outcomes(), is(empty()));
+
+        reader.put("heating_Switch", OnOffType.OFF);
+        assertThat("the late PV figure is no surplus", engine.runCycleNow().outcomes(), is(empty()));
+
+        reader.putWatts("Grid_Power", 4000);
+        CycleOutcome exporting = engine.runCycleNow();
+        assertThat(exporting.outcomes(), hasSize(1));
+        assertThat(exporting.outcomes().get(0).decision().action(), is(ControlAction.on()));
+    }
+
+    /**
      * A participant's declared age overrides the engine-wide setting for that participant alone: a grid clamp
      * updating twice a second and a battery reporting once a minute cannot share one number.
      */
