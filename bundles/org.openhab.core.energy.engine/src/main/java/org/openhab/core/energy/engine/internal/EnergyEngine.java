@@ -565,7 +565,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             algorithmSet.withdraw(algorithm);
             return;
         }
-        cycleLock.lock();
+        boolean locked = lockCycleForUnbind("algorithm '" + algorithm.getId() + "'");
         try {
             if (active && !gate.isShadow() && algorithmSet.holds(algorithm)) {
                 sendToNeutral("lost algorithm '" + algorithm.getId() + "'", List.of(battery),
@@ -573,8 +573,31 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             }
         } finally {
             algorithmSet.withdraw(algorithm);
-            cycleLock.unlock();
+            if (locked) {
+                cycleLock.unlock();
+            }
         }
+    }
+
+    /**
+     * Takes the cycle lock for an unbind, which a bundle stop and the openHAB shutdown wait for. A running cycle is
+     * waited for up to the stop wait, and not at all once the engine is deactivated, since deactivation has already
+     * waited for it.
+     *
+     * @return whether the lock was taken
+     */
+    private boolean lockCycleForUnbind(String what) {
+        boolean locked = false;
+        try {
+            locked = cycleLock.tryLock(active ? stopWait.toMillis() : 0, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (!locked) {
+            logger.warn("Energy engine: the running cycle has not finished, so {} is unbound without waiting for it",
+                    what);
+        }
+        return locked;
     }
 
     /** Binds the configuration status surface the engine reports declaration gaps to. */
@@ -684,7 +707,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public void removeActuationSink(ActuationSink sink) {
         synchronized (configurationLock) {
-            cycleLock.lock();
+            boolean locked = lockCycleForUnbind("command target '" + sink.getId() + "'");
             try {
                 if (active && !gate.isShadow() && actuation.holds(sink)) {
                     String sinkId = configuration.actuationSinkId();
@@ -695,10 +718,17 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 }
             } finally {
                 actuation.remove(sink);
-                cycleLock.unlock();
+                if (locked) {
+                    try {
+                        // the configuration is unchanged, so a pipeline left in place by a hung cycle is no worse
+                        rebuildDerivedComponents(configuration, configuration.actuationSinkId());
+                    } finally {
+                        cycleLock.unlock();
+                    }
+                }
             }
         }
-        rebuildDerivedComponents();
+        logConfiguration();
     }
 
     /**

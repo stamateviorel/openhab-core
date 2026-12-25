@@ -180,6 +180,72 @@ public class EngineStopNeutralTest {
         assertThat(atDeactivation, contains(NEUTRAL));
     }
 
+    /** Starts a cycle that waits in the middle until the test releases it. */
+    private Thread hungCycle() throws InterruptedException {
+        steering.release = new CountDownLatch(1);
+        Thread cycle = new Thread(scheduledCycle());
+        cycle.start();
+        assertThat(steering.evaluating.await(10, TimeUnit.SECONDS), is(true));
+        return cycle;
+    }
+
+    /** Runs the call and tells whether it returned within three seconds. */
+    private static boolean returnsSoon(Runnable call) throws InterruptedException {
+        Thread caller = new Thread(call);
+        caller.start();
+        caller.join(3_000);
+        return !caller.isAlive();
+    }
+
+    @Test
+    public void theUnbindsAfterDeactivationDoNotWaitForAHungCycle() throws InterruptedException {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.setStopWait(Duration.ofMillis(100));
+        Thread cycle = hungCycle();
+
+        boolean returned = returnsSoon(() -> {
+            engine.deactivate();
+            engine.removeAlgorithm(steering);
+            engine.removeActuationSink(sink);
+        });
+        List<ControlAction> whileHung = sent();
+        steering.release.countDown();
+        cycle.join(10_000);
+
+        assertThat(returned, is(true));
+        assertThat(whileHung, contains(NEUTRAL));
+    }
+
+    @Test
+    public void withdrawingTheBatteryAlgorithmWaitsForAHungCycleOnlyUpToTheStopWait() throws InterruptedException {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.setStopWait(Duration.ofMillis(100));
+        Thread cycle = hungCycle();
+
+        boolean returned = returnsSoon(() -> engine.removeAlgorithm(steering));
+        List<ControlAction> whileHung = sent();
+        steering.release.countDown();
+        cycle.join(10_000);
+
+        assertThat(returned, is(true));
+        assertThat(whileHung, contains(NEUTRAL));
+    }
+
+    @Test
+    public void losingTheCommandTargetWaitsForAHungCycleOnlyUpToTheStopWait() throws InterruptedException {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.setStopWait(Duration.ofMillis(100));
+        Thread cycle = hungCycle();
+
+        boolean returned = returnsSoon(() -> engine.removeActuationSink(sink));
+        List<ControlAction> whileHung = sent();
+        steering.release.countDown();
+        cycle.join(10_000);
+
+        assertThat(returned, is(true));
+        assertThat(whileHung, contains(NEUTRAL));
+    }
+
     @Test
     public void theAlgorithmIsToldOfANeutralThatReachedACommandTarget() {
         EnergyEngine engine = engine(Map.of("shadow", false));
@@ -209,6 +275,7 @@ public class EngineStopNeutralTest {
         Thread waiting = new Thread(call);
         waiting.start();
         for (int tries = 0; tries < 500 && waiting.getState() != Thread.State.WAITING
+                && waiting.getState() != Thread.State.TIMED_WAITING
                 && waiting.getState() != Thread.State.TERMINATED; tries++) {
             Thread.sleep(10);
         }
