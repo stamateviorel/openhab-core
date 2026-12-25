@@ -254,7 +254,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                     replaced) -> mayWrite(activeGate, decision, replaced) && !tracker.isSuppressed(decision, context));
             outcomes.addAll(floored.rejected());
 
-            for (ElectricalLimitFloor.Admission admission : active.safeState().apply(context, floored.admitted())) {
+            for (ElectricalLimitFloor.Admission admission : active.safeState().apply(context, floored.admitted(),
+                    decision -> activeGate.shadowsOnlyItsAlgorithm(decision, SafeStatePass.ID))) {
                 outcomes.add(dispatch(admission, context, activeGate, active));
             }
             CycleOutcome outcome = new CycleOutcome(context, outcomes, activeGate.isShadow(), activeGate.isStopped());

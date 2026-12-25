@@ -31,6 +31,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
@@ -38,10 +39,12 @@ import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.support.NeutralOnStop;
 import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.types.UnDefType;
 
 /**
  * A battery the engine writes to is sent to neutral whenever the engine stops writing to it: at deactivation, when the
- * algorithm steering it goes away, and when it becomes watch only.
+ * algorithm steering it goes away, and when it becomes watch only. And a decision that is only logged does not keep a
+ * participant off the safe-state floor.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -244,5 +247,50 @@ public class EngineStopNeutralTest {
         engine.runCycleNow();
 
         assertThat(sent(), contains(NEUTRAL));
+    }
+
+    private EnergyEngine staleSite(Map<String, Object> configuration, ControlAction proposal) {
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        reader.put("Grid_Power", UnDefType.UNDEF);
+        reader.put("wallbox_Current", new DecimalType(32));
+        EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(configuration));
+        engine.setParticipantSnapshotSource(new FixedParticipants(grid, wallbox));
+        engine.addActuationSink(sink);
+        engine.activate();
+        engine.registerAlgorithm("trial", 1, context -> List.of(Decision.of("wallbox", proposal, "trial", 1)));
+        return engine;
+    }
+
+    @Test
+    public void aProposalOnlyLoggedForItsAlgorithmDoesNotKeepTheFloorAway() {
+        EnergyEngine engine = staleSite(live("shadowedAlgorithms", "trial"), ControlAction.amperes(10));
+
+        CycleOutcome outcome = engine.runCycleNow();
+
+        assertThat(outcome.shadowed().stream().map(Decision::action).toList(), contains(ControlAction.amperes(10)));
+        assertThat(outcome.applied().stream().map(Decision::algorithmId).toList(), contains(SafeStatePass.ID));
+        assertThat(sent(), contains(ControlAction.amperes(6)));
+    }
+
+    @Test
+    public void aProposalBelowTheFloorOnlyLoggedForItsAlgorithmDoesNotKeepTheFloorAwayEither() {
+        EnergyEngine engine = staleSite(live("shadowedAlgorithms", "trial"), ControlAction.stop());
+
+        engine.runCycleNow();
+
+        assertThat(sent(), contains(ControlAction.amperes(6)));
+    }
+
+    @Test
+    public void aParticipantKeptWatchOnlyGetsNoFloorOfItsOwn() {
+        Map<String, Object> configuration = live("shadowedAlgorithms", "trial");
+        configuration.put("shadowedParticipants", "wallbox");
+        EnergyEngine engine = staleSite(configuration, ControlAction.amperes(10));
+
+        CycleOutcome outcome = engine.runCycleNow();
+
+        assertThat(outcome.outcomes(), hasSize(1));
+        assertThat(outcome.shadowed(), hasSize(1));
+        assertThat(sent(), is(empty()));
     }
 }

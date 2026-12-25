@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -88,6 +89,21 @@ public class SafeStatePass {
     /** Floors every steered participant the cycle has not already decided about. */
     public List<ElectricalLimitFloor.Admission> apply(EnergyContext context,
             List<ElectricalLimitFloor.Admission> floored) {
+        return apply(context, floored, decision -> false);
+    }
+
+    /**
+     * Floors every steered participant the cycle has not already decided about. A decision that will only be logged
+     * leaves its participant undecided.
+     *
+     * @param context the snapshot of the cycle
+     * @param floored what the electrical-limit floor admitted
+     * @param onlyLogged tells whether the gate holds a decision back while it lets the floor for the same
+     *            participant through
+     * @return the admissions, with the floor in place of or next to them
+     */
+    List<ElectricalLimitFloor.Admission> apply(EnergyContext context, List<ElectricalLimitFloor.Admission> floored,
+            Predicate<Decision> onlyLogged) {
         if (!context.measurementsStale()) {
             return floored;
         }
@@ -96,6 +112,11 @@ public class SafeStatePass {
         List<ElectricalLimitFloor.Admission> result = new ArrayList<>();
         for (ElectricalLimitFloor.Admission admission : floored) {
             Decision decision = admission.decision();
+            Decision original = admission.original();
+            if (onlyLogged.test(decision) || original != null && onlyLogged.test(original)) {
+                result.add(admission);
+                continue;
+            }
             decided.add(decision.participantId());
             ParticipantState state = context.participants().get(decision.participantId());
             if (state == null || decision.kind() == DecisionKind.ELECTRICAL_LIMIT

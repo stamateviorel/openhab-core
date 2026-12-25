@@ -98,6 +98,22 @@ public class ActuationGate {
                 || !now.shadowedParticipants().containsAll(then.shadowedParticipants()));
     }
 
+    /**
+     * Tells whether a decision is held back only because of the algorithm that made it, so that the same decision
+     * made by another algorithm would go through.
+     *
+     * @param decision the decision to test
+     * @param other the id of the other algorithm
+     * @return {@code true} if the decision's own algorithm is shadowed and the other algorithm and the participant are
+     *         not
+     */
+    boolean shadowsOnlyItsAlgorithm(Decision decision, String other) {
+        State now = state.get();
+        return !now.shadow() && now.shadowedAlgorithms().contains(decision.algorithmId())
+                && !now.shadowedAlgorithms().contains(other)
+                && !now.shadowedParticipants().contains(decision.participantId());
+    }
+
     /** The whole gate at one moment, so a test of a decision never mixes two configurations. */
     private record State(boolean shadow, boolean stopped, Set<String> shadowedAlgorithms,
             Set<String> shadowedParticipants) {
