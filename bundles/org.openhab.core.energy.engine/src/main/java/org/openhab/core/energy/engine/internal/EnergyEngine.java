@@ -48,7 +48,6 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.engine.ParticipantState;
-import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.engine.support.BatterySettings;
 import org.openhab.core.energy.engine.support.Durations;
@@ -647,7 +646,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /**
      * Shows the solar forecast correction the solar production of a cycle, before any algorithm plans with the
-     * forecast. A PV reading that is stale counts as no reading.
+     * forecast. A PV reading that is left out counts as no reading.
      */
     private @Nullable SolarForecastDTO observeSolar(EnergyContext context) {
         SolarForecastCorrector corrector = solarForecastCorrector;
@@ -655,10 +654,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             return null;
         }
         QuantityType<?> pv = context.pvPower();
-        OptionalDouble watts = pv == null
-                || context.staleReadings().stream().anyMatch(reading -> reading.role() == StaleReading.Role.PV)
-                        ? OptionalDouble.empty()
-                        : EngineUnits.watts(pv);
+        OptionalDouble watts = pv == null ? OptionalDouble.empty() : EngineUnits.watts(pv);
         try {
             return corrector.observe(context.timestamp(), watts.isPresent() ? watts.getAsDouble() : null);
         } catch (RuntimeException e) {

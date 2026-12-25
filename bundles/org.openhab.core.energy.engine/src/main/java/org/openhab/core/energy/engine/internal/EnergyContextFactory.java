@@ -181,6 +181,7 @@ public class EnergyContextFactory {
         double gridWatts;
         double steeredWatts;
         boolean pvKnown;
+        boolean pvLeftOut;
         boolean batteryKnown;
         boolean gridKnown;
 
@@ -252,6 +253,7 @@ public class EnergyContextFactory {
         if (required) {
             addStale(site.staleReadings, stale);
         } else if (stale != null) {
+            site.pvLeftOut |= provider.role() == ProviderRole.PV;
             addStale(site.leftOut, stale);
             gap(site.gaps, provider.id(), leftOutGap(stale));
             reading = OptionalDouble.empty();
@@ -309,7 +311,8 @@ public class EnergyContextFactory {
             gap(site.gaps, DeclarationGaps.SITE, "electrical limits are configured but no grid provider is declared, "
                     + "so the site load is unknown and every load increase is refused");
         }
-        if (site.pvKnown) {
+        // part of the PV would pass for all of it
+        if (site.pvKnown && !site.pvLeftOut) {
             builder.pvWatts(site.pvWatts);
         }
         if (site.batteryKnown) {

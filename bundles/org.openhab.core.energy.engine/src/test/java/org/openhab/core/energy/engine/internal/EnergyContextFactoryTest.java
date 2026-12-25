@@ -273,6 +273,25 @@ public class EnergyContextFactoryTest {
                 allOf(containsString("Battery_load"), containsString("no usable value")));
     }
 
+    @Test
+    public void withOneOfTwoPvReadingsLeftOutNoPvFigureIsFiled() {
+        EnergyProvider roof = EnergyProvider.of("roof", "Roof_Power", ProviderRole.PV)
+                .withMaxReadingAge(Duration.ofMinutes(5));
+        EnergyProvider carport = EnergyProvider.of("carport", "Carport_Power", ProviderRole.PV)
+                .withMaxReadingAge(Duration.ofMinutes(5));
+        reader.putWatts("Grid_Power", 1000).putLastUpdate("Grid_Power", T0).putWatts("Roof_Power", 3000)
+                .putLastUpdate("Roof_Power", T0).putWatts("Carport_Power", 1500)
+                .putLastUpdate("Carport_Power", T0.minus(Duration.ofMinutes(7)));
+
+        EnergyContext partly = snapshot(ElectricalLimits.unlimited(), null, grid, roof, carport);
+        assertThat(partly.pvPower(), is(nullValue()));
+        assertThat(partly.measurementsStale(), is(false));
+
+        reader.putLastUpdate("Carport_Power", T0);
+        EnergyContext whole = snapshot(ElectricalLimits.unlimited(), null, grid, roof, carport);
+        assertThat(Objects.requireNonNull(whole.pvPower()).doubleValue(), is(4500.0));
+    }
+
     private EnergyContext withLateBattery(BatteryDischarge discharge) {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_load", ProviderRole.BATTERY)
                 .withMaxReadingAge(Duration.ofMinutes(5));
