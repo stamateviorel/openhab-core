@@ -39,12 +39,14 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.openhab.core.auth.Authentication;
 import org.openhab.core.auth.AuthenticationException;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.Credentials;
 import org.openhab.core.auth.GenericUser;
 import org.openhab.core.auth.ManagedUser;
 import org.openhab.core.auth.Role;
 import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserRegistry;
+import org.openhab.core.io.rest.RequestAuthentication;
 import org.openhab.core.io.rest.auth.internal.AuthenticationSecurityContext;
 import org.openhab.core.io.rest.auth.internal.JwtHelper;
 import org.openhab.core.io.rest.auth.internal.JwtSecurityContext;
@@ -74,6 +76,7 @@ public class AuthFilterTest {
     // These mocks are inject into authFilter during setup
     public @Mock @NonNullByDefault({}) JwtHelper jwtHelperMock;
     public @Mock @NonNullByDefault({}) UserRegistry userRegistryMock;
+    public @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
 
     private @Mock @NonNullByDefault({}) ContainerRequestContext containerRequestContext;
     private @Mock @NonNullByDefault({}) HttpServletRequest servletRequest;
@@ -145,7 +148,7 @@ public class AuthFilterTest {
     // --- New regression tests below use a manually constructed AuthFilter to avoid mock reference issues ---
 
     private AuthFilter createAuthFilter() {
-        AuthFilter filter = new AuthFilter(jwtHelperMock, userRegistryMock);
+        AuthFilter filter = new AuthFilter(jwtHelperMock, userRegistryMock, authorizationServiceMock);
         return filter;
     }
 
@@ -667,5 +670,18 @@ public class AuthFilterTest {
 
         verify(containerRequestContext, never()).setSecurityContext(any());
         // before 5.3: verify(containerRequestContext).setSecurityContext(any());
+    }
+
+    @Test
+    public void implicitUserRoleOnlyGivesGuestRoleWithRbac() throws Exception {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        AuthFilter filter = createAuthFilter();
+        filter.activate(Map.of()); // implicit user role is true by default
+        SecurityContext securityContext = filter.getSecurityContext(servletRequest, false);
+
+        assertNotNull(securityContext);
+        assertFalse(securityContext.isUserInRole(Role.USER));
+        assertNull(securityContext.getUserPrincipal());
+        assertEquals(Set.of(Role.GUEST), RequestAuthentication.of(securityContext).getRoles());
     }
 }

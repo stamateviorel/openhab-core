@@ -77,11 +77,13 @@ Fragment-Host: org.openhab.core.ui
 	org.objectweb.asm.tree.analysis;version='[9.11.1,9.11.2)',\
 	org.objectweb.asm.util;version='[9.11.1,9.11.2)',\
 	org.openhab.core;version='[5.4.0,5.4.1)',\
+	org.openhab.core.auth.authorization;version='[5.4.0,5.4.1)',\
 	org.openhab.core.config.core;version='[5.4.0,5.4.1)',\
 	org.openhab.core.io.jetty.compression;version='[5.4.0,5.4.1)',\
 	org.openhab.core.io.rest;version='[5.4.0,5.4.1)',\
 	org.openhab.core.io.rest.auth;version='[5.4.0,5.4.1)',\
 	org.openhab.core.persistence;version='[5.4.0,5.4.1)',\
+	org.openhab.core.semantics;version='[5.4.0,5.4.1)',\
 	org.openhab.core.sitemap;version='[5.4.0,5.4.1)',\
 	org.openhab.core.test;version='[5.4.0,5.4.1)',\
 	org.openhab.core.transform;version='[5.4.0,5.4.1)',\

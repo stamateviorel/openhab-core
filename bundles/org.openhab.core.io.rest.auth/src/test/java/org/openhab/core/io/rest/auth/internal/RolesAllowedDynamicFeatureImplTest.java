@@ -27,7 +27,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.Role;
+import org.openhab.core.io.rest.PermissionChecked;
 
 import jakarta.annotation.security.DenyAll;
 import jakarta.annotation.security.PermitAll;
@@ -338,5 +340,63 @@ public class RolesAllowedDynamicFeatureImplTest {
         feature.configure(resourceInfo, featureContext);
 
         verify(featureContext, never()).register(any(ContainerRequestFilter.class));
+    }
+
+    // --- Role-based access control ---
+
+    @SuppressWarnings("unused")
+    public static class PermissionCheckedResource {
+        @RolesAllowed({ Role.USER, Role.ADMIN })
+        @PermissionChecked
+        public void checked() {
+        }
+
+        @RolesAllowed({ Role.USER, Role.ADMIN })
+        public void unchecked() {
+        }
+
+        @RolesAllowed({ Role.ADMIN })
+        @PermissionChecked
+        public void adminOnly() {
+        }
+    }
+
+    private void assertAccess(String method, boolean enabled, boolean anyPermission, boolean expected)
+            throws Exception {
+        AuthorizationService service = mock(AuthorizationService.class);
+        when(service.isEnabled()).thenReturn(enabled);
+        when(service.hasAnyPermission(any())).thenReturn(anyPermission);
+        feature.authorizationService = service;
+        configureMethod(PermissionCheckedResource.class, method);
+        feature.configure(resourceInfo, featureContext);
+
+        captureRegisteredFilter().filter(requestContext);
+
+        verify(requestContext, times(expected ? 0 : 1)).abortWith(any());
+    }
+
+    @Test
+    public void customRoleReachesPermissionCheckedMethod() throws Exception {
+        assertAccess("checked", true, true, true);
+    }
+
+    @Test
+    public void customRoleDoesNotReachOtherMethods() throws Exception {
+        assertAccess("unchecked", true, true, false);
+    }
+
+    @Test
+    public void customRoleDoesNotReachAdminMethodEvenIfAnnotated() throws Exception {
+        assertAccess("adminOnly", true, true, false);
+    }
+
+    @Test
+    public void callerWithoutAnyPermissionIsRejected() throws Exception {
+        assertAccess("checked", true, false, false);
+    }
+
+    @Test
+    public void customRoleIsRejectedWhileDisabled() throws Exception {
+        assertAccess("checked", false, true, false);
     }
 }

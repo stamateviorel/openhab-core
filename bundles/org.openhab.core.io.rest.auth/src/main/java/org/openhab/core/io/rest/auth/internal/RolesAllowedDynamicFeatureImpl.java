@@ -18,9 +18,17 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Optional;
 
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.Role;
 import org.openhab.core.io.rest.JSONResponse;
+import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.io.rest.RESTConstants;
+import org.openhab.core.io.rest.RequestAuthentication;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
+import org.osgi.service.component.annotations.ReferencePolicyOption;
 import org.osgi.service.jakartars.whiteboard.JakartarsWhiteboardConstants;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsApplicationSelect;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsExtension;
@@ -38,6 +46,7 @@ import jakarta.ws.rs.container.DynamicFeature;
 import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.FeatureContext;
 import jakarta.ws.rs.core.Response.Status;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.ext.Provider;
 
 /**
@@ -58,9 +67,15 @@ import jakarta.ws.rs.ext.Provider;
 public class RolesAllowedDynamicFeatureImpl implements DynamicFeature {
     private final Logger logger = LoggerFactory.getLogger(RolesAllowedDynamicFeatureImpl.class);
 
+    // Optional, because without this component the REST API would not check any roles. While the service is missing,
+    // only the user and administrator roles have access.
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC, policyOption = ReferencePolicyOption.GREEDY)
+    volatile AuthorizationService authorizationService;
+
     @Override
     public void configure(ResourceInfo resourceInfo, FeatureContext configuration) {
         final Method am = resourceInfo.getResourceMethod();
+        final boolean permissionChecked = am.isAnnotationPresent(PermissionChecked.class);
         try {
             // DenyAll on the method take precedence over RolesAllowed and PermitAll
             if (am.isAnnotationPresent(DenyAll.class)) {
@@ -72,7 +87,8 @@ public class RolesAllowedDynamicFeatureImpl implements DynamicFeature {
             Optional<Annotation> ra = Arrays.stream(am.getAnnotations())
                     .filter(a -> a.annotationType().getName().equals(RolesAllowed.class.getName())).findFirst();
             if (ra.isPresent()) {
-                configuration.register(new RolesAllowedRequestFilter(((RolesAllowed) ra.get()).value()));
+                configuration
+                        .register(new RolesAllowedRequestFilter(((RolesAllowed) ra.get()).value(), permissionChecked));
                 return;
             }
 
@@ -88,7 +104,8 @@ public class RolesAllowedDynamicFeatureImpl implements DynamicFeature {
             ra = Arrays.stream(resourceInfo.getResourceClass().getAnnotations())
                     .filter(a -> a.annotationType().getName().equals(RolesAllowed.class.getName())).findFirst();
             if (ra.isPresent()) {
-                configuration.register(new RolesAllowedRequestFilter(((RolesAllowed) ra.get()).value()));
+                configuration
+                        .register(new RolesAllowedRequestFilter(((RolesAllowed) ra.get()).value(), permissionChecked));
             }
         } catch (Exception e) {
             logger.error("Error while configuring the roles", e);
@@ -96,18 +113,22 @@ public class RolesAllowedDynamicFeatureImpl implements DynamicFeature {
     }
 
     @Priority(Priorities.AUTHORIZATION) // authorization filter - should go after any authentication filters
-    private static class RolesAllowedRequestFilter implements ContainerRequestFilter {
+    private class RolesAllowedRequestFilter implements ContainerRequestFilter {
 
         private final boolean denyAll;
+        private final boolean permissionChecked;
         private final String[] rolesAllowed;
 
         RolesAllowedRequestFilter() {
             this.denyAll = true;
+            this.permissionChecked = false;
             this.rolesAllowed = null;
         }
 
-        RolesAllowedRequestFilter(final String[] rolesAllowed) {
+        RolesAllowedRequestFilter(final String[] rolesAllowed, final boolean permissionChecked) {
             this.denyAll = false;
+            this.permissionChecked = permissionChecked && rolesAllowed != null
+                    && Arrays.asList(rolesAllowed).contains(Role.USER);
             this.rolesAllowed = (rolesAllowed != null) ? rolesAllowed : new String[] {};
         }
 
@@ -123,6 +144,9 @@ public class RolesAllowedDynamicFeatureImpl implements DynamicFeature {
                         return;
                     }
                 }
+                if (permissionChecked && hasAnyPermission(requestContext.getSecurityContext())) {
+                    return;
+                }
             }
 
             if (!isAuthenticated(requestContext)) {
@@ -132,6 +156,12 @@ public class RolesAllowedDynamicFeatureImpl implements DynamicFeature {
             }
 
             requestContext.abortWith(JSONResponse.createErrorResponse(Status.FORBIDDEN, "Access denied"));
+        }
+
+        private boolean hasAnyPermission(final SecurityContext securityContext) {
+            final AuthorizationService service = authorizationService;
+            return service != null && service.isEnabled()
+                    && service.hasAnyPermission(RequestAuthentication.of(securityContext));
         }
 
         private static boolean isAuthenticated(final ContainerRequestContext requestContext) {
