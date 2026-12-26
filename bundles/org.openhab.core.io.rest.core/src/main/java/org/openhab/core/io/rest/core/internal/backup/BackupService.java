@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -190,9 +191,11 @@ public class BackupService {
         if (configuredBackupsFolder != null && !configuredBackupsFolder.isBlank()) {
             // Package installations pass a folder below /usr/share/openhab by default, which openHAB cannot create.
             try {
-                Path folder = Files.createDirectories(Path.of(configuredBackupsFolder));
-                if (Files.isWritable(folder)) {
-                    return folder.toRealPath();
+                Path folder = Files.createDirectories(Path.of(configuredBackupsFolder)).toRealPath();
+                // Backups directly in one of the folders that are backed up would become part of the next backup.
+                if (Files.isWritable(folder) && !folder.equals(confFolder.toRealPath())
+                        && !folder.equals(userdataFolder.toRealPath())) {
+                    return folder;
                 }
             } catch (IOException | InvalidPathException e) {
                 logger.debug("Cannot use backup folder '{}': {}", configuredBackupsFolder, e.toString());
@@ -270,17 +273,31 @@ public class BackupService {
         }
 
         String timestamp = LocalDateTime.now(ZoneId.systemDefault()).format(TIMESTAMP_FORMAT);
-        String name = "openhab-backup-" + timestamp + ".zip";
         // The archive contains credentials. Temporary files can only be accessed by their owner.
         Path tempFile = Files.createTempFile(folder, TEMP_FILE_PREFIX, TEMP_FILE_SUFFIX);
         try {
-            Set<String> written = writeArchive(tempFile, timestamp, sources, skipped);
-            writePermissions(tempFile, sources, written);
-            Files.move(tempFile, folder.resolve(name));
+            writePermissions(tempFile, writeArchive(tempFile, timestamp, sources, skipped));
+            checkNotInterrupted();
+            Path archive = getUnusedFile(folder, "openhab-backup-" + timestamp);
+            Files.move(tempFile, archive);
+            return new Job(State.COMPLETED, archive.getFileName().toString(), null, List.copyOf(skipped));
         } finally {
             Files.deleteIfExists(tempFile);
         }
-        return new Job(State.COMPLETED, name, null, List.copyOf(skipped));
+    }
+
+    private static Path getUnusedFile(Path folder, String baseName) {
+        Path file = folder.resolve(baseName + ".zip");
+        for (int i = 2; Files.exists(file); i++) {
+            file = folder.resolve(baseName + "-" + i + ".zip");
+        }
+        return file;
+    }
+
+    private static void checkNotInterrupted() throws IOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IOException("Interrupted");
+        }
     }
 
     private void deleteLeftovers(Path folder) throws IOException {
@@ -372,9 +389,12 @@ public class BackupService {
                 });
     }
 
-    private Set<String> writeArchive(Path archive, String timestamp, Map<String, Source> sources, List<String> skipped)
-            throws IOException {
-        Set<String> written = new HashSet<>();
+    /**
+     * Writes the archive and returns the permissions of the files and folders in it, in the order they were written.
+     */
+    private SequencedMap<String, Set<PosixFilePermission>> writeArchive(Path archive, String timestamp,
+            Map<String, Source> sources, List<String> skipped) throws IOException {
+        SequencedMap<String, Set<PosixFilePermission>> written = new LinkedHashMap<>();
         try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(archive)))) {
             zip.putNextEntry(new ZipEntry(PROPERTIES_ENTRY));
             zip.write(createProperties(timestamp).getBytes(StandardCharsets.UTF_8));
@@ -382,11 +402,22 @@ public class BackupService {
 
             byte[] buffer = new byte[64 * 1024];
             for (Entry<String, Source> source : sources.entrySet()) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new IOException("Interrupted");
+                checkNotInterrupted();
+                String name = source.getKey();
+                Set<PosixFilePermission> permissions = Set.of();
+                try {
+                    // They are read before the content, as the file may be deleted at any time.
+                    if (supportsPosix()) {
+                        permissions = Files.getPosixFilePermissions(source.getValue().path());
+                    }
+                } catch (NoSuchFileException e) {
+                    continue;
+                } catch (IOException e) {
+                    skipped.add(name);
+                    continue;
                 }
-                if (writeEntry(zip, source.getKey(), source.getValue(), buffer, skipped)) {
-                    written.add(source.getKey());
+                if (writeEntry(zip, name, source.getValue(), buffer, skipped)) {
+                    written.put(name, permissions);
                 }
             }
         }
@@ -424,6 +455,7 @@ public class BackupService {
             }
             zip.putNextEntry(entry);
             while (length > 0) {
+                checkNotInterrupted();
                 zip.write(buffer, 0, length);
                 try {
                     length = in.read(buffer);
@@ -451,24 +483,15 @@ public class BackupService {
      * Adds the file permissions, which {@link ZipOutputStream} cannot store. Without them, scripts would not be
      * executable and private files would be accessible by other users after a restore.
      */
-    private void writePermissions(Path archive, SequencedMap<String, Source> sources, Set<String> written)
+    private void writePermissions(Path archive, SequencedMap<String, Set<PosixFilePermission>> permissions)
             throws IOException {
         if (!supportsPosix()) {
             return;
         }
         try (FileSystem zip = FileSystems.newFileSystem(archive, Map.of("enablePosixFileAttributes", true))) {
             // The zip file system fails to update an entry after its parent folder, so parents have to come last.
-            for (Entry<String, Source> source : sources.reversed().entrySet()) {
-                String name = source.getKey();
-                if (!written.contains(name)) {
-                    continue;
-                }
-                try {
-                    Files.setPosixFilePermissions(zip.getPath(name),
-                            Files.getPosixFilePermissions(source.getValue().path()));
-                } catch (NoSuchFileException e) {
-                    logger.debug("'{}' has been deleted during the backup", name);
-                }
+            for (Entry<String, Set<PosixFilePermission>> entry : permissions.reversed().entrySet()) {
+                Files.setPosixFilePermissions(zip.getPath(entry.getKey()), entry.getValue());
             }
         }
     }
