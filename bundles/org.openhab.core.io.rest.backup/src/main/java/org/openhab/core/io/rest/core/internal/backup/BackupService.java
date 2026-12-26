@@ -301,7 +301,7 @@ public class BackupService {
         try (DirectoryStream<Path> files = Files.newDirectoryStream(getBackupsFolder(), "*.zip")) {
             for (Path file : files) {
                 if (Files.isSymbolicLink(file)) {
-                    // The backup script links latest.zip to the newest backup, which is in the list already.
+                    // A link such as latest.zip would list the same backup twice.
                     continue;
                 }
                 Backup backup = readBackup(file);
