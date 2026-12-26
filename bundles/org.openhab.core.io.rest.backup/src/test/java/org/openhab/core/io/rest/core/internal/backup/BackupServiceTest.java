@@ -36,6 +36,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZonedDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -212,6 +213,42 @@ public class BackupServiceTest {
         Path archive = getArchive(createBackup());
 
         assertEquals(userdata.resolve("backups").toRealPath(), archive.getParent());
+    }
+
+    @Test
+    public void userdataIsUsedIfConfiguredFolderIsBackedUpItself() throws IOException {
+        for (Path folder : List.of(conf, userdata)) {
+            service = createService(folder.toString());
+
+            Path backupsFolder = service.getBackupsFolder();
+
+            assertEquals(userdata.resolve("backups").toRealPath(), backupsFolder);
+        }
+    }
+
+    @Test
+    public void configuredFolderIsUsedIfConfigurationIsMissing() throws IOException {
+        Path folder = root.resolve("archive");
+        conf = root.resolve("missing");
+        service = createService(folder.toString());
+
+        Path backupsFolder = service.getBackupsFolder();
+
+        assertEquals(folder.toRealPath(), backupsFolder);
+    }
+
+    @Test
+    public void backupsCreatedInTheSameSecondAreKept() throws IOException {
+        Path folder = service.getBackupsFolder();
+        Set<Path> archives = new HashSet<>();
+        for (int i = 0; i < 5; i++) {
+            archives.add(getArchive(createBackup()));
+        }
+
+        assertEquals(5, archives.size());
+        try (var files = Files.list(folder)) {
+            assertEquals(archives, files.collect(Collectors.toSet()));
+        }
     }
 
     @Test
