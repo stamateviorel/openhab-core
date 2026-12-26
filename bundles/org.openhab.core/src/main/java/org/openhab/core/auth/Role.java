@@ -31,4 +31,12 @@ public interface Role {
      * Role of a regular user without any exceptional permissions or restrictions
      */
     String USER = "user";
+
+    /**
+     * Role of requests without credentials while role-based access control is enabled. It grants nothing unless an
+     * administrator creates a role with this name and gives it permissions.
+     *
+     * @since 5.4.0
+     */
+    String GUEST = "guest";
 }

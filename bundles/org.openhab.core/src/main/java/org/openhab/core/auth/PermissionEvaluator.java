@@ -12,6 +12,8 @@
  */
 package org.openhab.core.auth;
 
+import java.util.Collection;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
@@ -33,12 +35,22 @@ public interface PermissionEvaluator {
     ResourceType getResourceType();
 
     /**
-     * Checks if the given permission grants access to the specified resource and action.
+     * Checks whether the given permissions, taken together, allow an action on a resource.
+     * <p>
+     * The evaluator receives all permissions of the caller for its resource type at once, because one action can need
+     * several of them: a command to a group item reaches every member, and each member may be covered by another
+     * permission.
+     * <p>
+     * By default, one permission that allows the action and selects the identifier is enough.
      *
-     * @param permission the permission to evaluate
-     * @param resourceId the resource identifier to check against the permission's selector
-     * @param action the action to check against the permission's action
-     * @return {@code true} if the permission grants the requested access
+     * @param permissions all permissions the caller has for this resource type
+     * @param resourceId the identifier of the requested resource
+     * @param action the requested action
+     * @return {@code true} if the permissions allow the action. Evaluators must return {@code false} for anything they
+     *         cannot resolve, such as resources that do not exist or selectors they do not know.
      */
-    boolean evaluate(Permission permission, String resourceId, Action action);
+    default boolean evaluate(Collection<Permission> permissions, String resourceId, Action action) {
+        return permissions.stream().anyMatch(
+                permission -> permission.action().implies(action) && permission.selector().matches(resourceId));
+    }
 }

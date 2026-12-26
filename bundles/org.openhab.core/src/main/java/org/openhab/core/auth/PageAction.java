@@ -29,4 +29,12 @@ public enum PageAction implements Action {
     public ResourceType resourceType() {
         return ResourceType.PAGE;
     }
+
+    /**
+     * The actions are declared in ascending order, and each one includes those before it.
+     */
+    @Override
+    public boolean implies(Action other) {
+        return other instanceof PageAction action && compareTo(action) >= 0;
+    }
 }

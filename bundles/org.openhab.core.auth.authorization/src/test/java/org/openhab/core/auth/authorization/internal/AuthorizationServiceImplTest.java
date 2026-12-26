@@ -122,7 +122,7 @@ public class AuthorizationServiceImplTest {
         Permission itemPermission = new Permission(ResourceType.ITEM, new AllSelector(), ItemAction.READ);
         RoleDefinition userRole = new RoleDefinition("user", "Standard user", Set.of(itemPermission), true);
         when(roleRegistryMock.get(eq("user"))).thenReturn(userRole);
-        when(itemEvaluatorMock.evaluate(eq(itemPermission), eq("LivingRoom_Light"), eq(ItemAction.READ)))
+        when(itemEvaluatorMock.evaluate(eq(List.of(itemPermission)), eq("LivingRoom_Light"), eq(ItemAction.READ)))
                 .thenReturn(true);
 
         Authentication auth = new Authentication("alice", Role.USER);
@@ -137,7 +137,7 @@ public class AuthorizationServiceImplTest {
         Permission itemPermission = new Permission(ResourceType.ITEM, new AllSelector(), ItemAction.READ);
         RoleDefinition userRole = new RoleDefinition("user", "Standard user", Set.of(itemPermission), true);
         when(roleRegistryMock.get(eq("user"))).thenReturn(userRole);
-        when(itemEvaluatorMock.evaluate(eq(itemPermission), eq("LivingRoom_Light"), eq(ItemAction.COMMAND)))
+        when(itemEvaluatorMock.evaluate(eq(List.of(itemPermission)), eq("LivingRoom_Light"), eq(ItemAction.COMMAND)))
                 .thenReturn(false);
 
         Authentication auth = new Authentication("alice", Role.USER);
@@ -171,8 +171,10 @@ public class AuthorizationServiceImplTest {
         Permission itemPermission = new Permission(ResourceType.ITEM, new AllSelector(), ItemAction.READ);
         RoleDefinition userRole = new RoleDefinition("user", "Standard user", Set.of(itemPermission), true);
         when(roleRegistryMock.get(eq("user"))).thenReturn(userRole);
-        when(itemEvaluatorMock.evaluate(eq(itemPermission), eq("allowed"), eq(ItemAction.READ))).thenReturn(true);
-        when(itemEvaluatorMock.evaluate(eq(itemPermission), eq("denied"), eq(ItemAction.READ))).thenReturn(false);
+        when(itemEvaluatorMock.evaluate(eq(List.of(itemPermission)), eq("allowed"), eq(ItemAction.READ)))
+                .thenReturn(true);
+        when(itemEvaluatorMock.evaluate(eq(List.of(itemPermission)), eq("denied"), eq(ItemAction.READ)))
+                .thenReturn(false);
 
         Authentication auth = new Authentication("alice", Role.USER);
         List<String> items = List.of("allowed", "denied");
@@ -180,82 +182,54 @@ public class AuthorizationServiceImplTest {
         assertEquals(List.of("allowed"), List.copyOf(result));
     }
 
-    // --- Cache behavior ---
+    // --- Changes apply immediately ---
 
     @Test
-    public void testCacheAvoidsRepeatedEvaluation() {
+    public void testRevokedRoleIsDeniedImmediately() {
         service.activate(ENABLED_CONFIG);
         addItemEvaluator();
-
-        Permission itemPermission = new Permission(ResourceType.ITEM, new AllSelector(), ItemAction.READ);
-        RoleDefinition userRole = new RoleDefinition("user", "Standard user", Set.of(itemPermission), true);
-        when(roleRegistryMock.get(eq("user"))).thenReturn(userRole);
+        when(roleRegistryMock.get(eq("parent"))).thenReturn(role("parent", ItemAction.COMMAND));
         when(itemEvaluatorMock.evaluate(any(), any(), any())).thenReturn(true);
 
-        Authentication auth = new Authentication("alice", Role.USER);
-        service.hasPermission(auth, ResourceType.ITEM, "MyItem", ItemAction.READ);
-        service.hasPermission(auth, ResourceType.ITEM, "MyItem", ItemAction.READ);
-
-        verify(itemEvaluatorMock, times(1)).evaluate(any(), eq("MyItem"), eq(ItemAction.READ));
+        assertTrue(service.hasPermission(new Authentication("alice", "parent"), ResourceType.ITEM, "MyItem",
+                ItemAction.READ));
+        assertFalse(service.hasPermission(new Authentication("alice"), ResourceType.ITEM, "MyItem", ItemAction.READ));
     }
 
     @Test
-    public void testModifiedClearsCache() {
+    public void testChangedRoleDefinitionAppliesImmediately() {
         service.activate(ENABLED_CONFIG);
         addItemEvaluator();
-
-        Permission itemPermission = new Permission(ResourceType.ITEM, new AllSelector(), ItemAction.READ);
-        RoleDefinition userRole = new RoleDefinition("user", "Standard user", Set.of(itemPermission), true);
-        when(roleRegistryMock.get(eq("user"))).thenReturn(userRole);
         when(itemEvaluatorMock.evaluate(any(), any(), any())).thenReturn(true);
+        Authentication auth = new Authentication("alice", "kid");
 
-        Authentication auth = new Authentication("alice", Role.USER);
-        service.hasPermission(auth, ResourceType.ITEM, "MyItem", ItemAction.READ);
-
-        service.modified(ENABLED_CONFIG);
-
-        service.hasPermission(auth, ResourceType.ITEM, "MyItem", ItemAction.READ);
-
-        verify(itemEvaluatorMock, times(2)).evaluate(any(), eq("MyItem"), eq(ItemAction.READ));
-    }
-
-    // --- Evaluator wiring ---
-
-    @Test
-    public void testAddEvaluatorClearsCache() {
-        service.activate(ENABLED_CONFIG);
-
-        PermissionEvaluator firstEvaluator = mock(PermissionEvaluator.class);
-        when(firstEvaluator.getResourceType()).thenReturn(ResourceType.ITEM);
-        when(firstEvaluator.evaluate(any(), any(), any())).thenReturn(true);
-        service.addPermissionEvaluator(firstEvaluator);
-
-        Permission itemPermission = new Permission(ResourceType.ITEM, new AllSelector(), ItemAction.READ);
-        RoleDefinition userRole = new RoleDefinition("user", "Standard user", Set.of(itemPermission), true);
-        when(roleRegistryMock.get(eq("user"))).thenReturn(userRole);
-
-        Authentication auth = new Authentication("alice", Role.USER);
+        when(roleRegistryMock.get(eq("kid"))).thenReturn(role("kid", ItemAction.READ));
         assertTrue(service.hasPermission(auth, ResourceType.ITEM, "MyItem", ItemAction.READ));
 
-        PermissionEvaluator secondEvaluator = mock(PermissionEvaluator.class);
-        when(secondEvaluator.getResourceType()).thenReturn(ResourceType.ITEM);
-        when(secondEvaluator.evaluate(any(), any(), any())).thenReturn(false);
-        service.addPermissionEvaluator(secondEvaluator);
-
+        when(roleRegistryMock.get(eq("kid"))).thenReturn(new RoleDefinition("kid", "", Set.of(), false));
         assertFalse(service.hasPermission(auth, ResourceType.ITEM, "MyItem", ItemAction.READ));
     }
 
     @Test
-    public void testRemoveEvaluatorClearsCache() {
+    public void testPermissionsOfAllRolesAreEvaluatedTogether() {
         service.activate(ENABLED_CONFIG);
         addItemEvaluator();
+        when(roleRegistryMock.get(eq("a"))).thenReturn(role("a", ItemAction.READ));
+        when(roleRegistryMock.get(eq("b"))).thenReturn(role("b", ItemAction.COMMAND));
 
-        Permission itemPermission = new Permission(ResourceType.ITEM, new AllSelector(), ItemAction.READ);
-        RoleDefinition userRole = new RoleDefinition("user", "Standard user", Set.of(itemPermission), true);
-        when(roleRegistryMock.get(eq("user"))).thenReturn(userRole);
+        service.hasPermission(new Authentication("alice", "a", "b"), ResourceType.ITEM, "MyItem", ItemAction.READ);
+
+        verify(itemEvaluatorMock).evaluate(argThat(permissions -> permissions.size() == 2), eq("MyItem"),
+                eq(ItemAction.READ));
+    }
+
+    @Test
+    public void testRemovedEvaluatorIsDenied() {
+        service.activate(ENABLED_CONFIG);
+        addItemEvaluator();
+        when(roleRegistryMock.get(eq("kid"))).thenReturn(role("kid", ItemAction.READ));
         when(itemEvaluatorMock.evaluate(any(), any(), any())).thenReturn(true);
-
-        Authentication auth = new Authentication("alice", Role.USER);
+        Authentication auth = new Authentication("alice", "kid");
         assertTrue(service.hasPermission(auth, ResourceType.ITEM, "MyItem", ItemAction.READ));
 
         service.removePermissionEvaluator(itemEvaluatorMock);
@@ -263,18 +237,24 @@ public class AuthorizationServiceImplTest {
         assertFalse(service.hasPermission(auth, ResourceType.ITEM, "MyItem", ItemAction.READ));
     }
 
-    // --- Lifecycle ---
-
     @Test
-    public void testActivateRegistersRegistryChangeListener() {
-        service.activate(DISABLED_CONFIG);
-        verify(roleRegistryMock).addRegistryChangeListener(any());
+    public void testHasAnyPermission() {
+        when(roleRegistryMock.get(eq("kid"))).thenReturn(role("kid", ItemAction.READ));
+        when(roleRegistryMock.get(eq("empty"))).thenReturn(new RoleDefinition("empty", "", Set.of(), false));
+        when(roleRegistryMock.get(eq(Role.GUEST))).thenReturn(null);
+
+        service.activate(ENABLED_CONFIG);
+        assertTrue(service.hasAnyPermission(new Authentication("admin", Role.ADMIN)));
+        assertTrue(service.hasAnyPermission(new Authentication("alice", "kid")));
+        assertFalse(service.hasAnyPermission(new Authentication("bob", "empty")));
+        assertFalse(service.hasAnyPermission(new Authentication("", Role.GUEST)));
+
+        service.modified(DISABLED_CONFIG);
+        assertTrue(service.hasAnyPermission(new Authentication("", Role.GUEST)));
     }
 
-    @Test
-    public void testDeactivateUnregistersRegistryChangeListener() {
-        service.activate(DISABLED_CONFIG);
-        service.deactivate();
-        verify(roleRegistryMock).removeRegistryChangeListener(any());
+    private static RoleDefinition role(String name, ItemAction action) {
+        return new RoleDefinition(name, "", Set.of(new Permission(ResourceType.ITEM, new AllSelector(), action)),
+                false);
     }
 }

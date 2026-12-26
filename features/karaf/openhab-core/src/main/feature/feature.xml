@@ -70,6 +70,7 @@
 		<!-- Starts before and stops after the Jakarta REST whiteboard (default start level 80), so that the Jersey log
 			filter installed by RESTApplicationImpl is in place whenever the whiteboard builds an application -->
 		<bundle start-level="79">mvn:org.openhab.core.bundles/org.openhab.core.io.rest/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.auth.authorization/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.io.rest.core/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.io.rest.sse/${project.version}</bundle>
 		<feature>openhab-core-config-discovery-addon</feature>
@@ -130,11 +131,6 @@
 		<requirement>openhab.tp;filter:="(feature=jackson)"</requirement>
 		<feature dependency="true">openhab.tp-jackson</feature>
 		<feature dependency="true">openhab-core-ui</feature>
-	</feature>
-
-	<feature name="openhab-core-auth-authorization" version="${project.version}">
-		<feature>openhab-core-base</feature>
-		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.auth.authorization/${project.version}</bundle>
 	</feature>
 
 	<feature name="openhab-core-auth-jaas" version="${project.version}">

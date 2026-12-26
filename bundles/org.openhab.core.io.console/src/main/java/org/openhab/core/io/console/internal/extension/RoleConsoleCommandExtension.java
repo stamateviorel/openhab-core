@@ -15,6 +15,7 @@ package org.openhab.core.io.console.internal.extension;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -157,7 +158,7 @@ public class RoleConsoleCommandExtension extends AbstractConsoleCommandExtension
             }
             ResourceType type;
             try {
-                type = ResourceType.valueOf(args[2].toUpperCase());
+                type = ResourceType.valueOf(args[2].toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 console.println("Unknown resource type: " + args[2] + ". Valid types: "
                         + Arrays.toString(ResourceType.values()));
@@ -177,7 +178,13 @@ public class RoleConsoleCommandExtension extends AbstractConsoleCommandExtension
                 console.println("Invalid action '" + args[4] + "' for resource type " + type + ".");
                 return;
             }
-            Permission permission = new Permission(type, selector, action);
+            Permission permission;
+            try {
+                permission = new Permission(type, selector, action);
+            } catch (IllegalArgumentException e) {
+                console.println("Invalid permission: " + e.getMessage());
+                return;
+            }
             Set<Permission> newPermissions = new HashSet<>(role.getPermissions());
             newPermissions.add(permission);
             RoleDefinition updated = new RoleDefinition(role.getName(), role.getDescription(), newPermissions, false);
@@ -202,7 +209,7 @@ public class RoleConsoleCommandExtension extends AbstractConsoleCommandExtension
             }
             ResourceType type;
             try {
-                type = ResourceType.valueOf(args[2].toUpperCase());
+                type = ResourceType.valueOf(args[2].toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 console.println("Unknown resource type: " + args[2] + ". Valid types: "
                         + Arrays.toString(ResourceType.values()));
@@ -222,7 +229,13 @@ public class RoleConsoleCommandExtension extends AbstractConsoleCommandExtension
                 console.println("Invalid action '" + args[4] + "' for resource type " + type + ".");
                 return;
             }
-            Permission target = new Permission(type, selector, action);
+            Permission target;
+            try {
+                target = new Permission(type, selector, action);
+            } catch (IllegalArgumentException e) {
+                console.println("Invalid permission: " + e.getMessage());
+                return;
+            }
             Set<Permission> newPermissions = new HashSet<>(role.getPermissions());
             if (newPermissions.remove(target)) {
                 RoleDefinition updated = new RoleDefinition(role.getName(), role.getDescription(), newPermissions,

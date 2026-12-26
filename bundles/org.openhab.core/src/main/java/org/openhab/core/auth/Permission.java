@@ -28,12 +28,18 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 public record Permission(ResourceType resourceType, Selector selector, Action action) {
 
     /**
-     * Validates that the action's resource type matches the permission's resource type.
+     * Validates that the action and the selector exist for the resource type. Only items have groups, tags and
+     * locations.
      */
     public Permission {
         if (action.resourceType() != resourceType) {
             throw new IllegalArgumentException(
                     "Action " + action.name() + " is not valid for resource type " + resourceType);
+        }
+        if (resourceType != ResourceType.ITEM
+                && !(selector instanceof AllSelector || selector instanceof ByIdSelector)) {
+            throw new IllegalArgumentException(
+                    "Selector " + selector.expression() + " is not valid for resource type " + resourceType);
         }
     }
 }

@@ -13,6 +13,7 @@
 package org.openhab.core.auth;
 
 import java.util.Arrays;
+import java.util.Locale;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
@@ -36,7 +37,7 @@ public final class Actions {
      * @throws IllegalArgumentException if the name is not valid for the resource type
      */
     public static Action parse(ResourceType type, String name) {
-        String upper = name.toUpperCase();
+        String upper = name.toUpperCase(Locale.ROOT);
         try {
             return switch (type) {
                 case ITEM -> ItemAction.valueOf(upper);

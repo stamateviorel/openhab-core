@@ -36,4 +36,15 @@ public interface Action {
      * @return the resource type
      */
     ResourceType resourceType();
+
+    /**
+     * Checks whether a permission for this action also allows the given action, for example because whoever may
+     * command an item may read it as well.
+     *
+     * @param other the requested action
+     * @return {@code true} if this action includes the requested one
+     */
+    default boolean implies(Action other) {
+        return equals(other);
+    }
 }

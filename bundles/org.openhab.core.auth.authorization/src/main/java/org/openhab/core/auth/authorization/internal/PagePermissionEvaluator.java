@@ -13,29 +13,21 @@
 package org.openhab.core.auth.authorization.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.auth.Action;
-import org.openhab.core.auth.Permission;
 import org.openhab.core.auth.PermissionEvaluator;
 import org.openhab.core.auth.ResourceType;
 import org.osgi.service.component.annotations.Component;
 
 /**
- * No-op {@link PermissionEvaluator} for {@link ResourceType#SITEMAP}. Always allows access.
- * This stub will be replaced by a real evaluator in Phase 1.
+ * Evaluates permissions for pages, which are only selected by their identifier or all at once.
  *
- * @author Gabor Bicskei - Initial contribution
+ * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = PermissionEvaluator.class, immediate = true)
-public class NoOpSitemapPermissionEvaluator implements PermissionEvaluator {
+@Component(service = PermissionEvaluator.class)
+public class PagePermissionEvaluator implements PermissionEvaluator {
 
     @Override
     public ResourceType getResourceType() {
-        return ResourceType.SITEMAP;
-    }
-
-    @Override
-    public boolean evaluate(Permission permission, String resourceId, Action action) {
-        return true;
+        return ResourceType.PAGE;
     }
 }
