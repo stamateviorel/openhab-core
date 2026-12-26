@@ -26,6 +26,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class BackupsDTO {
 
     public String folder;
+    public long totalSpace;
+    public long usableSpace;
     public List<BackupDTO> backups;
     public BackupJobDTO job;
 

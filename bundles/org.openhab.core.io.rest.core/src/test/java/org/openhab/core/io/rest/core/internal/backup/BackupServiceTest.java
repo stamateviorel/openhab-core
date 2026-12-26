@@ -376,6 +376,15 @@ public class BackupServiceTest {
     }
 
     @Test
+    public void spaceOfTheDiskIsReported() throws IOException {
+        BackupsDTO dto = new Gson().fromJson(readBody(new BackupResource(service).getBackups()), BackupsDTO.class);
+
+        assertNotNull(dto);
+        assertTrue(dto.usableSpace > 0);
+        assertTrue(dto.totalSpace >= dto.usableSpace);
+    }
+
+    @Test
     public void backupCanBeDownloadedAndDeleted() throws IOException {
         BackupResource resource = new BackupResource(service);
         Path archive = getArchive(createBackup());

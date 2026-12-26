@@ -13,6 +13,7 @@
 package org.openhab.core.io.rest.core.internal.backup;
 
 import java.io.IOException;
+import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -41,6 +42,8 @@ import org.osgi.service.jakartars.whiteboard.propertytypes.JSONRequired;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsApplicationSelect;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsName;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsResource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -89,6 +92,8 @@ public class BackupResource implements RESTResource {
     private record Download(String name, Instant expires) {
     }
 
+    private final Logger logger = LoggerFactory.getLogger(BackupResource.class);
+
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Download> downloads = new ConcurrentHashMap<>();
     private final BackupService backupService;
@@ -112,7 +117,15 @@ public class BackupResource implements RESTResource {
         BackupsDTO dto = new BackupsDTO();
         // The job is read first, so that a backup reported as completed is always in the list.
         dto.job = map(backupService.getJob());
-        dto.folder = backupService.getBackupsFolder().toString();
+        java.nio.file.Path folder = backupService.getBackupsFolder();
+        dto.folder = folder.toString();
+        try {
+            FileStore fileStore = Files.getFileStore(folder);
+            dto.totalSpace = fileStore.getTotalSpace();
+            dto.usableSpace = fileStore.getUsableSpace();
+        } catch (IOException e) {
+            logger.debug("Cannot determine the disk space of '{}': {}", folder, e.toString());
+        }
         dto.backups = backupService.getBackups().stream().map(BackupResource::map).toList();
         return JSONResponse.createResponse(Status.OK, dto, null);
     }
