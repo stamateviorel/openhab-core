@@ -118,6 +118,7 @@ public class BackupResource implements RESTResource {
         // The job is read first, so that a backup reported as completed is always in the list.
         dto.job = map(backupService.getJob());
         java.nio.file.Path folder = backupService.getBackupsFolder();
+        dto.nextAutomaticBackup = backupService.getNextAutomaticBackup();
         dto.folder = folder.toString();
         try {
             FileStore fileStore = Files.getFileStore(folder);
@@ -136,7 +137,7 @@ public class BackupResource implements RESTResource {
             @ApiResponse(responseCode = "202", description = "Accepted, the backup is created in the background."),
             @ApiResponse(responseCode = "409", description = "A backup is already being created.") })
     public Response createBackup() {
-        if (!backupService.start()) {
+        if (!backupService.start(false)) {
             return JSONResponse.createErrorResponse(Status.CONFLICT, "A backup is already being created");
         }
         return JSONResponse.createResponse(Status.ACCEPTED, null, null);
@@ -224,6 +225,7 @@ public class BackupResource implements RESTResource {
         dto.created = backup.created();
         dto.size = backup.size();
         dto.version = backup.version();
+        dto.automatic = backup.automatic();
         return dto;
     }
 

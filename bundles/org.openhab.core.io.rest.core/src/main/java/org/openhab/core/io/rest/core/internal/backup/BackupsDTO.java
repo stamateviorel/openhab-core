@@ -30,6 +30,7 @@ public class BackupsDTO {
     public long usableSpace;
     public List<BackupDTO> backups;
     public BackupJobDTO job;
+    public Instant nextAutomaticBackup;
 
     @Schema(name = "Backup")
     public static class BackupDTO {
@@ -37,6 +38,7 @@ public class BackupsDTO {
         public Instant created;
         public long size;
         public String version;
+        public boolean automatic;
     }
 
     @Schema(name = "BackupDownload")

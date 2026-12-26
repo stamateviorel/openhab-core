@@ -17,19 +17,25 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.time.ZonedDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -48,10 +54,14 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.Backup;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.Job;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.State;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDownloadDTO;
+import org.openhab.core.scheduler.CronScheduler;
+import org.openhab.core.scheduler.ScheduledCompletableFuture;
+import org.openhab.core.scheduler.SchedulerRunnable;
 
 import com.google.gson.Gson;
 
@@ -72,6 +82,7 @@ public class BackupServiceTest {
     private @NonNullByDefault({}) Path userdata;
     private @NonNullByDefault({}) BackupService service;
 
+    private final CronScheduler cronScheduler = mock(CronScheduler.class);
     private @Nullable Runnable pendingJob;
 
     @BeforeEach
@@ -93,7 +104,8 @@ public class BackupServiceTest {
             pendingJob = task;
             return task;
         });
-        return new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor);
+        return new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor,
+                cronScheduler);
     }
 
     private static void write(Path file, String content) throws IOException {
@@ -102,7 +114,11 @@ public class BackupServiceTest {
     }
 
     private Job createBackup() {
-        assertTrue(service.start());
+        return createBackup(false);
+    }
+
+    private Job createBackup(boolean automatic) {
+        assertTrue(service.start(automatic));
         runPendingJob();
         Job job = service.getJob();
         assertNotNull(job);
@@ -305,15 +321,15 @@ public class BackupServiceTest {
         ExecutorService executor = mock(ExecutorService.class);
         when(executor.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException());
         BackupService rejectingService = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0",
-                executor);
+                executor, cronScheduler);
 
-        assertThrows(RejectedExecutionException.class, rejectingService::start);
+        assertThrows(RejectedExecutionException.class, () -> rejectingService.start(false));
         assertNull(rejectingService.getJob());
     }
 
     @Test
     public void interruptionStopsTheBackup() throws IOException {
-        assertTrue(service.start());
+        assertTrue(service.start(false));
         Thread.currentThread().interrupt();
         runPendingJob();
         assertTrue(Thread.interrupted());
@@ -365,14 +381,114 @@ public class BackupServiceTest {
         assertEquals("5.4.0", backups.get(0).version());
     }
 
-    @Test
-    public void linkToTheLatestBackupIsNotListed() throws IOException {
-        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
-        Path archive = getArchive(createBackup());
-        Files.createSymbolicLink(archive.resolveSibling("latest.zip"), archive);
+    @SuppressWarnings("unchecked")
+    private ScheduledCompletableFuture<Void> mockSchedule(String expression) {
+        ScheduledCompletableFuture<Void> schedule = mock(ScheduledCompletableFuture.class);
+        when(schedule.getScheduledTime()).thenReturn(ZonedDateTime.parse("2026-12-27T03:00:00Z"));
+        when(cronScheduler.schedule(any(SchedulerRunnable.class), eq(expression))).thenReturn(schedule);
+        return schedule;
+    }
 
-        assertEquals(List.of(archive.getFileName().toString()),
-                service.getBackups().stream().map(Backup::name).toList());
+    @Test
+    public void automaticBackupsAreOffByDefault() {
+        service.modified(Map.of());
+
+        verifyNoInteractions(cronScheduler);
+        assertNull(service.getNextAutomaticBackup());
+    }
+
+    @Test
+    public void scheduleFollowsTheConfiguration() {
+        ScheduledCompletableFuture<?> nightly = mockSchedule("0 0 3 * * ?");
+        ScheduledCompletableFuture<?> weekly = mockSchedule("0 0 4 ? * SUN");
+
+        service.modified(Map.of("automatic", true));
+        assertEquals(Instant.parse("2026-12-27T03:00:00Z"), service.getNextAutomaticBackup());
+
+        service.modified(Map.of("automatic", "true", "schedule", "0 0 4 ? * SUN"));
+        verify(nightly).cancel(false);
+
+        service.deactivate();
+        verify(weekly).cancel(false);
+        assertNull(service.getNextAutomaticBackup());
+    }
+
+    @Test
+    public void invalidScheduleTurnsAutomaticBackupsOff() {
+        when(cronScheduler.schedule(any(SchedulerRunnable.class), eq("x"))).thenThrow(new IllegalArgumentException());
+
+        service.modified(Map.of("automatic", true, "schedule", "x"));
+
+        assertNull(service.getNextAutomaticBackup());
+    }
+
+    @Test
+    public void scheduledRunCreatesAnAutomaticBackup() throws Exception {
+        mockSchedule("0 0 3 * * ?");
+        service.modified(Map.of("automatic", true));
+        ArgumentCaptor<SchedulerRunnable> runnable = ArgumentCaptor.forClass(SchedulerRunnable.class);
+        verify(cronScheduler).schedule(runnable.capture(), eq("0 0 3 * * ?"));
+
+        runnable.getValue().run();
+        runnable.getValue().run();
+        runPendingJob();
+
+        List<Backup> backups = service.getBackups();
+        assertEquals(1, backups.size());
+        assertTrue(backups.get(0).automatic());
+    }
+
+    @Test
+    public void scheduleSurvivesARejectedStart() {
+        mockSchedule("0 0 3 * * ?");
+        ExecutorService executor = mock(ExecutorService.class);
+        when(executor.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException());
+        BackupService rejectingService = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0",
+                executor, cronScheduler);
+        rejectingService.modified(Map.of("automatic", true));
+        ArgumentCaptor<SchedulerRunnable> runnable = ArgumentCaptor.forClass(SchedulerRunnable.class);
+        verify(cronScheduler).schedule(runnable.capture(), eq("0 0 3 * * ?"));
+
+        assertDoesNotThrow(() -> runnable.getValue().run());
+    }
+
+    @Test
+    public void onlyOldAutomaticBackupsAreDeleted() throws IOException {
+        service.modified(Map.of("keep", new BigDecimal(2)));
+        Path folder = service.getBackupsFolder();
+        createOldBackup(true, 1);
+        createOldBackup(false, 2);
+        createOldBackup(true, 3);
+        write(folder.resolve("other.zip"), "x");
+
+        createBackup(false);
+        assertEquals(4, service.getBackups().size());
+        Files.move(service.getBackupFile(service.getBackups().get(0).name()).orElseThrow(),
+                folder.resolve("manual.zip"));
+        String newest = createBackup(true).name();
+
+        assertEquals(Set.of(String.valueOf(newest), "manual.zip", "3.zip", "2.zip"),
+                service.getBackups().stream().map(Backup::name).collect(Collectors.toSet()));
+        assertTrue(Files.exists(folder.resolve("other.zip")));
+    }
+
+    @Test
+    public void failedAutomaticBackupDeletesNothing() throws IOException {
+        service.modified(Map.of("keep", 2));
+        createOldBackup(true, 1);
+        createOldBackup(true, 2);
+        service.modified(Map.of("keep", 1));
+        Files.delete(root.resolve("runtime/bin/userdata_sysfiles.lst"));
+
+        assertEquals(State.FAILED, createBackup(true).state());
+
+        assertEquals(2, service.getBackups().size());
+    }
+
+    private void createOldBackup(boolean automatic, int day) throws IOException {
+        Path file = getArchive(createBackup(automatic));
+        Files.setLastModifiedTime(file, FileTime.from(Instant.parse("2026-01-0" + day + "T00:00:00Z")));
+        Files.move(file, file.resolveSibling(day + ".zip"));
     }
 
     @Test
@@ -382,6 +498,16 @@ public class BackupServiceTest {
         assertNotNull(dto);
         assertTrue(dto.usableSpace > 0);
         assertTrue(dto.totalSpace >= dto.usableSpace);
+    }
+
+    @Test
+    public void linkToTheLatestBackupIsNotListed() throws IOException {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        Path archive = getArchive(createBackup());
+        Files.createSymbolicLink(archive.resolveSibling("latest.zip"), archive);
+
+        assertEquals(List.of(archive.getFileName().toString()),
+                service.getBackups().stream().map(Backup::name).toList());
     }
 
     @Test

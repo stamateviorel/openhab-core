@@ -57,9 +57,16 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.OpenHAB;
 import org.openhab.core.common.ThreadPoolManager;
+import org.openhab.core.config.core.ConfigParser;
+import org.openhab.core.config.core.ConfigurableService;
+import org.openhab.core.scheduler.CronScheduler;
+import org.openhab.core.scheduler.ScheduledCompletableFuture;
+import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Modified;
+import org.osgi.service.component.annotations.Reference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -70,7 +77,9 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(service = BackupService.class)
+@Component(immediate = true, service = BackupService.class, configurationPid = BackupService.CONFIGURATION_PID, //
+        property = Constants.SERVICE_PID + "=" + BackupService.CONFIGURATION_PID)
+@ConfigurableService(category = "system", label = "Automatic Backups", description_uri = BackupService.CONFIG_URI)
 public class BackupService {
 
     enum State {
@@ -79,7 +88,7 @@ public class BackupService {
         FAILED
     }
 
-    record Backup(String name, Instant created, long size, String version) {
+    record Backup(String name, Instant created, long size, String version, boolean automatic) {
     }
 
     record Job(State state, @Nullable String name, @Nullable String error, List<String> skippedFiles) {
@@ -88,9 +97,19 @@ public class BackupService {
     private record Source(Path path, BasicFileAttributes attributes) {
     }
 
+    static final String CONFIGURATION_PID = "org.openhab.backup";
+    static final String CONFIG_URI = "system:backup";
+
+    static final String CONFIG_AUTOMATIC = "automatic";
+    static final String CONFIG_SCHEDULE = "schedule";
+    static final String CONFIG_KEEP = "keep";
+    private static final String DEFAULT_SCHEDULE = "0 0 3 * * ?";
+    private static final int DEFAULT_KEEP = 7;
+
     private static final String BACKUPS_DIR_ENV = "OPENHAB_BACKUPS";
     private static final String DEFAULT_BACKUPS_FOLDER = "backups";
     private static final String PROPERTIES_ENTRY = "backup.properties";
+    private static final String PROPERTY_AUTOMATIC = "automatic";
     private static final String TEMP_FILE_PREFIX = ".openhab-backup-";
     private static final String TEMP_FILE_SUFFIX = ".part";
     private static final String ZIP_FILE_SYSTEM_TEMP_FILES = "zipfstmp*.tmp";
@@ -107,29 +126,78 @@ public class BackupService {
     private final @Nullable String configuredBackupsFolder;
     private final String version;
     private final ExecutorService executor;
+    private final CronScheduler cronScheduler;
 
+    private @Nullable ScheduledCompletableFuture<?> schedule;
+    private int keep = DEFAULT_KEEP;
     private @Nullable Job job;
     private @Nullable Future<?> future;
 
     @Activate
-    public BackupService() {
+    public BackupService(@Reference CronScheduler cronScheduler, Map<String, Object> config) {
         this(Path.of(OpenHAB.getConfigFolder()), Path.of(OpenHAB.getUserDataFolder()),
                 Path.of(OpenHAB.getRuntimeFolder()), System.getenv(BACKUPS_DIR_ENV), OpenHAB.getVersion(),
-                ThreadPoolManager.getPool("backup"));
+                ThreadPoolManager.getPool("backup"), cronScheduler);
+        modified(config);
     }
 
     BackupService(Path confFolder, Path userdataFolder, Path runtimeFolder, @Nullable String configuredBackupsFolder,
-            String version, ExecutorService executor) {
+            String version, ExecutorService executor, CronScheduler cronScheduler) {
         this.confFolder = confFolder;
         this.userdataFolder = userdataFolder;
         this.runtimeFolder = runtimeFolder;
         this.configuredBackupsFolder = configuredBackupsFolder;
         this.version = version;
         this.executor = executor;
+        this.cronScheduler = cronScheduler;
+    }
+
+    @Modified
+    synchronized void modified(Map<String, Object> config) {
+        cancelSchedule();
+        keep = Math.max(1, ConfigParser.valueAsOrElse(config.get(CONFIG_KEEP), Integer.class, DEFAULT_KEEP));
+        if (!ConfigParser.valueAsOrElse(config.get(CONFIG_AUTOMATIC), Boolean.class, false)) {
+            return;
+        }
+        String expression = ConfigParser.valueAsOrElse(config.get(CONFIG_SCHEDULE), String.class, DEFAULT_SCHEDULE);
+        try {
+            schedule = cronScheduler.schedule(this::startAutomatic, expression);
+        } catch (RuntimeException e) {
+            logger.warn("No automatic backups are created, because the schedule '{}' is invalid: {}", expression,
+                    e.getMessage());
+        }
+    }
+
+    private void startAutomatic() {
+        try {
+            if (!start(true)) {
+                logger.info("Skipped an automatic backup, because a backup is already being created");
+            }
+        } catch (RuntimeException e) {
+            // The scheduler does not run a job again after it has thrown an exception.
+            logger.warn("Failed to start an automatic backup: {}", e.toString());
+        }
+    }
+
+    private void cancelSchedule() {
+        ScheduledCompletableFuture<?> schedule = this.schedule;
+        if (schedule != null) {
+            schedule.cancel(false);
+            this.schedule = null;
+        }
+    }
+
+    /**
+     * Returns the time of the next automatic backup or {@code null} if automatic backups are turned off.
+     */
+    synchronized @Nullable Instant getNextAutomaticBackup() {
+        ScheduledCompletableFuture<?> schedule = this.schedule;
+        return schedule == null ? null : schedule.getScheduledTime().toInstant();
     }
 
     @Deactivate
     synchronized void deactivate() {
+        cancelSchedule();
         Future<?> future = this.future;
         if (future != null) {
             future.cancel(true);
@@ -139,14 +207,15 @@ public class BackupService {
     /**
      * Starts creating a backup in the background.
      *
+     * @param automatic whether the backup is deleted when there are enough newer automatic backups
      * @return {@code false} if a backup is already being created
      */
-    synchronized boolean start() {
+    synchronized boolean start(boolean automatic) {
         Job job = this.job;
         if (job != null && job.state() == State.RUNNING) {
             return false;
         }
-        future = executor.submit(this::run);
+        future = executor.submit(() -> run(automatic));
         this.job = new Job(State.RUNNING, null, null, List.of());
         return true;
     }
@@ -155,14 +224,17 @@ public class BackupService {
         return job;
     }
 
-    private void run() {
+    private void run(boolean automatic) {
         Job result = null;
         try {
-            result = create();
+            result = create(automatic);
             logger.info("Created backup '{}'", result.name());
             if (!result.skippedFiles().isEmpty()) {
                 logger.warn("Backup '{}' does not contain these unreadable files: {}", result.name(),
                         result.skippedFiles());
+            }
+            if (automatic) {
+                deleteOldAutomaticBackups();
             }
         } catch (NoSuchFileException e) {
             result = failed("File not found: " + e.getMessage());
@@ -175,6 +247,26 @@ public class BackupService {
             synchronized (this) {
                 job = finishedJob;
             }
+        }
+    }
+
+    private void deleteOldAutomaticBackups() {
+        int keep;
+        synchronized (this) {
+            keep = this.keep;
+        }
+        try {
+            Path folder = getBackupsFolder();
+            for (Backup backup : getBackups().stream().filter(Backup::automatic).skip(keep).toList()) {
+                try {
+                    Files.deleteIfExists(folder.resolve(backup.name()));
+                    logger.info("Deleted old automatic backup '{}'", backup.name());
+                } catch (IOException e) {
+                    logger.warn("Failed to delete old automatic backup '{}': {}", backup.name(), e.toString());
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            logger.warn("Failed to delete old automatic backups: {}", e.toString());
         }
     }
 
@@ -250,14 +342,15 @@ public class BackupService {
                 properties.load(in);
             }
             return new Backup(file.getFileName().toString(), Files.getLastModifiedTime(file).toInstant(),
-                    Files.size(file), properties.getProperty("version", ""));
+                    Files.size(file), properties.getProperty("version", ""),
+                    Boolean.parseBoolean(properties.getProperty(PROPERTY_AUTOMATIC)));
         } catch (IOException | IllegalArgumentException e) {
             logger.debug("Ignoring '{}', which is not a readable backup: {}", file, e.toString());
             return null;
         }
     }
 
-    private Job create() throws IOException {
+    private Job create(boolean automatic) throws IOException {
         Path folder = getBackupsFolder();
         deleteLeftovers(folder);
 
@@ -281,7 +374,8 @@ public class BackupService {
         // The archive contains credentials. Temporary files can only be accessed by their owner.
         Path tempFile = Files.createTempFile(folder, TEMP_FILE_PREFIX, TEMP_FILE_SUFFIX);
         try {
-            writePermissions(tempFile, writeArchive(tempFile, timestamp, sources, skipped));
+            writePermissions(tempFile,
+                    writeArchive(tempFile, createProperties(timestamp, automatic), sources, skipped));
             checkNotInterrupted();
             Path archive = getUnusedFile(folder, "openhab-backup-" + timestamp);
             Files.move(tempFile, archive);
@@ -397,12 +491,12 @@ public class BackupService {
     /**
      * Writes the archive and returns the permissions of the files and folders in it, in the order they were written.
      */
-    private SequencedMap<String, Set<PosixFilePermission>> writeArchive(Path archive, String timestamp,
+    private SequencedMap<String, Set<PosixFilePermission>> writeArchive(Path archive, String properties,
             Map<String, Source> sources, List<String> skipped) throws IOException {
         SequencedMap<String, Set<PosixFilePermission>> written = new LinkedHashMap<>();
         try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(archive)))) {
             zip.putNextEntry(new ZipEntry(PROPERTIES_ENTRY));
-            zip.write(createProperties(timestamp).getBytes(StandardCharsets.UTF_8));
+            zip.write(properties.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
 
             byte[] buffer = new byte[64 * 1024];
@@ -473,7 +567,7 @@ public class BackupService {
         return true;
     }
 
-    private String createProperties(String timestamp) throws IOException {
+    private String createProperties(String timestamp, boolean automatic) throws IOException {
         String user = "openhab";
         String group = "openhab";
         if (supportsPosix()) {
@@ -481,7 +575,9 @@ public class BackupService {
             user = attributes.owner().getName();
             group = attributes.group().getName();
         }
-        return "version=" + version + "\ntimestamp=" + timestamp + "\nuser=" + user + "\ngroup=" + group + "\n";
+        String properties = "version=" + version + "\ntimestamp=" + timestamp + "\nuser=" + user + "\ngroup=" + group
+                + "\n";
+        return automatic ? properties + PROPERTY_AUTOMATIC + "=true\n" : properties;
     }
 
     /**

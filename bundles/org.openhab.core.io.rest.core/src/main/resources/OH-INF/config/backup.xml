@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config-description:config-descriptions
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:config-description="https://openhab.org/schemas/config-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/config-description/v1.0.0
+	https://openhab.org/schemas/config-description-1.0.0.xsd">
+
+	<config-description uri="system:backup">
+		<parameter name="automatic" type="boolean">
+			<label>Enabled</label>
+			<description>Creates backups of the configuration and user data on a schedule.</description>
+			<default>false</default>
+		</parameter>
+		<parameter name="schedule" type="text">
+			<context>cronexpression</context>
+			<label>Schedule</label>
+			<description>When automatic backups are created. The default is every night at 3:00.</description>
+			<default>0 0 3 * * ?</default>
+		</parameter>
+		<parameter name="keep" type="integer" min="1">
+			<label>Backups to Keep</label>
+			<description>The number of automatic backups that are kept. Older ones are deleted after a new one has been created.
+				Backups that were created manually are never deleted.</description>
+			<default>7</default>
+		</parameter>
+	</config-description>
+
+</config-description:config-descriptions>
