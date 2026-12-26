@@ -80,7 +80,7 @@ public class ItemEventUtilityTest {
         ItemEvent event = ItemEventFactory.createStateEvent(EXISTING_ITEM_NAME, ITEM_STATE);
         EventDTO eventDTO = new EventDTO(event);
 
-        Event itemEvent = itemEventUtility.createStateEvent(eventDTO);
+        Event itemEvent = itemEventUtility.createStateEvent(eventDTO, itemName -> true);
 
         assertThat(itemEvent, is(event));
     }
@@ -91,7 +91,7 @@ public class ItemEventUtilityTest {
         EventDTO eventDTO = new EventDTO(event);
 
         EventProcessingException e = assertThrows(EventProcessingException.class,
-                () -> itemEventUtility.createStateEvent(eventDTO));
+                () -> itemEventUtility.createStateEvent(eventDTO, itemName -> true));
         assertThat(e.getMessage(), is("Could not find item '" + NON_EXISTING_ITEM_NAME + "' in registry."));
     }
 
@@ -101,7 +101,7 @@ public class ItemEventUtilityTest {
         EventDTO eventDTO = new EventDTO(event);
 
         EventProcessingException e = assertThrows(EventProcessingException.class,
-                () -> itemEventUtility.createStateEvent(eventDTO));
+                () -> itemEventUtility.createStateEvent(eventDTO, itemName -> true));
         assertThat(e.getMessage(), is("Incompatible datatype, rejected."));
     }
 
@@ -111,7 +111,7 @@ public class ItemEventUtilityTest {
         EventDTO eventDTO = new EventDTO(event);
 
         EventProcessingException e = assertThrows(EventProcessingException.class,
-                () -> itemEventUtility.createStateEvent(eventDTO));
+                () -> itemEventUtility.createStateEvent(eventDTO, itemName -> true));
         assertThat(e.getMessage(), is("Topic does not match event type."));
     }
 
@@ -122,7 +122,7 @@ public class ItemEventUtilityTest {
         eventDTO.payload = "invalidNoJson";
 
         EventProcessingException e = assertThrows(EventProcessingException.class,
-                () -> itemEventUtility.createStateEvent(eventDTO));
+                () -> itemEventUtility.createStateEvent(eventDTO, itemName -> true));
         assertThat(e.getMessage(), is("Failed to deserialize payload 'invalidNoJson'."));
     }
 
@@ -131,7 +131,7 @@ public class ItemEventUtilityTest {
         ItemEvent event = ItemEventFactory.createCommandEvent(EXISTING_ITEM_NAME, ITEM_STATE);
         EventDTO eventDTO = new EventDTO(event);
 
-        Event itemEvent = itemEventUtility.createCommandEvent(eventDTO);
+        Event itemEvent = itemEventUtility.createCommandEvent(eventDTO, itemName -> true);
 
         assertThat(itemEvent, is(event));
     }
@@ -142,7 +142,7 @@ public class ItemEventUtilityTest {
         EventDTO eventDTO = new EventDTO(event);
 
         EventProcessingException e = assertThrows(EventProcessingException.class,
-                () -> itemEventUtility.createStateEvent(eventDTO));
+                () -> itemEventUtility.createStateEvent(eventDTO, itemName -> true));
         assertThat(e.getMessage(), is("Could not find item '" + NON_EXISTING_ITEM_NAME + "' in registry."));
     }
 
@@ -152,7 +152,7 @@ public class ItemEventUtilityTest {
         EventDTO eventDTO = new EventDTO(event);
 
         EventProcessingException e = assertThrows(EventProcessingException.class,
-                () -> itemEventUtility.createCommandEvent(eventDTO));
+                () -> itemEventUtility.createCommandEvent(eventDTO, itemName -> true));
         assertThat(e.getMessage(), is("Incompatible datatype, rejected."));
     }
 
@@ -162,7 +162,7 @@ public class ItemEventUtilityTest {
         EventDTO eventDTO = new EventDTO(event);
 
         EventProcessingException e = assertThrows(EventProcessingException.class,
-                () -> itemEventUtility.createCommandEvent(eventDTO));
+                () -> itemEventUtility.createCommandEvent(eventDTO, itemName -> true));
         assertThat(e.getMessage(), is("Topic does not match event type."));
     }
 
@@ -173,7 +173,7 @@ public class ItemEventUtilityTest {
         eventDTO.payload = "invalidNoJson";
 
         EventProcessingException e = assertThrows(EventProcessingException.class,
-                () -> itemEventUtility.createCommandEvent(eventDTO));
+                () -> itemEventUtility.createCommandEvent(eventDTO, itemName -> true));
         assertThat(e.getMessage(), is("Failed to deserialize payload 'invalidNoJson'."));
     }
 
@@ -185,7 +185,7 @@ public class ItemEventUtilityTest {
         ItemTimeSeriesEvent event = ItemEventFactory.createTimeSeriesEvent(EXISTING_ITEM_NAME, timeSeries, null);
         EventDTO eventDTO = new EventDTO(event);
 
-        Event itemEvent = itemEventUtility.createTimeSeriesEvent(eventDTO);
+        Event itemEvent = itemEventUtility.createTimeSeriesEvent(eventDTO, itemName -> true);
 
         assertThat(itemEvent, is(event));
     }

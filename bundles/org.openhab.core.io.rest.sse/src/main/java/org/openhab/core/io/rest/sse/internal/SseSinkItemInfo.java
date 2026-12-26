@@ -18,6 +18,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.Predicate;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.auth.Authentication;
 
 /**
  * The specific information we need to hold for a SSE sink which tracks item state updates.
@@ -29,6 +30,18 @@ public class SseSinkItemInfo {
 
     private final String connectionId = UUID.randomUUID().toString();
     private final Set<String> trackedItems = new CopyOnWriteArraySet<>();
+    private final Authentication authentication;
+
+    /**
+     * @param authentication the authentication of the client that receives the states
+     */
+    public SseSinkItemInfo(Authentication authentication) {
+        this.authentication = authentication;
+    }
+
+    public Authentication getAuthentication() {
+        return authentication;
+    }
 
     /**
      * Gets the connection identifier of this {@link SseSinkItemInfo}

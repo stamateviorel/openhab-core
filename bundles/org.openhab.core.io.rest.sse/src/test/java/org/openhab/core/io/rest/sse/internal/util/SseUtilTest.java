@@ -23,6 +23,7 @@ import java.util.Random;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.auth.Authentication;
 import org.openhab.core.io.rest.sse.internal.SseSinkTopicInfo;
 
 /**
@@ -163,7 +164,7 @@ public class SseUtilTest {
         String topicFilter = "*".repeat(32) + "-, openhab/items/*/state";
         assertThat(SseUtil.isValidTopicFilter(topicFilter), is(true));
 
-        SseSinkTopicInfo info = new SseSinkTopicInfo(topicFilter, false);
+        SseSinkTopicInfo info = new SseSinkTopicInfo(topicFilter, new Authentication("alice"), false);
         assertTimeoutPreemptively(TIMEOUT, () -> {
             assertThat(SseSinkTopicInfo.matchesTopic("openhab/items/Kitchen_Light/state").test(info), is(true));
             assertThat(SseSinkTopicInfo.matchesTopic("openhab/items/Kitchen_Light/statechanged").test(info), is(false));

@@ -46,4 +46,16 @@ public interface WebSocketAdapter {
     @Nullable
     Object createWebSocket(JettyServerUpgradeRequest servletUpgradeRequest,
             JettyServerUpgradeResponse servletUpgradeResponse, SecurityContext securityContext);
+
+    /**
+     * Tells whether the websockets of this adapter check the permissions of the client themselves, for everything they
+     * send or change. While role-based access control is enabled, clients that have neither the user nor the
+     * administrator role can only connect to such adapters.
+     *
+     * @return true if permissions are checked
+     * @since 5.4.0
+     */
+    default boolean isPermissionChecked() {
+        return false;
+    }
 }

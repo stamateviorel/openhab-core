@@ -12,6 +12,7 @@
  */
 package org.openhab.core.io.rest.sse;
 
+import static org.openhab.core.io.rest.RoleRevocationListener.isRevoked;
 import static org.openhab.core.io.rest.sse.internal.SseSinkItemInfo.*;
 import static org.openhab.core.io.rest.sse.internal.SseSinkTopicInfo.*;
 
@@ -23,14 +24,23 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.UserRegistry;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.events.Event;
+import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
+import org.openhab.core.io.rest.RequestAuthentication;
+import org.openhab.core.io.rest.RoleRevocationListener;
 import org.openhab.core.io.rest.SseBroadcaster;
 import org.openhab.core.io.rest.sse.internal.SseItemStatesEventBuilder;
 import org.openhab.core.io.rest.sse.internal.SsePublisher;
@@ -59,6 +69,7 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -115,10 +126,19 @@ public class SseResource implements RESTResource, SsePublisher {
     private final SseItemStatesEventBuilder itemStatesEventBuilder;
     private final SseBroadcaster<SseSinkTopicInfo> topicBroadcaster = new SseBroadcaster<>();
 
+    private final AuthorizationService authorizationService;
+    private final UserRegistry userRegistry;
+    private final RoleRevocationListener roleRevocationListener = new RoleRevocationListener(
+            this::closeRevokedConnections);
+
     private ExecutorService executorService;
 
     @Activate
-    public SseResource(@Reference SseItemStatesEventBuilder itemStatesEventBuilder) {
+    public SseResource(@Reference SseItemStatesEventBuilder itemStatesEventBuilder,
+            @Reference AuthorizationService authorizationService, @Reference UserRegistry userRegistry) {
+        this.authorizationService = authorizationService;
+        this.userRegistry = userRegistry;
+        userRegistry.addRegistryChangeListener(roleRevocationListener);
         this.executorService = Executors.newSingleThreadExecutor();
         this.itemStatesEventBuilder = itemStatesEventBuilder;
 
@@ -135,6 +155,7 @@ public class SseResource implements RESTResource, SsePublisher {
 
     @Deactivate
     public void deactivate() {
+        userRegistry.removeRegistryChangeListener(roleRevocationListener);
         itemStatesBroadcaster.close();
         topicBroadcaster.close();
         executorService.shutdown();
@@ -177,6 +198,7 @@ public class SseResource implements RESTResource, SsePublisher {
     }
 
     @GET
+    @PermissionChecked
     @Produces(MediaType.SERVER_SENT_EVENTS)
     @Operation(operationId = "getEvents", summary = "Get events.", description = "Clients without the administrator role only receive Item, web audio, chat conversation and Channel trigger events.", responses = {
             @ApiResponse(responseCode = "200", description = "OK"),
@@ -189,8 +211,8 @@ public class SseResource implements RESTResource, SsePublisher {
             return;
         }
 
-        topicBroadcaster.add(sseEventSink, new SseSinkTopicInfo(eventFilter, securityContext.isUserInRole(Role.ADMIN)),
-                request);
+        topicBroadcaster.add(sseEventSink, new SseSinkTopicInfo(eventFilter, RequestAuthentication.of(securityContext),
+                securityContext.isUserInRole(Role.ADMIN)), request);
 
         addCommonResponseHeaders(response);
     }
@@ -199,7 +221,7 @@ public class SseResource implements RESTResource, SsePublisher {
         final EventDTO eventDTO = SseUtil.buildDTO(event);
         final OutboundSseEvent sseEvent = SseUtil.buildEvent(sse.newEventBuilder(), eventDTO);
 
-        topicBroadcaster.sendIf(sseEvent, matchesTopic(eventDTO.topic).and(mayReceive(eventDTO.type)));
+        topicBroadcaster.sendIf(sseEvent, matchesTopic(eventDTO.topic).and(mayReceive(event, authorizationService)));
     }
 
     /**
@@ -207,13 +229,14 @@ public class SseResource implements RESTResource, SsePublisher {
      * connectionId that the client can use to dynamically alter the list of tracked items.
      */
     @GET
+    @PermissionChecked
     @Path("/states")
     @Produces(MediaType.SERVER_SENT_EVENTS)
     @Operation(operationId = "initNewStateTacker", summary = "Initiates a new item state tracker connection", responses = {
             @ApiResponse(responseCode = "200", description = "OK") })
     public void getStateEvents(@Context final SseEventSink sseEventSink, @Context final HttpServletRequest request,
-            @Context final HttpServletResponse response) {
-        final SseSinkItemInfo sinkItemInfo = new SseSinkItemInfo();
+            @Context final HttpServletResponse response, @Context final SecurityContext securityContext) {
+        final SseSinkItemInfo sinkItemInfo = new SseSinkItemInfo(RequestAuthentication.of(securityContext));
         itemStatesBroadcaster.add(sseEventSink, sinkItemInfo, request);
 
         addCommonResponseHeaders(response);
@@ -230,12 +253,15 @@ public class SseResource implements RESTResource, SsePublisher {
      * @param itemNames the list of items to track
      */
     @POST
+    @PermissionChecked
     @Path("/states/{connectionId}")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(operationId = "updateItemListForStateUpdates", summary = "Changes the list of items a SSE connection will receive state updates to.", responses = {
             @ApiResponse(responseCode = "200", description = "OK"),
+            @ApiResponse(responseCode = "403", description = "No permission to read all of the items"),
             @ApiResponse(responseCode = "404", description = "Unknown connectionId") })
     public Object updateTrackedItems(@PathParam("connectionId") @Nullable String connectionId,
+            @QueryParam("onlyPermitted") @DefaultValue("false") @Parameter(description = "leave out items without read permission instead of rejecting the list") boolean onlyPermitted,
             @Parameter(description = "items") @Nullable Set<String> itemNames) {
         if (connectionId == null) {
             return Response.status(Status.NOT_FOUND).build();
@@ -246,7 +272,13 @@ public class SseResource implements RESTResource, SsePublisher {
             return Response.status(Status.NOT_FOUND).build();
         }
 
-        Set<String> trackedItemNames = (itemNames == null) ? Set.of() : itemNames;
+        // The permissions of the connection count, not those of this request, because the connection gets the states.
+        Set<String> requestedItemNames = (itemNames == null) ? Set.of() : itemNames;
+        Set<String> trackedItemNames = requestedItemNames.stream().filter(name -> mayRead(itemStateInfo.get(), name))
+                .collect(Collectors.toSet());
+        if (!onlyPermitted && trackedItemNames.size() < requestedItemNames.size()) {
+            return Response.status(Status.FORBIDDEN).build();
+        }
         itemStateInfo.get().updateTrackedItems(trackedItemNames);
 
         OutboundSseEvent itemStateEvent = itemStatesEventBuilder.buildEvent(sse.newEventBuilder(), trackedItemNames);
@@ -264,13 +296,31 @@ public class SseResource implements RESTResource, SsePublisher {
      */
     public void handleEventBroadcastItemState(final ItemStateChangedEvent stateChangeEvent) {
         String itemName = stateChangeEvent.getItemName();
-        boolean isTracked = itemStatesBroadcaster.getInfoIf(info -> true).anyMatch(tracksItem(itemName));
+        Predicate<SseSinkItemInfo> receivesItem = tracksItem(itemName).and(info -> mayRead(info, itemName));
+        boolean isTracked = itemStatesBroadcaster.getInfoIf(info -> true).anyMatch(receivesItem);
         if (isTracked) {
             OutboundSseEvent event = itemStatesEventBuilder.buildEvent(sse.newEventBuilder(), Set.of(itemName));
             if (event != null) {
-                itemStatesBroadcaster.sendIf(event, tracksItem(itemName));
+                itemStatesBroadcaster.sendIf(event, receivesItem);
             }
         }
+    }
+
+    private boolean mayRead(SseSinkItemInfo info, String itemName) {
+        return authorizationService.hasPermission(info.getAuthentication(), ResourceType.ITEM, itemName,
+                ItemAction.READ);
+    }
+
+    /**
+     * Closes the connections of a user that lost a role the connection was opened with. The client has to connect and
+     * authenticate again, and then gets what it may still receive.
+     */
+    private void closeRevokedConnections(String userName, Set<String> currentRoles) {
+        if (!authorizationService.isEnabled()) {
+            return;
+        }
+        itemStatesBroadcaster.closeAndRemoveIf(info -> isRevoked(info.getAuthentication(), userName, currentRoles));
+        topicBroadcaster.closeAndRemoveIf(info -> isRevoked(info.getAuthentication(), userName, currentRoles));
     }
 
     private static class AliveEvent {
