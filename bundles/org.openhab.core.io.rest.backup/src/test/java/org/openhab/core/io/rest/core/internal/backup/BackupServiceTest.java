@@ -462,6 +462,16 @@ public class BackupServiceTest {
     }
 
     @Test
+    public void linkToTheLatestBackupIsNotListed() throws IOException {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        Path archive = getArchive(createBackup());
+        Files.createSymbolicLink(archive.resolveSibling("latest.zip"), archive);
+
+        assertEquals(List.of(archive.getFileName().toString()),
+                service.getBackups().stream().map(Backup::name).toList());
+    }
+
+    @Test
     public void backupCanBeDownloadedAndDeleted() throws IOException {
         BackupResource resource = new BackupResource(service);
         Path archive = getArchive(createBackup());

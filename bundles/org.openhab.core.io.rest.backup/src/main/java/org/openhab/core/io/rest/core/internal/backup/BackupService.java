@@ -300,6 +300,10 @@ public class BackupService {
         List<Backup> backups = new ArrayList<>();
         try (DirectoryStream<Path> files = Files.newDirectoryStream(getBackupsFolder(), "*.zip")) {
             for (Path file : files) {
+                if (Files.isSymbolicLink(file)) {
+                    // The backup script links latest.zip to the newest backup, which is in the list already.
+                    continue;
+                }
                 Backup backup = readBackup(file);
                 if (backup != null) {
                     backups.add(backup);
