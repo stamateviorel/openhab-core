@@ -15,7 +15,14 @@ package org.openhab.core.io.rest.core.internal.backup;
 import java.io.IOException;
 import java.nio.file.FileStore;
 import java.nio.file.Files;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.Base64;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -25,6 +32,7 @@ import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.Job;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDTO;
+import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDownloadDTO;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupJobDTO;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -44,6 +52,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -78,14 +87,26 @@ public class BackupResource implements RESTResource {
     public static final String PATH_BACKUPS = "backups";
 
     private static final String MEDIA_TYPE_ZIP = "application/zip";
+    private static final Duration DOWNLOAD_TOKEN_LIFETIME = Duration.ofMinutes(1);
+
+    private record Download(String name, Instant expires) {
+    }
 
     private final Logger logger = LoggerFactory.getLogger(BackupResource.class);
 
+    private final SecureRandom random = new SecureRandom();
+    private final Map<String, Download> downloads = new ConcurrentHashMap<>();
     private final BackupService backupService;
+    private final InstantSource clock;
 
     @Activate
     public BackupResource(@Reference BackupService backupService) {
+        this(backupService, InstantSource.system());
+    }
+
+    BackupResource(BackupService backupService, InstantSource clock) {
         this.backupService = backupService;
+        this.clock = clock;
     }
 
     @GET
@@ -138,6 +159,46 @@ public class BackupResource implements RESTResource {
         return Response.ok(output, MEDIA_TYPE_ZIP).header(HttpHeaders.CONTENT_LENGTH, Files.size(file.get()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + "\"")
                 .header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+    }
+
+    @POST
+    @Path("/{name}/download")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "createBackupDownload", summary = "Creates a token that allows downloading a backup without authentication for one minute.", responses = {
+            @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = BackupDownloadDTO.class))),
+            @ApiResponse(responseCode = "404", description = "Backup not found") })
+    public Response createBackupDownload(@PathParam("name") @Parameter(description = "backup name") String name)
+            throws IOException {
+        if (backupService.getBackupFile(name).isEmpty()) {
+            return backupNotFound(name);
+        }
+        Instant now = clock.instant();
+        downloads.values().removeIf(download -> !now.isBefore(download.expires()));
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        BackupDownloadDTO dto = new BackupDownloadDTO();
+        dto.token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        downloads.put(dto.token, new Download(name, now.plus(DOWNLOAD_TOKEN_LIFETIME)));
+        return JSONResponse.createResponse(Status.OK, dto, null);
+    }
+
+    // A browser cannot send the access token when it downloads a link. The token is not limited to one request, because
+    // some browsers and apps request the link a second time to save the file.
+    @GET
+    @Path("/downloads/{token}")
+    @PermitAll
+    @Produces(MEDIA_TYPE_ZIP)
+    @Operation(operationId = "downloadBackupByToken", summary = "Downloads the backup that a download token was created for.", security = {}, responses = {
+            @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = MEDIA_TYPE_ZIP, schema = @Schema(type = "string", format = "binary"))),
+            @ApiResponse(responseCode = "404", description = "Token or backup not found") })
+    public Response downloadBackupByToken(@PathParam("token") @Parameter(description = "download token") String token)
+            throws IOException {
+        Download download = downloads.get(token);
+        if (download == null || !clock.instant().isBefore(download.expires())) {
+            return JSONResponse.createErrorResponse(Status.NOT_FOUND,
+                    "The download link does not exist or has expired");
+        }
+        return downloadBackup(download.name());
     }
 
     @DELETE

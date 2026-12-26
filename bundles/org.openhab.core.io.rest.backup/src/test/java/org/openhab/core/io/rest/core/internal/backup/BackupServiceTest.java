@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +57,7 @@ import org.mockito.ArgumentCaptor;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.Backup;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.Job;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.State;
+import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDownloadDTO;
 import org.openhab.core.scheduler.CronScheduler;
 import org.openhab.core.scheduler.ScheduledCompletableFuture;
 import org.openhab.core.scheduler.SchedulerRunnable;
@@ -488,6 +490,34 @@ public class BackupServiceTest {
         assertEquals(200, resource.deleteBackup(name).getStatus());
         assertFalse(Files.exists(archive));
         assertEquals(404, resource.deleteBackup(name).getStatus());
+    }
+
+    @Test
+    public void downloadTokenGivesAccessToOneBackupForOneMinute() throws IOException {
+        Instant start = Instant.parse("2026-01-01T00:00:00Z");
+        InstantSource clock = mock(InstantSource.class);
+        when(clock.instant()).thenReturn(start);
+        BackupResource resource = new BackupResource(service, clock);
+        Path archive = getArchive(createBackup());
+
+        BackupDownloadDTO download = new Gson().fromJson(
+                readBody(resource.createBackupDownload(archive.getFileName().toString())), BackupDownloadDTO.class);
+        assertNotNull(download);
+        when(clock.instant()).thenReturn(start.plusSeconds(59));
+        Response response = resource.downloadBackupByToken(download.token);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ((StreamingOutput) response.getEntity()).write(output);
+
+        assertEquals(200, response.getStatus());
+        assertArrayEquals(Files.readAllBytes(archive), output.toByteArray());
+        assertEquals(404, resource.downloadBackupByToken("other").getStatus());
+        when(clock.instant()).thenReturn(start.plusSeconds(60));
+        assertEquals(404, resource.downloadBackupByToken(download.token).getStatus());
+    }
+
+    @Test
+    public void downloadTokenIsOnlyCreatedForAnExistingBackup() throws IOException {
+        assertEquals(404, new BackupResource(service).createBackupDownload("../outside.zip").getStatus());
     }
 
     @Test

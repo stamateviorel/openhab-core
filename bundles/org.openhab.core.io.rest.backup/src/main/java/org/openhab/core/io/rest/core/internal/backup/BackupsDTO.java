@@ -41,6 +41,11 @@ public class BackupsDTO {
         public boolean automatic;
     }
 
+    @Schema(name = "BackupDownload")
+    public static class BackupDownloadDTO {
+        public String token;
+    }
+
     @Schema(name = "BackupJob")
     public static class BackupJobDTO {
         public BackupService.State state;
