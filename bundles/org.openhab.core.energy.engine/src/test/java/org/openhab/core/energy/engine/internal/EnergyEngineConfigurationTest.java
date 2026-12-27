@@ -154,7 +154,7 @@ public class EnergyEngineConfigurationTest {
     @Test
     public void theHouseConfigurationIsReadAsItStands() {
         EnergyEngineConfiguration config = read(Map.of("budget", "36570", "nominalVoltage", "230", "phaseCurrentLimit",
-                "53", "phaseCurrentItems", "1:Amps_main_L1,2:Amps_main_L2,3:Amps_main_L3"));
+                "53", "phaseCurrentItems", "1:Amps_L1,2:Amps_L2,3:Amps_L3"));
 
         assertThat(config.limits().totalBudgetWatts().getAsDouble(), is(36570.0));
         assertThat(config.limits().phaseBudgetWatts(2).getAsDouble(), is(53 * 230.0));
