@@ -49,6 +49,7 @@ import org.openhab.core.persistence.HistoricItem;
 import org.openhab.core.persistence.ModifiablePersistenceService;
 import org.openhab.core.persistence.PersistenceService;
 import org.openhab.core.persistence.PersistenceServiceRegistry;
+import org.openhab.core.persistence.QueryablePersistenceService;
 import org.openhab.core.types.State;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -60,8 +61,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The layered prediction series on top of a {@link ModifiablePersistenceService}. It writes history only, only to
- * Items the site named, and only what a caller handed it. The layer ledger is held in memory, so after a restart an
- * entry's layer is unknown and it takes part in no collision.
+ * Items the site named, and only what a caller handed it. Reading needs no more than a
+ * {@link QueryablePersistenceService}. The layer ledger is held in memory, so after a restart an entry's layer is
+ * unknown and it takes part in no collision.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -152,9 +154,8 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
 
     @Override
     public Optional<ForecastSeries> read(String itemName, ForecastRole role, Instant from, @Nullable Instant to) {
-        Set<ForecastPlaneCondition> conditions = EnumSet.noneOf(ForecastPlaneCondition.class);
         @Nullable
-        ModifiablePersistenceService service = modifiableService(conditions);
+        QueryablePersistenceService service = queryableService();
         if (service == null) {
             return Optional.empty();
         }
@@ -239,7 +240,7 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         }
     }
 
-    private Optional<SlotSeries> query(ModifiablePersistenceService service, String itemName, ForecastRole role,
+    private Optional<SlotSeries> query(QueryablePersistenceService service, String itemName, ForecastRole role,
             Instant from, @Nullable Instant to) {
         FilterCriteria filter = new FilterCriteria().setItemName(itemName)
                 .setBeginDate(ZonedDateTime.ofInstant(from, ZoneId.systemDefault()))
@@ -297,19 +298,40 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         return List.copyOf(entries);
     }
 
-    private @Nullable ModifiablePersistenceService modifiableService(Set<ForecastPlaneCondition> conditions) {
+    private @Nullable PersistenceService service() {
         @Nullable
         String serviceId = configuration.persistenceServiceId();
         @Nullable
         PersistenceService service = serviceId == null ? persistenceServiceRegistry.getDefault()
                 : persistenceServiceRegistry.get(serviceId);
+        if (service == null) {
+            logger.debug("The persistence service '{}' for the layered prediction series is not running yet",
+                    serviceId == null ? persistenceServiceRegistry.getDefaultId() : serviceId);
+        }
+        return service;
+    }
+
+    private @Nullable QueryablePersistenceService queryableService() {
+        @Nullable
+        PersistenceService service = service();
+        if (service instanceof QueryablePersistenceService queryable) {
+            return queryable;
+        }
+        if (service != null) {
+            logger.warn("A prediction series cannot be read from the persistence service '{}': it cannot be queried",
+                    service.getId());
+        }
+        return null;
+    }
+
+    private @Nullable ModifiablePersistenceService modifiableService(Set<ForecastPlaneCondition> conditions) {
+        @Nullable
+        PersistenceService service = service();
         if (service instanceof ModifiablePersistenceService modifiable) {
             return modifiable;
         }
         if (service == null) {
             conditions.add(ForecastPlaneCondition.PERSISTENCE_UNAVAILABLE);
-            logger.debug("The persistence service '{}' for the layered prediction series is not running yet",
-                    serviceId == null ? persistenceServiceRegistry.getDefaultId() : serviceId);
             return null;
         }
         conditions.add(ForecastPlaneCondition.PERSISTENCE_NOT_MODIFIABLE);

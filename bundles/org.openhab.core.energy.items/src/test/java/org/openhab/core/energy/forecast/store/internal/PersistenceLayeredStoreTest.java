@@ -38,7 +38,9 @@ import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
+import org.openhab.core.persistence.FilterCriteria;
 import org.openhab.core.persistence.ModifiablePersistenceService;
+import org.openhab.core.persistence.QueryablePersistenceService;
 import org.openhab.core.types.State;
 
 /**
@@ -233,6 +235,36 @@ public class PersistenceLayeredStoreTest {
         assertThat(report.conditions(), contains(ForecastPlaneCondition.PERSISTENCE_NOT_MODIFIABLE));
         assertThat(store.read(ITEM, ForecastRole.SOLAR_PRODUCTION, StoreFixtures.DAY_START, NOW),
                 is(java.util.Optional.empty()));
+    }
+
+    /**
+     * Reading only needs a service that answers queries: one that cannot modify still gives its series back, and a
+     * write to it is refused as before.
+     */
+    @Test
+    public void aSeriesIsReadFromAServiceThatCanOnlyBeQueried() {
+        Item item = new org.openhab.core.library.items.NumberItem(ITEM);
+        for (int h = 10; h < 13; h++) {
+            persistence.store(item, hour(h).atZone(ZoneOffset.UTC), new QuantityType<>(h * 100, Units.WATT));
+        }
+        QueryablePersistenceService queryOnly = mock(QueryablePersistenceService.class);
+        when(queryOnly.getId()).thenReturn("queryonly");
+        when(queryOnly.query(any(FilterCriteria.class)))
+                .thenAnswer(invocation -> persistence.query(invocation.getArgument(0)));
+        PersistenceLayeredStore store = new PersistenceLayeredStore(items,
+                new StoreFixtures.FakeServiceRegistry(queryOnly), clock, Map.of());
+
+        ForecastSeries read = store.read(ITEM, ForecastRole.SOLAR_PRODUCTION, StoreFixtures.DAY_START,
+                StoreFixtures.DAY_START.plus(Duration.ofDays(1))).orElseThrow();
+
+        assertThat(read.size(), is(3));
+        assertThat(read.valueAt(hour(11)).getAsDouble(), is(1100.0));
+
+        LayeredWriteReport report = store.apply(ITEM, SeriesLayer.BASELINE,
+                StoreFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, Units.WATT, 1000, 2000));
+
+        assertThat(report.storedAnything(), is(false));
+        assertThat(report.conditions(), contains(ForecastPlaneCondition.PERSISTENCE_NOT_MODIFIABLE));
     }
 
     /**
