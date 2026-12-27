@@ -375,6 +375,65 @@ public class DemandWindowAlgorithmTest {
     }
 
     @Test
+    public void aStorageThatBindsAfterTheFirstCyclesStillHandsOverItsCount() {
+        VolatileStorageService storage = new VolatileStorageService();
+        algorithm.setStorageService(storage);
+        EnergyConsumer boiler = boiler();
+        cycles(algorithm, at(17), 60, on(boiler));
+
+        DemandWindowAlgorithm restarted = new DemandWindowAlgorithm(SurplusAllocation.withSettings(instantSwitching()),
+                () -> ZoneOffset.UTC);
+        cycles(restarted, at(18), 0, off(boiler));
+        restarted.setStorageService(storage);
+
+        // 2 kWh were delivered before the restart, so nothing forces it before 06:00
+        assertThat(cycles(restarted, at(19), 0, off(boiler)), is(empty()));
+        assertThat(cycles(restarted, at(20), 0, off(boiler)), hasSize(1));
+    }
+
+    @Test
+    public void aStorageThatComesBackIsWrittenFromWhatWasCountedMeanwhile() {
+        VolatileStorageService storage = new VolatileStorageService();
+        algorithm.setStorageService(storage);
+        EnergyConsumer boiler = boiler();
+        cycles(algorithm, at(17), 30, on(boiler));
+        algorithm.unsetStorageService(storage);
+        cycles(algorithm, at(17).plus(Duration.ofMinutes(35)), 25, on(boiler));
+        algorithm.setStorageService(storage);
+        cycles(algorithm, at(18).plus(Duration.ofMinutes(5)), 0, off(boiler));
+
+        DemandWindowAlgorithm restarted = new DemandWindowAlgorithm(SurplusAllocation.withSettings(instantSwitching()),
+                () -> ZoneOffset.UTC);
+        restarted.setStorageService(storage);
+
+        // an hour at 2 kW was counted once, not the half hour of before the storage went twice
+        assertThat(cycles(restarted, at(19), 0, off(boiler)), is(empty()));
+        assertThat(cycles(restarted, at(20), 0, off(boiler)), hasSize(1));
+    }
+
+    @Test
+    public void energyTakenInAnotherChargeModeCountsTowardsTheTarget() {
+        EnergyConsumer fast = boiler().withChargeMode(ChargeMode.FAST, null);
+        cycles(algorithm, T0, 120, on(fast));
+
+        // back in auto the 4 kWh are there: nothing is left to run for, not even at the latest start
+        assertThat(evaluate(at(19), off(boiler())), is(empty()));
+    }
+
+    @Test
+    public void energyTakenBehindAClosedLevelGateCountsTowardsTheTarget() {
+        SimpleProfile gated = new SimpleProfile(null, new QuantityType<>(2000, Units.WATT), null, null, null, null,
+                LevelGate.atLeast(EnergyLevel.ENCOURAGED));
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch", gated, 40)
+                .withDemand(Demand.kilowattHoursBy(4, LocalTime.of(7, 0)));
+        cycles(algorithm, T0, 120, on(boiler));
+
+        assertThat(algorithm.evaluate(
+                EnergyContext.builder(at(19), EnergyLevel.ENCOURAGED).gridWatts(0).participant(off(boiler)).build()),
+                is(empty()));
+    }
+
+    @Test
     public void spareSolarCanStillSwitchASatisfiedBoilerOnTheSameDay() {
         SimpleProfile profile = new SimpleProfile(new QuantityType<>(2000, Units.WATT),
                 new QuantityType<>(2000, Units.WATT), null, null, null, null, LevelGate.always());

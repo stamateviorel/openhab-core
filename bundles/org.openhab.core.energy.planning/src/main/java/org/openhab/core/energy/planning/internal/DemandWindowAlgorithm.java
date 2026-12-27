@@ -41,6 +41,7 @@ import org.openhab.core.energy.engine.support.AlgorithmIds;
 import org.openhab.core.energy.engine.support.DemandPlanner;
 import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.DynamicReference;
+import org.openhab.core.energy.engine.support.EngineProhibitions;
 import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.energy.engine.support.ObjectiveRanking;
 import org.openhab.core.energy.engine.support.PlanContributor;
@@ -75,7 +76,8 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * consumer in a charge mode other than auto is not planned.
  * <p>
  * What has been delivered is booked from the consumer's measurement, or from its rated power while it is reported on,
- * and is kept in storage, so a restart in the middle of a window continues the count.
+ * in every cycle and whatever its charge mode or level gate, and is kept in storage, so a restart in the middle of a
+ * window continues the count.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -111,6 +113,10 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     private final PlannedStarts starts = new PlannedStarts(ID);
     private final DynamicReference<ObjectiveRanking> planCoordinatorRef = new DynamicReference<>();
     private final Map<String, Account> kept = new ConcurrentHashMap<>();
+    private final Object bookLock = new Object();
+
+    // guarded by bookLock
+    private boolean storageSeen;
 
     private volatile @Nullable Storage<Object> storage;
     private volatile @Nullable StorageService storageService;
@@ -167,7 +173,21 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
         storageService = service;
-        storage = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
+        Storage<Object> opened = service.getStorage(STORAGE_NAME, getClass().getClassLoader());
+        synchronized (bookLock) {
+            if (!storageSeen) {
+                // a count made before the first storage was there started at nothing, so what the storage kept for
+                // the same window is added to it; after that the memory is the newer of the two
+                accounts.replaceAll((id,
+                        account) -> opened.get(id) instanceof Kept record
+                                && account.deadline().toString().equals(record.deadline) ? account.continuing(record)
+                                        : account);
+            }
+            storageSeen = true;
+            // nothing is known to be written to this storage yet
+            kept.clear();
+            storage = opened;
+        }
     }
 
     protected void unsetStorageService(StorageService service) {
@@ -188,7 +208,34 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
 
     @Override
     public List<Decision> evaluate(EnergyContext context) {
-        return allocation.allocate(context).stream().filter(decision -> ID.equals(decision.algorithmId())).toList();
+        List<Decision> decisions = allocation.allocate(context).stream()
+                .filter(decision -> ID.equals(decision.algorithmId())).toList();
+        bookUnplanned(context);
+        return decisions;
+    }
+
+    /**
+     * Books what the consumers with a demand drew that the walk did not ask about in this cycle. A device in another
+     * charge mode or behind a closed level gate is not planned, and what it takes still counts towards its demand.
+     * Booking a consumer a second time in one cycle adds nothing.
+     */
+    private void bookUnplanned(EnergyContext context) {
+        Instant now = context.timestamp();
+        for (ParticipantState state : context.consumers()) {
+            EnergyConsumer consumer = state.consumer().orElse(null);
+            if (consumer == null || EngineProhibitions.isHandsOff(state)
+                    || !(consumer.profile() instanceof SimpleProfile profile)) {
+                continue;
+            }
+            Demand demand = consumer.demand();
+            if (demand == null) {
+                continue;
+            }
+            Instant deadline = demand.deadline().resolve(now.atZone(zone.get()));
+            if (now.isBefore(deadline)) {
+                book(consumer.id(), state, deadline, now, EngineUnits.bookedWatts(profile));
+            }
+        }
     }
 
     @Override
@@ -240,19 +287,21 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
 
     /** Counts what the device has had in this window so far, and keeps the count. */
     private Account book(String id, ParticipantState state, Instant deadline, Instant now, double ratedWatts) {
-        Account account = accounts.get(id);
-        if (account == null) {
-            account = restored(id, deadline, now);
+        synchronized (bookLock) {
+            Account account = accounts.get(id);
+            if (account == null) {
+                account = restored(id, deadline, now);
+            }
+            if (account == null || !account.deadline().equals(deadline)) {
+                account = new Account(deadline, 0, now);
+            } else {
+                account = account.booked(now, drawOf(state, ratedWatts));
+            }
+            account = account.watched(now, state, ratedWatts, settings.demandSatisfiedAfter());
+            accounts.put(id, account);
+            keep(id, account);
+            return account;
         }
-        if (account == null || !account.deadline().equals(deadline)) {
-            account = new Account(deadline, 0, now);
-        } else {
-            account = account.booked(now, drawOf(state, ratedWatts));
-        }
-        account = account.watched(now, state, ratedWatts, settings.demandSatisfiedAfter());
-        accounts.put(id, account);
-        keep(id, account);
-        return account;
     }
 
     /**
@@ -454,6 +503,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     @Override
     public void retain(Set<String> ids) {
         accounts.keySet().retainAll(ids);
+        kept.keySet().retainAll(ids);
         slotEnds.keySet().retainAll(ids);
         starts.retain(ids);
     }
@@ -486,6 +536,12 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
 
         Account(Instant deadline, double deliveredWh, @Nullable Instant lastBooked) {
             this(deadline, deliveredWh, lastBooked, false, null, false);
+        }
+
+        /** Returns this count on top of what the storage kept for the same window. */
+        Account continuing(Kept record) {
+            return new Account(deadline, deliveredWh + Math.max(0, record.deliveredWh), lastBooked, ran, idleSince,
+                    satisfied || record.satisfied);
         }
 
         Account booked(Instant now, double watts) {
