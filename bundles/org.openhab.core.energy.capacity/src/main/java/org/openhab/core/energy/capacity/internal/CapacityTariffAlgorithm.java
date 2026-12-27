@@ -184,7 +184,11 @@ public class CapacityTariffAlgorithm
             if (tracked == null) {
                 return OptionalDouble.empty();
             }
-            double allowed = tracked.allowedDrawW(threshold(tracked, current));
+            OptionalDouble threshold = limitingThreshold(tracked, current);
+            if (threshold.isEmpty()) {
+                return OptionalDouble.empty();
+            }
+            double allowed = tracked.allowedDrawW(threshold.getAsDouble());
             return Double.isFinite(allowed) ? OptionalDouble.of(allowed) : OptionalDouble.empty();
         }
     }
@@ -200,9 +204,7 @@ public class CapacityTariffAlgorithm
             if (tracked == null || !current.equals(trackedWith)) {
                 return OptionalDouble.empty();
             }
-            // with nothing allowed yet every hour costs the same, so there is nothing to share out
-            double threshold = threshold(tracked, current);
-            return Double.isFinite(threshold) && threshold > 0 ? OptionalDouble.of(threshold) : OptionalDouble.empty();
+            return limitingThreshold(tracked, current);
         }
     }
 
@@ -228,7 +230,12 @@ public class CapacityTariffAlgorithm
                 caps.clear();
                 capsSlot = slot;
             }
-            double allowed = tracked.allowedDrawW(threshold(tracked, current));
+            OptionalDouble threshold = limitingThreshold(tracked, current);
+            if (threshold.isEmpty()) {
+                caps.clear();
+                return List.of();
+            }
+            double allowed = tracked.allowedDrawW(threshold.getAsDouble());
             double excess = importW - allowed - spareDischargeWatts(context);
             caps.keySet().removeIf(id -> context.participant(id).filter(state -> mayLimit(state, current)).isEmpty());
             if (excess > EngineUnits.EPSILON) {
@@ -340,6 +347,15 @@ public class CapacityTariffAlgorithm
 
     private static double threshold(CapacityTracker tracked, CapacitySettings current) {
         return new CapacityBudget(tracked.fee(), current.shedMarginW()).shedThresholdW();
+    }
+
+    /**
+     * The slot average that loads are held under, empty while the period has no peak and no minimum demand to stay
+     * under: any import sets the first peak then, so nothing is gained by limiting.
+     */
+    private static OptionalDouble limitingThreshold(CapacityTracker tracked, CapacitySettings current) {
+        double threshold = threshold(tracked, current);
+        return Double.isFinite(threshold) && threshold > 0 ? OptionalDouble.of(threshold) : OptionalDouble.empty();
     }
 
     /** What the steered batteries can still discharge, which the battery algorithm uses before any load is limited. */

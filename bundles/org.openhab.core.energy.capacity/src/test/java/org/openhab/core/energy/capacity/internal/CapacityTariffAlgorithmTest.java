@@ -150,6 +150,16 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
+    public void aPeriodWithoutAPeakOrAMinimumDemandLimitsNothing() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+
+        assertThat(algorithm.evaluate(site(0, 8000, charging(16))), is(empty()));
+        assertThat(algorithm.allowedImportWatts(site(0, 8000)), is(OptionalDouble.empty()));
+        assertThat(algorithm.evaluate(site(5, 8000, charging(16))), is(empty()));
+        assertThat(algorithm.allowedImportWatts(site(5, 8000)), is(OptionalDouble.empty()));
+    }
+
+    @Test
     public void observeOnlyReportsThePeak() {
         CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityAction", "observe"));
         fiveKilowattPeak(algorithm);
