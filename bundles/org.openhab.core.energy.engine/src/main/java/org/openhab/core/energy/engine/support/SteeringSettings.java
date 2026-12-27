@@ -22,8 +22,7 @@ import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.energy.engine.internal.ConfigLists;
 
 /**
- * The parameters the built-in steering algorithms read from the engine's configuration. They share
- * the engine's configuration PID, so one settings page carries them.
+ * The parameters the built-in steering algorithms read from the engine's configuration; they share its PID.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0

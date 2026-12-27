@@ -46,21 +46,12 @@ record CapacityBudget(PeakFeeModel fee, double shedMarginW) {
         return new CapacityBudget(fee, DEFAULT_SHED_MARGIN_W);
     }
 
-    /**
-     * Returns the draw above which a planner should shed, in watts. Never negative.
-     *
-     * @return the threshold
-     */
+    /** Returns the draw above which a planner should shed, in watts. Never negative. */
     double shedThresholdW() {
         return Math.max(fee.allowanceW() - shedMarginW, 0);
     }
 
-    /**
-     * Returns whether a projected slot average has crossed the threshold.
-     *
-     * @param projectionW the projection from {@link CapacityTracker#projectionW()}
-     * @return {@code true} if it exceeds the threshold
-     */
+    /** Returns whether a projected slot average has crossed the threshold. */
     boolean shouldShed(double projectionW) {
         return Double.isFinite(projectionW) && Math.abs(projectionW) > shedThresholdW();
     }

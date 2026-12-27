@@ -58,8 +58,6 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
 
     /**
      * Creates a series whose lower values are the better ones, which is what a price series is.
-     *
-     * @param slots the slots, ordered by start and non-overlapping
      */
     public SlotSeries(List<Slot> slots) {
         this(slots, SeriesSense.LOWER_IS_BETTER);
@@ -67,9 +65,6 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
 
     /**
      * Returns the same slots read under a different sense.
-     *
-     * @param newSense whether a lower or a higher value is the better one
-     * @return a series holding the same slots with the given sense
      */
     public SlotSeries withSense(SeriesSense newSense) {
         return new SlotSeries(slots, newSense);
@@ -78,10 +73,7 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     /**
      * Creates a series of equally wide slots starting back to back at the given instant.
      *
-     * @param firstStart the start of the first slot
-     * @param width the width of every slot
      * @param values the value of each slot, in chronological order
-     * @return the series
      * @throws IllegalArgumentException if no value is given or the width is not positive
      */
     public static SlotSeries uniform(Instant firstStart, Duration width, double... values) {
@@ -103,18 +95,14 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     /**
      * Creates a series of hourly slots starting back to back at the given instant.
      *
-     * @param firstStart the start of the first slot
      * @param values the value of each hour, in chronological order
-     * @return the series
      */
     public static SlotSeries hourly(Instant firstStart, double... values) {
         return uniform(firstStart, Duration.ofHours(1), values);
     }
 
     /**
-     * Returns the number of slots.
-     *
-     * @return the slot count, always at least one
+     * Returns the number of slots, always at least one.
      */
     public int size() {
         return slots.size();
@@ -124,7 +112,6 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
      * Returns one slot.
      *
      * @param index the zero-based slot index
-     * @return the slot at that position
      * @throws IndexOutOfBoundsException if the index is out of range
      */
     public Slot slotAt(int index) {
@@ -132,38 +119,30 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     }
 
     /**
-     * Returns the start of the first slot.
-     *
-     * @return the first instant the series covers
+     * Returns the start of the first slot, the first instant the series covers.
      */
     public Instant start() {
         return slots.getFirst().start();
     }
 
     /**
-     * Returns the end of the last slot.
-     *
-     * @return the first instant after the series
+     * Returns the end of the last slot, the first instant after the series.
      */
     public Instant end() {
         return slots.getLast().end();
     }
 
     /**
-     * Returns the slot indices ordered best first according to {@link #sense()}. Equal values are ordered by the
+     * Returns every slot index exactly once, best first according to {@link #sense()}. Equal values are ordered by the
      * earlier slot start.
-     *
-     * @return every slot index exactly once, best first
      */
     public List<Integer> rankedIndices() {
         return ranked(sense == SeriesSense.LOWER_IS_BETTER);
     }
 
     /**
-     * Returns the slot indices ordered worst first. Equal values are still ordered by the earlier slot start, so this
-     * is not {@link #rankedIndices()} reversed.
-     *
-     * @return every slot index exactly once, worst first
+     * Returns every slot index exactly once, worst first. Equal values are still ordered by the earlier slot start, so
+     * this is not {@link #rankedIndices()} reversed.
      */
     public List<Integer> worstRankedIndices() {
         return ranked(sense != SeriesSense.LOWER_IS_BETTER);
@@ -184,9 +163,6 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     /**
      * Tests whether the slots in the given inclusive index range touch each other without a gap.
      *
-     * @param fromIndex the first slot index of the range
-     * @param toIndexInclusive the last slot index of the range
-     * @return {@code true} if every neighboring pair in the range abuts
      * @throws IndexOutOfBoundsException if either index is out of range
      */
     public boolean isContiguous(int fromIndex, int toIndexInclusive) {
@@ -203,9 +179,7 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     }
 
     /**
-     * Returns the slot width if every slot in the series is equally wide.
-     *
-     * @return the shared slot width, or {@link Optional#empty()} if the series mixes widths
+     * Returns the slot width if every slot in the series is equally wide, otherwise {@link Optional#empty()}.
      */
     public Optional<Duration> uniformSlotDuration() {
         Duration first = slots.getFirst().duration();
@@ -218,11 +192,8 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
     }
 
     /**
-     * Returns the index of the slot covering the given instant.
-     *
-     * @param instant the instant to look up
-     * @return the covering slot index, or {@link OptionalInt#empty()} if the instant falls outside the series or into
-     *         a gap
+     * Returns the index of the slot covering the given instant, or {@link OptionalInt#empty()} if the instant falls
+     * outside the series or into a gap.
      */
     public OptionalInt indexAt(Instant instant) {
         for (int i = 0; i < slots.size(); i++) {
@@ -237,7 +208,6 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
      * Returns the value of one slot.
      *
      * @param index the zero-based slot index
-     * @return the value at that position
      * @throws IndexOutOfBoundsException if the index is out of range
      */
     public double valueAt(int index) {
@@ -246,8 +216,6 @@ public record SlotSeries(List<Slot> slots, SeriesSense sense) {
 
     /**
      * Returns the total time the slots of this series cover, gaps excluded.
-     *
-     * @return the summed slot durations
      */
     public Duration coveredDuration() {
         Duration total = Duration.ZERO;

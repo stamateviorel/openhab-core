@@ -29,20 +29,19 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Runs every algorithm against the one snapshot of a cycle and resolves the conflicts between what
- * they propose. The result does not depend on registration order or on hash iteration order:
- * algorithms run in (priority, id) order, proposals are grouped per participant, and each group is
- * sorted by {@link ConstraintLadder#STRENGTH_ORDER}, a total order that no configuration or
- * contribution can change. The strongest proposal wins and the rest are superseded.
+ * they propose. The result does not depend on registration or hash order: algorithms run in (priority, id)
+ * order, proposals are grouped per participant, and each group is sorted by
+ * {@link ConstraintLadder#STRENGTH_ORDER}. The strongest proposal wins and the rest are superseded.
  *
  * <p>
- * An algorithm that throws loses its proposals for that cycle only; the others are still evaluated.
- * A proposal naming a participant the cycle does not know is rejected with a reason.
+ * An algorithm that throws loses its proposals for that cycle only. A proposal naming a participant the cycle
+ * does not know is rejected with a reason.
  *
  * <p>
- * A contributed algorithm cannot claim a rung above the level gate by labeling its decision. The
- * claim is honored only when the participant's own declaration corroborates it (see {@link
- * DeclaredProtections#corroborate}); otherwise the decision is demoted to the level gate and carries
- * the reason in {@link Decision#reason()}.
+ * A contributed algorithm cannot claim a rung above the level gate by labeling its decision. The claim is
+ * honored only when the participant's own declaration corroborates it (see
+ * {@link DeclaredProtections#corroborate}); otherwise the decision is demoted to the level gate and carries the
+ * reason in {@link Decision#reason()}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -51,17 +50,13 @@ public class EvaluationPass {
 
     private final Logger logger = LoggerFactory.getLogger(EvaluationPass.class);
 
-    /**
-     * Returns the deterministic evaluation order of a set of algorithms: better priority first,
-     * ties on the id.
-     */
+    /** Returns the evaluation order: better priority first, ties on the id. */
     public static List<EnergyAlgorithm> ordered(List<EnergyAlgorithm> algorithms) {
         return algorithms.stream()
                 .sorted(Comparator.comparingInt(EnergyAlgorithm::getPriority).thenComparing(EnergyAlgorithm::getId))
                 .toList();
     }
 
-    /** Evaluates all algorithms against one snapshot and resolves the conflicts. */
     public Result run(EnergyContext context, List<EnergyAlgorithm> algorithms) {
         List<DecisionOutcome> discarded = new ArrayList<>();
         Map<String, List<Decision>> byParticipant = new TreeMap<>();
@@ -70,11 +65,9 @@ public class EvaluationPass {
             List<Decision> proposals;
             try {
                 // the copy also rejects a null list or null elements from a loosely typed script
-                // implementation
                 proposals = List.copyOf(algorithm.evaluate(context));
             } catch (RuntimeException e) {
-                // the trace goes to debug: a permanently broken algorithm would otherwise write one
-                // per cycle
+                // the trace goes to debug: a permanently broken algorithm would otherwise write one per cycle
                 logger.warn("Algorithm '{}' failed and is skipped for this cycle: {}", algorithm.getId(),
                         e.getMessage());
                 logger.debug("Algorithm '{}' threw", algorithm.getId(), e);
@@ -115,7 +108,6 @@ public class EvaluationPass {
         return new Result(winners, discarded);
     }
 
-    /** Returns the proposal at the strongest rung its author is allowed to claim. */
     private Decision admissibleKind(EnergyAlgorithm algorithm, Decision proposal, EnergyContext context) {
         if (algorithm instanceof EngineOwnedAlgorithm
                 || ConstraintLadder.rank(proposal.kind()) >= ConstraintLadder.rank(DecisionKind.LEVEL_GATE)) {
@@ -144,7 +136,6 @@ public class EvaluationPass {
      */
     public record Result(List<Decision> winners, List<DecisionOutcome> discarded) {
 
-        /** Takes immutable copies of both lists. */
         public Result {
             winners = List.copyOf(winners);
             discarded = List.copyOf(discarded);

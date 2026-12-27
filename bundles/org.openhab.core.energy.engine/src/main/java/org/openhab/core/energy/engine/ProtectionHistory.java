@@ -27,10 +27,7 @@ public enum ProtectionHistory {
     /** The Item's own last state change is readable. The only case that is not degraded. */
     FROM_DEVICE(false),
 
-    /**
-     * No persistence service restores the Item on startup, so protections start over on every restart. Fixable by
-     * persisting the Item with {@code restoreOnStartup}.
-     */
+    /** No persistence restores the Item on startup, so protections restart with every restart. */
     NOT_KEPT(true),
 
     /** The history is kept but holds no state change yet, as just after a restart. Nothing to fix. */

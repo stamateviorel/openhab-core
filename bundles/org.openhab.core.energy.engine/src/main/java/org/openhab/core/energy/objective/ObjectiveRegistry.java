@@ -30,31 +30,25 @@ public interface ObjectiveRegistry {
     /**
      * Registers an objective.
      *
-     * @param objective the objective
      * @return {@code true} if it was registered, {@code false} if the id was taken
      */
     boolean registerObjective(OptimizationObjective objective);
 
     /**
-     * Withdraws a previously registered objective.
+     * Withdraws a previously registered objective by the id it was registered under.
      *
-     * @param id the id it was registered under
      * @return {@code true} if an objective was withdrawn
      */
     boolean unregisterObjective(String id);
 
     /**
-     * Returns every registered objective, ordered by {@code service.ranking} descending and then by id.
-     *
-     * @return the objectives, contributed and built-in alike
+     * Returns every registered objective, contributed and built-in alike, ordered by {@code service.ranking}
+     * descending and then by id.
      */
     List<OptimizationObjective> objectives();
 
     /**
-     * Returns one registered objective.
-     *
-     * @param id the objective id
-     * @return the objective, or empty when nothing is registered under that id
+     * Returns one registered objective, or empty when nothing is registered under that id.
      */
     Optional<OptimizationObjective> objective(String id);
 }

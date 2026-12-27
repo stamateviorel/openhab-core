@@ -45,11 +45,8 @@ public final class ForecastTimeSeries {
     /**
      * Converts a core {@link TimeSeries} into slots, holding each value until the next entry.
      *
-     * @param series the transported series
      * @param unit the unit the values are read in; a typed entry is converted into it, an untyped one is taken as
      *            already being in it
-     * @param sense whether a lower or a higher value is the better one
-     * @param lastEntryWidth how long the final entry applies for
      * @return the slots
      * @throws IllegalArgumentException if the series is empty, an entry cannot be read as a number in the given unit,
      *             or the final width is not positive
@@ -75,9 +72,7 @@ public final class ForecastTimeSeries {
     /**
      * Converts a core {@link TimeSeries} into slots, assuming the final entry is as wide as the one before it.
      *
-     * @param series the transported series
      * @param unit the unit the values are read in
-     * @param sense whether a lower or a higher value is the better one
      * @return the slots
      * @throws IllegalArgumentException if the series holds fewer than two entries, in which case the final width
      *             cannot be assumed and has to be given
@@ -100,10 +95,6 @@ public final class ForecastTimeSeries {
      * {@link #toSlots(TimeSeries, Unit, SeriesSense, Duration)} needs the final width again. With
      * {@link TimeSeries.Policy#REPLACE} the receiver deletes everything between the first and last timestamp,
      * including entries in gaps of a sparse series.
-     *
-     * @param forecast the forecast to transport
-     * @param policy what the receiving side should do with entries it already has
-     * @return the transported series
      */
     public static TimeSeries toTimeSeries(ForecastSeries forecast, TimeSeries.Policy policy) {
         TimeSeries series = new TimeSeries(policy);
@@ -131,7 +122,6 @@ public final class ForecastTimeSeries {
     /**
      * Reads a single state as a number in a unit.
      *
-     * @param state the state to read
      * @param unit the unit to read it in
      * @return the value, or {@code null} when the state carries no number in that unit
      */

@@ -27,38 +27,29 @@ import org.openhab.core.energy.window.SlotSeries;
 public interface PlannedLevelPublisher {
 
     /**
-     * Returns the planned schedule currently in force.
-     *
-     * @return the plan, empty when nothing has supplied one
+     * Returns the planned schedule currently in force, empty when nothing has supplied one.
      */
     PlannedLevelSchedule getPlan();
 
     /**
      * Installs a planned schedule.
-     *
-     * @param schedule the new plan
      */
     void setPlan(PlannedLevelSchedule schedule);
 
     /**
      * Derives and installs a plan from a price series with the configured derivation.
      *
-     * @param series the price series to classify
      * @return the plan that is now in force
      */
     PlannedLevelSchedule derivePlan(SlotSeries series);
 
     /**
      * Replaces the derivation used by {@link #derivePlan(SlotSeries)}.
-     *
-     * @param derivation the derivation future plans are derived with
      */
     void setDerivation(LevelDerivation derivation);
 
     /**
      * Replaces the surplus escalation policy.
-     *
-     * @param policy the policy applied to the planned level of the current slot
      */
     void setEscalation(SurplusEscalationPolicy policy);
 }

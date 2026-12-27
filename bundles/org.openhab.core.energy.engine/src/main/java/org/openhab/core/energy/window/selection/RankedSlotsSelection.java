@@ -33,8 +33,6 @@ public class RankedSlotsSelection implements SelectionStrategy {
     private final boolean worst;
 
     /**
-     * Creates the strategy.
-     *
      * @param worst {@code true} to take the worst slots rather than the best ones
      */
     public RankedSlotsSelection(boolean worst) {
@@ -81,11 +79,6 @@ public class RankedSlotsSelection implements SelectionStrategy {
     /**
      * Takes slots in rank order until the requested running time is covered. The slot used only partly is the last
      * one taken, which may sit anywhere in time.
-     *
-     * @param series the series to choose from
-     * @param request the requested running time
-     * @param excluded slots that are not available
-     * @return the answer, carrying its own allocation
      */
     private WindowSelection byRunningTime(SlotSeries series, WindowRequest.ForDuration request,
             SlotSelection excluded) {

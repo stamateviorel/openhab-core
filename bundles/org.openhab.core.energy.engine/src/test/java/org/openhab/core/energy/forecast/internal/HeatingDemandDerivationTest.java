@@ -37,10 +37,6 @@ public class HeatingDemandDerivationTest {
 
     private static final HeatingDemandParameters BUILDING = HeatingDemandParameters.of(0.5, 17);
 
-    /**
-     * The linear relation itself, in the unit the requirement demands: kilowatt-hours per period, not a count of
-     * hours.
-     */
     @Test
     public void aColderHourNeedsMoreEnergyThanAWarmerOne() {
         ForecastSeries demand = HeatingDemandDerivation.derive(ForecastFixtures.coldSnapDay(), null, BUILDING, "test")
@@ -58,10 +54,6 @@ public class HeatingDemandDerivationTest {
                 is(0.0));
     }
 
-    /**
-     * _Cold snap pre-heat_: the temperature forecast shows 0 to -20 °C within twelve hours, and the heating-need
-     * series rises ahead of the drop so the engine can pre-heat in the warmer hours.
-     */
     @Test
     public void demandRisesAheadOfASteepDrop() {
         HeatingDemandParameters preheating = BUILDING.withPreheat(Duration.ofHours(12), 10, 0.5, PreheatModel.ADDITIVE);
@@ -78,9 +70,6 @@ public class HeatingDemandDerivationTest {
                 is(without.slotAt(12).value()));
     }
 
-    /**
-     * A flat day has no drop to pre-heat for, which is what keeps the rule from firing on every winter morning.
-     */
     @Test
     public void aFlatDayIsNotPreHeated() {
         HeatingDemandParameters preheating = BUILDING.withPreheat(Duration.ofHours(12), 10, 0.5, PreheatModel.ADDITIVE);
@@ -93,10 +82,6 @@ public class HeatingDemandDerivationTest {
         }
     }
 
-    /**
-     * A seam left to the site: pre-heated energy is either added to the day or moved within it. Both are implemented,
-     * the site chooses, and the difference is exactly the day's total.
-     */
     @Test
     public void preHeatingEitherAddsToTheDayOrMovesEnergyWithinIt() {
         ForecastSeries temperature = ForecastFixtures.hourly(ForecastRole.TEMPERATURE, "cliff", SIUnits.CELSIUS,
@@ -120,11 +105,6 @@ public class HeatingDemandDerivationTest {
         assertThat("and the day's total is unchanged under redistribution", total(moved), is(closeTo(54.0, 1e-9)));
     }
 
-    /**
-     * _Heating demand re-derived with a morning solar check_: tomorrow's demand computed the day before, then the
-     * morning's solar forecast arrives and the daytime part comes down. The site has no photovoltaics; the solar
-     * forecast is a proxy for passive gain.
-     */
     @Test
     public void aMorningSolarCheckOverwritesTheDaytimePartDownwards() {
         ForecastSeries dayBefore = HeatingDemandDerivation
@@ -143,9 +123,6 @@ public class HeatingDemandDerivationTest {
                 is(ForecastFixtures.GENERATED_AT));
     }
 
-    /**
-     * The proxy in its literal form: a site with no array at all, using an irradiance series.
-     */
     @Test
     public void anIrradianceSeriesStandsInForProductionOnASiteWithNoArray() {
         ForecastSeries irradiance = ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "weather", Units.IRRADIANCE,
@@ -162,9 +139,6 @@ public class HeatingDemandDerivationTest {
         assertThat(demand.slotAt(2).value(), is(closeTo(8.5 - 2 * 0.8, 1e-9)));
     }
 
-    /**
-     * Gain never turns into a negative need: a building does not export heat because the sun shone.
-     */
     @Test
     public void solarGainCannotDriveDemandBelowZero() {
         ForecastSeries temperature = ForecastFixtures.hourly(ForecastRole.TEMPERATURE, "mild", SIUnits.CELSIUS,
@@ -178,10 +152,6 @@ public class HeatingDemandDerivationTest {
         assertThat(demand.slotAt(0).value(), is(0.0));
     }
 
-    /**
-     * The building constants have no shipped value, so an unconfigured site derives nothing and is told exactly that -
-     * never an empty series that reads as a building needing no heat.
-     */
     @Test
     public void anUnconfiguredBuildingDerivesNothingAndSaysWhy() {
         DerivedDemand answer = HeatingDemandDerivation.derive(ForecastFixtures.coldSnapDay(), null,
@@ -191,10 +161,6 @@ public class HeatingDemandDerivationTest {
         assertThat(answer.conditions(), contains(ForecastPlaneCondition.DEMAND_DERIVATION_UNCONFIGURED));
     }
 
-    /**
-     * A solar forecast that arrives without a declared gain factor changes nothing and is reported, rather than being
-     * applied at a factor nobody chose.
-     */
     @Test
     public void aSolarForecastWithNoDeclaredFactorChangesNothing() {
         DerivedDemand answer = HeatingDemandDerivation.derive(ForecastFixtures.coldSnapDay(),
@@ -204,9 +170,6 @@ public class HeatingDemandDerivationTest {
         assertThat(answer.series().orElseThrow().slotAt(12).value(), is(closeTo(18.5, 1e-9)));
     }
 
-    /**
-     * The same for pre-heating: undeclared means it does not happen, and that is readable rather than silent.
-     */
     @Test
     public void undeclaredPreHeatingIsReportedRatherThanSilent() {
         DerivedDemand answer = HeatingDemandDerivation.derive(ForecastFixtures.coldSnapDay(), null, BUILDING, "test");
@@ -214,9 +177,6 @@ public class HeatingDemandDerivationTest {
         assertThat(answer.conditions(), contains(ForecastPlaneCondition.PREHEAT_UNCONFIGURED));
     }
 
-    /**
-     * A temperature series that is not one is refused rather than read as degrees.
-     */
     @Test
     public void aSeriesThatIsNotATemperatureIsRefused() {
         DerivedDemand answer = HeatingDemandDerivation.derive(ForecastFixtures.solarDay(), null, BUILDING, "test");

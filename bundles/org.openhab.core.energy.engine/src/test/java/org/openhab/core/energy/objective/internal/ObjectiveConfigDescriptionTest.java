@@ -37,15 +37,6 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 /**
- * Holds the objective plane's configuration description, the Java that reads it, and the translation bundle to each
- * other - the same three-way check the engine and the level plane already carry, for the same reason: a default
- * declared in the XML and a default hard-coded in Java are two statements about the same thing, and a settings page
- * that is opened and saved untouched must not change how a site behaves.
- * <p>
- * The objective plane makes that check load-bearing in a way the earlier ones did not: three of its five parameters
- * <em>are</em> open questions, so a drift between the declared default and the implemented one would silently answer
- * a question that is deliberately left open.
- *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
@@ -59,13 +50,6 @@ public class ObjectiveConfigDescriptionTest {
                 containsInAnyOrder("objective", "absentDataPlane", "exportCarbonCredit", "levelInput", "carbonSource"));
     }
 
-    /**
-     * Saving the settings page untouched has to leave the site behaving exactly as it did unconfigured, which for
-     * this plane means: optimizing for cost, falling back rather than refusing, withdrawing the export credit on a
-     * negative price, and cutting the level bands out of the price series.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void theDeclaredDefaultsAreTheDefaultsThePlaneFallsBackTo() throws Exception {
         ObjectivePlane saved = ObjectiveFixtures.planeWithBuiltIns(declaredDefaults());
@@ -81,12 +65,6 @@ public class ObjectiveConfigDescriptionTest {
                 is(new CarbonObjective().getExportCarbonCredit().getId()));
     }
 
-    /**
-     * The three shipped objectives are the three the requirement asks for, and every one of them is offered in the
-     * configuration description so that a user can actually pick it.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void theThreeBuiltInObjectivesAreOfferedForSelection() throws Exception {
         Element objective = declaredParameters().get("objective");
@@ -96,12 +74,6 @@ public class ObjectiveConfigDescriptionTest {
                 containsInAnyOrder(CostObjective.ID, SelfConsumptionObjective.ID, CarbonObjective.ID));
     }
 
-    /**
-     * The export-credit rule and its preserved alternative are both offered, which makes the most
-     * overturnable decision a configuration change rather than a code change.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void bothExportCreditRulesAreOfferedAndTheShippedOneIsTheDefault() throws Exception {
         Element credit = declaredParameters().get("exportCarbonCredit");
@@ -114,12 +86,6 @@ public class ObjectiveConfigDescriptionTest {
                 text(declared, "description"), containsString("reasoning alone"));
     }
 
-    /**
-     * Every label, description and option a user sees has a key in the default translation bundle, or it never
-     * reaches Crowdin and stays English for everybody.
-     *
-     * @throws Exception if the configuration description or the properties bundle cannot be read
-     */
     @Test
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();

@@ -36,10 +36,8 @@ import org.openhab.core.types.UnDefType;
 
 /**
  * Reads Item states from the {@link ItemRegistry}, and the site's persistence configuration from
- * the {@link PersistenceServiceConfigurationRegistry}. A missing Item and an undefined state are
- * both reported as "no state" rather than as an error: participants are declared on Items that may
- * not exist yet, and the snapshot builder turns the absence into a stale-measurement flag where it
- * matters for safety.
+ * the {@link PersistenceServiceConfigurationRegistry}. A missing Item and an undefined state are both
+ * reported as "no state" rather than as an error: participants may be declared on Items that do not exist yet.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -49,7 +47,6 @@ public class RegistryItemStateReader implements ItemStateReader {
     private final ItemRegistry itemRegistry;
     private final PersistenceServiceConfigurationRegistry persistenceConfigurations;
 
-    /** Creates the reader. */
     public RegistryItemStateReader(ItemRegistry itemRegistry,
             PersistenceServiceConfigurationRegistry persistenceConfigurations) {
         this.itemRegistry = itemRegistry;
@@ -92,7 +89,6 @@ public class RegistryItemStateReader implements ItemStateReader {
         return lastChange == null ? null : lastChange.toInstant();
     }
 
-    /** Answers whether any configured persistence service restores this Item on startup. */
     @Override
     public HistoryRetention retentionOf(String itemName) {
         Item item = item(itemName);
@@ -110,11 +106,7 @@ public class RegistryItemStateReader implements ItemStateReader {
         return HistoryRetention.NOT_KEPT;
     }
 
-    /**
-     * Tells whether one persistence item configuration covers an Item, following core's own
-     * matching rules: an explicit exclusion wins over everything, a catch-all or a name match or
-     * membership of a named group includes.
-     */
+    // follows core's own matching: an explicit exclusion wins; a catch-all, a name match or group membership includes
     private boolean appliesTo(PersistenceItemConfiguration itemConfiguration, Item item) {
         boolean applies = false;
         for (PersistenceConfig entry : itemConfiguration.items()) {

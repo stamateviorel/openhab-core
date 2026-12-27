@@ -45,7 +45,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Declaration mechanism (a): participants declared by the user in the {@code energy} item-metadata namespace.
+ * Participants declared by the user in the {@code energy} Item metadata namespace.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -113,7 +113,6 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
                 .forEach(this::apply);
     }
 
-    /** Stops following changes and withdraws every declaration of this source. */
     @Deactivate
     protected void deactivate() {
         metadataRegistry.removeRegistryChangeListener(this);

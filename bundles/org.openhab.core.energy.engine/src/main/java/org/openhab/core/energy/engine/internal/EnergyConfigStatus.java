@@ -31,8 +31,7 @@ import org.osgi.service.component.annotations.Component;
 /**
  * The machine-readable half of the engine's report: what it is managing with a gap in the
  * declaration, and what the planes could not do as the site asked. Declarations that could not be
- * read at all are reported by the declaration plane itself, in {@code
- * ParticipantDeclarationStatus}.
+ * read at all are reported by {@code ParticipantDeclarationStatus}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -43,27 +42,19 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     /** The message key suffix of a participant the engine manages with a gap in its declaration. */
     public static final String KEY_PARTICIPANT_GAP = "participant-gap";
 
-    /**
-     * The message key suffix of a condition the engine reports about a participant that needs
-     * nothing done.
-     */
+    /** The message key suffix of a condition the engine reports about a participant that needs nothing done. */
     public static final String KEY_PARTICIPANT_NOTE = "participant-note";
 
     /** The message key suffix of something the objective plane could not do as the site asked. */
     public static final String KEY_OBJECTIVE_CONDITION = "objective-condition";
 
-    /**
-     * The message key suffix of something the objective plane is reporting that needs nothing done.
-     */
+    /** The message key suffix of something the objective plane is reporting that needs nothing done. */
     public static final String KEY_OBJECTIVE_NOTE = "objective-note";
 
     /** The message key suffix of something the forecast plane has to report about a role. */
     public static final String KEY_FORECAST_CONDITION = "forecast-condition";
 
-    /**
-     * The message key suffix of something the plan coordinator has to report about its last
-     * derivation.
-     */
+    /** The message key suffix of something the plan coordinator has to report about its last derivation. */
     public static final String KEY_PLAN_CONDITION = "plan-condition";
 
     /** The message key suffix of something the plan coordinator reports that needs nothing done. */
@@ -98,22 +89,20 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
         callback = configStatusCallback;
     }
 
-    /** Replaces the set of gaps in the declarations the engine is currently working from. */
     public void participantGaps(Map<String, String> gaps) {
         replace(PARTICIPANT_GAPS, gaps, (id, text) -> ConfigStatusMessage.Builder.warning(id)
                 .withMessageKeySuffix(KEY_PARTICIPANT_GAP).withArguments(id, text).build());
     }
 
-    /** Replaces the set of conditions the engine is reporting that need nothing done. */
     public void participantNotes(Map<String, String> notes) {
         replace(PARTICIPANT_NOTES, notes, (id, text) -> ConfigStatusMessage.Builder.information(id)
                 .withMessageKeySuffix(KEY_PARTICIPANT_NOTE).withArguments(id, text).build());
     }
 
     /**
-     * Replaces the set of conditions the objective plane is reporting that a site should act on: an
-     * objective that is selected but not installed, one whose data plane is absent, a selection
-     * that was degraded or refused, a contributed objective that was refused an id.
+     * Replaces the objective-plane conditions a site should act on: an objective that is selected but not
+     * installed, one whose data plane is absent, a selection that was degraded or refused, a contributed
+     * objective that was refused an id.
      */
     public void objectiveConditions(Map<String, String> conditions) {
         replace(OBJECTIVE_CONDITIONS, conditions, (id, text) -> ConfigStatusMessage.Builder.warning(id)
@@ -121,9 +110,8 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     }
 
     /**
-     * Replaces the set of conditions the objective plane is reporting that need nothing done: a
-     * site optimizing for cost because it selected nothing, or a rule that is in force but inert
-     * because the data it turns on is not forecast anywhere.
+     * Replaces the objective-plane conditions that need nothing done: a site optimizing for cost because it
+     * selected nothing, or a rule that is in force but inert because the data it turns on is not forecast.
      */
     public void objectiveNotes(Map<String, String> notes) {
         replace(OBJECTIVE_NOTES, notes, (id, text) -> ConfigStatusMessage.Builder.information(id)
@@ -131,31 +119,28 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     }
 
     /**
-     * Replaces the set of conditions the forecast plane is reporting: a role nothing is registered
-     * for, a source that went dark and left the site planning on a baseline, a run older than the
-     * age the site declared, a preferred source that is not installed, a series published in a unit
-     * its role does not carry.
+     * Replaces the forecast-plane conditions: a role nothing is registered for, a source that went dark and left
+     * the site planning on a baseline, a run older than the declared age, a preferred source that is not
+     * installed, a series published in a unit its role does not carry.
      */
     public void forecastConditions(Map<String, String> conditions) {
         replace(FORECAST_CONDITIONS, conditions, (id, text) -> ConfigStatusMessage.Builder.warning(id)
                 .withMessageKeySuffix(KEY_FORECAST_CONDITION).withArguments(id, text).build());
     }
 
-    /** Replaces what the plan coordinator has to say about its most recent derivation. */
     public void planConditions(Map<String, String> conditions) {
         replace(PLAN_CONDITIONS, conditions, (id, text) -> ConfigStatusMessage.Builder.warning(id)
                 .withMessageKeySuffix(KEY_PLAN_CONDITION).withArguments(id, text).build());
     }
 
-    /** Replaces what the plan coordinator reports about its last derivation that needs nothing done. */
     public void planNotes(Map<String, String> notes) {
         replace(PLAN_NOTES, notes, (id, text) -> ConfigStatusMessage.Builder.information(id)
                 .withMessageKeySuffix(KEY_PLAN_NOTE).withArguments(id, text).build());
     }
 
     /*
-     * The planes report on every engine pass, so an unchanged set must not be announced again: each
-     * announcement is an event on the bus.
+     * The planes report on every engine pass; an unchanged set must not be announced again, as each announcement is an
+     * event on the bus.
      */
     private synchronized void replace(String prefix, Map<String, String> entries,
             BiFunction<String, String, ConfigStatusMessage> message) {

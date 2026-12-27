@@ -49,8 +49,7 @@ import org.openhab.core.items.MetadataKey;
 import org.openhab.core.items.MetadataRegistry;
 
 /**
- * Tests that item metadata is a live declaration mechanism: what the registry sees follows what the user declares,
- * while the framework runs, and one bad declaration costs only itself.
+ * Tests that item metadata is a live declaration mechanism and that one bad declaration costs only itself.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -231,9 +230,6 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getAll(), is(empty()));
     }
 
-    /**
-     * Scenario: Marking a wallbox consumer - declared on an existing item, discovered without binding-specific code.
-     */
     @Test
     public void aWallboxDeclaredInMetadataIsDiscovered() {
         MetadataParticipantSource source = start(energy("Wallbox_Current", "consumer", WALLBOX));
@@ -291,10 +287,6 @@ public class MetadataParticipantSourceTest {
         assertThat(((BatchProfile) dishwasher.profile()).ratedPower().doubleValue(), is(2000.0));
     }
 
-    /**
-     * A defect in the parser that throws something other than a parse error refuses that one declaration, which is
-     * reported like any other refusal, and the other declarations load.
-     */
     @Test
     public void aDeclarationThatMakesTheParserFailIsRefusedAndTheOthersLoad() {
         Object unreadable = new Object() {
@@ -399,11 +391,6 @@ public class MetadataParticipantSourceTest {
         assertThat(participantIds(source), contains("Wallbox_Current"));
     }
 
-    /**
-     * A refused declaration is reported machine-readably, not only to the log: the requirement is that a malformed
-     * declaration skips the whole participant <em>and says so</em>, and a warning in a log file nobody was tailing at
-     * the time is not a report an operator can act on.
-     */
     @Test
     public void aRefusedDeclarationIsReportedAsAConfigurationError() {
         start(energy("Wallbox_Current", "consumer", WALLBOX),
@@ -415,10 +402,6 @@ public class MetadataParticipantSourceTest {
         assertThat(status.getFirst().parameterName, is("Boiler_Switch"));
     }
 
-    /**
-     * And it clears when the declaration is fixed or deleted, so the report says what is wrong now rather than what
-     * was ever wrong.
-     */
     @Test
     public void theConfigurationErrorClearsWhenTheDeclarationIsCorrected() {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
@@ -432,11 +415,6 @@ public class MetadataParticipantSourceTest {
         assertThat(configStatus.getConfigStatus(), is(empty()));
     }
 
-    /**
-     * Requirement: Malformed declarations are reported, never partially accepted - the block half. A refused
-     * declaration does not merely withdraw its participant; it blocks the identity, so that no lower-ranked statement
-     * about it can become effective while the text is wrong.
-     */
     @Test
     public void aRefusedDeclarationBlocksTheIdentityItClaims() {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
@@ -445,10 +423,6 @@ public class MetadataParticipantSourceTest {
         assertThat(participantIds(source), is(empty()));
     }
 
-    /**
-     * The identity is the one the declaration <em>claims</em>, which is readable even when the rest of it is not:
-     * blocking the item name instead would leave the identity an add-on actually contributed wide open.
-     */
     @Test
     public void theBlockedIdentityIsTheOneTheDeclarationNames() {
         MetadataParticipantSource source = start(
@@ -457,11 +431,7 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getBlockedParticipants(), contains("boiler"));
     }
 
-    /**
-     * A declaration edited into an unreadable one blocks both the identity it now claims and the one it last produced,
-     * because that second one is what a contribution would otherwise inherit from a user who is mid-edit. The failure
-     * mode of a block is "nothing happens", so over-blocking here is the deliberate direction to be wrong in.
-     */
+    /** Over-blocking is the deliberate direction to err in. */
     @Test
     public void anEditThatBreaksTheIdKeyBlocksBothIdentities() {
         MetadataParticipantSource source = start(
@@ -474,10 +444,6 @@ public class MetadataParticipantSourceTest {
         assertThat(participantIds(source), is(empty()));
     }
 
-    /**
-     * Requirement scenario: <em>The block lifts when the declaration is fixed</em> - and equally when it is deleted,
-     * because a declaration that is gone is not a declaration in error.
-     */
     @Test
     public void theBlockLiftsWhenTheDeclarationIsCorrectedOrDeleted() {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
@@ -496,10 +462,6 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getBlockedParticipants(), is(empty()));
     }
 
-    /**
-     * The report is a malformed declaration of that Item with the parser's reason; the message pattern of that key
-     * says that the device is now unmanaged.
-     */
     @Test
     public void theReportedErrorIsAMalformedDeclarationOfTheItemWithItsReason() {
         start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
@@ -510,10 +472,6 @@ public class MetadataParticipantSourceTest {
                 containsString("Boiler_Switch"), containsString("unicycle")));
     }
 
-    /**
-     * Deactivation is not an error condition: a source that goes away takes its blocks with it, so the ordinary
-     * graceful-degradation path is untouched.
-     */
     @Test
     public void deactivationLiftsEveryBlock() {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
@@ -524,10 +482,6 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getBlockedParticipants(), is(empty()));
     }
 
-    /**
-     * A declaration that parses with something redundant in it is kept, and reported as a warning rather than an
-     * error - the device is managed, the remark is about the declaration.
-     */
     @Test
     public void anAcceptedDeclarationWithARemarkIsReportedAsAWarning() {
         start(energy("Pool_Pump", "consumer", Map.of("profile", "simple", "typo", "1")));
@@ -562,10 +516,6 @@ public class MetadataParticipantSourceTest {
         assertThat(removed.getFirst().participantId(), is("car"));
     }
 
-    /**
-     * Scenario: Identity survives a restart - the same declaration read again presents the same identity, which is
-     * what lets engine-held state about a participant still refer to it.
-     */
     @Test
     public void theSameDeclarationReadAgainPresentsTheSameIdentity() {
         MetadataParticipantSource before = start(energy("Wallbox_Current", "consumer", WALLBOX));
@@ -582,13 +532,6 @@ public class MetadataParticipantSourceTest {
                 is(firstUid));
     }
 
-    /**
-     * Scenario: Metadata read before its Item, and Scenario: Unresolved is not malformed. A declaration is a
-     * statement about item <em>names</em>, so it is accepted whether or not those items exist yet - the source's
-     * only collaborator is the {@link MetadataRegistry}, and it never asks whether a name resolves. Whether a
-     * reading can be taken is the engine's question at evaluation time, and a different failure with a different
-     * remedy from an unreadable declaration.
-     */
     @Test
     public void aDeclarationNamingItemsThatDoNotExistIsStillAccepted() {
         MetadataParticipantSource source = start(
@@ -633,11 +576,7 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getBlockedItems(), is(Map.of("boiler", "Boiler_Switch")));
     }
 
-    /**
-     * Correcting a declaration declares first and lifts the block after, and the identity counts as blocked until
-     * listeners have heard of the declaration. So nobody sees the identity unblocked while the corrected declaration
-     * is still missing: listeners hear of it while it is blocked, and once more when the block is gone.
-     */
+    /** A corrected identity counts as blocked until listeners have heard of its declaration. */
     @Test
     public void listenersHearOfACorrectedDeclarationWhileBlockedAndAgainOnceTheBlockIsGone() {
         MetadataParticipantSource source = start(energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));

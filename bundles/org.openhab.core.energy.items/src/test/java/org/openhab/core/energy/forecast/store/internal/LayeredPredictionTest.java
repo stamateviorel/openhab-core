@@ -32,10 +32,6 @@ import org.openhab.core.energy.window.SlotSeries;
 
 /**
  * The scenarios of _Layered prediction series_, and the collision they leave open.
- * <p>
- * These test the <em>decision</em> half of a layered write - what should end up in the series - which is what lives in
- * the framework bundle. Carrying the plan out against a real persistence service is
- * {@code org.openhab.core.energy.forecast.store}'s, and is tested there.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -44,10 +40,6 @@ public class LayeredPredictionTest {
 
     private static final Instant DAY = Instant.parse("2026-01-15T00:00:00Z");
 
-    /**
-     * _PV baseline refined by forecast_: a year of baseline, a forecast for the coming days, and everything the
-     * forecast does not cover keeps the baseline.
-     */
     @Test
     public void aForecastRefinesTheDaysItCoversAndLeavesTheRestOfTheYearAlone() {
         List<LayeredEntry> baseline = baselineYear();
@@ -68,9 +60,6 @@ public class LayeredPredictionTest {
         assertThat(at(after, DAY.plus(Duration.ofHours(12))).layer(), is(SeriesLayer.BASELINE));
     }
 
-    /**
-     * _Hard generation cap written into today_: the affected entries of today's prediction carry the capped value.
-     */
     @Test
     public void aCapIsWrittenOntoTheEntriesItAppliesTo() {
         List<LayeredEntry> stored = List.of(
@@ -90,11 +79,6 @@ public class LayeredPredictionTest {
         assertThat("a cap landing on a forecast is not the contested direction", plan.hasCollision(), is(false));
     }
 
-    /**
-     * <strong>A collision the requirement does not resolve, and this test does not resolve either.</strong> A site that
-     * has configured nothing gets the requirement's own words - the refresh wins - and the erased cap is reported
-     * rather than lost silently. What this test pins is that the erasure is <em>visible</em>, not that it is right.
-     */
     @Test
     public void aRefreshOverAnUnconfiguredSiteErasesTheCapAndSaysSo() {
         List<LayeredEntry> stored = List.of(new LayeredEntry(DAY.plus(Duration.ofHours(12)), 2500, SeriesLayer.CAP));
@@ -109,9 +93,6 @@ public class LayeredPredictionTest {
                 ForecastPlaneCondition.WRITE_POLICY_UNCONFIGURED));
     }
 
-    /**
-     * Design §2 option one: the cap is put back on after the refresh, so the prediction ends up capped.
-     */
     @Test
     public void reapplyingCapsPutsTheCapBackOnTopOfTheRefresh() {
         List<LayeredEntry> stored = List.of(new LayeredEntry(DAY.plus(Duration.ofHours(12)), 2500, SeriesLayer.CAP));
@@ -127,9 +108,6 @@ public class LayeredPredictionTest {
         assertThat(plan.conditions(), contains(ForecastPlaneCondition.CAP_OVERWRITTEN_BY_REFRESH));
     }
 
-    /**
-     * Design §2 option two, with the order the site declared: the refresh is refused where the cap outranks it.
-     */
     @Test
     public void writerPrecedenceRefusesTheRefreshWhereTheCapOutranksIt() {
         List<LayeredEntry> stored = List.of(new LayeredEntry(DAY.plus(Duration.ofHours(12)), 2500, SeriesLayer.CAP));
@@ -145,10 +123,6 @@ public class LayeredPredictionTest {
         assertThat(plan.conditions(), contains(ForecastPlaneCondition.WRITE_REFUSED_BY_PRECEDENCE));
     }
 
-    /**
-     * The same option with no order declared refuses the write whole and says why, rather than applying an order
-     * nobody chose. The pattern is: ship the shape, ship no number, report unconfigured.
-     */
     @Test
     public void writerPrecedenceWithNoDeclaredOrderWritesNothingAndSaysWhy() {
         List<LayeredEntry> stored = List.of(new LayeredEntry(DAY.plus(Duration.ofHours(12)), 2500, SeriesLayer.CAP));
@@ -163,10 +137,6 @@ public class LayeredPredictionTest {
         assertThat(plan.conditions(), contains(ForecastPlaneCondition.LAYER_PRECEDENCE_UNCONFIGURED));
     }
 
-    /**
-     * Design §2 option three, and the decision record's own answer: the cap never enters the prediction at all, and
-     * the effective series is the two composed when it is read.
-     */
     @Test
     public void composingAtReadTimeKeepsTheCapOutOfThePredictionEntirely() {
         List<LayeredEntry> cap = List.of(new LayeredEntry(DAY.plus(Duration.ofHours(12)), 2500, SeriesLayer.CAP));
@@ -193,10 +163,6 @@ public class LayeredPredictionTest {
         assertThat("the prediction keeps its own boundaries", effective.size(), is(prediction.size()));
     }
 
-    /**
-     * The composition is a minimum and not a replacement: an hour that was never going to reach the cap keeps its
-     * own, lower value.
-     */
     @Test
     public void aCapNeverRaisesAPrediction() {
         SlotSeries prediction = SlotSeries.hourly(DAY, 100, 4000);
@@ -208,11 +174,6 @@ public class LayeredPredictionTest {
         assertThat(effective.valueAt(1), is(2500.0));
     }
 
-    /**
-     * _Forecast source fails_ in its storage half: entries nothing has overwritten are still there, whatever happened
-     * to the provider. The registry half - a dark source degrading to the stored baseline - is
-     * {@link ForecastRegistryImplTest}'s.
-     */
     @Test
     public void anEntryNoRefreshCoveredKeepsWhateverWroteItLast() {
         List<LayeredEntry> baseline = baselineYear();

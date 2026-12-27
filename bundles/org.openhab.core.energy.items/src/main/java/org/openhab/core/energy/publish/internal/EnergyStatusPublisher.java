@@ -69,7 +69,6 @@ public class EnergyStatusPublisher implements EventSubscriber {
     private String publishedLevel = "";
     private boolean enabled;
 
-    /** Creates a publisher with English texts and the Items on. */
     public EnergyStatusPublisher(EventPublisher eventPublisher) {
         this(eventPublisher, EnergyTexts.english(), Map.of(EnergyItemProvider.CONFIG_ENABLED, true));
     }
@@ -148,13 +147,6 @@ public class EnergyStatusPublisher implements EventSubscriber {
         }
     }
 
-    /**
-     * Posts a state update for one Item; a failure is logged and swallowed.
-     *
-     *
-     * @param itemName the Item to update
-     * @param value what it should say
-     */
     private void post(String itemName, String value) {
         try {
             eventPublisher.post(ItemEventFactory.createStateEvent(itemName, new StringType(value), SOURCE));
@@ -163,12 +155,6 @@ public class EnergyStatusPublisher implements EventSubscriber {
         }
     }
 
-    /**
-     * Renders one cycle as the sentence the status Item carries.
-     *
-     * @param cycle the cycle summary as it came off the bus
-     * @return the status line
-     */
     private String statusLine(EnergyCycleDTO cycle) {
         if (cycle.stopped) {
             return texts.get("status.stopped",
@@ -195,12 +181,6 @@ public class EnergyStatusPublisher implements EventSubscriber {
         return String.join(SEPARATOR, parts);
     }
 
-    /**
-     * Renders the outcome counts of a cycle, in outcome-name order so the line is stable.
-     *
-     * @param counts how many decisions ended in each outcome
-     * @return the rendering
-     */
     private static String outcomes(Map<String, Integer> counts) {
         List<String> rendered = new ArrayList<>();
         counts.entrySet().stream().sorted(Map.Entry.comparingByKey())

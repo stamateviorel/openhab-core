@@ -27,6 +27,8 @@ class BucketPeakFee implements PeakFeeModel {
     private double periodPeakW;
 
     /**
+     * Creates the model with its billing floor.
+     *
      * @param minimumBillableDemandW the tariff's minimum billable demand as an unsigned magnitude in watts, zero for
      *            none
      * @throws IllegalArgumentException if the floor is negative or not finite

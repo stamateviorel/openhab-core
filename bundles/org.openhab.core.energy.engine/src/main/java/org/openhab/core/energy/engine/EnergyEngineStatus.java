@@ -66,8 +66,7 @@ public interface EnergyEngineStatus {
     List<AlgorithmInfo> getAlgorithms();
 
     /**
-     * Returns the overrides a rule has put in force, which the engine applies instead of its own decision for those
-     * participants until they lapse or are released.
+     * Returns the overrides a rule has put in force.
      *
      * @return the overrides, empty when none is in force
      */

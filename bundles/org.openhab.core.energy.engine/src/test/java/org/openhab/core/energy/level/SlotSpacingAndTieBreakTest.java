@@ -31,11 +31,8 @@ import org.openhab.core.energy.window.selection.WindowRequest;
 import org.openhab.core.energy.window.selection.WindowSelection;
 
 /**
- * The behaviors the requirements demand but no scenario spells out: non-uniform and gapped series, the tie-break,
- * and what happens when a request does not fit the data.
- * <p>
- * "Independent of the market time resolution" is the requirement's wording, and these tests are what makes it true
- * rather than merely claimed - every one of them uses a series no fixed slot width could describe.
+ * The behaviors the requirements demand but no scenario spells out: non-uniform and gapped series, the tie-break, and
+ * what happens when a request does not fit the data.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -44,11 +41,6 @@ public class SlotSpacingAndTieBreakTest {
 
     private static final Instant MIDNIGHT = Instant.parse("2026-01-15T00:00:00Z");
 
-    /**
-     * Equal prices are ranked by the earlier slot - the decided tie-break, and the reason a repeated price never
-     * makes a result depend on iteration order. The shipped dataset has no repeated price, so pinning the rule needs
-     * a series of its own; that tests the rule rather than fabricating data.
-     */
     @Test
     public void tiesGoToTheEarlierSlot() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 5, 3, 3, 4, 3);
@@ -58,10 +50,6 @@ public class SlotSpacingAndTieBreakTest {
         assertThat(SelectionStrategy.cheapestSlots().select(series, 2).indices(), is(List.of(1, 2)));
     }
 
-    /**
-     * A percentile threshold is a price, so it cannot split a tie; a fixed count can. This is the whole behavioral
-     * difference between the two derivations.
-     */
     @Test
     public void tiedPricesSplitTheTwoDerivations() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 1, 1, 1, 1, 9, 9, 9, 9);
@@ -75,10 +63,6 @@ public class SlotSpacingAndTieBreakTest {
                 byPercentile.slotsAt(EnergyLevel.OVERCAPACITY).indices(), is(List.of(0, 1, 2, 3)));
     }
 
-    /**
-     * Counts that do not fit the series are clamped, cheap bands first, instead of overwriting each other or
-     * throwing.
-     */
     @Test
     public void countsLargerThanTheSeriesAreClampedCheapBandsFirst() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 1, 2, 3, 4);
@@ -88,10 +72,6 @@ public class SlotSpacingAndTieBreakTest {
         assertThat(schedule.codes(), is(List.of(3, 3, 3, 2)));
     }
 
-    /**
-     * A series may mix slot widths. The cheapest hour of running time is then whatever combination of slots covers an
-     * hour most cheaply - two half-hour slots here, not the single cheapest-looking slot.
-     */
     @Test
     public void consecutiveWindowHandlesMixedSlotWidths() {
         SlotSeries series = new SlotSeries(
@@ -103,11 +83,6 @@ public class SlotSpacingAndTieBreakTest {
         assertThat(anHour.coveredDuration(series), is(Duration.ofHours(1)));
     }
 
-    /**
-     * A gap in the series breaks contiguity: a window may not jump across missing time. When no run is long enough,
-     * the answer is the longest run that fits - still uninterrupted - carrying what it could not grant, rather than
-     * nothing at all.
-     */
     @Test
     public void aGapBreaksAConsecutiveWindow() {
         SlotSeries series = new SlotSeries(
@@ -131,10 +106,6 @@ public class SlotSpacingAndTieBreakTest {
         assertThat(tooLong.isPartial(), is(true));
     }
 
-    /**
-     * A load that needs less than a whole slot still occupies the slot it starts in, and one that needs more than a
-     * slot spills into the next.
-     */
     @Test
     public void aPartiallyUsedFinalSlotStillCounts() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 9, 2, 3, 9);
@@ -147,11 +118,6 @@ public class SlotSpacingAndTieBreakTest {
         assertThat(halfAnHour.indices(), is(List.of(1)));
     }
 
-    /**
-     * An impossible request degrades the same way whichever strategy answers it: every slot the series can offer,
-     * with the shortfall carried on the answer. The two used to diverge here - the interruptible one returned a short
-     * set while the uninterruptible one returned nothing - and a caller could therefore not compare their answers.
-     */
     @Test
     public void impossibleRequestsDegradeIdenticallyPerStrategy() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 3, 1, 2);
@@ -172,10 +138,6 @@ public class SlotSpacingAndTieBreakTest {
                 SelectionStrategy.consecutiveWindow().select(series, WindowRequest.ofSlots(0)).isComplete(), is(true));
     }
 
-    /**
-     * A negative request is a caller mistake and is refused at the request, which is the one place it can be caught
-     * for every strategy at once.
-     */
     @Test
     public void negativeRequestsAreRefused() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 3, 1, 2);
@@ -187,9 +149,6 @@ public class SlotSpacingAndTieBreakTest {
                 () -> SelectionStrategy.consecutiveWindow().selectForDuration(series, Duration.ofMinutes(-30)));
     }
 
-    /**
-     * Excluding slots is how a second load is scheduled around a first one, for both strategies.
-     */
     @Test
     public void exclusionsAreHonoredByBothStrategies() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 1, 1, 5, 2, 2);
@@ -199,10 +158,6 @@ public class SlotSpacingAndTieBreakTest {
         assertThat(SelectionStrategy.consecutiveWindow().select(series, 2, taken).indices(), is(List.of(3, 4)));
     }
 
-    /**
-     * The hours-to-slots conversion is offered but never guessed: it needs a single slot width and a whole multiple
-     * of it.
-     */
     @Test
     public void durationToSlotCountConversionRefusesToGuess() {
         SlotSeries hourly = SlotSeries.hourly(MIDNIGHT, 1, 2, 3, 4, 5, 6);
@@ -219,9 +174,6 @@ public class SlotSpacingAndTieBreakTest {
                 () -> LevelCounts.ofDurations(hourly, Duration.ofMinutes(90), Duration.ZERO, Duration.ZERO));
     }
 
-    /**
-     * The input types refuse malformed series rather than classifying them wrongly.
-     */
     @Test
     public void malformedSeriesAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> new SlotSeries(List.of()));

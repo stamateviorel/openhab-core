@@ -20,16 +20,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The default actuation sink: it logs each decision and writes nothing. The engine itself never
- * sends a command to an Item - the bundle contains no {@code sendCommand} or {@code postUpdate}, and
- * its only Item access is {@code getState()} in {@link RegistryItemStateReader}.
+ * The default actuation sink: it logs each decision and writes nothing. The engine itself never sends a
+ * command to an Item; its only Item access is {@code getState()} in {@link RegistryItemStateReader}.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class LoggingActuationSink implements ActuationSink {
 
-    /** The id of this sink, as it appears in log lines. */
     public static final String ID = "log";
 
     private final Logger logger = LoggerFactory.getLogger(LoggingActuationSink.class);
@@ -40,7 +38,6 @@ public class LoggingActuationSink implements ActuationSink {
         return ID;
     }
 
-    /** Logs the decision. */
     @Override
     public void dispatch(Decision decision, EnergyContext context) {
         // the reason is left out of the comparison: it may carry an elapsed time that grows every cycle

@@ -41,8 +41,8 @@ import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.unit.Units;
 
 /**
- * The engine shows the solar forecast correction what the panels produce once per cycle, and reports how the
- * forecast stands in its status.
+ * The engine shows the solar forecast correction what the panels produce once per cycle, and reports how the forecast
+ * stands in its status.
  *
  * @author Stamate Viorel - Initial contribution
  */

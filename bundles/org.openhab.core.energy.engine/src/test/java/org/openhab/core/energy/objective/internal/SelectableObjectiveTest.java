@@ -37,15 +37,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * The <em>Selectable objective</em> requirement, one test per scenario.
- * <p>
- * All four scenarios are about <strong>placement</strong>, and they are asserted as placement: the same deferrable
- * load, the same day, the same selection strategy, and only the objective changed. That is the point of the
- * requirement - the metric is a user choice - and it is also what makes the test honest, because an assertion on a
- * ranking alone would pass for an objective that ranks correctly and places nowhere.
- * <p>
- * The two battery scenarios are answered at the other evaluation point, on the cycle snapshot, because that is where
- * the figure they turn on exists. Both were already correct in the framework before this capability existed; what is
- * new is that an objective is the thing that asks for them.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -54,13 +45,6 @@ public class SelectableObjectiveTest {
 
     private final RankedSlotsSelection best = new RankedSlotsSelection(false);
 
-    /**
-     * Scenario "Self-consumption over cheap grid": with a live photovoltaic surplus during a cheap grid hour, a
-     * deferrable load goes into the surplus rather than into the cheap hour.
-     * <p>
-     * The two objectives disagree on this day by construction - the night is the cheapest grid and the afternoon is
-     * the only surplus - so the assertion is that the choice of objective is what decides, not the data.
-     */
     @Test
     public void theSelfConsumptionObjectivePlacesTheLoadInTheSurplusRatherThanInTheCheapHour() {
         ObjectiveInputs inputs = ObjectiveFixtures.fullyEquippedSite();
@@ -77,10 +61,6 @@ public class SelectableObjectiveTest {
                 is(not(cheapHours)));
     }
 
-    /**
-     * Scenario "Battery charging is reclaimable surplus": nothing exported, 3 kW going into the battery, and a load
-     * that outranks the battery is placed now against that charge rather than waiting for export to appear.
-     */
     @Test
     public void aChargingBatteryIsSurplusToAConsumerThatOutranksIt() {
         EnergyContext site = ObjectiveFixtures.siteWith(0, 3000, 100);
@@ -93,10 +73,6 @@ public class SelectableObjectiveTest {
                 is(0.0));
     }
 
-    /**
-     * Scenario "Reclaimable charge under an importing meter": importing 1 kW while 3 kW charges the battery leaves
-     * 2 kW for the load, because placing it must not deepen the import the objective exists to avoid.
-     */
     @Test
     public void anImportIsNettedOffTheReclaimableChargeBeforeItIsOffered() {
         EnergyContext site = ObjectiveFixtures.siteWith(-1000, 3000, 100);
@@ -104,10 +80,6 @@ public class SelectableObjectiveTest {
         assertThat(new SelfConsumptionObjective().availableWattsFor(site, 40).getAsDouble(), is(2000.0));
     }
 
-    /**
-     * Scenario "Carbon over price": a very renewable afternoon that is slightly pricier than the night takes the
-     * load under the carbon objective.
-     */
     @Test
     public void theCarbonObjectivePlacesTheLoadInTheGreenerAfternoon() {
         ObjectiveInputs inputs = ObjectiveFixtures.fullyEquippedSite();
@@ -122,11 +94,6 @@ public class SelectableObjectiveTest {
                 greaterThan(byCost.valueAt(1)));
     }
 
-    /**
-     * The two planes meet on numbers and a sense, and on nothing else: the price plane's own answer becomes an
-     * objective's input in one call, and the objective needs to know nothing about currencies, tariff calendars or
-     * market zones to rank it.
-     */
     @Test
     public void thePricePlanesOwnAnswerIsAnObjectiveInput() {
         EnergyPriceSeries consumption = EnergyPriceSeries.of(ObjectiveFixtures.DAY, java.time.Duration.ofHours(4),
@@ -145,10 +112,6 @@ public class SelectableObjectiveTest {
                 contains(1));
     }
 
-    /**
-     * The requirement's own words are that the objective is <em>selected</em>, so the selection has to be what
-     * decides - not which objective happens to be installed.
-     */
     @Test
     public void theConfiguredObjectiveIsTheOneThatRanks() {
         ObjectiveInputs inputs = ObjectiveFixtures.fullyEquippedSite();
@@ -164,10 +127,6 @@ public class SelectableObjectiveTest {
                         .indices())));
     }
 
-    /**
-     * A site that selects nothing behaves exactly as the framework did before the objective became selectable, and
-     * is told so rather than left to assume it.
-     */
     @Test
     public void anUnconfiguredSiteOptimizesForCostAndIsToldThatItDoes() {
         ObjectiveResolution resolution = ObjectiveFixtures.planeWithBuiltIns(Map.of())
@@ -179,10 +138,6 @@ public class SelectableObjectiveTest {
                 is(false));
     }
 
-    /**
-     * The same window request, asked of two objectives, comes back in the same shape - which is what "the ranking
-     * uses that series exactly as the cost objective uses the price series" has to mean for a caller.
-     */
     @Test
     public void aWindowRequestTakesTheSameShapeUnderEveryObjective() {
         ObjectiveInputs inputs = ObjectiveFixtures.fullyEquippedSite();

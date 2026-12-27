@@ -34,17 +34,15 @@ public record DecisionOutcome(Decision decision, @Nullable Decision original, De
         }
     }
 
-    /** Creates an outcome for an unmodified decision. */
     public static DecisionOutcome of(Decision decision, DecisionStatus status, String detail) {
         return new DecisionOutcome(decision, null, status, detail);
     }
 
-    /** Tests whether the electrical-limit floor changed the action before it was admitted. */
+    /** Tells whether the electrical-limit floor changed the action. */
     public boolean trimmed() {
         return original != null;
     }
 
-    /** Renders the outcome for a log line. */
     public String describe() {
         Decision proposed = original;
         String trim = proposed == null ? "" : " (trimmed from " + proposed.action().describe() + ")";

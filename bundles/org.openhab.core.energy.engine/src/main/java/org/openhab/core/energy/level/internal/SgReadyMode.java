@@ -49,8 +49,6 @@ public enum SgReadyMode {
 
     /**
      * Returns the SG-ready mode number, 1 through 4.
-     *
-     * @return the mode number
      */
     public int mode() {
         return mode;
@@ -58,8 +56,6 @@ public enum SgReadyMode {
 
     /**
      * Returns the energy level this mode corresponds to.
-     *
-     * @return the matching level
      */
     public EnergyLevel level() {
         return level;
@@ -67,9 +63,6 @@ public enum SgReadyMode {
 
     /**
      * Maps an energy level onto its SG-ready mode.
-     *
-     * @param level the current or planned site level
-     * @return the matching mode
      */
     public static SgReadyMode of(EnergyLevel level) {
         for (SgReadyMode candidate : values()) {
@@ -81,10 +74,7 @@ public enum SgReadyMode {
     }
 
     /**
-     * Resolves an SG-ready mode number back to its constant.
-     *
-     * @param mode the mode number, 1 through 4
-     * @return the matching mode, or {@link Optional#empty()} if the number is out of range
+     * Resolves an SG-ready mode number, 1 through 4, back to its constant; {@link Optional#empty()} if out of range.
      */
     public static Optional<SgReadyMode> fromMode(int mode) {
         for (SgReadyMode candidate : values()) {

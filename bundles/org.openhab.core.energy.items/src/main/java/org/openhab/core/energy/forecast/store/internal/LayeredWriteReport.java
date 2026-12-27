@@ -39,21 +39,12 @@ public record LayeredWriteReport(int written, int constrained, int refused, List
         conditions = Set.copyOf(conditions);
     }
 
-    /**
-     * Returns a report of a write that did nothing.
-     *
-     * @param conditions why it did nothing
-     * @return the report
-     */
+    /** Returns a report of a write that stored nothing, with the reasons why. */
     public static LayeredWriteReport refused(Set<ForecastPlaneCondition> conditions) {
         return new LayeredWriteReport(0, 0, 0, List.of(), conditions);
     }
 
-    /**
-     * Tells whether anything at all reached storage.
-     *
-     * @return {@code true} if at least one entry was stored
-     */
+    /** Returns {@code true} if at least one entry reached storage. */
     public boolean storedAnything() {
         return written > 0 || constrained > 0;
     }

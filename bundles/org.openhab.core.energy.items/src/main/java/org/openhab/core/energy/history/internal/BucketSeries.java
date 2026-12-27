@@ -16,7 +16,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 
 /**
- * The figure of every bucket; a bucket that no span reached has none.
+ * One figure per bucket, each known or not.
  *
  * @author Stamate Viorel - Initial contribution
  */

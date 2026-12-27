@@ -46,8 +46,7 @@ import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 
 /**
- * Tests the aggregation seam: several declaration mechanisms coexisting, a configurable answer to which of them is
- * authoritative, and a site that keeps working when one of them goes away.
+ * Tests several declaration mechanisms coexisting, which of them is authoritative, and degradation when one goes away.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -68,9 +67,7 @@ public class EnergyParticipantRegistryImplTest {
     private final List<ParticipantDeclaration> added = new ArrayList<>();
     private final List<ParticipantDeclaration> removed = new ArrayList<>();
 
-    /**
-     * Stands in for any source a maintainer might pick: it is the mechanism-neutral SPI and nothing else.
-     */
+    /** Mechanism-neutral stand-in for any source. */
     private static final class TestSource extends AbstractEnergyParticipantSource {
 
         TestSource(String sourceId, DeclarationOrigin origin) {
@@ -158,10 +155,6 @@ public class EnergyParticipantRegistryImplTest {
         contributedSource = new TestSource("binding", DeclarationOrigin.CONTRIBUTED);
     }
 
-    /**
-     * Requirement: Runtime contribution - a source that appears while the framework runs brings its participants
-     * with it, with no core change and no restart.
-     */
     @Test
     public void participantsOfSeveralSourcesCoexist() {
         explicitSource.declare(HEATING);
@@ -174,10 +167,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(idsOf(registry.getConsumers()), contains("heating"));
     }
 
-    /**
-     * Scenario: Script-contributed consumer - a declaration made after the source is already registered is visible
-     * immediately, exactly like one that was there from the start.
-     */
     @Test
     public void aDeclarationMadeAfterRegistrationIsVisibleImmediately() {
         registry.addProvider(contributedSource);
@@ -189,10 +178,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(added, hasSize(1));
     }
 
-    /**
-     * Requirement: Deterministic resolution between contributors - explicit metadata beats a contributed
-     * declaration, which is kept rather than dropped.
-     */
     @Test
     public void anExplicitDeclarationWinsOverAContributedOne() {
         explicitSource.declare(HEATING);
@@ -208,10 +193,6 @@ public class EnergyParticipantRegistryImplTest {
                 contains("metadata", "binding"));
     }
 
-    /**
-     * Scenario: A second declaration is a further statement, not a second participant - the site keeps exactly one
-     * participant, the metadata wins wherever the two disagree, and no error is raised.
-     */
     @Test
     public void aSecondDeclarationOfOneIdentityIsAFurtherStatementAndNeverAnError() {
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
@@ -227,10 +208,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat("neither statement was rejected", removed, is(empty()));
     }
 
-    /**
-     * Scenario: An add-on and a user script declare the same participant - two contributed statements break their
-     * tie on the ranking each source states, so registering them in either order produces the same participant.
-     */
     @Test
     public void tiesBetweenContributedDeclarationsBreakOnServiceRanking() {
         TestSource lowRanked = new TestSource("aaa-addon", DeclarationOrigin.CONTRIBUTED, 5);
@@ -251,10 +228,6 @@ public class EnergyParticipantRegistryImplTest {
                 Objects.requireNonNull(restarted.getEffectiveDeclaration("heating")).sourceId(), is("zzz-script"));
     }
 
-    /**
-     * The ranking never lets a contributed declaration outrank explicit metadata: origin is the first term of the
-     * chain, and the chain is fixed rather than configured.
-     */
     @Test
     public void serviceRankingNeverLiftsAContributionOverExplicitMetadata() {
         TestSource loudContributor = new TestSource("binding", DeclarationOrigin.CONTRIBUTED, 1000);
@@ -267,9 +240,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(registry.getParticipant("heating"), is(HEATING));
     }
 
-    /**
-     * Scenario: A contributor leaves and comes back - the outcome is the one it was before that contributor left.
-     */
     @Test
     public void aContributorThatLeavesAndComesBackRestoresTheSameOutcome() {
         explicitSource.declare(HEATING);
@@ -285,9 +255,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(registry.getParticipant("heating"), is(HEATING));
     }
 
-    /**
-     * Requirement: Multiple contributors, user selection - a source the user did not select changes nothing.
-     */
     @Test
     public void onlySelectedSourcesAreUsed() {
         explicitSource.declare(HEATING);
@@ -302,10 +269,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(registry.getAll(), hasSize(1));
     }
 
-    /**
-     * Requirement: Graceful degradation on contributor loss - losing the authoritative source falls back to the
-     * declaration that was being shadowed rather than losing the participant.
-     */
     @Test
     public void theShadowedDeclarationTakesOverWhenItsSourceDisappears() {
         explicitSource.declare(HEATING);
@@ -381,10 +344,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(idsOf(registry.getParticipants()), contains("heating"));
     }
 
-    /**
-     * Requirement scenario: <em>The block lifts when the declaration is fixed</em> - the contributed statement
-     * resumes its ranked place beneath the corrected one, with nothing to acknowledge and nothing to restart.
-     */
     @Test
     public void theBlockLiftsWhenTheDeclarationIsFixed() {
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
@@ -401,10 +360,6 @@ public class EnergyParticipantRegistryImplTest {
                 contains("metadata", "binding"));
     }
 
-    /**
-     * A block reaches only statements that are not strictly more authoritative than it. An add-on that cannot read
-     * its own declaration therefore cannot disable a site's explicit one.
-     */
     @Test
     public void aContributedBlockCannotDisableAnExplicitDeclaration() {
         explicitSource.declare(HEATING);
@@ -416,11 +371,7 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(registry.getParticipant("heating"), is(HEATING));
     }
 
-    /**
-     * Two equally authoritative statements, one of them unreadable, resolve to "nothing happens". The alphabetical
-     * source-id clause that makes the precedence chain total decides which of two <em>readable</em> statements is
-     * effective; it has no business deciding whether a device is steered at all.
-     */
+    /** The source-id tie-break must not decide whether a device is steered at all. */
     @Test
     public void anEquallyAuthoritativeBlockStopsTheParticipant() {
         TestSource other = new TestSource("aaa-addon", DeclarationOrigin.CONTRIBUTED);
@@ -433,10 +384,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(registry.getParticipant("heating"), is(nullValue()));
     }
 
-    /**
-     * A source that goes away takes its blocks with it, because a block is a statement it is making. Losing a
-     * contributor is the <em>graceful degradation</em> case and stays exactly as it was.
-     */
     @Test
     public void aBlockDisappearsWithTheSourceThatHeldIt() {
         explicitSource.declare(HEATING);
@@ -450,9 +397,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(registry.getParticipant("heating"), is(HEATING_AS_CONTRIBUTED));
     }
 
-    /**
-     * Requirement: Runtime contribution - unregistering a contributor takes exactly its participants out.
-     */
     @Test
     public void unregisteringASourceRemovesItsParticipants() {
         explicitSource.declare(HEATING);
@@ -478,9 +422,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(idsOf(registry.getParticipants()), contains("heating"));
     }
 
-    /**
-     * Scenario: Two consumers, limited surplus - the allocation order does not depend on incidental iteration order.
-     */
     @Test
     public void consumersComeBackInPriorityOrder() {
         explicitSource.declare(BOILER);
@@ -501,9 +442,6 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(registry.getDeclarations("nothing"), is(empty()));
     }
 
-    /**
-     * Declarations are made by sources, so the registry has no managed provider to write to.
-     */
     @Test
     public void theRegistryIsNotWritable() {
         assertThrows(IllegalStateException.class,

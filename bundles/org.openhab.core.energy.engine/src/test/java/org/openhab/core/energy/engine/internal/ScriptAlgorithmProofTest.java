@@ -44,21 +44,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.library.types.OnOffType;
 
 /**
- * Proves that an algorithm can be supplied to the engine without being compiled into this bundle, and that it is
- * then subject to exactly the same guardrails as the built-in one.
- * <p>
- * "Not compiled into the bundle" is proved twice, in increasing strength:
- * <ol>
- * <li>a <strong>lambda</strong> handed to {@code registerAlgorithm(id, priority, algorithm)} - the entry point a
- * JSR-223 rule calls;</li>
- * <li>a <strong>{@link Proxy}</strong> built at runtime from nothing but the interface and an
- * {@link InvocationHandler} that dispatches by method name. No class implementing {@link EnergyAlgorithm} exists
- * anywhere at compile time in this case; the implementing class is generated while the test runs. This is exactly
- * the mechanism openHAB's own GraalJS integration uses to bind a script object to a Java interface, so if a
- * {@code Proxy} can be an algorithm, a JavaScript object can be one.</li>
- * </ol>
- * A structural test backs both up by asserting that {@link EnergyAlgorithm} stays implementable from outside: one
- * abstract method, no OSGi type in its signature, and everything it mentions is in an exported package.
+ * Proves that an algorithm can be supplied to the engine without being compiled into this bundle, and that it is then
+ * subject to exactly the same guardrails as the built-in one.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -82,11 +69,6 @@ public class ScriptAlgorithmProofTest {
     /**
      * Builds an {@link EnergyAlgorithm} whose implementing class does not exist until this method runs - the stand-in
      * for a script-language object bound to a Java interface.
-     *
-     * @param id the id the algorithm reports
-     * @param priority the priority the algorithm reports
-     * @param body what {@code evaluate} does
-     * @return the algorithm
      */
     private static EnergyAlgorithm scriptedAlgorithm(String id, int priority, EnergyAlgorithm body) {
         InvocationHandler handler = new InvocationHandler() {
@@ -188,14 +170,6 @@ public class ScriptAlgorithmProofTest {
         assertThat(trimmed.decision().action(), is(not(ControlAction.amperes(32))));
     }
 
-    /**
-     * The guardrails are not opt-out, and the one field a script could have used to opt out of them is the
-     * {@code kind} it puts on its own decision. A script calling its decision a device protection is read at the
-     * level-gate rung instead, so the user's gate is still consulted - which is what makes "subject to exactly the
-     * same guardrails" true rather than aspirational. Every other test in this class uses
-     * {@code DecisionKind.OPTIMIZATION}, so without this one the escalation path was the untested half of the class's
-     * own claim.
-     */
     @Test
     public void aScriptCannotLiftALevelGateByCallingItsDecisionAProtection() {
         EnergyConsumer pump = gated("pump", 1, 500, LevelGate.atLeast(EnergyLevel.ENCOURAGED));

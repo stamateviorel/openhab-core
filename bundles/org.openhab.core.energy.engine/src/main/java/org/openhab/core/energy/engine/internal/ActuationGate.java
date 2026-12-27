@@ -31,38 +31,30 @@ public class ActuationGate {
 
     private final AtomicReference<State> state;
 
-    /** Creates the gate. */
     public ActuationGate(boolean shadow, boolean stopped, Set<String> shadowedAlgorithms,
             Set<String> shadowedParticipants) {
         state = new AtomicReference<>(
                 new State(shadow, stopped, Set.copyOf(shadowedAlgorithms), Set.copyOf(shadowedParticipants)));
     }
 
-    /**
-     * Installs a configuration on the gate the engine is already using, rather than handing the
-     * engine a second gate.
-     */
+    /** Reconfigures this gate in place, so the engine keeps using the same instance. */
     public void configure(boolean isShadow, boolean isStopped, Set<String> algorithms, Set<String> participants) {
         state.set(new State(isShadow, isStopped, Set.copyOf(algorithms), Set.copyOf(participants)));
     }
 
-    /** Tells whether the master stop is engaged. */
     public boolean isStopped() {
         return state.get().stopped();
     }
 
-    /** Engages or releases the master stop. */
     public void setStopped(boolean halted) {
         state.updateAndGet(
                 now -> new State(now.shadow(), halted, now.shadowedAlgorithms(), now.shadowedParticipants()));
     }
 
-    /** Tells whether global shadow mode is on. */
     public boolean isShadow() {
         return state.get().shadow();
     }
 
-    /** Turns global shadow mode on or off. */
     public void setShadow(boolean shadowed) {
         state.updateAndGet(
                 now -> new State(shadowed, now.stopped(), now.shadowedAlgorithms(), now.shadowedParticipants()));
@@ -79,7 +71,6 @@ public class ActuationGate {
         return state.get().allowsIgnoringStop(decision);
     }
 
-    /** Tells whether this decision may reach the actuation sink. */
     public boolean allowsWrite(Decision decision) {
         State now = state.get();
         return !now.stopped() && now.allowsIgnoringStop(decision);

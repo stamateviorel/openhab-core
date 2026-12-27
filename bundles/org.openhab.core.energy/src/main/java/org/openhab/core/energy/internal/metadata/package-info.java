@@ -11,7 +11,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 /**
- * Declaration mechanism (a): participants described in {@code energy:} Item metadata.
+ * Participants described in {@code energy} Item metadata.
  *
  * @author Stamate Viorel - Initial contribution
  */

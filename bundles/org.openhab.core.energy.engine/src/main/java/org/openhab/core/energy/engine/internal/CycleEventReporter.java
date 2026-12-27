@@ -35,10 +35,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The engine's outward voice: it turns a finished cycle into events and posts them. This is the
- * only class in this bundle that holds an {@link EventPublisher}, and it can post exactly two
- * things - an {@link org.openhab.core.energy.events.EnergyDecisionEvent} and an {@link
- * org.openhab.core.energy.events.EnergyCycleEvent}, both of them this bundle's own.
+ * Turns a finished cycle into events and posts them. It is the only class in this bundle that holds an
+ * {@link EventPublisher}, and it posts only {@link org.openhab.core.energy.events.EnergyDecisionEvent}
+ * and {@link org.openhab.core.energy.events.EnergyCycleEvent}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -52,14 +51,13 @@ class CycleEventReporter {
     private volatile String lastCycleLine = "";
     private volatile @Nullable EventPublisher publisher;
 
-    /** Installs the event publisher, or removes it. */
     void setPublisher(@Nullable EventPublisher eventPublisher) {
         publisher = eventPublisher;
     }
 
     /**
-     * Publishes what a finished cycle decided: one event per decision whose outcome changed, and
-     * one summarizing the cycle whenever the summary changed or a decision was published.
+     * Posts one event per decision whose outcome changed, and one summarizing the cycle whenever the summary changed
+     * or a decision was posted.
      */
     void report(CycleOutcome outcome, Map<String, String> gaps) {
         EventPublisher target = publisher;
@@ -83,28 +81,18 @@ class CycleEventReporter {
         }
     }
 
-    /**
-     * Forgets every participant outside the given set, so that a device which leaves the site and
-     * comes back is reported again rather than silently suppressed, and the memory cannot grow
-     * without bound.
-     */
+    /** Forgets participants outside the set, so a device that leaves and comes back is reported again. */
     void retainParticipants(Set<String> participantIds) {
         lastDecisionLines.keySet().removeIf(key -> !participantIds.contains(key.substring(0, key.indexOf('\n'))));
     }
 
-    /**
-     * Records what the engine concluded about one participant from one algorithm, and says whether
-     * that differs from what it last concluded.
-     */
+    /** Records the line for one participant and algorithm and says whether it differs from the last one. */
     private boolean isNew(Decision decision, String line) {
         return !Objects.equals(lastDecisionLines.put(decision.participantId() + "\n" + decision.algorithmId(), line),
                 line);
     }
 
-    /**
-     * Posts an event, and treats a failure to do so as a reporting problem rather than a cycle
-     * problem.
-     */
+    /** A failure to post is a reporting problem, not a cycle problem. */
     private void post(EventPublisher target, Event event) {
         try {
             target.post(event);
@@ -113,7 +101,6 @@ class CycleEventReporter {
         }
     }
 
-    /** Builds the payload describing one decision and its outcome. */
     static EnergyDecisionDTO decisionOf(DecisionOutcome decisionOutcome, CycleOutcome outcome) {
         Decision decision = decisionOutcome.decision();
         Decision proposed = decisionOutcome.original();
@@ -133,7 +120,6 @@ class CycleEventReporter {
         return dto;
     }
 
-    /** Builds the payload summarizing one cycle. */
     static EnergyCycleDTO cycleOf(CycleOutcome outcome, Map<String, String> gaps) {
         EnergyCycleDTO dto = new EnergyCycleDTO();
         dto.timestamp = outcome.context().timestamp().toString();
@@ -167,16 +153,12 @@ class CycleEventReporter {
         return dto;
     }
 
-    /** Renders a decision to the string the deduplication compares. */
     private static String render(EnergyDecisionDTO decision) {
         return decision.status + "|" + decision.action + "|" + decision.trimmedFrom + "|" + decision.kind + "|"
                 + decision.priority + "|" + decision.shadow + "|" + decision.reason + "|" + decision.reasonCode;
     }
 
-    /**
-     * Renders a cycle summary to the string the deduplication compares; the timestamp is left out
-     * because it changes every cycle.
-     */
+    /** The deduplication string; the timestamp is left out because it changes every cycle. */
     private static String render(EnergyCycleDTO cycle) {
         return cycle.level + "|" + cycle.shadow + "|" + cycle.stopped + "|" + cycle.measurementsStale + "|"
                 + cycle.participants + "|" + cycle.outcomes + "|" + cycle.participantGaps + "|"

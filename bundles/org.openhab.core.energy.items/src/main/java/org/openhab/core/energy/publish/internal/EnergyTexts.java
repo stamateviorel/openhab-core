@@ -47,13 +47,6 @@ final class EnergyTexts {
         return new EnergyTexts(null, null);
     }
 
-    /**
-     * Returns a text.
-     *
-     * @param key the key below {@code energy.publish.}
-     * @param english the English text, a {@link MessageFormat} pattern
-     * @param arguments what the pattern takes
-     */
     String get(String key, String english, Object... arguments) {
         TranslationProvider provider = translations;
         LocaleProvider localeProvider = locales;

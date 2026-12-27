@@ -44,7 +44,6 @@ class CapacityTracker {
     /**
      * Takes one grid reading.
      *
-     * @param at when it was read
      * @param importW the import at that moment in watts; the sign is discarded
      */
     void observe(Instant at, double importW) {

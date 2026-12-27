@@ -22,7 +22,7 @@ import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.window.Slot;
 
 /**
- * The prices of the grid in kWh; the feed-in price is absent when it is in another currency than the import.
+ * The prices of the grid in kWh.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -30,10 +30,6 @@ import org.openhab.core.energy.window.Slot;
 record HistoryPrices(Optional<EnergyPriceSeries> consumption, Optional<EnergyPriceSeries> feedIn,
         @Nullable String currency) {
 
-    /**
-     * Returns the time-weighted mean price over the priced part of a span and the priced hours, the latter 0 when no
-     * part of it has a price.
-     */
     static double[] pricedMean(List<Slot> slots, Instant lo, Instant hi) {
         double weighted = 0;
         double pricedHours = 0;
@@ -49,10 +45,6 @@ record HistoryPrices(Optional<EnergyPriceSeries> consumption, Optional<EnergyPri
         return new double[] { pricedHours > 0 ? weighted / pricedHours : 0, pricedHours };
     }
 
-    /**
-     * Returns the one price in force over the whole of a span, or NaN when part of it has none or, unless
-     * {@code anyMean}, the price changes within it.
-     */
     static double priceOver(List<Slot> slots, Instant lo, Instant hi, boolean anyMean) {
         double[] mean = pricedMean(slots, lo, hi);
         if (Math.abs(mean[1] - HistoryMath.hours(lo, hi)) > 1e-9) {

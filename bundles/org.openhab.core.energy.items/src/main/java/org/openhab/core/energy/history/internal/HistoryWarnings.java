@@ -28,7 +28,6 @@ final class HistoryWarnings {
     final List<String> messages = new ArrayList<>();
     final List<String> setup = new ArrayList<>();
 
-    /** Adds a message about the state of the prices rather than about the data of a range. */
     void addSetup(String message) {
         add(message);
         setup.add(message);

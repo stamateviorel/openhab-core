@@ -57,13 +57,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * The loop closing: three data planes, one level plan, and nothing written anywhere.
- * <p>
- * <strong>Why this test matters.</strong> The price plane, the forecast plane, the objective plane and
- * {@code EnergyLevelPlane.derivePlan(SlotSeries)} can each answer correctly and still never speak to one another,
- * leaving the framework unable to turn an installed price source into a level plan. These assertions are the
- * join, driven through the real components rather than mocks - the real price registry composing a real source, the
- * real objective plane resolving a real objective, the real level plane cutting real bands - so that "the planes are
- * wired" is a fact about the code rather than a claim in a report.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -73,11 +66,7 @@ public class EnergyPlanCoordinatorTest {
     private static final ZoneId HELSINKI = ZoneId.of("Europe/Helsinki");
     private static final Instant MIDNIGHT = LocalDate.of(2023, 1, 11).atStartOfDay(HELSINKI).toInstant();
 
-    /**
-     * A day whose value climbs every hour, so the cheapest and dearest hours are unambiguous and far apart.
-     *
-     * @return twenty-four ascending values
-     */
+    /** A day whose value climbs every hour, so the cheapest and dearest hours are unambiguous and far apart. */
     private static double[] rising() {
         double[] day = new double[24];
         for (int hour = 0; hour < day.length; hour++) {
@@ -86,11 +75,7 @@ public class EnergyPlanCoordinatorTest {
         return day;
     }
 
-    /**
-     * The same day the other way up, which is what makes price and carbon disagree about every hour.
-     *
-     * @return twenty-four descending values
-     */
+    /** The same day the other way up, which is what makes price and carbon disagree about every hour. */
     private static double[] falling() {
         double[] day = new double[24];
         for (int hour = 0; hour < day.length; hour++) {
@@ -99,12 +84,6 @@ public class EnergyPlanCoordinatorTest {
         return day;
     }
 
-    /**
-     * An installed price source becomes a level plan, with no configuration beyond naming the composition.
-     * <p>
-     * This is the whole loop in one assertion. Before the coordinator existed the plan stayed empty here no matter
-     * what was installed.
-     */
     @Test
     public void anInstalledPriceSourceBecomesALevelPlan() {
         Harness harness = new Harness();
@@ -118,10 +97,6 @@ public class EnergyPlanCoordinatorTest {
         assertThat(harness.levelPlane().getPlan().size(), is(4));
     }
 
-    /**
-     * The cheapest hours come out cheap and the dearest come out dear - the coordinator hands the series over in the
-     * right sense rather than merely handing something over.
-     */
     @Test
     public void aPlanWithNoPricesYetIsRetriedSoonRatherThanAtTheNextRefresh() throws InterruptedException {
         Harness harness = new Harness(Map.of("refreshInterval", "900"));
@@ -177,12 +152,6 @@ public class EnergyPlanCoordinatorTest {
         assertThat(ranking.rankedIndices().getFirst(), is(1));
     }
 
-    /**
-     * A site with nothing installed derives nothing, says so, and does not fabricate a plan.
-     * <p>
-     * The fresh-installation case matters because core ships no price source: the honest answer is an absent plan and
-     * a reported reason, never a plan derived from an invented price.
-     */
     @Test
     public void aSiteWithNoPriceSourceDerivesNothingAndSaysSo() {
         Harness harness = new Harness();
@@ -195,10 +164,6 @@ public class EnergyPlanCoordinatorTest {
         assertThat(harness.levelPlane().getPlan().size(), is(0));
     }
 
-    /**
-     * An unset refresh interval refreshes every 15 minutes, so new day-ahead prices are picked up without anyone
-     * having to know the setting exists.
-     */
     @Test
     public void anUnsetRefreshIntervalRefreshesEveryFifteenMinutes() {
         Harness harness = new Harness();
@@ -211,9 +176,6 @@ public class EnergyPlanCoordinatorTest {
                 not(hasItem(PlanDerivationCondition.REFRESH_INTERVAL_UNCONFIGURED)));
     }
 
-    /**
-     * An explicit 0 keeps meaning what it always meant: no periodic refresh, and the site is told.
-     */
     @Test
     public void anExplicitZeroRefreshIntervalTurnsTheRefreshOffAndIsReported() {
         Harness harness = new Harness(Map.of("refreshInterval", "0"));
@@ -226,9 +188,6 @@ public class EnergyPlanCoordinatorTest {
                 hasItem(PlanDerivationCondition.REFRESH_INTERVAL_UNCONFIGURED));
     }
 
-    /**
-     * An explicit interval wins over the default.
-     */
     @Test
     public void anExplicitRefreshIntervalWinsOverTheDefault() {
         Harness harness = new Harness(Map.of("refreshInterval", "3600"));
@@ -236,9 +195,6 @@ public class EnergyPlanCoordinatorTest {
         assertThat(harness.coordinator().getRefreshInterval(), is(Duration.ofHours(1)));
     }
 
-    /**
-     * Configuring an interval removes the condition, which is the other half of the same statement.
-     */
     @Test
     public void aConfiguredRefreshIntervalIsNotReported() {
         Harness harness = new Harness(Map.of("refreshInterval", "900"));
@@ -250,12 +206,6 @@ public class EnergyPlanCoordinatorTest {
                 not(hasItem(PlanDerivationCondition.REFRESH_INTERVAL_UNCONFIGURED)));
     }
 
-    /**
-     * A surplus forecast built from solar alone is handed over, and reported as production rather than surplus.
-     * <p>
-     * The quantity the self-consumption objective needs is not defined by any requirement. What this proves is
-     * that the approximation is labeled where it is built, so a site optimizing on an upper bound is told it is.
-     */
     @Test
     public void aSurplusForecastWithoutADemandForecastIsReportedAsProductionOnly() {
         Harness harness = new Harness(Map.of("surplusForecast", "true"));
@@ -268,14 +218,6 @@ public class EnergyPlanCoordinatorTest {
                 hasItem(PlanDerivationCondition.SURPLUS_FORECAST_IS_PRODUCTION_ONLY));
     }
 
-    /**
-     * Left alone, the surplus forecast turns itself on where the figure means something and stays
-     * off where it would be the roof figure under another name.
-     * <p>
-     * A production forecast presented as surplus schedules a load into hours the house quietly eats first, so on a
-     * site with nothing predicting its own demand nothing is handed to the objectives at all - and the reason is
-     * reported rather than left as silence.
-     */
     @Test
     public void anUnconfiguredSiteWithNoDemandForecastWithholdsTheSurplusForecast() {
         Harness harness = new Harness();
@@ -289,9 +231,6 @@ public class EnergyPlanCoordinatorTest {
                 not(hasItem(PlanDerivationCondition.SURPLUS_FORECAST_IS_PRODUCTION_ONLY)));
     }
 
-    /**
-     * The same site once something does predict its demand: the feature is on, without anyone having switched it on.
-     */
     @Test
     public void anUnconfiguredSiteWithADemandForecastUsesTheSurplusForecast() {
         Harness harness = new Harness();
@@ -305,10 +244,6 @@ public class EnergyPlanCoordinatorTest {
                 not(hasItem(PlanDerivationCondition.SURPLUS_FORECAST_WITHHELD)));
     }
 
-    /**
-     * A site that wants the upper bound anyway still gets it, and still gets told what it is. Defaults only change what
-     * an unconfigured site does, not what an explicit one can ask for.
-     */
     @Test
     public void askingForTheSurplusForecastExplicitlyStillGivesTheUpperBound() {
         Harness harness = new Harness(Map.of("surplusForecast", "true"));
@@ -323,9 +258,6 @@ public class EnergyPlanCoordinatorTest {
                 not(hasItem(PlanDerivationCondition.SURPLUS_FORECAST_WITHHELD)));
     }
 
-    /**
-     * And a site that switched it off gets neither the series nor a condition about it.
-     */
     @Test
     public void switchingTheSurplusForecastOffReportsNothingAboutIt() {
         Harness harness = new Harness(Map.of("surplusForecast", "false"));
@@ -340,14 +272,6 @@ public class EnergyPlanCoordinatorTest {
                 not(hasItem(PlanDerivationCondition.SURPLUS_FORECAST_IS_PRODUCTION_ONLY)));
     }
 
-    /**
-     * A demand forecast whose slots do not line up with the solar forecast is left alone rather than resampled, and
-     * the mismatch is reported.
-     * <p>
-     * Nothing is silently interpolated here on purpose: how series of different geometry are combined is an open
-     * question the price plane already faces for composition, and answering it a second time and differently inside
-     * the coordinator is how a framework acquires two incompatible notions of alignment.
-     */
     @Test
     public void aMisalignedDemandForecastIsReportedRatherThanResampled() {
         Harness harness = new Harness(Map.of("surplusForecast", "true"));
@@ -376,10 +300,6 @@ public class EnergyPlanCoordinatorTest {
         assertThat(surplus.valueAt(2), is(closeTo(1000, 0.01)));
     }
 
-    /**
-     * An aligned demand forecast is netted off, and the result is a genuine surplus rather than production - so the
-     * "production only" caveat disappears.
-     */
     @Test
     public void anAlignedDemandForecastIsNettedOff() {
         Harness harness = new Harness(Map.of("surplusForecast", "true"));
@@ -395,13 +315,6 @@ public class EnergyPlanCoordinatorTest {
                 not(hasItem(PlanDerivationCondition.SURPLUS_FORECAST_UNALIGNED)));
     }
 
-    /**
-     * A carbon source alters the plan when the site asks for carbon-shaped levels, and does not when it does not.
-     * <p>
-     * This is the whole of the objective seam observed from outside: the same prices and the same carbon data give
-     * two different plans depending on one configuration value, which is what makes objectives-selectable a real
-     * capability rather than a registry nobody consults.
-     */
     @Test
     public void theSelectedObjectiveReachesTheDerivedPlan() {
         // prices rise through the day; carbon intensity falls, so the two disagree about which hour is best
@@ -421,12 +334,6 @@ public class EnergyPlanCoordinatorTest {
         assertThat(firstHourOnPrice.code(), is(greaterThan(firstHourOnCarbon.code())));
     }
 
-    /**
-     * The coordinator never lets a broken contribution take the refresh down with it.
-     * <p>
-     * A contributed source is arbitrary code. If it throws, the previous plan has to stand and the next scheduled
-     * derivation has to happen; an exception escaping would cancel the schedule permanently.
-     */
     @Test
     public void aThrowingSourceDoesNotStopTheCoordinator() {
         Harness harness = new Harness();
@@ -455,18 +362,6 @@ public class EnergyPlanCoordinatorTest {
         assertThat(withheld.toString(), containsString(EnergyConfigStatus.KEY_PLAN_NOTE));
     }
 
-    /**
-     * What the coordinator concludes reaches the surface a person reads, and reaches it as a sentence.
-     * <p>
-     * <strong>Every other test here reads {@code getConditions()}</strong> - the in-memory set - which says what the
-     * coordinator decided and nothing about what it said. Two defects lived in that gap and neither was visible to
-     * any assertion: the plan messages had no key in the translations bundle at all, so they rendered as no text, and
-     * the reporting path passed the constant's own name as its description, so the one argument that is supposed to
-     * explain the condition repeated it. The unset refresh interval is the case that matters most, because it is the
-     * one thing that ships no default, so that the site is told.
-     *
-     * @throws Exception if the translations bundle cannot be read
-     */
     @Test
     public void whatTheCoordinatorConcludesReachesTheReportAsASentence() throws Exception {
         EnergyConfigStatus status = new EnergyConfigStatus();
@@ -497,10 +392,6 @@ public class EnergyPlanCoordinatorTest {
                 hasKey("config-status.warning." + EnergyConfigStatus.KEY_PLAN_CONDITION));
     }
 
-    /**
-     * A condition that stops applying disappears without anything having to clear it, which is what makes the plan
-     * conditions the state of the last run rather than a log of runs.
-     */
     @Test
     public void aPlanConditionThatStopsApplyingDisappears() {
         EnergyConfigStatus status = new EnergyConfigStatus();
@@ -517,11 +408,8 @@ public class EnergyPlanCoordinatorTest {
     }
 
     /**
-     * Reads the second argument of a status message - its description - out of the only rendering the framework
-     * offers a test.
-     *
-     * @param message the message
-     * @return the description argument
+     * Reads the second argument of a status message - its description - out of the only rendering the framework offers
+     * a test.
      */
     private static String describedBy(ConfigStatusMessage message) {
         String rendered = message.toString();
@@ -530,9 +418,7 @@ public class EnergyPlanCoordinatorTest {
         return arguments.substring(arguments.indexOf(", ") + 2);
     }
 
-    /**
-     * A small assembly of the real components, so that every assertion above runs against production code paths.
-     */
+    /** A small assembly of the real components, so that every assertion above runs against production code paths. */
     private static final class Harness {
 
         private final EnergyPriceRegistryImpl prices;

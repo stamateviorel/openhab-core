@@ -40,10 +40,6 @@ import org.openhab.core.types.TimeSeries;
 
 /**
  * One test per scenario of the {@code price-data} capability, in the order the requirements state them.
- * <p>
- * Requirements are the contract and scenarios are the tests, so each method below names the requirement and the
- * scenario it stands for. Where a scenario is not testable as written, or needs something no requirement defines,
- * the method says so in its own JavaDoc rather than quietly asserting something else.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -59,16 +55,6 @@ public class PriceDataScenarioTest {
                 EnergyPriceUnits.defaultEnergyUnit(), zone, direction, prices);
     }
 
-    // ---------------------------------------------------------------- Prices as future-timestamped series
-
-    /**
-     * <em>Prices as future-timestamped series</em> - "Day-ahead arrival": tomorrow's 24 or 96 prices are published as
-     * <strong>one series</strong> usable for charts, calculations and level derivation alike.
-     * <p>
-     * The charting half is what {@link EnergyPriceSeries#toTimeSeries} answers - a core {@link TimeSeries} of
-     * {@code Number:EnergyPrice} states that persistence's {@code forecast} strategy stores and every chart already
-     * understands. The calculation half is the same object's {@link EnergyPriceSeries#values()}.
-     */
     @Test
     public void aDayAheadPublicationIsOneSeriesForChartsAndForCalculationsAlike() {
         EnergyPriceSeries day = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.10, 0.08, 0.12, 0.09);
@@ -87,10 +73,6 @@ public class PriceDataScenarioTest {
         assertThat(SelectionStrategy.cheapestSlots().select(day.values(), 1).indices(), is(List.of(1)));
     }
 
-    /**
-     * <em>Prices as future-timestamped series</em> - "a newly published value for a timestamp overwrites the older
-     * value". A republished day replaces the day; a republished hour replaces the hour and leaves the rest standing.
-     */
     @Test
     public void aNewerPublicationOverwritesTheTimeItCoversAndNothingElse() {
         EnergyPriceSeries first = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.10, 0.20, 0.30);
@@ -105,16 +87,6 @@ public class PriceDataScenarioTest {
         assertThat(merged.values().valueAt(2), is(0.30));
     }
 
-    /**
-     * The same rule when the two publications do not share a geometry, which {@code Time resolution} makes routine: a
-     * quarter-hourly correction covering one hour replaces that hour and leaves the neighbors alone.
-     * <p>
-     * <strong>This is where a naive {@link TimeSeries.Policy#REPLACE} would be wrong</strong>, and the test states the
-     * hazard rather than only the happy path: {@code REPLACE} is scoped to the whole span between a series' first and
-     * last entry, so publishing a <em>sparse</em> correction - hour 1 and hour 3, nothing in between - with that
-     * policy would delete hour 2 as well. The in-memory rule here deletes only what the correction actually covers,
-     * and a publisher has to choose the policy that matches (see {@link EnergyPriceSeries#toTimeSeries}).
-     */
     @Test
     public void aSparseCorrectionLeavesTheEntriesBetweenItsOwnPointsStanding() {
         EnergyPriceSeries day = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.10, 0.20, 0.30, 0.40);
@@ -133,18 +105,6 @@ public class PriceDataScenarioTest {
         assertThat(merged.values().valueAt(3), is(0.98));
     }
 
-    // ---------------------------------------------------------------- Price component composition
-
-    /**
-     * <em>Price component composition</em> - "Spot from one binding, tariff from another": window optimization runs
-     * on the summed effective price, not on the spot price.
-     * <p>
-     * The tariff is chosen so that it actually changes the answer. On spot alone the cheapest hour is hour 2; the
-     * night tariff is cheap enough that the summed price moves the answer to hour 0, which is the whole point of
-     * composing before optimizing.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void windowOptimizationRunsOnTheSummedEffectivePrice() throws PriceCompositionException {
         EnergyPriceSeries spot = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.10, 0.12, 0.09,
@@ -160,12 +120,6 @@ public class PriceDataScenarioTest {
         assertThat(effective.values().valueAt(0), is(closeTo(0.11, 1e-9)));
     }
 
-    /**
-     * <em>Price component composition</em> - "the user selects which components/Items are included". A component the
-     * user has switched off contributes nothing, without its source being removed.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void aComponentTheUserSwitchedOffIsNotInTheSum() throws PriceCompositionException {
         EnergyPriceSeries spot = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.10, 0.12);
@@ -179,12 +133,6 @@ public class PriceDataScenarioTest {
         assertThat(effective.values().valueAt(1), is(closeTo(0.12, 1e-9)));
     }
 
-    /**
-     * <em>Price component composition</em> - "Components sum below zero": a spot component more negative than the
-     * fixed components are positive leaves a negative effective price, carried through unclamped.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void aNegativeSpotPriceCarriesThroughTheCompositionUnclamped() throws PriceCompositionException {
         EnergyPriceSeries spot = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, -0.09, -0.02);
@@ -199,17 +147,6 @@ public class PriceDataScenarioTest {
                 SelectionStrategy.cheapestSlots().select(effective.values(), 1).indices(), is(List.of(0)));
     }
 
-    /**
-     * Composition across differing geometry, which {@code Time resolution} guarantees and no scenario covers: an
-     * hourly spot series plus a tariff that steps at half past the hour.
-     * <p>
-     * <strong>The requirement leaves this reading open</strong>, so all three readings are implemented and this test
-     * pins the default one - refine to every boundary, hold each component's value from its own start. The hour
-     * containing the step comes back as two slots, which is the honest answer because the effective price really does
-     * change inside it.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void componentsOfDifferentGeometryAreRefinedToTheUnionOfTheirBoundaries() throws PriceCompositionException {
         EnergyPriceSeries spot = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.10, 0.20);
@@ -230,20 +167,6 @@ public class PriceDataScenarioTest {
         assertThat(effective.slotAt(1).duration(), is(Duration.ofMinutes(30)));
     }
 
-    // ---------------------------------------------------------------- Generic grid-price provider
-
-    /**
-     * <em>Generic grid-price provider</em> - "ENTSO-E raw to consumer price": a source publishing EUR/MWh without
-     * VAT, the user configures a VAT multiplier and a division by ten, and the effective series comes out per
-     * kilowatt hour with VAT and without any add-on.
-     * <p>
-     * <strong>The scenario's last clause cannot be met as written.</strong> It says the effective series is "in
-     * ct/kWh", and cents are not expressible as a core currency unit - see {@link EnergyPriceUnits}. What is asserted
-     * here is therefore the arithmetic the scenario describes, in EUR/kWh, plus the {@code x100} a site that
-     * genuinely wants the numbers in cents would add and the fact that the declared unit then no longer matches them.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void aRawMegawattHourFeedBecomesAConsumerPriceWithVat() throws PriceCompositionException {
         EnergyPriceSeries raw = EnergyPriceSeries.of(MIDNIGHT_HELSINKI, Duration.ofHours(1),
@@ -264,13 +187,6 @@ public class PriceDataScenarioTest {
                 is(Units.KILOWATT_HOUR));
     }
 
-    /**
-     * The pipeline has no order of its own, which is the answer to a hole in the requirement: it lists four
-     * adjustments and never says in which order they apply, and VAT-then-fee is a different number from
-     * fee-then-VAT. Both orders are expressible and neither is privileged.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void theOrderOfAdjustmentsIsTheUsersOwnList() throws PriceCompositionException {
         EnergyPriceSeries raw = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.10);
@@ -286,16 +202,6 @@ public class PriceDataScenarioTest {
                 is(not(closeTo(feeAfterVat, 1e-9))));
     }
 
-    /**
-     * <em>Generic grid-price provider</em> - "Seasonal/day-night tariff": the user configures "winter Mon-Sat 07-22 =
-     * higher tariff" and the provider composes it onto the spot series correctly.
-     * <p>
-     * The day is a January Wednesday in Helsinki, so the period is in season and on a qualifying weekday; the
-     * boundary hours 06:00, 07:00, 21:00 and 22:00 are asserted individually, because an off-by-one at either edge is
-     * exactly the defect a scenario like this exists to catch.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void aWinterWeekdayDaytimeTariffIsComposedOntoTheSpotSeries() throws PriceCompositionException {
         double[] flat = new double[24];
@@ -316,11 +222,6 @@ public class PriceDataScenarioTest {
         assertThat("22:00 is night rate again", effective.values().valueAt(22), is(closeTo(0.12, 1e-9)));
     }
 
-    /**
-     * The same calendar on a Sunday charges the night rate all day, which is the "Mon-Sat" half of the condition.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void theSameTariffDoesNotFireOnASunday() throws PriceCompositionException {
         Instant sunday = LocalDate.of(2023, 1, 15).atStartOfDay(HELSINKI).toInstant();
@@ -342,9 +243,6 @@ public class PriceDataScenarioTest {
         }
     }
 
-    /**
-     * A night tariff that wraps midnight is one period, not two, and the wrap is asserted at both ends.
-     */
     @Test
     public void aTariffPeriodMayWrapMidnight() {
         TariffPeriod night = new TariffPeriod("night", Set.of(), Set.of(), LocalTime.of(22, 0), LocalTime.of(7, 0),
@@ -356,12 +254,6 @@ public class PriceDataScenarioTest {
         assertThat(night.coversTime(LocalTime.of(21, 59)), is(false));
     }
 
-    // ---------------------------------------------------------------- Feed-in pricing
-
-    /**
-     * <em>Feed-in pricing</em> - "Negative feed-in": delivering to the grid costs more in tariffs than the spot
-     * revenue, the engine sees a negative feed-in price, and any local consumption is preferred.
-     */
     @Test
     public void aNegativeFeedInPriceMakesExportingCostMoney() {
         EnergyPriceSeries feedIn = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.FEED_IN, -0.05);
@@ -372,11 +264,6 @@ public class PriceDataScenarioTest {
                 is(closeTo(0.05, 1e-9)));
     }
 
-    /**
-     * <em>Feed-in pricing</em> - "One arithmetic, both directions": a positive consumption price and a negative
-     * feed-in price for the same slot, and self-consumption scores better under the cost objective and under the
-     * self-consumption objective alike, with neither needing a special case.
-     */
     @Test
     public void oneKilowattHourValuedBothWaysPrefersLocalConsumptionWithoutASpecialCase() {
         EnergyPriceSeries consumption = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.CONSUMPTION, 0.30);
@@ -393,9 +280,6 @@ public class PriceDataScenarioTest {
         assertThat("consuming locally beats importing and exporting", benefit, greaterThan(0.0));
     }
 
-    /**
-     * A feed-in series ranks the other way round on purpose: the best hour to export in is the one paying most.
-     */
     @Test
     public void theBestSlotOfAFeedInSeriesIsTheOnePayingMost() {
         EnergyPriceSeries feedIn = hourly(MIDNIGHT_HELSINKI, HELSINKI, PriceDirection.FEED_IN, 0.02, 0.09, 0.05);
@@ -404,19 +288,6 @@ public class PriceDataScenarioTest {
         assertThat(SelectionStrategy.worstSlots().select(feedIn.values(), 1).indices(), is(List.of(0)));
     }
 
-    // ---------------------------------------------------------------- Delivery-day identity and the market zone
-
-    /**
-     * <em>Delivery-day identity and the market zone</em> - "A site in a different zone": the day boundary follows the
-     * market zone carried on the series while the season boundary follows the site zone, and neither is inferred from
-     * the other.
-     * <p>
-     * The market is Finnish and the site is French. The series names a Finnish delivery day; the tariff calendar,
-     * which is the site's, reads its own hours in Paris. The two disagree by an hour, and that disagreement is the
-     * requirement.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void theDeliveryDayFollowsTheMarketWhileTheTariffFollowsTheSite() throws PriceCompositionException {
         // one Helsinki day: 2023-01-11T00:00+02:00 is 2023-01-10T22:00Z, which is still 2023-01-10 in Paris
@@ -438,10 +309,6 @@ public class PriceDataScenarioTest {
         assertThat(effective.values().valueAt(7), is(closeTo(0.15, 1e-9)));
     }
 
-    /**
-     * A delivery day is not twenty-four hours long. The day a market moves to summer time is twenty-three, and it is
-     * still one whole delivery day.
-     */
     @Test
     public void aDaylightSavingDayIsStillOneWholeDeliveryDay() {
         Instant start = LocalDate.of(2023, 3, 26).atStartOfDay(PARIS).toInstant();
@@ -455,15 +322,6 @@ public class PriceDataScenarioTest {
         assertThat(Duration.between(shortDay.start(), shortDay.end()), is(Duration.ofHours(23)));
     }
 
-    // ---------------------------------------------------------------- Time resolution
-
-    /**
-     * <em>Time resolution</em> - "Market switches to 15 minutes": a source starts publishing 96 slots a day and
-     * composition and the shared window calculations keep working unchanged, their requests being durations rather
-     * than slot counts.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void aMarketSwitchingToQuarterHoursChangesNothingButTheSlotCount() throws PriceCompositionException {
         double[] quarters = new double[96];
@@ -487,11 +345,6 @@ public class PriceDataScenarioTest {
                 is(4));
     }
 
-    /**
-     * <em>Time resolution</em> - "Mixed intervals in one series": quarter-hourly day-ahead prices for tomorrow and
-     * hourly predicted prices for the rest of the week, in one series, each entry treated by its own timestamp and
-     * interval.
-     */
     @Test
     public void oneSeriesMayHoldQuarterHoursAndHoursTogether() {
         List<Slot> mixed = new ArrayList<>();

@@ -31,6 +31,5 @@ interface PowerHistory {
      */
     List<PowerSample> read(String itemName, Instant from, Instant to);
 
-    /** Returns the samples of an energy counter, ordered and bounded like those of {@link #read}. */
     List<EnergySample> readEnergy(String itemName, Instant from, Instant to);
 }

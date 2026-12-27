@@ -42,8 +42,6 @@ public class ConsecutiveWindowSelection implements SelectionStrategy {
     private final boolean worst;
 
     /**
-     * Creates the strategy.
-     *
      * @param worst {@code true} to look for the worst uninterrupted run rather than the best one
      */
     public ConsecutiveWindowSelection(boolean worst) {
@@ -59,12 +57,6 @@ public class ConsecutiveWindowSelection implements SelectionStrategy {
         };
     }
 
-    /**
-     * Tells whether a larger integral is the better one for this series and this direction.
-     *
-     * @param series the series being searched
-     * @return {@code true} when a window with the higher cost wins
-     */
     private boolean prefersHigher(SlotSeries series) {
         return (series.sense() == SeriesSense.HIGHER_IS_BETTER) != worst;
     }
@@ -119,13 +111,9 @@ public class ConsecutiveWindowSelection implements SelectionStrategy {
     }
 
     /**
-     * Returns the longest uninterrupted, unexcluded run starting at {@code start}, capped at {@code maximumSlots}.
-     *
-     * @param series the series to walk
-     * @param excluded slots that are not available
-     * @param start the slot the run starts at
-     * @param maximumSlots the most slots the run may hold
-     * @return the slot indices of the run, empty if the starting slot itself is unavailable
+     * Returns the longest uninterrupted, unexcluded run starting at {@code start}, capped at {@code maximumSlots};
+     * empty
+     * if the starting slot itself is unavailable.
      */
     private static List<Integer> runFrom(SlotSeries series, SlotSelection excluded, int start, int maximumSlots) {
         List<Integer> run = new ArrayList<>(maximumSlots);
@@ -163,12 +151,8 @@ public class ConsecutiveWindowSelection implements SelectionStrategy {
     }
 
     /**
-     * Compares two figures under the direction this search is running in. A tie keeps the earlier window.
-     *
-     * @param candidate the candidate's figure
-     * @param incumbent the incumbent's figure
-     * @param series the series being searched
-     * @return {@code true} if the candidate beats the incumbent outright
+     * Tells whether the candidate figure beats the incumbent outright under the direction this search is running in.
+     * A tie keeps the earlier window.
      */
     private boolean wins(double candidate, double incumbent, SlotSeries series) {
         if (tied(candidate, incumbent)) {
@@ -178,11 +162,7 @@ public class ConsecutiveWindowSelection implements SelectionStrategy {
     }
 
     /**
-     * Whether two window figures differ only by floating-point noise.
-     *
-     * @param first one figure
-     * @param second the other
-     * @return {@code true} where the difference is arithmetic noise rather than a price difference
+     * Tells whether two window figures differ only by floating-point noise rather than by a price difference.
      */
     private static boolean tied(double first, double second) {
         double magnitude = Math.max(1.0, Math.max(Math.abs(first), Math.abs(second)));

@@ -47,11 +47,7 @@ public class EvaluationPassTest {
 
     private final EnergyConsumer boiler = simple("boiler", 2, 3000);
 
-    /**
-     * A fridge that declares both halves of a duty cycle: a ten-minute cooldown and a half-hour guarantee. It is the
-     * participant the corroboration tests need, because a claim can only be corroborated against a declaration
-     * that carries the protection being claimed.
-     */
+    /** A fridge that declares both halves of a duty cycle: a ten-minute cooldown and a half-hour guarantee. */
     private final EnergyConsumer fridge = EnergyConsumer.of("fridge", "fridge_Switch", new SimpleProfile(null, null,
             null, null, Duration.ofMinutes(10), Duration.ofMinutes(30), LevelGate.always()), 1);
 
@@ -59,11 +55,7 @@ public class EvaluationPassTest {
         return context(EnergyLevel.NORMAL).participant(ParticipantState.of(boiler)).build();
     }
 
-    /**
-     * The fridge off for two hours with a readable history: its declared {@code maxOff} is due and requires ON.
-     *
-     * @return the snapshot
-     */
+    /** The fridge off for two hours with a readable history: its declared {@code maxOff} is due and requires ON. */
     private EnergyContext dutyCycleOverdue() {
         return context(EnergyLevel.NORMAL).participant(
                 ParticipantState.of(fridge).withReportedState("OFF").withLastChangedAt(T0.minus(Duration.ofHours(2))))
@@ -73,8 +65,6 @@ public class EvaluationPassTest {
     /**
      * The fridge off for five minutes with a readable history: its declared {@code minOff} is due and requires it to
      * stay off.
-     *
-     * @return the snapshot
      */
     private EnergyContext cooldownRunning() {
         return context(EnergyLevel.NORMAL).participant(
@@ -83,10 +73,8 @@ public class EvaluationPassTest {
     }
 
     /**
-     * The fridge off for two hours by the first-observation clock, with no device history at all - the
-     * protection-unknown condition the engine reports and never treats as evidence.
-     *
-     * @return the snapshot
+     * The fridge off for two hours by the first-observation clock, with no device history at all - the protection-
+     * unknown condition the engine reports and never treats as evidence.
      */
     private EnergyContext historyUnreadable() {
         return context(EnergyLevel.NORMAL).participant(ParticipantState.of(fridge).withReportedState("OFF")
@@ -94,16 +82,7 @@ public class EvaluationPassTest {
                 .build();
     }
 
-    /**
-     * An algorithm the engine wrote, standing in for the built-in protections and the floor. It may claim any rung,
-     * and it can only be written here because this test lives inside the bundle: {@link EngineOwnedAlgorithm} is in a
-     * package the bundle does not export, so no contribution can implement it however it is registered.
-     *
-     * @param id the algorithm id
-     * @param priority its priority
-     * @param decisions what it proposes
-     * @return the algorithm
-     */
+    /** An algorithm the engine wrote, standing in for the built-in protections and the floor. */
     private static EnergyAlgorithm engineOwned(String id, int priority, Decision... decisions) {
         record Owned(String id, int priority,
                 List<Decision> decisions) implements EnergyAlgorithm, EngineOwnedAlgorithm {
@@ -178,11 +157,6 @@ public class EvaluationPassTest {
         assertThat(reference.get(0).algorithmId(), is("b"));
     }
 
-    /**
-     * The ladder is fixed - <em>electrical limits &gt; device protections &gt; level gates &gt; optimization</em> -
-     * and neither a configuration value nor a contributed service can reorder it. The rung decides before the
-     * priority does, so an optimizer with the best priority on the site still loses its participant to a protection.
-     */
     @Test
     public void theFixedLadderOutranksThePriorityAndNothingCanReorderIt() {
         Decision limit = new Decision("boiler", ControlAction.off(), "limits", 9, DecisionKind.ELECTRICAL_LIMIT, "");
@@ -203,14 +177,6 @@ public class EvaluationPassTest {
         assertThat(new EvaluationPass().run(snapshot(), List.of(optimizer, gates)).winners(), is(List.of(gate)));
     }
 
-    /**
-     * A contributed claim to the device-protection rung with nothing behind it is demoted to the level gate, judged
-     * there like any other contributed proposal, and the demotion is reported on the decision itself.
-     * <p>
-     * The boiler of this fixture declares no protection parameters at all, which is the requirement's own <em>A claim
-     * with nothing behind it</em> scenario. A contributed decision never rises above the level gate on a label alone; a
-     * claim the engine can check for itself is honored (see the three tests below).
-     */
     @Test
     public void aContributedClaimWithNothingBehindItIsDemotedToTheLevelGate() {
         Decision claimed = new Decision("boiler", ControlAction.on(), "rogue", 0, DecisionKind.DEVICE_PROTECTION, "");
@@ -226,10 +192,6 @@ public class EvaluationPassTest {
                 allOf(containsString("demoted"), containsString("no protection parameters")));
     }
 
-    /**
-     * The binding that really does know the compressor. A contributed algorithm proposing exactly what the
-     * participant's own declared, currently-due protection requires is honored at the device-protection rung.
-     */
     @Test
     public void aContributedClaimTheDeclarationCorroboratesIsHonoredAtThatRung() {
         Decision claimed = new Decision("fridge", ControlAction.on(), "fridge-binding", 0,
@@ -241,11 +203,6 @@ public class EvaluationPassTest {
         assertThat(result.winners(), is(List.of(claimed)));
     }
 
-    /**
-     * A declared protection that is due is not a general-purpose license: the third conjunct is that the rendered
-     * action is the one the protection <em>requires</em>. A cooldown that is still running requires the device to
-     * stay off, so a claim to that rung in order to start it is not corroborated by it.
-     */
     @Test
     public void aClaimPointingTheWrongWayIsNotCorroborated() {
         Decision claimed = new Decision("fridge", ControlAction.on(), "fridge-binding", 0,
@@ -259,11 +216,6 @@ public class EvaluationPassTest {
         assertThat(result.winners().get(0).reason(), containsString("requires OFF"));
     }
 
-    /**
-     * Protection-unknown does not corroborate. An Item whose state history cannot be read leaves the engine's own
-     * protections running on the first-observation clock - a degraded guarantee it reports rather than assumes away -
-     * but a contributor's claim gets no benefit of that doubt, because nothing about it has been checked.
-     */
     @Test
     public void anUnreadableHistoryDoesNotCorroborate() {
         Decision claimed = new Decision("fridge", ControlAction.on(), "fridge-binding", 0,
@@ -277,10 +229,6 @@ public class EvaluationPassTest {
         assertThat(result.winners().get(0).reason(), containsString("state history cannot be read"));
     }
 
-    /**
-     * Corroboration is a check, not a channel: which claim is honored is a function of the snapshot and the
-     * declaration, never of which contributor asked or of the order they asked in.
-     */
     @Test
     public void theSameSnapshotCorroboratesTheSameClaimEveryTime() {
         Decision honest = new Decision("fridge", ControlAction.on(), "honest", 0, DecisionKind.DEVICE_PROTECTION, "");
@@ -297,11 +245,6 @@ public class EvaluationPassTest {
         }
     }
 
-    /**
-     * The electrical-limit rung stays closed to contributors, because a site's limits are the engine's own inputs
-     * and there is no participant declaration to corroborate a claim against. Only the
-     * <em>protection</em> rung accepts a corroborated claim.
-     */
     @Test
     public void aContributedClaimToTheElectricalLimitRungIsNeverCorroborated() {
         Decision claimed = new Decision("fridge", ControlAction.on(), "peak-shaver", 0, DecisionKind.ELECTRICAL_LIMIT,
@@ -315,10 +258,6 @@ public class EvaluationPassTest {
         assertThat(result.winners().get(0).reason(), containsString("engine's inputs"));
     }
 
-    /**
-     * The genuine protection therefore still wins the participant when a contribution claims the same rung against
-     * it, whatever priority the contribution gives itself.
-     */
     @Test
     public void aClaimedProtectionDoesNotBeatTheEnginesOwnProtection() {
         Decision claimed = new Decision("boiler", ControlAction.off(), "device-protection", 0,

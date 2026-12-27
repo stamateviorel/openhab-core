@@ -37,11 +37,7 @@ public enum PreheatModel {
         this.id = id;
     }
 
-    /**
-     * Returns the stable configuration id of this model.
-     *
-     * @return the model id
-     */
+    /** Returns the stable configuration id of this model. */
     public String id() {
         return id;
     }
@@ -50,7 +46,6 @@ public enum PreheatModel {
      * Resolves a model from its configuration id.
      *
      * @param text the id, case-insensitive, surrounding whitespace ignored
-     * @return the model, or empty if no model carries that id
      */
     public static Optional<PreheatModel> fromId(String text) {
         String wanted = text.trim().toLowerCase(Locale.ROOT);

@@ -22,7 +22,6 @@ import java.util.List;
  */
 public class EnergyParticipantsDTO {
 
-    /** The effective participants, one per id. */
     public List<EnergyParticipantDTO> participants = new ArrayList<>();
 
     /** The participants left out because their declaration cannot be read. */

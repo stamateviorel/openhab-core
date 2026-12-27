@@ -28,9 +28,7 @@ import org.openhab.core.energy.engine.spi.EnergySeriesSource;
 public interface CarbonSeriesSource extends EnergySeriesSource<CarbonSeries> {
 
     /**
-     * Returns the carbon series as it stands now.
-     *
-     * @return the current series, or empty when the source has none (not started, or data stale)
+     * Returns the carbon series as it stands now, or empty when the source has none (not started, or data stale).
      */
     @Override
     Optional<CarbonSeries> getSeries();

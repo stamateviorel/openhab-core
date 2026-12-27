@@ -28,10 +28,8 @@ import org.openhab.core.energy.events.dto.EnergyCycleDTO;
  */
 public class EnergyStatusDTO {
 
-    /** Whether decisions are only logged rather than dispatched. */
     public boolean shadow;
 
-    /** Whether the master stop is engaged. */
     public boolean stopped;
 
     /**
@@ -43,15 +41,11 @@ public class EnergyStatusDTO {
     /** Why {@link #actuating} is {@code false}, empty when it is {@code true}. */
     public String actuationNote = "";
 
-    /** The last cycle, absent before the first one has run. */
     public EnergyCycleDTO lastCycle;
 
-    /** The decisions of the last cycle. */
     public List<DecisionDTO> lastDecisions = new ArrayList<>();
 
-    /** The algorithms of the next cycle, in evaluation order. */
     public List<AlgorithmDTO> algorithms = new ArrayList<>();
 
-    /** The overrides in force, which the engine applies instead of its own decision until they lapse. */
     public List<OverrideDTO> overrides = new ArrayList<>();
 }

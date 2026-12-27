@@ -34,11 +34,8 @@ final class LevelSchedules {
     }
 
     /**
-     * Builds a schedule from a series and one level per slot.
+     * Builds a schedule from a series and one level per slot, in the series' order.
      *
-     * @param series the classified series
-     * @param levels the level of each slot, in the series' order
-     * @return the planned schedule
      * @throws IllegalArgumentException if the level list does not match the series length
      */
     static PlannedLevelSchedule build(SlotSeries series, List<EnergyLevel> levels) {

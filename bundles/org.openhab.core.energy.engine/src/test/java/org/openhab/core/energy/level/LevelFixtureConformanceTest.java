@@ -27,15 +27,7 @@ import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.selection.SelectionStrategy;
 
 /**
- * The conformance gate: the three acceptance vectors of the {@code energy-levels} capability, reproduced slot by
- * slot.
- * <p>
- * The fixtures live in {@code src/test/resources/fixtures}; see {@link FixtureCsv}. A classifier that does not
- * reproduce them exactly is wrong, not close, so every assertion here is element-by-element and none of them is a
- * count or a spot check.
- * <p>
- * Numeric level codes in {@code expected-planned-levels.csv} run the other way round from the usual "0 is best"
- * intuition: 3 is the cheapest band (overcapacity) and 0 the most expensive (blocked).
+ * The conformance gate: the three acceptance vectors of the {@code energy-levels} capability, reproduced slot by slot.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -46,10 +38,6 @@ public class LevelFixtureConformanceTest {
     private static final String HEATING_CONTROL = "/fixtures/expected-heating-control.csv";
     private static final String BOILER_CONTROL = "/fixtures/expected-boiler-control.csv";
 
-    /**
-     * Vector 1 - {@code dayahead-prices.csv} classified with 4 overcapacity, 4 low-price and 4 blocked hours must
-     * equal {@code expected-planned-levels.csv}.
-     */
     @Test
     public void fixedCountDerivationReproducesThePlannedLevelFixture() {
         SlotSeries series = FixtureCsv.prices();
@@ -59,10 +47,6 @@ public class LevelFixtureConformanceTest {
         assertScheduleMatches(schedule, PLANNED_LEVELS);
     }
 
-    /**
-     * Vector 2 - the 8 cheapest slots (9 kW direct heating, 8 h needed, priority 1) must equal
-     * {@code expected-heating-control.csv}.
-     */
     @Test
     public void cheapestSlotsSelectionReproducesTheHeatingFixture() {
         SlotSeries series = FixtureCsv.prices();
@@ -72,10 +56,6 @@ public class LevelFixtureConformanceTest {
         assertSelectionMatches(heating, series, HEATING_CONTROL);
     }
 
-    /**
-     * Vector 3 - the next 3 best slots after the heating schedule, with no overlap (3 kW boiler, 3 h needed,
-     * priority 2) must equal {@code expected-boiler-control.csv}.
-     */
     @Test
     public void cheapestSlotsSelectionReproducesTheBoilerFixtureWithoutOverlappingHeating() {
         SlotSeries series = FixtureCsv.prices();
@@ -90,11 +70,6 @@ public class LevelFixtureConformanceTest {
         }
     }
 
-    /**
-     * The two derivation strategies are a seam because neither is preferred. On the fixture - which
-     * has no repeated price - they agree exactly, which is worth pinning: it means the open question is about
-     * behavior on ties and on adaptivity, not about this vector.
-     */
     @Test
     public void percentileDerivationAgreesWithFixedCountsOnTheTieFreeFixture() {
         SlotSeries series = FixtureCsv.prices();
@@ -105,10 +80,6 @@ public class LevelFixtureConformanceTest {
         assertScheduleMatches(schedule, PLANNED_LEVELS);
     }
 
-    /**
-     * The heating vector is exactly the union of the two cheap bands of the level fixture - a
-     * consistency check, and a cross-check that selection and derivation rank prices the same way.
-     */
     @Test
     public void theHeatingFixtureIsExactlyTheTwoCheapBandsOfTheLevelFixture() {
         SlotSeries series = FixtureCsv.prices();

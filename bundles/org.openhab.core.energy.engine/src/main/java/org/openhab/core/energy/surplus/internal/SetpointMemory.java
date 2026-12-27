@@ -23,10 +23,9 @@ import org.eclipse.jdt.annotation.Nullable;
 
 /**
  * Since when the surplus offered to each setpoint consumer has been short of its minimum, or has
- * covered it, so that a consumer declared to stop below its minimum is stopped and started again
- * only after the configured delays. It is kept in memory only: after a restart a shortfall or a
- * cover is timed from the first cycle that sees it again, which delays a stop or a start by at most
- * one delay.
+ * covered it, so that a consumer declared to stop below its minimum is stopped and started only after the
+ * configured delays. Kept in memory only: after a restart a shortfall or cover is timed from the first cycle that
+ * sees it again, which delays a stop or a start by at most one delay.
  *
  * @author Stamate Viorel - Initial contribution
  */

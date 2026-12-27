@@ -33,7 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Declaration mechanism (b): participants described programmatically, by an add-on or a user script.
+ * Participants described programmatically, by an add-on or a user script.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -42,7 +42,6 @@ import org.slf4j.LoggerFactory;
 public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSource
         implements EnergyParticipantContributor {
 
-    /** The id under which this source is enabled and ordered in the registry configuration. */
     public static final String SOURCE_ID = "programmatic";
 
     private final Logger logger = LoggerFactory.getLogger(ProgrammaticParticipantSource.class);
@@ -53,7 +52,6 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
      */
     private final Map<String, NavigableMap<String, EnergyParticipant>> statementsByParticipantId = new ConcurrentHashMap<>();
 
-    /** Creates the source. */
     public ProgrammaticParticipantSource() {
         super(SOURCE_ID, DeclarationOrigin.CONTRIBUTED);
     }
@@ -139,7 +137,6 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
         return statements == null ? List.of() : List.copyOf(statements.keySet());
     }
 
-    /** Publishes the effective statement about a participant to the registry. */
     private Optional<String> publishEffective(String participantId) {
         NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
         if (statements == null || statements.isEmpty()) {

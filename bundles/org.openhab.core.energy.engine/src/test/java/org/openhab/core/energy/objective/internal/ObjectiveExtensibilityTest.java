@@ -39,12 +39,6 @@ import org.openhab.core.energy.window.selection.RankedSlotsSelection;
 /**
  * The <em>Objective extensibility</em> requirement: a contributed objective is selectable and plans under the same
  * guardrails as a built-in, through the same whiteboard the engine already uses for algorithms.
- * <p>
- * <strong>This file also records a divergence the framework should not keep.</strong> Objectives register
- * first-wins, refusing a duplicate id with a warning; the algorithm registry next door replaces silently, last-wins.
- * Both are deliberate, both are implemented, and a user who contributes a script algorithm and a script objective in
- * the same file meets both. {@link #objectivesRefuseADuplicateIdWhereAlgorithmsReplaceOne} asserts the divergence
- * rather than papering over it, so that unifying the two is a visible change rather than an accident.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -75,12 +69,7 @@ public class ObjectiveExtensibilityTest {
             return inputs.consumptionPriceSeries().map(BatteryWearAwareCost::flattened);
         }
 
-        /**
-         * Flattens the extremes of a price series: a cheap hour is worth less when the battery has to cycle for it.
-         *
-         * @param prices the price series
-         * @return the flattened series, in the same slot geometry and the same sense
-         */
+        /** Flattens the extremes of a price series: a cheap hour is worth less when the battery has to cycle for it. */
         private static SlotSeries flattened(SlotSeries prices) {
             List<Slot> scored = new java.util.ArrayList<>(prices.size());
             for (Slot slot : prices.slots()) {
@@ -90,10 +79,6 @@ public class ObjectiveExtensibilityTest {
         }
     }
 
-    /**
-     * Scenario "Contributed objective": a script contributes one, the user selects it, and planning uses it under
-     * the same guardrails as the built-ins.
-     */
     @Test
     public void aContributedObjectiveIsSelectedAndPlansLikeABuiltIn() {
         ObjectivePlane plane = ObjectiveFixtures.planeWithBuiltIns(Map.of("objective", "battery-wear-aware-cost"));
@@ -110,11 +95,6 @@ public class ObjectiveExtensibilityTest {
                 new RankedSlotsSelection(false).select(ranking, 2, SlotSelection.empty()).size(), is(2));
     }
 
-    /**
-     * Core's own objectives register at a negative service ranking, so a contributed one of the default ranking
-     * outranks all three with no configuration at all. That is what the extension surface means by core defaults
-     * having no privilege, and the number is core's own convention for it.
-     */
     @Test
     public void coreObjectivesRegisterBelowAnyContributedOne() {
         ObjectivePlane plane = ObjectiveFixtures.planeWithBuiltIns(Map.of());
@@ -130,10 +110,6 @@ public class ObjectiveExtensibilityTest {
                 contains("battery-wear-aware-cost", CarbonObjective.ID, CostObjective.ID, SelfConsumptionObjective.ID));
     }
 
-    /**
-     * Identity is first-registration-wins: a second objective under a taken id is refused, the incumbent keeps the
-     * id, and the refusal is reported rather than silently swallowed.
-     */
     @Test
     public void aDuplicateIdIsRefusedAndTheIncumbentKeepsIt() {
         ObjectivePlane plane = ObjectiveFixtures.planeWithBuiltIns(Map.of());
@@ -147,13 +123,6 @@ public class ObjectiveExtensibilityTest {
                 .reports(ObjectiveCondition.DUPLICATE_OBJECTIVE_REFUSED), is(true));
     }
 
-    /**
-     * <strong>The divergence, asserted.</strong> One framework, two whiteboards, opposite duplicate rules: an
-     * objective refuses the second registration, an algorithm accepts it and replaces the first. Neither is wrong on
-     * its own terms - a reloaded script needs to replace itself, and an id nobody can take over is safer - but a
-     * user meets both, and consistency towards the user is the first thing a reviewer weighs. This test is the
-     * record of it; unifying the two would change this file.
-     */
     @Test
     public void objectivesRefuseADuplicateIdWhereAlgorithmsReplaceOne() {
         ObjectivePlane plane = ObjectiveFixtures.planeWithBuiltIns(Map.of());
@@ -169,9 +138,6 @@ public class ObjectiveExtensibilityTest {
                 is(1L));
     }
 
-    /**
-     * Withdrawing a contributed objective returns the id, which is what an add-on being uninstalled has to mean.
-     */
     @Test
     public void withdrawingAContributedObjectiveReturnsItsId() {
         ObjectivePlane plane = ObjectiveFixtures.planeWithBuiltIns(Map.of());
@@ -182,10 +148,6 @@ public class ObjectiveExtensibilityTest {
         assertThat(plane.registerObjective(new BatteryWearAwareCost()), is(true));
     }
 
-    /**
-     * A contributed objective that throws is skipped and reported, exactly as a contributed algorithm is: one
-     * add-on's bug never stops a site planning.
-     */
     @Test
     public void aContributedObjectiveThatThrowsIsSkippedRatherThanFatal() {
         ObjectivePlane plane = ObjectiveFixtures.planeWithBuiltIns(Map.of("objective", "broken"));

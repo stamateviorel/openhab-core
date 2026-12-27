@@ -100,7 +100,6 @@ import jakarta.ws.rs.core.Response.Status;
 @NonNullByDefault
 public class EnergyResource implements RESTResource {
 
-    /** The URI path to this resource */
     public static final String PATH_ENERGY = "energy";
 
     private static final String NO_HISTORY = "The energy history is not available";
@@ -349,7 +348,6 @@ public class EnergyResource implements RESTResource {
         return participant == null ? participantId : labels.of(participant).label();
     }
 
-    /** Reads the history without a {@code resolution}. */
     public Response getHistory(@Nullable String from, @Nullable String to, @Nullable String interval,
             @Nullable String serviceId) {
         return getHistory(from, to, interval, null, serviceId);

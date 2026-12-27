@@ -27,35 +27,19 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public interface EnergyAlgorithmRegistry {
 
-    /**
-     * Registers an algorithm that carries its own identity.
-     *
-     * @param algorithm the algorithm; its {@link EnergyAlgorithm#getId()} and
-     *            {@link EnergyAlgorithm#getPriority()} are used
-     */
+    /** Registers an algorithm that carries its own identity. */
     void registerAlgorithm(EnergyAlgorithm algorithm);
 
-    /**
-     * Registers an algorithm under an explicit id, replacing any registration under the same id.
-     *
-     * @param id the id to register the algorithm under
-     * @param priority the priority its decisions carry, lower is stronger
-     * @param algorithm the algorithm
-     */
+    /** Registers an algorithm under an explicit id, replacing any registration under the same id. */
     void registerAlgorithm(String id, int priority, EnergyAlgorithm algorithm);
 
     /**
      * Removes a previously registered algorithm.
      *
-     * @param id the id it was registered under
      * @return {@code true} if an algorithm was removed
      */
     boolean unregisterAlgorithm(String id);
 
-    /**
-     * Returns the algorithms of the next cycle, in evaluation order.
-     *
-     * @return the algorithms, contributed and registered alike
-     */
+    /** Returns the algorithms of the next cycle, in evaluation order. */
     List<EnergyAlgorithm> algorithms();
 }

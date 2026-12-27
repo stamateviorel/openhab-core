@@ -30,28 +30,17 @@ import org.openhab.core.energy.forecast.ForecastSeries;
 @NonNullByDefault
 public record DerivedDemand(Optional<ForecastSeries> series, Set<ForecastPlaneCondition> conditions) {
 
-    /**
-     * Takes a defensive immutable copy of the conditions.
-     */
+    /** Takes a defensive immutable copy of the conditions. */
     public DerivedDemand {
         conditions = Set.copyOf(conditions);
     }
 
-    /**
-     * Returns an answer carrying no series.
-     *
-     * @param conditions why there is none
-     * @return the answer
-     */
+    /** Returns an answer carrying no series. */
     public static DerivedDemand none(Set<ForecastPlaneCondition> conditions) {
         return new DerivedDemand(Optional.empty(), conditions);
     }
 
-    /**
-     * Tells whether a series was derived.
-     *
-     * @return {@code true} if there is a series
-     */
+    /** Tells whether a series was derived. */
     public boolean isPresent() {
         return series.isPresent();
     }

@@ -29,20 +29,8 @@ import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.selection.RankedSlotsSelection;
 
 /**
- * The acceptance day, rerun under a carbon objective - task 3.2 of the objectives change: "rerun
- * {@code fixtures/dayahead-prices.csv} under a synthetic green-share series and document the expected placement
- * differences".
- * <p>
- * <strong>Only half of this is a conformance vector, and the halves are kept apart on purpose.</strong> The price
- * series is a real day, and the cost objective's placement on it is pinned against the real acceptance fixture - if the
- * objectives had changed what "cheapest eight hours" means, this file would fail. The green-share series is
- * <em>synthetic</em>: a plausible March day, a wind-fed night and a solar bell peaking at local midday, written here
- * and sourced from nobody. It is marked derived-not-sourced wherever it appears and it must never be promoted into
- * {@code fixtures/} as though it came from the thread.
- * <p>
- * What the rerun demonstrates is exactly what the objective change exists for: on one real day, the metric decides
- * the schedule. The cheapest eight hours and the greenest eight hours of 2023-03-24 are almost disjoint, so a site
- * that switches objective moves nearly its whole heating schedule.
+ * The acceptance day, rerun under a carbon objective - task 3.2 of the objectives change: "rerun {@code
+ * fixtures/dayahead-prices.csv} under a synthetic green-share series and document the expected placement differences".
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -50,30 +38,20 @@ import org.openhab.core.energy.window.selection.RankedSlotsSelection;
 public class ObjectiveFixtureRerunTest {
 
     /**
-     * A synthetic renewable share for the acceptance day, in percent, one value per hourly slot of
-     * {@code dayahead-prices.csv}. <strong>Derived, not sourced.</strong> Slot {@code i} starts at
-     * {@code 2023-03-23T23:00Z + i hours}, which is local hour {@code i} of the CET delivery day, so the shape is a
-     * wind-fed night around thirty percent and a solar bell peaking just after local midday.
+     * A synthetic renewable share for the acceptance day, in percent, one value per hourly slot of {@code dayahead-
+     * prices.csv}.
      */
     private static final double[] SYNTHETIC_GREEN_SHARE = { 32, 31, 30, 29, 28, 28, 30, 36, 45, 56, 66, 74, 79, 81, 78,
             71, 60, 48, 38, 33, 31, 30, 31, 33 };
 
     private final RankedSlotsSelection best = new RankedSlotsSelection(false);
 
-    /**
-     * Returns the acceptance day's prices as the cost objective sees them.
-     *
-     * @return the price series
-     */
+    /** Returns the acceptance day's prices as the cost objective sees them. */
     private static SlotSeries prices() {
         return FixtureCsv.prices();
     }
 
-    /**
-     * Returns the synthetic green share on the acceptance day's own slot geometry.
-     *
-     * @return the carbon series, higher being better
-     */
+    /** Returns the synthetic green share on the acceptance day's own slot geometry. */
     private static CarbonSeries greenShare() {
         SlotSeries prices = prices();
         List<org.openhab.core.energy.window.Slot> slots = new java.util.ArrayList<>(prices.size());
@@ -84,10 +62,6 @@ public class ObjectiveFixtureRerunTest {
         return CarbonSeries.renewableShare("synthetic-derived-not-sourced", prices.start(), new SlotSeries(slots));
     }
 
-    /**
-     * The conformance half: the cost objective changes nothing about the acceptance day. Its ranking is the price
-     * series itself, and the eight hours it picks are the eight the shipped fixture pins.
-     */
     @Test
     public void theCostObjectiveReproducesTheAcceptanceFixtureExactly() {
         SlotSeries ranking = new CostObjective().rank(ObjectiveInputs.ofPrices(prices())).orElseThrow();
@@ -102,14 +76,6 @@ public class ObjectiveFixtureRerunTest {
         assertThat("the eight cheapest hours are still the fixture's eight", onOff, is(expected));
     }
 
-    /**
-     * The rerun: the same day, the same load, the same selection strategy, and a different objective moves the
-     * schedule almost entirely.
-     * <p>
-     * The numbers this asserts are the documented outcome the task asks for. Cheapest eight: the small hours plus
-     * the two cheap afternoon dips. Greenest eight: the solar bell, local 09:00 to 16:00, which the price series
-     * prices in the middle of the day.
-     */
     @Test
     public void theCarbonObjectiveMovesTheScheduleOnTheSameDay() {
         SlotSeries byCost = new CostObjective().rank(ObjectiveInputs.ofPrices(prices())).orElseThrow();
@@ -130,16 +96,6 @@ public class ObjectiveFixtureRerunTest {
                 cheapest.stream().filter(hour -> !greenest.contains(hour)).count(), is(5L));
     }
 
-    /**
-     * The export-credit rule on a real day: with the acceptance day's own prices standing in for a feed-in series
-     * and a synthetic afternoon surplus, the rule bites in exactly the hours whose feed-in price is negative - and
-     * on this day there are none, so it bites nowhere.
-     * <p>
-     * That is worth asserting rather than assuming. <strong>There is no fixture with a negative price at
-     * all</strong>, so the requirement that turns on negative prices cannot be demonstrated on any
-     * real data here. The synthetic day in {@link ObjectiveFixtures} is what demonstrates it; this test is what
-     * records that the real one cannot.
-     */
     @Test
     public void theAcceptanceDayHasNoNegativeHourSoTheExportCreditNeverBites() {
         SlotSeries prices = prices();
@@ -156,14 +112,6 @@ public class ObjectiveFixtureRerunTest {
         assertThat("so the ranking is the carbon series untouched", scored, is(intensity.values()));
     }
 
-    /**
-     * The level plane's input is a seam, not an answer: on the acceptance day the shipped setting cuts the bands out
-     * of the price series - which is what produced {@code expected-planned-levels.csv} - and the other setting cuts
-     * them out of the active objective's ranking instead.
-     * <p>
-     * Whether levels should follow the objective is a site choice, so both are implemented and the shipped one
-     * is the behavior that already exists.
-     */
     @Test
     public void theLevelInputIsASeamAndItsShippedValueIsThePriceSeries() {
         ObjectiveInputs inputs = ObjectiveInputs.ofPrices(prices()).withCarbon(greenShare());

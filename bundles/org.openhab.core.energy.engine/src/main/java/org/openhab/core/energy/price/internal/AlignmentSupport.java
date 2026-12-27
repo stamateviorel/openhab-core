@@ -35,10 +35,8 @@ final class AlignmentSupport {
     }
 
     /**
-     * Returns the span every component covers.
+     * Returns the span every component covers, start inclusive and end exclusive.
      *
-     * @param components the components
-     * @return the shared span, start inclusive and end exclusive
      * @throws PriceCompositionException if the components share no time
      */
     static Instant[] overlap(List<SlotSeries> components) throws PriceCompositionException {
@@ -59,7 +57,6 @@ final class AlignmentSupport {
     /**
      * Projects every component onto the boundaries, dropping slots any component does not cover.
      *
-     * @param components the components
      * @param boundaries the shared boundaries, ascending, at least two
      * @return one series per component, all sharing the surviving slots
      * @throws PriceCompositionException if no slot survives
@@ -101,11 +98,7 @@ final class AlignmentSupport {
     }
 
     /**
-     * Returns the value a component holds at an instant.
-     *
-     * @param component the component
-     * @param instant the instant
-     * @return the value in force, or empty inside a gap or outside the component
+     * Returns the value a component holds at an instant, or empty inside a gap or outside the component.
      */
     static Optional<Double> heldAt(SlotSeries component, Instant instant) {
         for (Slot slot : component.slots()) {

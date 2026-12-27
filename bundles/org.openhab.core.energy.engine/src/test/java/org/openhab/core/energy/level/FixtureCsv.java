@@ -30,36 +30,20 @@ import org.openhab.core.energy.window.SlotSeries;
 
 /**
  * Reads the acceptance fixtures shipped in {@code src/test/resources/fixtures}.
- * <p>
- * Those four CSVs are worked examples used as expected values. They are conformance vectors, not illustrations:
- * reproducing them exactly is a pass/fail gate.
- * <p>
- * Every fixture has the same shape - an ISO-8601 UTC timestamp naming the start of an hourly slot, and one numeric
- * column.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public final class FixtureCsv {
 
-    /**
-     * One fixture line.
-     *
-     * @param timestamp the start of the slot
-     * @param value the numeric value of the single data column
-     */
+    /** One fixture line. */
     public record Row(Instant timestamp, double value) {
     }
 
     private FixtureCsv() {
     }
 
-    /**
-     * Reads a fixture file from the test classpath.
-     *
-     * @param resource the absolute classpath location, e.g. {@code /fixtures/dayahead-prices.csv}
-     * @return every data row, header skipped, in file order
-     */
+    /** Reads a fixture file from the test classpath. */
     public static List<Row> read(String resource) {
         List<Row> rows = new ArrayList<>();
         try (InputStream stream = open(resource);
@@ -92,9 +76,6 @@ public final class FixtureCsv {
     /**
      * Opens a fixture on the test classpath, so that the stream is managed by the caller's resource list from the
      * moment it exists.
-     *
-     * @param resource the absolute classpath location
-     * @return the open stream
      */
     private static InputStream open(String resource) {
         InputStream stream = FixtureCsv.class.getResourceAsStream(resource);
@@ -104,14 +85,7 @@ public final class FixtureCsv {
         return stream;
     }
 
-    /**
-     * Reads the day-ahead price fixture as a {@link SlotSeries}.
-     * <p>
-     * The fixture names only slot starts, so each slot ends where the next begins and the final slot takes the width
-     * of the one before it. On this fixture that is a uniform 60 minutes, but the reconstruction never assumes it.
-     *
-     * @return the 24-slot price series of 2023-03-24
-     */
+    /** Reads the day-ahead price fixture as a {@link SlotSeries}. */
     public static SlotSeries prices() {
         List<Row> rows = read("/fixtures/dayahead-prices.csv");
         List<Slot> slots = new ArrayList<>(rows.size());

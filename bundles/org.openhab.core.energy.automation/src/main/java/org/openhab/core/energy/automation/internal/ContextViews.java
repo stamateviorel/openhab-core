@@ -51,7 +51,6 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 final class ContextViews {
 
-    /** How far ahead prices and the solar forecast reach. */
     static final Duration HORIZON = Duration.ofHours(24);
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ContextViews.class);
@@ -59,14 +58,6 @@ final class ContextViews {
     private ContextViews() {
     }
 
-    /**
-     * Builds the view of a cycle.
-     *
-     * @param context the cycle's snapshot
-     * @param prices where the consumption price comes from, or {@code null} when nothing publishes prices
-     * @param forecasts where the solar forecast comes from, or {@code null}
-     * @return an unmodifiable view
-     */
     static Map<String, @Nullable Object> of(EnergyContext context, @Nullable EnergyPriceRegistry prices,
             @Nullable ForecastRegistry forecasts) {
         Map<String, @Nullable Object> view = new LinkedHashMap<>();

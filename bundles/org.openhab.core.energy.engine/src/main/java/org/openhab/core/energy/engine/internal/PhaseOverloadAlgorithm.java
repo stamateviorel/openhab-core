@@ -63,12 +63,10 @@ import org.osgi.service.component.annotations.Modified;
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
 
-    /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "phase-overload";
 
     private volatile SteeringSettings settings;
 
-    /** Creates the algorithm as OSGi activates it. */
     @Activate
     public PhaseOverloadAlgorithm(Map<String, Object> properties) {
         this.settings = SteeringSettings.fromProperties(properties);
@@ -87,7 +85,6 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         this.settings = settings;
     }
 
-    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = SteeringSettings.fromProperties(properties);
@@ -187,7 +184,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         return used.getOrDefault(phase, 0.0) - budgets.getOrDefault(phase, 0.0);
     }
 
-    /** Adds a change of draw to the phases a consumer draws on, in the proportion it draws on them. */
+    // a change of draw is split across the consumer's phases in the proportion it draws on them
     private static void book(Map<Integer, Double> used, PowerEstimator estimator, ParticipantState state, double watts,
             Set<Integer> budgeted) {
         double sign = Math.signum(watts);
@@ -195,7 +192,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                 .forEach((phase, share) -> used.computeIfPresent(phase, (key, value) -> value + sign * share));
     }
 
-    /** Reduces a setpoint consumer to just what removes the excess, never below its minimum. */
+    // reduces a setpoint consumer to just what removes the excess, never below its minimum
     private Optional<Decision> reduce(Load load, int phase, double excess, double phaseBudget, PowerEstimator estimator,
             Set<Integer> budgeted, SteeringSettings current) {
         ParticipantState state = load.state();
@@ -222,7 +219,6 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                                 ReasonCodes.round(load.draw()), "targetW", ReasonCodes.round(wanted))));
     }
 
-    /** Stops or switches off a load that cannot be reduced any further. */
     private Optional<Decision> shed(EnergyContext context, Load load, PowerEstimator estimator) {
         ParticipantState state = load.state();
         EnergyConsumer consumer = state.consumer().orElseThrow();
@@ -258,7 +254,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         return String.format(Locale.ROOT, "%.0f", watts);
     }
 
-    /** A consumer drawing power, with the draw this evaluation currently books for it. */
+    /** A consumer drawing power, with the draw this evaluation books for it. */
     private static final class Load {
 
         private final ParticipantState state;

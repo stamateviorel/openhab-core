@@ -46,11 +46,9 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * Turns the persisted data of the participants into kWh per bucket: the difference of a declared cumulative energy
- * counter over the bucket, else the integral of the persisted power.
- * <p>
- * A persisted value holds until the next one, however long that takes: with {@code everyChange} persistence an Item
- * that has not changed is not written again. Only what lies before an Item's first value is unknown, counts for nothing
- * and is reported as a warning.
+ * counter over the bucket, else the integral of the persisted power. A persisted value holds until the next one,
+ * however long that takes; only what lies before an Item's first value is unknown, counts for nothing and is
+ * reported as a warning.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -60,7 +58,6 @@ class EnergyHistoryCalculator {
     static final Duration MAX_SPAN = Duration.ofDays(400);
     static final int MAX_BUCKETS = 10_000;
 
-    /** The longest range that may be read in hours: a longer one asks for day or month buckets. */
     static final Duration MAX_HOURLY_SPAN = Duration.ofDays(62);
 
     /** A counter that falls to this share of its previous value or less has been reset, any other fall is a glitch. */
@@ -86,12 +83,6 @@ class EnergyHistoryCalculator {
         this.response = new HistoryResponse(forecast);
     }
 
-    /**
-     * Computes the history of a range. Nothing after {@code now} is integrated.
-     *
-     * @throws IllegalArgumentException if the range is not positive, spans over {@link #MAX_SPAN}, needs more than
-     *             {@link #MAX_BUCKETS} buckets or asks for hours over more than {@link #MAX_HOURLY_SPAN}
-     */
     EnergyHistoryDTO compute(Collection<EnergyParticipant> participants, Instant from, Instant to,
             HistoryInterval interval, Instant now) {
         validate(from, to, interval);
@@ -102,12 +93,6 @@ class EnergyHistoryCalculator {
         return response.toDto(participants, figures, buckets, from, to, end, interval, warnings);
     }
 
-    /**
-     * Checks a range.
-     *
-     * @throws IllegalArgumentException if the range is not positive, spans over {@link #MAX_SPAN} or asks for hours
-     *             over more than {@link #MAX_HOURLY_SPAN}
-     */
     static void validate(Instant from, Instant to, HistoryInterval interval) {
         if (!to.isAfter(from)) {
             throw new IllegalArgumentException("'to' must be after 'from'");
@@ -121,10 +106,6 @@ class EnergyHistoryCalculator {
         }
     }
 
-    /**
-     * Integrates the persisted data of the participants over the given buckets, which must be in time order. Only
-     * what lies within {@code from} and {@code end} is counted.
-     */
     HistoryFigures figures(Collection<EnergyParticipant> participants, List<HistoryBucket> buckets, Instant from,
             Instant end, HistoryWarnings warnings) {
         Run run = new Run(buckets, from, end, warnings);
@@ -232,7 +213,6 @@ class EnergyHistoryCalculator {
         return buckets;
     }
 
-    /** Combines the spans in which every list has a value; a list that is empty leaves nothing known. */
     private static List<Segment> combine(List<List<Segment>> lists, ToDoubleFunction<double[]> function) {
         List<Segment> combined = new ArrayList<>();
         TreeSet<Instant> points = new TreeSet<>();
@@ -267,20 +247,12 @@ class EnergyHistoryCalculator {
         return combined;
     }
 
-    /**
-     * Adds the energy of each span to the buckets it overlaps, after {@code transform} has been applied to its power.
-     */
     private static void integrate(List<Segment> segments, List<HistoryBucket> buckets, BucketSeries series,
             DoubleUnaryOperator transform) {
         forEachPiece(segments, buckets, (index, start, end, watts) -> series.add(index,
                 transform.applyAsDouble(watts) * HistoryMath.hours(start, end) / 1000));
     }
 
-    /**
-     * Returns the prices of the grid in kWh, or {@code null} when there is no price registry. What is wrong with them
-     * is
-     * added to the warnings.
-     */
     @Nullable
     HistoryPrices priceSetup(HistoryWarnings warnings) {
         EnergyPriceRegistry registry = prices;
@@ -306,7 +278,6 @@ class EnergyHistoryCalculator {
         return new HistoryPrices(consumption, feedIn, currency);
     }
 
-    /** Prices the grid energy and returns the currency of the prices, or {@code null} if there is none. */
     private static @Nullable String priceFigures(Quantity gridImport, Quantity gridExport, Run run,
             HistoryFigures figures, @Nullable HistoryPrices setup) {
         if (setup == null) {
@@ -380,10 +351,6 @@ class EnergyHistoryCalculator {
         }
     }
 
-    /**
-     * Adds the energy of each span times the price in force to the buckets, and the energy that falls where there is no
-     * price to {@code unpriced}.
-     */
     private static void price(List<Segment> segments, List<HistoryBucket> buckets, BucketSeries series,
             BucketSeries unpriced, EnergyPriceSeries prices, DoubleUnaryOperator transform) {
         List<Slot> slots = prices.values().slots();
@@ -444,14 +411,9 @@ class EnergyHistoryCalculator {
     private record Reading(Instant time, double value) {
     }
 
-    /**
-     * One kind of energy over the buckets: its figures, the power spans the providers without a counter were
-     * integrated from, and the part the counters gave.
-     */
     private record Quantity(BucketSeries series, @Nullable List<Segment> power, BucketSeries metered) {
     }
 
-    /** The state of one computation. */
     private final class Run {
 
         final List<HistoryBucket> buckets;
@@ -467,10 +429,6 @@ class EnergyHistoryCalculator {
             this.warnings = warnings;
         }
 
-        /**
-         * Returns the energy the providers had over the buckets: from the counter a provider declares for it, else
-         * from its integrated power.
-         */
         Quantity quantity(@Nullable List<EnergyProvider> providers, Function<EnergyProvider, @Nullable String> meterOf,
                 DoubleUnaryOperator transform) {
             BucketSeries series = new BucketSeries(buckets.size());
@@ -500,10 +458,6 @@ class EnergyHistoryCalculator {
             return new Quantity(series, combined, metered);
         }
 
-        /**
-         * Returns the spans in which the Item had a usable value: each value holds until the next one, the last until
-         * the end. What precedes the first value or follows an unreadable one is reported once for the Item.
-         */
         List<Segment> segments(String itemName, boolean invert) {
             List<Segment> segments = new ArrayList<>();
             if (!end.isAfter(from)) {
@@ -540,12 +494,6 @@ class EnergyHistoryCalculator {
             return segments;
         }
 
-        /**
-         * Adds to the series what a cumulative counter gained in each bucket: its last value at or before the end of
-         * the bucket less its last value at or before the start, summed over the readings in between so that a
-         * counter that was reset counts only what it gained since, from zero. A bucket for which the counter had no
-         * value yet is taken from its first reading on.
-         */
         void meterDeltas(String itemName, BucketSeries series) {
             List<Reading> readings = new ArrayList<>();
             for (EnergySample sample : end.isAfter(from) ? history.readEnergy(itemName, from, end)

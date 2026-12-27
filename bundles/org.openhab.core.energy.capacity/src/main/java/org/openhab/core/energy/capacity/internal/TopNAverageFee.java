@@ -32,6 +32,8 @@ class TopNAverageFee implements PeakFeeModel {
     private final List<Double> highest = new ArrayList<>();
 
     /**
+     * Creates the model.
+     *
      * @param slotsAveraged how many of the period's highest slots the fee averages
      * @param minimumBillableDemandW the tariff's minimum billable demand as an unsigned magnitude in watts, or zero
      * @throws IllegalArgumentException if the count is not positive, or the floor is negative or not finite

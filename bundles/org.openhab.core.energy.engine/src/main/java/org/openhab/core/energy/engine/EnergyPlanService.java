@@ -18,9 +18,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 
 /**
- * Tells what the energy management intends to do over the coming hours: the planned site levels and prices, the
- * battery plan, the planned starts of the devices that run by a deadline, and the solar forecast it plans with. It
- * reports what the planners last worked out and plans nothing of its own, so asking it changes nothing.
+ * Reports what the planners last worked out for the coming hours: site levels and prices, battery plan, planned device
+ * starts and the solar forecast. Asking it changes nothing.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -34,7 +33,6 @@ public interface EnergyPlanService {
     /**
      * Returns the plan from now until the horizon, as far as the planners have data for it.
      *
-     * @param horizon how far ahead to report, capped at {@link #MAX_HORIZON}
      * @return the plan; a section is empty when there is nothing to report in it
      */
     EnergyPlanDTO getPlan(Duration horizon);

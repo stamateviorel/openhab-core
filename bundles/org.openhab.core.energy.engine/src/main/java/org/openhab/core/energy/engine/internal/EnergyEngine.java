@@ -78,10 +78,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The one central engine: on every cycle it takes a single snapshot, evaluates every algorithm
- * against it, resolves the conflicts, enforces the electrical-limit floor, and only then lets
- * anything reach the actuation sink - past the master stop, the shadow gate and the acknowledgement
- * window.
+ * The central engine: on every cycle it takes a single snapshot, evaluates every algorithm against
+ * it, resolves the conflicts, enforces the electrical-limit floor, and only then lets anything reach
+ * the actuation sink, past the master stop, the shadow gate and the acknowledgement window.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -92,7 +91,6 @@ import org.slf4j.LoggerFactory;
 @ConfigurableService(category = "energy", label = "Energy Management", description_uri = EnergyConstants.CONFIG_URI)
 public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus {
 
-    /** The name of the shared scheduler pool the engine drives itself with. */
     public static final String THREAD_POOL_NAME = "energy";
 
     private final Logger logger = LoggerFactory.getLogger(EnergyEngine.class);
@@ -141,7 +139,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile boolean active = true;
     private volatile Duration stopWait = Duration.ofSeconds(5);
 
-    /** Creates the engine as OSGi activates it. */
     @Activate
     public EnergyEngine(@Reference ItemRegistry itemRegistry,
             @Reference PersistenceServiceConfigurationRegistry persistenceConfigurations,
@@ -151,8 +148,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Creates the engine with everything injected, which is how a test drives it: a scheduler that
-     * never fires, a fixed clock and a map-backed Item reader make a cycle a pure function call.
+     * Creates the engine with everything injected: a scheduler that never fires, a fixed clock and a map-backed Item
+     * reader make a cycle a pure function call.
      * Not a public constructor: the component runtime tries every public constructor with as many
      * arguments as the activating one.
      */
@@ -161,7 +158,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return new EnergyEngine(scheduler, clock, reader, properties);
     }
 
-    /** Creates the engine with everything injected; see {@link #create}. */
     EnergyEngine(ScheduledExecutorService scheduler, Clock clock, ItemStateReader reader,
             Map<String, Object> properties) {
         this.timer = new CycleTimer(scheduler, clock, this::runCycleSafely);
@@ -174,7 +170,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         applyConfiguration(read(properties));
     }
 
-    /** Starts the cycle once the component is fully constructed. */
     @Activate
     public void activate() {
         active = true;
@@ -183,7 +178,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 configuration.shadow() ? "shadow" : "live", Durations.describe(configuration.cycleInterval()));
     }
 
-    /** Re-reads the configuration and reschedules. */
     @Modified
     public void modified(Map<String, Object> properties) {
         steering = SteeringSettings.fromProperties(properties);
@@ -192,19 +186,11 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         timer.every(configuration.cycleInterval());
     }
 
-    /**
-     * Reads the configuration and reports whatever it had to reject, with this component's own
-     * logger.
-     */
+    /** Reads the configuration and logs whatever it had to reject. */
     private EnergyEngineConfiguration read(Map<String, Object> properties) {
         return EnergyEngineConfiguration.fromProperties(properties, rejected -> logger.warn("{}", rejected));
     }
 
-    /**
-     * Stops the cycle when OSGi deactivates the component, then sends the batteries to neutral once a running cycle has
-     * finished. A cycle that has not finished within a few seconds is not waited for any longer: the neutral is sent
-     * anyway, and a setpoint that cycle still sends may follow it.
-     */
     @Deactivate
     public void deactivate() {
         active = false;
@@ -267,8 +253,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms());
             outcomes.addAll(evaluated.discarded());
             EngineEnforcedParticipantGuard guard = active.participantGuard();
-            // what is withheld, shadowed or suppressed is decided before anything is booked, so a
-            // decision that will not be sent neither claims nor frees headroom
+            // withheld, shadowed or suppressed is decided before anything is booked, so a decision that will
+            // not be sent neither claims nor frees headroom
             List<Decision> sendable = new ArrayList<>();
             for (Decision winner : evaluated.winners()) {
                 Optional<String> veto = guard.veto(winner, context);
@@ -301,7 +287,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /** Returns the cycle a stopped engine runs, which is no cycle at all. */
     private CycleOutcome haltedCycle() {
         if (!nonEnforcementReported) {
             nonEnforcementReported = true;
@@ -342,8 +327,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Counts the decisions a cycle rejected, so that an algorithm addressing a device nobody
-     * declared is a number an operator can see rather than a debug line nobody reads.
+     * Counts rejected decisions, so an algorithm addressing a device nobody declared is a number an operator can see.
      */
     private void count(CycleOutcome outcome) {
         long rejected = outcome.outcomes().stream().filter(each -> each.status() == DecisionStatus.REJECTED).count();
@@ -352,21 +336,16 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /** Returns what the last completed cycle decided. */
     public @Nullable CycleOutcome lastCycle() {
         Remembered last = remembered;
         return last == null ? null : last.outcome();
     }
 
-    /**
-     * Returns how many decisions this engine has rejected since it started - decisions naming a
-     * participant no cycle knew about, and decisions an actuation sink refused.
-     */
+    /** Returns how many decisions this engine has rejected since it started: unknown participants and sink refusals. */
     public long rejectedDecisionCount() {
         return rejectedDecisions.get();
     }
 
-    /** Asks for a cycle outside the fixed tick, as the REST evaluate endpoint does. */
     @Override
     public boolean triggerEvaluation() {
         EnergyEngineConfiguration config = configuration;
@@ -378,13 +357,11 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return true;
     }
 
-    /** Tells whether decisions are currently only logged. */
     @Override
     public boolean isShadow() {
         return gate.isShadow();
     }
 
-    /** Turns global shadow mode on or off. */
     public void setShadow(boolean shadow) {
         synchronized (configurationLock) {
             shadowOverride = shadow;
@@ -410,13 +387,11 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         actuation.report(gate, configuration.actuationSinkId());
     }
 
-    /** Tells whether the master stop is engaged. */
     @Override
     public boolean isStopped() {
         return gate.isStopped();
     }
 
-    /** Engages or releases the master stop. */
     public void setStopped(boolean stopped) {
         synchronized (configurationLock) {
             stoppedOverride = stopped;
@@ -520,8 +495,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Registers an algorithm that carries its own identity - the path an add-on's OSGi service and
-     * a script class both take.
+     * Registers an algorithm that carries its own identity: the path an add-on's OSGi service and a script class take.
      */
     @Override
     public void registerAlgorithm(EnergyAlgorithm algorithm) {
@@ -529,8 +503,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Registers an algorithm under an explicit identity - the path a script lambda takes, since a
-     * lambda has no meaningful class name to derive an id from.
+     * Registers an algorithm under an explicit identity: the path a script lambda takes, since it has no class name to
+     * derive an id from.
      */
     @Override
     public void registerAlgorithm(String id, int priority, EnergyAlgorithm algorithm) {
@@ -547,18 +521,15 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return algorithmSet.overrides();
     }
 
-    /** Returns the algorithms of the next cycle, in the order they will be evaluated in. */
     @Override
     public List<EnergyAlgorithm> algorithms() {
         return algorithmSet.ordered();
     }
 
-    /** Returns the configuration in force. */
     public EnergyEngineConfiguration getConfiguration() {
         return configuration;
     }
 
-    /** Binds an algorithm contributed as an OSGi service by an add-on. */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     public void addAlgorithm(EnergyAlgorithm algorithm) {
         algorithmSet.contribute(algorithm);
@@ -608,7 +579,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return locked;
     }
 
-    /** Binds the configuration status surface the engine reports declaration gaps to. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setConfigStatus(EnergyConfigStatus status) {
         configStatus = status;
@@ -621,7 +591,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /** Binds the event bus the engine reports its decisions on. */
     @Reference
     public void setEventPublisher(EventPublisher eventPublisher) {
         eventPublisherRef.set(eventPublisher);
@@ -634,7 +603,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /** Binds the source of participants. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setParticipantSnapshotSource(ParticipantSnapshotSource source) {
         participantSnapshotSource = source;
@@ -647,7 +615,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /** Binds the level plane - the function this engine calls to compute the level of a cycle. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setCurrentLevelFunction(CurrentLevelFunction function) {
         currentLevelFunction = function;
@@ -662,7 +629,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /** Binds the solar forecast correction, which the engine shows what the panels produce once per cycle. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setSolarForecastCorrector(SolarForecastCorrector corrector) {
         solarForecastCorrector = corrector;
@@ -695,7 +661,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /** Binds a contributed actuation sink. */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     public void addActuationSink(ActuationSink sink) {
         actuation.add(sink);
@@ -739,9 +704,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Takes one admitted decision to its fate: withheld by an engine-owned prohibition, then held
-     * back by shadow mode or the master stop, then suppressed while an earlier command is
-     * unacknowledged, and otherwise dispatched through the selected sink and recorded.
+     * Takes one admitted decision to its fate: withheld by an engine-owned prohibition, then held back by shadow
+     * mode or the master stop, then suppressed while an earlier command is unacknowledged, and otherwise
+     * dispatched through the selected sink and recorded.
      */
     private DecisionOutcome dispatch(ElectricalLimitFloor.Admission admission, EnergyContext context,
             ActuationGate activeGate, CyclePipeline active) {
@@ -795,26 +760,21 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return new DecisionOutcome(decision, admission.original(), DecisionStatus.APPLIED, admission.detail());
     }
 
-    /**
-     * Tells whether the gate lets a decision through. One the floor made in place of another is
-     * shadowed whenever the one it replaces is.
-     */
+    /** A decision the floor made in place of another is shadowed whenever the one it replaces is. */
     private static boolean mayWrite(ActuationGate gate, Decision decision, @Nullable Decision replaced) {
         return gate.allowsWrite(decision) && (replaced == null || gate.allowsWrite(replaced));
     }
 
-    /** Tells whether a decision that was reached but not applied is worth an {@code info} line. */
     private boolean isWorthReporting(Decision decision, DecisionStatus status) {
-        // one subject per participant and algorithm: two algorithms reaching different conclusions
-        // about one device in the same cycle would otherwise replace each other's line and both
-        // look new on every cycle
+        // one subject per participant and algorithm: two algorithms reaching different conclusions about one
+        // device in the same cycle would otherwise replace each other's line and both look new every cycle
         return decisionLines.isNew(decision.participantId() + "\n" + decision.algorithmId(),
                 decisionIdentity(decision, status));
     }
 
     /**
-     * Names a decision without its reason, which may carry a growing elapsed time and would make
-     * every cycle's line look new.
+     * Names a decision without its reason, which may carry a growing elapsed time and would make every cycle's line
+     * look new.
      */
     static String decisionIdentity(Decision decision, DecisionStatus status) {
         return status + " " + decision.participantId() + " " + decision.action().describe() + " "
@@ -835,10 +795,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /**
-     * Publishes the gaps this cycle's declarations carry to the pull surface, so they are
-     * machine-readable rather than a log line.
-     */
+    /** Publishes the gaps to the pull surface, so they are machine-readable rather than a log line. */
     private void reportDeclarationGaps(Map<String, String> gaps, Map<String, String> notes) {
         EnergyConfigStatus status = configStatus;
         if (status != null) {
@@ -847,9 +804,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /**
-     * Computes the level of this cycle, from this cycle's own moment and this cycle's own surplus.
-     */
     private EnergyLevel currentLevel(Instant moment, OptionalDouble surplusWatts) {
         CurrentLevelFunction function = currentLevelFunction;
         if (function == null) {
@@ -864,9 +818,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         }
     }
 
-    /**
-     * Rewrites the outstanding commands after the acknowledgement tracker has reconciled them.
-     */
+    /** Rewrites the outstanding commands after the acknowledgement tracker has reconciled them. */
     private EnergyContext refreshPending(EnergyContext context, AcknowledgementTracker tracker) {
         Set<String> pending = tracker.pendingParticipants();
         Map<String, ParticipantState> updated = new TreeMap<>();
@@ -890,7 +842,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return context.withParticipants(updated);
     }
 
-    /** Installs a configuration, preserving anything an operator engaged at runtime. */
     private void applyConfiguration(EnergyEngineConfiguration config) {
         synchronized (configurationLock) {
             String sinkBefore = configuration.actuationSinkId();
@@ -918,8 +869,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Rebuilds everything derived from the configuration and the currently bound services, leaving
-     * the configured-versus-runtime reconciliation alone.
+     * Rebuilds what is derived from the configuration and the bound services, leaving the configured-versus-runtime
+     * reconciliation alone.
      */
     private void rebuildDerivedComponents() {
         synchronized (configurationLock) {
@@ -928,12 +879,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         logConfiguration();
     }
 
-    /**
-     * Rebuilds the derived components from an already-resolved effective configuration.
-     *
-     * @param effective the configuration to build from
-     * @param sinkBefore the command target of the configuration it replaces
-     */
     private void rebuildDerivedComponents(EnergyEngineConfiguration effective, String sinkBefore) {
         SteeringSettings steps = steering;
         PowerEstimator estimator = new PowerEstimator(effective.nominalVoltage());
@@ -1023,7 +968,6 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return new EngineAcknowledgementTracker(config.ackWindow(), config.ackSuppressChangedCommands());
     }
 
-    /** Runs a cycle on a pool thread, and only if no other cycle is running. */
     private void runCycleSafely() {
         if (!active) {
             return;

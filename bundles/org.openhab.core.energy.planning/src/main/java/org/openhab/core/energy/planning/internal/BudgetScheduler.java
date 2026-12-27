@@ -45,9 +45,7 @@ class BudgetScheduler {
     /**
      * Schedules the loads under one total power budget.
      *
-     * @param series the ranked series to place them on, cheapest-first by its own sense
      * @param budgetW the total the slots may carry at once, as an unsigned magnitude in watts
-     * @param loads the loads competing for them, in any order
      * @return the plan, with one assignment per load offered
      * @throws IllegalArgumentException if the budget is not a finite magnitude
      */

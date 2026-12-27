@@ -45,10 +45,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * The electrical-limit floor, requirement by requirement.
- * <p>
- * Covers the scenarios of <em>Electrical limits outrank optimization</em> ("Budget respected at dispatch time",
- * "Phase-aware headroom"), the four dispositions - trim, defer, leave untouched, refuse with a reason - with the
- * ladder's own two exceptions, and the freeze half of the safe state.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -215,12 +211,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
     }
 
-    /**
-     * The ladder is fixed and states its own two exceptions. A device protection is <em>not</em> one of them: it
-     * outranks optimization and level gates, and it is outranked by the electrical limits, so a duty-cycle guarantee
-     * that would push the site past its budget is deferred like anything else and runs as soon as headroom exists.
-     * There is one ladder and nothing selects another.
-     */
     @Test
     public void aProtectionIsOutrankedByTheElectricalLimitAndNothingCanReorderThat() {
         EnergyConsumer fridge = simple("fridge", 1, 3000);
@@ -235,12 +225,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
     }
 
-    /**
-     * The first of the ladder's two stated exceptions: a consumer its owner marked hands-off is never shed, and its
-     * draw is booked so that everything else is trimmed <em>against</em> it rather than competing with it. Marking a
-     * device hands-off therefore costs the floor nothing - which is the whole reason the flag exists instead of users
-     * deleting the declaration.
-     */
     @Test
     public void aHandsOffLoadIsBookedAndNeverSteered() {
         EnergyConsumer manual = handsOff("manual", 1, 3000);
@@ -265,9 +249,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).detail(), containsString("does not allow the floor to shed"));
     }
 
-    /**
-     * The second stated exception: a Batch program already running is left alone, whatever the overload.
-     */
     @Test
     public void aRunningBatchProgrammeIsNotInterrupted() {
         EnergyConsumer dishwasher = EnergyConsumer.of("dishwasher", "Dishwasher_Switch",
@@ -283,11 +264,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted().get(0).detail(), containsString("running batch program"));
     }
 
-    /**
-     * Shape decides how, priority decides who. Two loads, one continuous and one a switch: the continuous one is
-     * trimmed to the boundary and the switch is deferred, because a switch has no intermediate value - not because
-     * one of them happened to be easier to act on.
-     */
     @Test
     public void theShapeOfALoadDecidesWhetherItIsTrimmedOrDeferred() {
         EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
@@ -307,12 +283,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
     }
 
-    /**
-     * Untrimmability never reorders the shedding. With the roles reversed - the better-priority load a switch that
-     * can only be deferred, the worse-priority one a continuous load that could be trimmed to fit - the switch is
-     * still served first and the continuous load is the one that gives way. A floor that resolved overloads by
-     * reaching for whatever was easiest to act on would quietly invert the user's priorities.
-     */
     @Test
     public void untrimmabilityDoesNotChangeTheShedOrder() {
         EnergyConsumer heating = simple("heating", 1, 4000);
@@ -333,11 +303,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted().get(1).original(), is(not(nullValue())));
     }
 
-    /**
-     * Deferring a Simple load that is <em>already running</em> means switching it off - the deferral is still
-     * published so a planner can reschedule it, and a switch-off is admitted in its place so that the site actually
-     * comes back inside its limits.
-     */
     @Test
     public void deferringALoadThatIsAlreadyRunningSwitchesItOff() {
         EnergyConsumer heating = simple("heating", 1, 9000);
@@ -353,11 +318,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted().get(0).decision().kind(), is(DecisionKind.ELECTRICAL_LIMIT));
     }
 
-    /**
-     * A running load inside its declared minimum runtime is <strong>held</strong>, not shed: the ladder puts device
-     * protections above optimization, and the floor may not resolve an overload by breaking one. Getting this
-     * backwards would cut a compressor's run short every time the site got busy.
-     */
     @Test
     public void aProtectionHoldsALoadTheOverloadWouldOtherwiseShed() {
         EnergyConsumer compressor = EnergyConsumer.of("compressor", "Compressor_Switch",
@@ -377,12 +337,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted(), is(empty()));
     }
 
-    /**
-     * The same hold, on a site that does not persist the compressor's Item. The protection then runs on the
-     * first-observation clock, and the floor has to read <em>that</em> clock too: if it read the device history alone
-     * it would find no protection, shed the load, and break a minimum runtime the engine is simultaneously reporting
-     * that it is enforcing.
-     */
     @Test
     public void aProtectionOnTheFirstObservationClockHoldsTheLoadJustTheSame() {
         EnergyConsumer compressor = EnergyConsumer.of("compressor", "Compressor_Switch",
@@ -401,14 +355,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted(), is(empty()));
     }
 
-    /**
-     * A managed load that is running, measured and decided about by nobody this cycle still occupies headroom.
-     * <p>
-     * That is the ordinary case rather than an exotic one: a device already in the state it would be commanded to
-     * gets no decision at all, and the snapshot subtracts its measured draw from the uncontrolled figure precisely
-     * because the floor is supposed to be accounting for it directly. Booked in neither place, three kilowatts of
-     * boiler would be invisible and the site would be dispatched past the budget the floor exists to defend.
-     */
     @Test
     public void aRunningLoadNobodyDecidedAboutStillOccupiesHeadroom() {
         EnergyConsumer boiler = simple("boiler", 2, 3000).withMeasurement("Boiler_Power");
@@ -426,10 +372,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).detail(), containsString("7000 W available"));
     }
 
-    /**
-     * Its own pre-booking is available to its own decision, because a command replaces what a device draws rather
-     * than adding to it - otherwise every metered load would be counted twice the moment anything addressed it.
-     */
     @Test
     public void aRunningLoadIsNotChargedTwiceForItsOwnDecision() {
         EnergyConsumer boiler = simple("boiler", 2, 3000).withMeasurement("Boiler_Power");
@@ -443,10 +385,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted(), hasSize(1));
     }
 
-    /**
-     * And when the floor does shed a running load, the headroom it was holding is released to what comes after it -
-     * otherwise shedding would free nothing within the cycle that decided to shed.
-     */
     @Test
     public void sheddingARunningLoadFreesItsHeadroomForTheRest() {
         EnergyConsumer boiler = simple("boiler", 1, 8000).withMeasurement("Boiler_Power");
@@ -468,10 +406,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted().get(1).decision().participantId(), is("heating"));
     }
 
-    /**
-     * A mode change carries no power figure and is exempt: it is admitted, booked at nothing, and the gap is
-     * reported rather than turned into a refusal.
-     */
     @Test
     public void aModeChangeIsExemptFromTheBudgetRatherThanDeferredByIt() {
         EnergyConsumer heatPump = EnergyConsumer.of("heatpump", "HeatPump_Mode",
@@ -487,9 +421,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected(), is(empty()));
     }
 
-    /**
-     * A mode the site declared a draw for books that draw, so a change to it that does not fit is deferred.
-     */
     @Test
     public void aModeWithADeclaredDrawIsBookedAgainstTheBudget() {
         EnergyConsumer heatPump = EnergyConsumer.of("heatpump", "HeatPump_Mode",
@@ -509,11 +440,6 @@ public class ElectricalLimitFloorTest {
         assertThat(tooMuch.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
     }
 
-    /**
-     * What the floor books is the larger of the declared figure and the live measurement <em>while the load is
-     * running</em> - so an appliance that ignores the envelope it was given is constrained rather than hidden behind
-     * the command it did not honor.
-     */
     @Test
     public void aDeviceThatIgnoresItsEnvelopeIsBookedAtWhatItActuallyDraws() {
         EnergyConsumer heating = simple("heating", 1, 3000);
@@ -531,10 +457,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).decision().participantId(), is("boiler"));
     }
 
-    /**
-     * An idle load is booked at its declaration, not at the nothing it currently measures - otherwise a site could
-     * admit every load it owns on the grounds that none of them is drawing yet.
-     */
     @Test
     public void anIdleLoadIsBookedAtItsDeclarationRatherThanAtItsMeasurement() {
         EnergyConsumer heating = simple("heating", 1, 9000);
@@ -548,9 +470,6 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
     }
 
-    /**
-     * Every cycle books from scratch: nothing a previous cycle admitted is carried forward as a reserve.
-     */
     @Test
     public void noReserveIsCarriedBetweenCycles() {
         EnergyConsumer heating = simple("heating", 1, 9000);

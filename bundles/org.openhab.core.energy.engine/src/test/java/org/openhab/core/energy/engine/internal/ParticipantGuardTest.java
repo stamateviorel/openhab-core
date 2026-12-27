@@ -44,10 +44,6 @@ import org.openhab.core.library.unit.Units;
 /**
  * The engine-owned prohibitions a single decision meets: the hands-off flag, the user-declared level gate and the
  * readiness interlock.
- * <p>
- * The point of these tests is not that the built-in algorithm honors them; that was already true. It is that a
- * <em>contributed</em> algorithm, which anyone may supply, meets the
- * same prohibitions whichever algorithm produced the decision.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -108,12 +104,6 @@ public class ParticipantGuardTest {
         assertThat(engine.runCycleNow().withStatus(DecisionStatus.WITHHELD), hasSize(1));
     }
 
-    /**
-     * Whichever algorithm proposed it, the decision is withheld. This used to be the test proving that a site could
-     * configure the engine to trust the algorithm instead; the prohibition is now engine-owned and closed, so what
-     * is asserted is that no algorithm gets past it - the core-shipped one, a contributed service and a scripted
-     * lambda alike.
-     */
     @Test
     public void theProhibitionHoldsWhicheverAlgorithmProposedTheDecision() {
         EnergyConsumer manual = handsOff("manual", 1, 500);
@@ -140,11 +130,6 @@ public class ParticipantGuardTest {
         assertThat(sink.dispatched(), is(empty()));
     }
 
-    /**
-     * A hands-off device is still <em>measured</em>: the engine keeps reading everything the declaration names, so
-     * marking a device hands-off never costs the electrical-limit floor its sight of the load. That is exactly why
-     * the flag exists instead of users deleting the declaration.
-     */
     @Test
     public void aHandsOffDeviceIsStillMeasured() {
         EnergyConsumer manual = handsOff("manual", 1, 500).withMeasurement("Manual_Power");
@@ -158,10 +143,6 @@ public class ParticipantGuardTest {
         assertThat(Objects.requireNonNull(outcome.context().participants().get("manual")).measuredWatts(), is(480.0));
     }
 
-    /**
-     * A hands-off declaration is available to every profile class, not only to Simple consumers - an EV or a
-     * dishwasher can say it too.
-     */
     @Test
     public void handsOffIsAvailableOnAClassOtherThanSimple() {
         EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32).withHandsOff();
@@ -175,10 +156,6 @@ public class ParticipantGuardTest {
         assertThat(sink.dispatched(), is(empty()));
     }
 
-    /**
-     * A contributed algorithm cannot lower the user's level gate. The gate is enforced by the engine for every
-     * algorithm, so an algorithm that never consults it still cannot start a gated device below its level.
-     */
     @Test
     public void aContributedAlgorithmCannotLowerTheUserDeclaredGate() {
         EnergyConsumer pump = gated("pump", 1, 500, LevelGate.atLeast(EnergyLevel.ENCOURAGED));
@@ -195,9 +172,6 @@ public class ParticipantGuardTest {
         assertThat(sink.dispatched(), is(empty()));
     }
 
-    /**
-     * The gate keeps a device off; it never keeps one on. Switching a gated device off is always allowed.
-     */
     @Test
     public void aClosedGateNeverBlocksSwitchingTheDeviceOff() {
         EnergyConsumer pump = gated("pump", 1, 500, LevelGate.atLeast(EnergyLevel.ENCOURAGED));
@@ -209,15 +183,6 @@ public class ParticipantGuardTest {
         assertThat(engine.runCycleNow().applied(), hasSize(1));
     }
 
-    /**
-     * A device protection outranks the level gate, because that is where the ladder puts it: a compressor whose
-     * duty-cycle guarantee has expired starts even in an hour the user's gate blocks.
-     * <p>
-     * This test used to register an <em>arbitrary</em> contributed algorithm that merely asserted
-     * {@code DEVICE_PROTECTION}, which made it pass for the wrong reason - it proved the label was enough, and the
-     * label is now not enough. It drives the engine's own protection algorithm off a real expired {@code maxOff}
-     * instead, which is what the scenario always meant.
-     */
     @Test
     public void aDeviceProtectionOutranksTheUserDeclaredGate() {
         SimpleProfile dutyCycled = new SimpleProfile(null, null, null, null, null, Duration.ofMinutes(30),
@@ -236,11 +201,6 @@ public class ParticipantGuardTest {
         assertThat(applied.get(0).kind(), is(DecisionKind.DEVICE_PROTECTION));
     }
 
-    /**
-     * And the label alone is not enough. A contributed algorithm that calls its own decision a device protection is
-     * read at the level-gate rung, so the user's gate is consulted after all - which is the difference between a
-     * prohibition the engine owns and one any add-on can talk its way past.
-     */
     @Test
     public void aContributedAlgorithmCannotBypassTheGateByCallingItsDecisionADeviceProtection() {
         EnergyConsumer pump = gated("pump", 1, 500, LevelGate.atLeast(EnergyLevel.ENCOURAGED));

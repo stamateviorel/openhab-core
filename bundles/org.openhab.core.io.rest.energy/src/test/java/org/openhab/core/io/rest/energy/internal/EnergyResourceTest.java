@@ -198,10 +198,6 @@ public class EnergyResourceTest {
         assertThat(dto.blocked.get(0).itemName, is("Clash_Item"));
     }
 
-    /**
-     * A declaration with an explicit {@code id} blocks that id, not its Item's name: the item name and the reason must
-     * come from the source, which knows which Item carries the broken declaration.
-     */
     @Test
     public void aBlockedExplicitIdShowsItsItemAndTheReasonReportedAgainstThatItem() {
         when(registry.getParticipants()).thenReturn(List.of());

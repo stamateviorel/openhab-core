@@ -45,10 +45,6 @@ public class ForecastTimeSeriesTest {
     private static final Instant DAY = Instant.parse("2026-01-15T00:00:00Z");
     private static final Instant GENERATED_AT = Instant.parse("2026-01-14T23:00:00Z");
 
-    /**
-     * The rule: a value is held from its own timestamp until the next one, so a series that arrives with uneven gaps
-     * stays uneven instead of being interpolated into something nobody published.
-     */
     @Test
     public void eachEntryIsHeldUntilTheNextOne() {
         TimeSeries series = new TimeSeries(TimeSeries.Policy.ADD);
@@ -67,10 +63,6 @@ public class ForecastTimeSeriesTest {
         assertThat(slots.valueAt(2), is(3000.0));
     }
 
-    /**
-     * A typed entry is converted into the unit the caller reads in, so a source publishing kilowatts and one
-     * publishing watts do not silently differ by a factor of a thousand.
-     */
     @Test
     public void aTypedEntryIsConvertedIntoTheUnitItIsReadIn() {
         TimeSeries series = new TimeSeries(TimeSeries.Policy.ADD);
@@ -83,10 +75,6 @@ public class ForecastTimeSeriesTest {
         assertThat(slots.valueAt(1), is(2000.0));
     }
 
-    /**
-     * An untyped entry is taken as already being in the unit asked for, which is what a source publishing a plain
-     * number means and all a receiver can do with it.
-     */
     @Test
     public void anUntypedEntryIsTakenAsBeingInTheUnitAskedFor() {
         TimeSeries series = new TimeSeries(TimeSeries.Policy.ADD);
@@ -98,11 +86,6 @@ public class ForecastTimeSeriesTest {
         assertThat(slots.valueAt(0), is(1500.0));
     }
 
-    /**
-     * <strong>A gap, made explicit rather than papered over.</strong> Nothing in a transported series says how
-     * long its final value applies for. A single-entry series therefore cannot be converted without being told, and
-     * the framework says so instead of assuming an hour.
-     */
     @Test
     public void aSingleEntrySeriesCannotHaveItsWidthAssumed() {
         TimeSeries series = new TimeSeries(TimeSeries.Policy.ADD);
@@ -114,9 +97,6 @@ public class ForecastTimeSeriesTest {
                 .toSlots(series, Units.WATT, SeriesSense.HIGHER_IS_BETTER, Duration.ofHours(1)).size(), is(1));
     }
 
-    /**
-     * The round trip a source and a consumer make: values out, values back, unchanged.
-     */
     @Test
     public void aForecastSurvivesTheRoundTripThroughTheTransport() {
         ForecastSeries original = ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "fixture-solar", Units.WATT,
@@ -134,13 +114,6 @@ public class ForecastTimeSeriesTest {
         }
     }
 
-    /**
-     * <strong>A publication hazard.</strong> "Fresh overwrites old" is a per-entry statement, and
-     * core's {@code REPLACE} policy is a per-<em>range</em> one: a sparse refresh published with it deletes everything
-     * stored between its own first and last timestamps - which is exactly the baseline the layered-prediction
-     * requirement exists to protect. This test does not fix that; it pins the shape of the hazard so that a
-     * publication path choosing a policy has to choose it on purpose.
-     */
     @Test
     public void aSparseRefreshCarriesTheRangeItWouldReplace() {
         ForecastSeries sparse = ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "sparse", Units.WATT, GENERATED_AT,

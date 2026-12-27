@@ -37,12 +37,6 @@ final class RateLimitedWarnings {
         this.clock = clock;
     }
 
-    /**
-     * Tells whether a warning about a key is due, and counts it as given when it is.
-     *
-     * @param key what the warning is about
-     * @return {@code true} unless one for the same key was due in the last minute
-     */
     boolean due(String key) {
         long now = clock.millis();
         synchronized (lastLoggedAt) {
@@ -55,11 +49,6 @@ final class RateLimitedWarnings {
         }
     }
 
-    /**
-     * Forgets a key, for an algorithm that is gone.
-     *
-     * @param key the key
-     */
     void forget(String key) {
         synchronized (lastLoggedAt) {
             lastLoggedAt.remove(key);

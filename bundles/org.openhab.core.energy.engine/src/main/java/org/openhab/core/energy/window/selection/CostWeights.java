@@ -38,8 +38,6 @@ public interface CostWeights {
 
     /**
      * Returns the flat weights: the load draws its nominal power throughout.
-     *
-     * @return the flat weights
      */
     static CostWeights flat() {
         return (fromFraction, toFraction) -> 1;
@@ -48,9 +46,6 @@ public interface CostWeights {
     /**
      * Returns the weights of a declared {@link LoadCurve}. Each sample covers an equal share of the running time and
      * a slice's mean is the sample values weighted by their overlap with it.
-     *
-     * @param curve the load's declared shape over its own running time
-     * @return weights reading that curve
      */
     static CostWeights ofCurve(LoadCurve curve) {
         return (fromFraction, toFraction) -> {

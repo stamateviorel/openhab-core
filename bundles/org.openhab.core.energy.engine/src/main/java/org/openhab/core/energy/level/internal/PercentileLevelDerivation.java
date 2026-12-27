@@ -37,11 +37,6 @@ public class PercentileLevelDerivation implements LevelDerivation {
 
     private final LevelPercentiles percentiles;
 
-    /**
-     * Creates the derivation.
-     *
-     * @param percentiles what share of the distribution each non-normal level gets
-     */
     public PercentileLevelDerivation(LevelPercentiles percentiles) {
         this.percentiles = percentiles;
     }
@@ -107,11 +102,6 @@ public class PercentileLevelDerivation implements LevelDerivation {
         return threshold.isPresent() && price >= threshold.getAsDouble();
     }
 
-    /**
-     * Returns the configured fractions.
-     *
-     * @return the percentile fractions this derivation applies
-     */
     public LevelPercentiles percentiles() {
         return percentiles;
     }

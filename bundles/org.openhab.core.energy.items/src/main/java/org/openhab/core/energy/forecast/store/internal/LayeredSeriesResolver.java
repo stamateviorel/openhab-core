@@ -42,12 +42,7 @@ public final class LayeredSeriesResolver {
     /**
      * Works out what one write to a layered prediction series should do.
      *
-     * @param stored the entries the framework believes the series currently holds, with the layer that wrote each
-     * @param incoming the entries being written now
      * @param policy how a collision between two layers resolves, or {@code null} where the site has chosen nothing
-     * @param precedence the rank of each layer, higher winning; used only by
-     *            {@link LayeredWritePolicy#WRITER_PRECEDENCE}
-     * @return the plan: what to write, what to keep apart, what was refused, and what to report
      */
     public static LayeredWritePlan resolve(List<LayeredEntry> stored, List<LayeredEntry> incoming,
             @Nullable LayeredWritePolicy policy, Map<SeriesLayer, Integer> precedence) {
@@ -72,8 +67,6 @@ public final class LayeredSeriesResolver {
      * Composes a cap series onto a prediction: each prediction slot takes the smaller of its value and the cap value
      * covering its start. A slot starting in a gap of the cap series is not capped.
      *
-     * @param prediction the predicted series
-     * @param cap the constraint series
      * @return the effective series, on the prediction's own slot boundaries
      */
     public static SlotSeries composeCap(SlotSeries prediction, SlotSeries cap) {

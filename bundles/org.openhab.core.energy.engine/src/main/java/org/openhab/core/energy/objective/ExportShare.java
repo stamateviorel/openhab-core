@@ -34,16 +34,13 @@ public sealed interface ExportShare {
     double exportedShareAt(int slotIndex);
 
     /**
-     * Returns whether this share was derived from data at all, as opposed to being a zero placeholder.
-     *
-     * @return {@code true} if the share comes from data, {@code false} if it is the placeholder for an absent input
+     * Returns whether this share was derived from data at all, as opposed to being a zero placeholder for an absent
+     * input.
      */
     boolean isDerivedFromData();
 
     /**
-     * Returns the share for a site that cannot answer the question.
-     *
-     * @return a share of zero everywhere, marked as not derived from data
+     * Returns the share for a site that cannot answer the question: zero everywhere, marked as not derived from data.
      */
     static ExportShare unknown() {
         return new None();
@@ -79,8 +76,6 @@ public sealed interface ExportShare {
     record FromSurplusForecast(SlotSeries surplusWatts, double loadWatts) implements ExportShare {
 
         /**
-         * Validates the inputs.
-         *
          * @throws IllegalArgumentException if the load draws nothing
          */
         public FromSurplusForecast {
@@ -114,8 +109,6 @@ public sealed interface ExportShare {
     record Live(double surplusWatts, double loadWatts) implements ExportShare {
 
         /**
-         * Validates the inputs.
-         *
          * @throws IllegalArgumentException if the load draws nothing
          */
         public Live {
@@ -135,9 +128,7 @@ public sealed interface ExportShare {
         }
     }
 
-    /**
-     * Clamps a raw ratio into 0..1; NaN becomes 0.
-     */
+    /** Clamps a raw ratio into 0..1; NaN becomes 0. */
     private static double clamp(double raw) {
         if (Double.isNaN(raw) || raw < 0) {
             return 0;

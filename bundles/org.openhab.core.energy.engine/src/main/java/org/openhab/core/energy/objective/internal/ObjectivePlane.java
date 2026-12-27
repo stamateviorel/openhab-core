@@ -67,32 +67,17 @@ public class ObjectivePlane implements ObjectiveRegistry {
     private volatile ObjectivePlaneConfiguration configuration = ObjectivePlaneConfiguration.defaults();
     private volatile @Nullable EnergyConfigStatus configStatus;
 
-    /**
-     * Creates the plane as OSGi activates it.
-     *
-     * @param properties the component configuration
-     */
     @Activate
     public ObjectivePlane(Map<String, Object> properties) {
         applyConfiguration(properties);
     }
 
-    /**
-     * Re-reads the configuration.
-     *
-     * @param properties the new component configuration
-     */
     @Modified
     public void modified(Map<String, Object> properties) {
         applyConfiguration(properties);
     }
 
-    /**
-     * Registers an objective, first registration winning; a taken id is refused even for the same instance.
-     *
-     * @param objective the objective
-     * @return {@code true} if it was registered, {@code false} if the id was taken
-     */
+    /** First registration wins; a taken id is refused even for the same instance. */
     @Override
     public boolean registerObjective(OptimizationObjective objective) {
         String id = objective.getId();
@@ -128,11 +113,6 @@ public class ObjectivePlane implements ObjectiveRegistry {
         return Optional.ofNullable(objectives.get(id));
     }
 
-    /**
-     * Returns the ids a second objective tried to take and was refused.
-     *
-     * @return the refused ids
-     */
     public Set<String> refusedDuplicateIds() {
         return Set.copyOf(refusedDuplicates);
     }
@@ -140,9 +120,6 @@ public class ObjectivePlane implements ObjectiveRegistry {
     /**
      * Returns the objectives a site may choose between: every registered one, minus those whose data is absent when
      * the hide policy is selected. A hidden objective still resolves if it is selected.
-     *
-     * @param inputs the series available this run
-     * @return the objectives to offer, in registry order
      */
     public List<OptimizationObjective> offeredObjectives(ObjectiveInputs inputs) {
         if (configuration.absentDataPlane() != AbsentDataPlanePolicy.HIDE_UNAVAILABLE) {
@@ -151,11 +128,6 @@ public class ObjectivePlane implements ObjectiveRegistry {
         return objectives().stream().filter(objective -> hasDataPlane(objective, inputs)).toList();
     }
 
-    /**
-     * Returns the carbon series in force, from the source in force.
-     *
-     * @return the series, or empty when nothing publishes carbon data or the source in force has none yet
-     */
     public Optional<CarbonSeries> carbonSeries() {
         return carbonSource().flatMap(CarbonSeriesSource::getSeries);
     }
@@ -163,8 +135,6 @@ public class ObjectivePlane implements ObjectiveRegistry {
     /**
      * Returns the carbon source in force: the site's preferred source if it named one that is installed, otherwise
      * the highest ranked, ties broken by source id.
-     *
-     * @return the source, or empty when nothing publishes carbon data
      */
     public Optional<CarbonSeriesSource> carbonSource() {
         List<CarbonSeriesSource> candidates;
@@ -182,23 +152,11 @@ public class ObjectivePlane implements ObjectiveRegistry {
         return SourceRanking.best(candidates);
     }
 
-    /**
-     * Returns the inputs of this planning run with the carbon series this plane resolves filled in.
-     *
-     * @param base the inputs the price and forecast planes assembled
-     * @return the inputs, with carbon added when a source publishes it
-     */
     public ObjectiveInputs withResolvedCarbon(ObjectiveInputs base) {
         Optional<CarbonSeries> resolved = carbonSeries();
         return resolved.isPresent() ? base.withCarbon(resolved.get()) : base;
     }
 
-    /**
-     * Resolves which objective is in force and what it ranks, reporting every degradation on the way.
-     *
-     * @param inputs the series available this run
-     * @return the resolution
-     */
     public ObjectiveResolution resolve(ObjectiveInputs inputs) {
         String requested = configuration.objectiveId();
         Set<ObjectiveCondition> conditions = EnumSet.noneOf(ObjectiveCondition.class);
@@ -226,41 +184,20 @@ public class ObjectivePlane implements ObjectiveRegistry {
 
     /**
      * Returns the series the level bands are cut out of: the objective's ranking if configured so, otherwise the
-     * consumption price.
-     *
-     * @param inputs the series available this run
-     * @param resolution the objective resolution of the same run
-     * @return the series to derive the level plan from, or empty when there is nothing to derive from
+     * consumption price. Empty when there is nothing to derive from.
      */
     public Optional<SlotSeries> levelDerivationInput(ObjectiveInputs inputs, ObjectiveResolution resolution) {
         return configuration.levelsFollowObjective() ? resolution.ranking() : inputs.consumptionPriceSeries();
     }
 
-    /**
-     * Returns whether the site has selected an objective other than the default.
-     *
-     * @return {@code true} if an objective is configured
-     */
     public boolean isConfigured() {
         return !ObjectivePlaneConfiguration.DEFAULT_OBJECTIVE.equals(configuration.objectiveId());
     }
 
-    /**
-     * Returns the policy in force for an objective whose data plane is absent.
-     *
-     * @return the policy
-     */
     public AbsentDataPlanePolicy absentDataPlanePolicy() {
         return configuration.absentDataPlane();
     }
 
-    /**
-     * Returns the inputs an objective needs and does not have.
-     *
-     * @param objective the objective
-     * @param inputs the series available this run
-     * @return the missing inputs, empty when the objective can rank
-     */
     public static Set<ObjectiveInput> missingInputs(OptimizationObjective objective, ObjectiveInputs inputs) {
         Set<ObjectiveInput> missing = EnumSet.noneOf(ObjectiveInput.class);
         for (ObjectiveInput input : objective.requiredSeries()) {
@@ -271,30 +208,15 @@ public class ObjectivePlane implements ObjectiveRegistry {
         return missing;
     }
 
-    /**
-     * Binds an objective contributed as an OSGi service.
-     *
-     * @param objective the objective
-     */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     protected void addObjective(OptimizationObjective objective) {
         registerObjective(objective);
     }
 
-    /**
-     * Unbinds an objective.
-     *
-     * @param objective the objective
-     */
     protected void removeObjective(OptimizationObjective objective) {
         objectives.remove(objective.getId(), objective);
     }
 
-    /**
-     * Binds a carbon source.
-     *
-     * @param source the source
-     */
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     public void addCarbonSource(CarbonSeriesSource source) {
         synchronized (carbonSources) {
@@ -304,32 +226,17 @@ public class ObjectivePlane implements ObjectiveRegistry {
                 source.getServiceRanking());
     }
 
-    /**
-     * Unbinds a carbon source.
-     *
-     * @param source the source
-     */
     public void removeCarbonSource(CarbonSeriesSource source) {
         synchronized (carbonSources) {
             carbonSources.remove(source);
         }
     }
 
-    /**
-     * Binds the configuration status that degradations are reported to.
-     *
-     * @param status the status provider
-     */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setConfigStatus(EnergyConfigStatus status) {
         configStatus = status;
     }
 
-    /**
-     * Unbinds the configuration status.
-     *
-     * @param status the status provider
-     */
     protected void unsetConfigStatus(EnergyConfigStatus status) {
         configStatus = null;
     }
@@ -382,9 +289,7 @@ public class ObjectivePlane implements ObjectiveRegistry {
         return resolution;
     }
 
-    /**
-     * Returns whether a condition is informational and needs no action from the site.
-     */
+    /** A note is informational and needs no action from the site. */
     private static boolean isNote(ObjectiveCondition condition) {
         return condition == ObjectiveCondition.OBJECTIVE_UNCONFIGURED
                 || condition == ObjectiveCondition.EXPORT_SHARE_UNKNOWN

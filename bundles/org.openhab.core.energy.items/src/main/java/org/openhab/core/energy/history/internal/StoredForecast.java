@@ -27,10 +27,8 @@ import org.openhab.core.energy.forecast.ForecastSeries;
 @FunctionalInterface
 interface StoredForecast {
 
-    /** Returns the stored series over the range, with the value in force at {@code from}, or empty. */
     Optional<ForecastSeries> read(Instant from, Instant to);
 
-    /** Tells whether a forecast should be there to read, which is when the site named an Item for it. */
     default boolean expected() {
         return true;
     }

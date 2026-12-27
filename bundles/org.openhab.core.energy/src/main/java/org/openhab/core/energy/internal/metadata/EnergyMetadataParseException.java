@@ -28,12 +28,10 @@ public class EnergyMetadataParseException extends Exception {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** Creates the exception. */
     public EnergyMetadataParseException(String message) {
         super(message);
     }
 
-    /** Creates the exception from a rejected value the participant model itself refused. */
     public EnergyMetadataParseException(@Nullable String message, Throwable cause) {
         super(message, cause);
     }

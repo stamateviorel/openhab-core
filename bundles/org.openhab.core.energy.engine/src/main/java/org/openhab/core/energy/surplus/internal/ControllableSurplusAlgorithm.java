@@ -44,14 +44,12 @@ public class ControllableSurplusAlgorithm implements EnergyAlgorithm {
 
     private final SharedAllocation allocation;
 
-    /** Creates the algorithm on the shared allocation and joins it. */
     @Activate
     public ControllableSurplusAlgorithm(@Reference SharedAllocation allocation) {
         this.allocation = allocation;
         allocation.join(ID);
     }
 
-    /** Leaves the shared allocation. */
     @Deactivate
     public void deactivate() {
         allocation.leave(ID);

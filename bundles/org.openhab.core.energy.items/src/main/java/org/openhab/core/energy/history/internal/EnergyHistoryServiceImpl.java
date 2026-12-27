@@ -77,7 +77,6 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
         return new EnergyHistoryServiceImpl(registry, persistenceServiceRegistry, timeZoneProvider);
     }
 
-    /** Creates a service that integrates every request from the persisted values, and keeps nothing. */
     EnergyHistoryServiceImpl(final EnergyParticipantRegistry registry,
             final PersistenceServiceRegistry persistenceServiceRegistry, final TimeZoneProvider timeZoneProvider) {
         this(registry, persistenceServiceRegistry, timeZoneProvider, Clock.systemUTC());
@@ -209,7 +208,6 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
         return store == null ? Optional.empty() : store.readConfigured(ForecastRole.SOLAR_PRODUCTION, from, to);
     }
 
-    /** Finds what the background work rolls up. */
     private final class WarmUpSource implements RollupWarmer.Source {
 
         @Override

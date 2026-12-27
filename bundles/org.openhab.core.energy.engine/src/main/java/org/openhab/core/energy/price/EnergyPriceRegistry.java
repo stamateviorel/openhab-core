@@ -30,47 +30,34 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 public interface EnergyPriceRegistry {
 
     /**
-     * Returns the source in force for a role.
-     *
-     * @param role the role
-     * @return the selected source, or empty when nothing publishes the role
+     * Returns the source in force for a role, or empty when nothing publishes the role.
      */
     Optional<EnergyPriceSource> sourceFor(PriceRole role);
 
     /**
-     * Returns the series in force for a role.
-     *
-     * @param role the role
-     * @return the series, or empty when nothing publishes the role or the source has nothing
+     * Returns the series in force for a role, or empty when nothing publishes the role or the source has nothing.
      */
     Optional<EnergyPriceSeries> seriesFor(PriceRole role);
 
     /**
-     * Returns the configured components in the site's order.
-     *
-     * @return the components, empty when no composition is configured
+     * Returns the configured components in the site's order; empty when no composition is configured.
      */
     List<PriceComponent> components();
 
     /**
      * Returns the effective consumption price: the configured components, summed.
      *
-     * @return the effective series
      * @throws PriceCompositionException if the composition is unconfigured, unsupplied or cannot be summed
      */
     EnergyPriceSeries effectiveConsumptionPrice() throws PriceCompositionException;
 
     /**
-     * Returns the feed-in price.
-     *
-     * @return the feed-in series, or empty when nothing publishes one
+     * Returns the feed-in price, or empty when nothing publishes one.
      */
     Optional<EnergyPriceSeries> feedInPrice();
 
     /**
-     * Returns what the price plane currently cannot do.
-     *
-     * @return the conditions in force, empty when the plane is answering from data
+     * Returns what the price plane currently cannot do; empty when it is answering from data.
      */
     Set<PricePlaneCondition> conditions();
 }

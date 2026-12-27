@@ -21,19 +21,15 @@ import org.openhab.core.library.types.QuantityType;
 
 /**
  * What "acknowledged" means for one participant: how long the engine waits, and how close is close
- * enough. Both are per participant, because devices differ in ways a site-wide number cannot
- * express - an OCPP charger confirms a current limit in tens of seconds and echoes it imprecisely,
- * an inverter setpoint lands in under a second and echoes it to the watt.
+ * enough. Both are per participant because devices differ: an OCPP charger confirms a current limit
+ * in tens of seconds and echoes it imprecisely, an inverter setpoint lands in under a second.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public record AcknowledgementTerms(Duration window, @Nullable QuantityType<?> tolerance) {
 
-    /**
-     * Returns the terms a participant declares, falling back to the engine's default window and to
-     * an exact comparison for anything it leaves unsaid.
-     */
+    /** Falls back to the default window and an exact comparison for anything the participant leaves unsaid. */
     public static AcknowledgementTerms declaredBy(EnergyParticipant participant, Duration defaultWindow) {
         Duration declaredWindow = participant.ackWindow();
         return new AcknowledgementTerms(declaredWindow == null ? defaultWindow : declaredWindow,

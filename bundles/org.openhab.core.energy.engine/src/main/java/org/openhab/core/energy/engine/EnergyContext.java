@@ -72,23 +72,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         BatteryDischarge batteryDischarge, Set<Integer> measuredPhases, @Nullable Double batteryReservePercent,
         List<StaleReading> staleReadings) {
 
-    /**
-     * Creates a snapshot without stale readings named.
-     *
-     * @param timestamp the moment the snapshot was taken
-     * @param level the current site energy level
-     * @param gridPower the grid reading
-     * @param pvPower the PV production reading
-     * @param batteryPower the battery reading
-     * @param uncontrolledLoad the uncontrolled site draw
-     * @param uncontrolledPhaseLoad the same per phase
-     * @param participants the per-participant state
-     * @param limits the declared electrical limits
-     * @param measurementsStale whether a safety measurement is missing or stale
-     * @param batteryDischarge whether a discharging battery counts against the surplus
-     * @param measuredPhases the phases whose load comes from a reading
-     * @param batteryReservePercent the battery reserve reading
-     */
+    /** Creates a snapshot without stale readings named. */
     public EnergyContext(Instant timestamp, EnergyLevel level, @Nullable QuantityType<Power> gridPower,
             @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
             @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
@@ -98,22 +82,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
                 limits, measurementsStale, batteryDischarge, measuredPhases, batteryReservePercent, List.of());
     }
 
-    /**
-     * Creates a snapshot without a battery reserve reading.
-     *
-     * @param timestamp the moment the snapshot was taken
-     * @param level the current site energy level
-     * @param gridPower the grid reading
-     * @param pvPower the PV production reading
-     * @param batteryPower the battery reading
-     * @param uncontrolledLoad the uncontrolled site draw
-     * @param uncontrolledPhaseLoad the same per phase
-     * @param participants the per-participant state
-     * @param limits the declared electrical limits
-     * @param measurementsStale whether a safety measurement is missing or stale
-     * @param batteryDischarge whether a discharging battery counts against the surplus
-     * @param measuredPhases the phases whose load comes from a reading
-     */
+    /** Creates a snapshot without a battery reserve reading. */
     public EnergyContext(Instant timestamp, EnergyLevel level, @Nullable QuantityType<Power> gridPower,
             @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
             @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
@@ -176,7 +145,6 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     /**
      * Returns the state of one participant.
      *
-     * @param participantId the participant id
      * @return the state, or empty when the participant is not part of this cycle
      */
     public Optional<ParticipantState> participant(String participantId) {
@@ -207,8 +175,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
 
     /**
      * Returns the site surplus in watts: {@code max(0, grid + reclaimable battery charging)}, less a
-     * battery discharge where {@link #batteryDischarge()} subtracts it for a consumer outranking
-     * every battery. The grid reading is signed, so an import is netted against battery charging
+     * battery discharge where {@link #batteryDischarge()} subtracts it. Import is netted against battery charging
      * before the clamp at zero.
      *
      * @return the surplus in watts, or empty when no grid reading is available
@@ -219,10 +186,9 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
 
     /**
      * Returns the surplus in watts one consumer may claim: grid export plus the battery charging it outranks, less
-     * the battery discharge {@link #batteryDischarge()} counts against it. A battery outranks a consumer when its
-     * priority number is strictly lower; a tie does not.
+     * the battery discharge {@link #batteryDischarge()} counts against it. A battery outranks a consumer only on a
+     * strictly lower priority number.
      *
-     * @param consumerPriority the claiming consumer's priority, lower being better
      * @return the surplus that consumer may claim in watts, or empty when no grid reading is available
      */
     public OptionalDouble surplusWattsFor(int consumerPriority) {
@@ -233,7 +199,6 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
      * Returns what {@link #surplusWattsFor(int)} reports before the clamp at zero, negative while the site imports
      * more than the claimable battery charging covers. Use it to decide whether to keep a running load.
      *
-     * @param consumerPriority the claiming consumer's priority, lower being better
      * @return the signed surplus in watts, or empty when no grid reading is available
      */
     public OptionalDouble signedSurplusWattsFor(int consumerPriority) {
@@ -244,10 +209,6 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         return signed.isEmpty() ? signed : OptionalDouble.of(Math.max(0, signed.getAsDouble()));
     }
 
-    /**
-     * Returns grid plus the charging of the batteries the consumer outranks, less the discharge the
-     * configured choice counts against it.
-     */
     private OptionalDouble signedSurplusWatts(Predicate<EnergyProvider> outranked) {
         QuantityType<Power> grid = gridPower;
         if (grid == null) {
@@ -290,7 +251,6 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     /**
      * Returns the draw the engine does not steer on one phase, in watts.
      *
-     * @param phase the phase number, starting at 1
      * @return the uncontrolled load on that phase in watts, zero when unknown
      */
     public double uncontrolledPhaseWatts(int phase) {
@@ -325,144 +285,79 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
             this.level = level;
         }
 
-        /**
-         * Sets the grid reading.
-         *
-         * @param watts the reading in watts, positive = export
-         * @return this builder
-         */
+        /** Sets the grid reading in watts, positive = export. */
         public Builder gridWatts(double watts) {
             gridPower = new QuantityType<>(watts, Units.WATT);
             return this;
         }
 
-        /**
-         * Sets the PV production reading.
-         *
-         * @param watts the reading in watts
-         * @return this builder
-         */
+        /** Sets the PV production reading. */
         public Builder pvWatts(double watts) {
             pvPower = new QuantityType<>(watts, Units.WATT);
             return this;
         }
 
-        /**
-         * Sets the battery reading.
-         *
-         * @param watts the reading in watts
-         * @return this builder
-         */
+        /** Sets the battery reading. */
         public Builder batteryWatts(double watts) {
             batteryPower = new QuantityType<>(watts, Units.WATT);
             return this;
         }
 
-        /**
-         * Sets the draw the engine does not steer.
-         *
-         * @param watts the load in watts
-         * @return this builder
-         */
+        /** Sets the draw the engine does not steer. */
         public Builder uncontrolledWatts(double watts) {
             uncontrolledLoad = new QuantityType<>(watts, Units.WATT);
             return this;
         }
 
-        /**
-         * Sets the draw the engine does not steer on one phase.
-         *
-         * @param phase the phase number, starting at 1
-         * @param watts the load in watts
-         * @return this builder
-         */
+        /** Sets the draw the engine does not steer on one phase. */
         public Builder uncontrolledPhaseWatts(int phase, double watts) {
             uncontrolledPhaseLoad.put(phase, new QuantityType<>(watts, Units.WATT));
             return this;
         }
 
-        /**
-         * Adds the state of one participant.
-         *
-         * @param state the participant state
-         * @return this builder
-         */
+        /** Adds the state of one participant. */
         public Builder participant(ParticipantState state) {
             participants.put(state.id(), state);
             return this;
         }
 
-        /**
-         * Sets the declared electrical limits.
-         *
-         * @param electricalLimits the limits
-         * @return this builder
-         */
+        /** Sets the declared electrical limits. */
         public Builder limits(ElectricalLimits electricalLimits) {
             limits = electricalLimits;
             return this;
         }
 
-        /**
-         * Marks the safety-relevant measurements of this snapshot as missing or stale.
-         *
-         * @param stale {@code true} if the engine must not optimize on this data
-         * @return this builder
-         */
+        /** Marks the safety-relevant measurements of this snapshot as missing or stale. */
         public Builder measurementsStale(boolean stale) {
             measurementsStale = stale;
             return this;
         }
 
-        /**
-         * Names the inputs that made the measurements stale.
-         *
-         * @param readings the stale readings
-         * @return this builder
-         */
+        /** Names the inputs that made the measurements stale. */
         public Builder staleReadings(List<StaleReading> readings) {
             staleReadings = readings;
             return this;
         }
 
-        /**
-         * Sets whether a discharging battery counts against the surplus.
-         *
-         * @param choice the choice
-         * @return this builder
-         */
+        /** Sets whether a discharging battery counts against the surplus. */
         public Builder batteryDischarge(BatteryDischarge choice) {
             batteryDischarge = choice;
             return this;
         }
 
-        /**
-         * Marks the load of a phase as read from that phase rather than assumed.
-         *
-         * @param phase the phase number, starting at 1
-         * @return this builder
-         */
+        /** Marks the load of a phase as read from that phase rather than assumed. */
         public Builder measuredPhase(int phase) {
             measuredPhases.add(phase);
             return this;
         }
 
-        /**
-         * Sets the reading of the battery reserve Item.
-         *
-         * @param percent the reserve in percent
-         * @return this builder
-         */
+        /** Sets the reading of the battery reserve Item. */
         public Builder batteryReservePercent(double percent) {
             batteryReservePercent = percent;
             return this;
         }
 
-        /**
-         * Builds the snapshot.
-         *
-         * @return the immutable snapshot
-         */
+        /** Builds the snapshot. */
         public EnergyContext build() {
             return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
                     uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases,

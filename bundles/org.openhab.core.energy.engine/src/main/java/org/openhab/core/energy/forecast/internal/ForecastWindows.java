@@ -35,7 +35,6 @@ public final class ForecastWindows {
     /**
      * Returns the best uninterrupted window of a forecast.
      *
-     * @param series the forecast to search
      * @param request how much running time, or how many slots, the caller needs
      * @param excluded slots that are not available
      * @return the chosen slots, with the request and how much of it was granted; the best partial answer when the
@@ -48,7 +47,6 @@ public final class ForecastWindows {
     /**
      * Returns the best uninterrupted window of a forecast, with nothing excluded.
      *
-     * @param series the forecast to search
      * @param request how much running time, or how many slots, the caller needs
      * @return the chosen slots, with the request and how much of it was granted
      */
@@ -59,7 +57,6 @@ public final class ForecastWindows {
     /**
      * Returns the best slots of a forecast wherever they are, for an interruptible load.
      *
-     * @param series the forecast to search
      * @param request how much running time, or how many slots, the caller needs
      * @param excluded slots that are not available
      * @return the chosen slots, with the request and how much of it was granted
@@ -71,7 +68,6 @@ public final class ForecastWindows {
     /**
      * Returns the best slots of a forecast wherever they are, with nothing excluded.
      *
-     * @param series the forecast to search
      * @param request how much running time, or how many slots, the caller needs
      * @return the chosen slots, with the request and how much of it was granted
      */
@@ -83,7 +79,6 @@ public final class ForecastWindows {
      * Returns the energy a window covers.
      *
      * @param series the forecast the window's slot indices refer to
-     * @param window the chosen window
      * @return the summed energy of the chosen slots, in kilowatt-hours
      * @throws IllegalStateException if the series is in neither a power nor an energy unit
      */

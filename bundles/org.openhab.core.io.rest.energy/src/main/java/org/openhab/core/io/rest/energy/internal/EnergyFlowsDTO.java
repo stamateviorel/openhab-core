@@ -22,7 +22,6 @@ import java.util.List;
  */
 public class EnergyFlowsDTO {
 
-    /** The instant the flows were read at, ISO-8601. */
     public String timestamp = "";
 
     /** The grid power: positive = export, negative = import. Absent when there is no usable grid reading. */
@@ -46,6 +45,5 @@ public class EnergyFlowsDTO {
      */
     public Double house;
 
-    /** The participants, providers first. */
     public List<ParticipantFlowDTO> participants = new ArrayList<>();
 }

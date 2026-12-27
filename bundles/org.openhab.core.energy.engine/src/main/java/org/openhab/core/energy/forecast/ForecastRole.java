@@ -55,20 +55,12 @@ public enum ForecastRole {
         this.defaultSense = defaultSense;
     }
 
-    /**
-     * Returns the stable configuration id of this role.
-     *
-     * @return the role id as written in configuration
-     */
+    /** Returns the stable configuration id of this role. */
     public String id() {
         return id;
     }
 
-    /**
-     * Returns the sense a series of this role takes when its source states none.
-     *
-     * @return the default sense
-     */
+    /** Returns the sense a series of this role takes when its source states none. */
     public SeriesSense defaultSense() {
         return defaultSense;
     }
@@ -109,7 +101,6 @@ public enum ForecastRole {
      * Resolves a role from its configuration id.
      *
      * @param text the id, case-insensitive, surrounding whitespace ignored
-     * @return the role, or empty if no role carries that id
      */
     public static Optional<ForecastRole> fromId(String text) {
         String wanted = text.trim().toLowerCase(Locale.ROOT);

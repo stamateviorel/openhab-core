@@ -37,18 +37,8 @@ import org.w3c.dom.NodeList;
 
 /**
  * Holds {@code OH-INF/config/energy-gridprice.xml}, the component that reads it, and the translations bundle to each
- * other.
- * <p>
- * <strong>This bundle had no test of its configuration surface at all.</strong> Fourteen declared parameters matched
- * fourteen read keys by care alone, and the bundle shipped no {@code OH-INF/i18n} directory, so every label and
- * description on the one page core ships for sites with no add-on for their market would have stayed English for
- * everybody, forever - Crowdin never sees a string that has no key. Three sibling planes in the engine bundle assert
- * exactly this and each asserts only its own page, which is how a whole bundle slipped through.
- * <p>
- * The two parameters with no {@code <default>} are pinned as well: a delivery day is never inferred from the site's
- * zone or from UTC, and an absent currency comes from openHAB's base currency rather than a shipped value. A default
- * appearing under
- * either later would be invisible in a diff of the Java.
+ * other. The two parameters with no {@code <default>} are pinned: a delivery day is never inferred from the site's
+ * zone or UTC, and an absent currency comes from openHAB's base currency.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -65,12 +55,6 @@ public class GridPriceConfigDescriptionTest {
         assertThat(declaredParameters().keySet(), is(new TreeSet<>(GridPriceSource.CONFIG_KEYS)));
     }
 
-    /**
-     * Neither declaration about what the raw numbers mean carries a shipped value: the market zone is never guessed,
-     * and an absent currency is filled in from openHAB's base currency at run time, which a fixed default would hide.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void theMarketZoneAndTheCurrencyShipNoDefault() throws Exception {
         Map<String, Element> parameters = declaredParameters();

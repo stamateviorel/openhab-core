@@ -30,11 +30,6 @@ public class SeasonalLevelDerivation implements LevelDerivation {
 
     private final SeasonalParameters parameters;
 
-    /**
-     * Creates the derivation.
-     *
-     * @param parameters the seasons, their derivations and the fallback outside them
-     */
     public SeasonalLevelDerivation(SeasonalParameters parameters) {
         this.parameters = parameters;
     }
@@ -45,11 +40,6 @@ public class SeasonalLevelDerivation implements LevelDerivation {
         return parameters.derivationFor(date).derive(series);
     }
 
-    /**
-     * Returns the configured seasons.
-     *
-     * @return the seasonal parameters this derivation applies
-     */
     public SeasonalParameters parameters() {
         return parameters;
     }

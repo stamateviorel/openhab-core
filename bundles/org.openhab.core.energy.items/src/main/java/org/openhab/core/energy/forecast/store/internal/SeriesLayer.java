@@ -45,11 +45,7 @@ public enum SeriesLayer {
         this.id = id;
     }
 
-    /**
-     * Returns the stable configuration id of this layer.
-     *
-     * @return the layer id
-     */
+    /** Returns the stable configuration id of this layer. */
     public String id() {
         return id;
     }
@@ -58,7 +54,6 @@ public enum SeriesLayer {
      * Resolves a layer from its configuration id.
      *
      * @param text the id, case-insensitive, surrounding whitespace ignored
-     * @return the layer, or empty if no layer carries that id
      */
     public static Optional<SeriesLayer> fromId(String text) {
         String wanted = text.trim().toLowerCase(Locale.ROOT);

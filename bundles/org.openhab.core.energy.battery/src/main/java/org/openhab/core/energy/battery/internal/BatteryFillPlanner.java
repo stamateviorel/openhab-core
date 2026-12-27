@@ -50,17 +50,10 @@ final class BatteryFillPlanner {
     private static final int MAX_STEPS = 2000;
 
     /**
-     * What the planner knows about the battery.
-     *
-     * @param capacityKwh the usable capacity
-     * @param soc the state of charge in percent
-     * @param reserveSoc the lowest state of charge in percent the battery is discharged to
-     * @param maxSoc the highest state of charge in percent the battery is charged to
-     * @param efficiencyPercent the round-trip efficiency in percent
-     * @param chargeWatts the largest charging power
-     * @param dischargeWatts the largest discharging power, positive
-     * @param minSpread the smallest price difference per kWh that is worth storing energy for
-     * @param gridCharge whether the battery may be charged from the grid; without it only holding is planned
+     * What the planner knows about the battery: capacity in kWh, state of charge, reserve and ceiling in percent,
+     * round-trip efficiency in percent, the largest charging and discharging power in watts (discharge positive), the
+     * smallest price difference per kWh worth storing energy for, and whether grid charging is allowed (without it
+     * only holding is planned).
      */
     record Battery(double capacityKwh, double soc, double reserveSoc, double maxSoc, double efficiencyPercent,
             double chargeWatts, double dischargeWatts, double minSpread, boolean gridCharge) {
@@ -72,11 +65,8 @@ final class BatteryFillPlanner {
     }
 
     /**
-     * The plan for the slot that is going on.
-     *
-     * @param chargeWatts the power to charge at from the grid, 0 for none
-     * @param dischargeLimitWatts the most the battery may discharge, positive, or infinity for no limit
-     * @param reason why, for the log line
+     * The plan for the slot that is going on: grid charge power in watts (0 for none) and the discharge limit in watts
+     * (infinity for none).
      */
     record Now(double chargeWatts, double dischargeLimitWatts, String reason, double priceNow, double coveredPrice) {
 
@@ -119,14 +109,9 @@ final class BatteryFillPlanner {
     }
 
     /**
-     * One slot of the plan.
-     *
-     * @param energyKwh the energy charged from the grid or held back, 0 on self-consumption
-     * @param price the price of the slot
-     * @param coveredPrice the energy-weighted price of the later shortfalls this slot's energy covers, NaN for none
-     * @param socAfter the state of charge in percent the battery is expected at by the end of the slot
-     * @param coveredFrom the start of the first later slot this slot's energy covers, {@code null} for none
-     * @param coveredUntil the end of the last later slot this slot's energy covers, {@code null} for none
+     * One slot of the plan. {@code energyKwh} is the energy charged from the grid or held back, 0 on
+     * self-consumption; {@code coveredPrice} is the energy-weighted price of the later shortfalls the energy covers,
+     * NaN for none; {@code coveredFrom} and {@code coveredUntil} bound those slots, {@code null} for none.
      */
     record PlannedSlot(Instant start, Instant end, Mode mode, double energyKwh, double price, double coveredPrice,
             double socAfter, @Nullable Instant coveredFrom, @Nullable Instant coveredUntil) {
@@ -227,7 +212,6 @@ final class BatteryFillPlanner {
         return List.copyOf(result);
     }
 
-    /** The fill level and the energy flows of every slot under the current plan. */
     private record Run(double[] levelAfter, double[] uncovered, double[] served, double[] chargeRoom, double[] bought) {
     }
 
@@ -350,7 +334,6 @@ final class BatteryFillPlanner {
         return Now.selfConsumption("");
     }
 
-    /** Returns the dearest slot ahead that still imports, which is what the saved energy is for. */
     private int lastNeed(int from) {
         int dearest = from;
         for (int i = from + 1; i < slots.size(); i++) {

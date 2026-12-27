@@ -59,107 +59,56 @@ import org.openhab.core.types.State;
 @NonNullByDefault
 public final class EngineTestFixtures {
 
-    /**
-     * The moment every test starts at.
-     */
+    /** The moment every test starts at. */
     public static final Instant T0 = Instant.parse("2026-07-01T10:00:00Z");
 
     private EngineTestFixtures() {
     }
 
-    /**
-     * Creates an ON/OFF consumer with a declared on-threshold and no protections.
-     *
-     * @param id the participant id
-     * @param priority the allocation priority, lower is better
-     * @param thresholdWatts the on-threshold in watts, which the engine also reads as its rating
-     * @return the consumer
-     */
+    /** Creates an ON/OFF consumer with a declared on-threshold and no protections. */
     public static EnergyConsumer simple(String id, int priority, double thresholdWatts) {
         SimpleProfile profile = new SimpleProfile(new QuantityType<Power>(thresholdWatts, Units.WATT), null, null, null,
                 null, null, LevelGate.always());
         return EnergyConsumer.of(id, id + "_Switch", profile, priority);
     }
 
-    /**
-     * Creates an ON/OFF consumer its owner marked hands-off - the engine reads it and never steers it.
-     *
-     * @param id the participant id
-     * @param priority the allocation priority
-     * @param thresholdWatts the on-threshold in watts
-     * @return the consumer
-     */
+    /** Creates an ON/OFF consumer its owner marked hands-off - the engine reads it and never steers it. */
     public static EnergyConsumer handsOff(String id, int priority, double thresholdWatts) {
         return simple(id, priority, thresholdWatts).withHandsOff();
     }
 
-    /**
-     * Creates an ON/OFF consumer gated on a minimum site level.
-     *
-     * @param id the participant id
-     * @param priority the allocation priority
-     * @param thresholdWatts the on-threshold in watts
-     * @param gate the level gate
-     * @return the consumer
-     */
+    /** Creates an ON/OFF consumer gated on a minimum site level. */
     public static EnergyConsumer gated(String id, int priority, double thresholdWatts, LevelGate gate) {
         SimpleProfile profile = new SimpleProfile(new QuantityType<Power>(thresholdWatts, Units.WATT), null, null, null,
                 null, null, gate);
         return EnergyConsumer.of(id, id + "_Switch", profile, priority);
     }
 
-    /**
-     * Creates a current-bounded consumer - the wallbox of the requirement's own scenario.
-     *
-     * @param id the participant id
-     * @param priority the allocation priority
-     * @param minAmperes the lowest current it accepts while charging
-     * @param maxAmperes the highest current it accepts
-     * @return the consumer
-     */
+    /** Creates a current-bounded consumer - the wallbox of the requirement's own scenario. */
     public static EnergyConsumer wallbox(String id, int priority, double minAmperes, double maxAmperes) {
         return EnergyConsumer.of(id, id + "_Current", ControllableProfile.amperes(minAmperes, maxAmperes), priority);
     }
 
-    /**
-     * Creates a current-bounded consumer declared to hold its minimum rather than stop below it.
-     *
-     * @param id the participant id
-     * @param priority the allocation priority
-     * @param minAmperes the lowest current it accepts while charging
-     * @param maxAmperes the highest current it accepts
-     * @return the consumer
-     */
+    /** Creates a current-bounded consumer declared to hold its minimum rather than stop below it. */
     public static EnergyConsumer holdingWallbox(String id, int priority, double minAmperes, double maxAmperes) {
         return EnergyConsumer.of(id, id + "_Current",
                 ControllableProfile.amperes(minAmperes, maxAmperes).withBelowMinimum(BelowMinimum.HOLD), priority);
     }
 
     /**
-     * Returns the default steering settings with the on/off switching delays turned off, so a
-     * test that is about something else sees a Simple load switch in the cycle that decides it.
-     *
-     * @return the settings
+     * Returns the default steering settings with the on/off switching delays turned off, so a test that is about
+     * something else sees a Simple load switch in the cycle that decides it.
      */
     public static SteeringSettings instantSwitching() {
         return SteeringSettings.fromProperties(Map.of("switchOnDelay", 0, "switchOffDelay", 0));
     }
 
-    /**
-     * Creates the on/off surplus algorithm on an allocation of its own with {@link #instantSwitching()}.
-     *
-     * @return the algorithm
-     */
+    /** Creates the on/off surplus algorithm on an allocation of its own with {@link #instantSwitching()}. */
     public static DefaultSurplusAlgorithm instantSurplus() {
         return new DefaultSurplusAlgorithm(SurplusAllocation.withSettings(instantSwitching()));
     }
 
-    /**
-     * Starts a snapshot at {@link #T0} with the given level.
-     *
-     * @param level the site level
-     * @return the builder
-     */
+    /** Starts a snapshot at {@link #T0} with the given level. */
     public static EnergyContext.Builder context(EnergyLevel level) {
         return EnergyContext.builder(T0, level);
     }
@@ -173,20 +122,12 @@ public final class EngineTestFixtures {
 
         private Instant now;
 
-        /**
-         * Creates the clock.
-         *
-         * @param now the moment it starts at
-         */
+        /** Creates the clock. */
         public MutableClock(Instant now) {
             this.now = now;
         }
 
-        /**
-         * Moves the clock forward.
-         *
-         * @param amount how far to move it
-         */
+        /** Moves the clock forward. */
         public void advance(Duration amount) {
             now = now.plus(amount);
         }
@@ -219,36 +160,18 @@ public final class EngineTestFixtures {
         private final Map<String, Instant> changes = new HashMap<>();
         private final Map<String, HistoryRetention> retentions = new HashMap<>();
 
-        /**
-         * Sets the state of an Item.
-         *
-         * @param itemName the Item name
-         * @param state the state
-         * @return this reader
-         */
+        /** Sets the state of an Item. */
         public MapItemStateReader put(String itemName, State state) {
             states.put(itemName, state);
             return this;
         }
 
-        /**
-         * Sets the state of an Item to a power reading.
-         *
-         * @param itemName the Item name
-         * @param watts the reading in watts
-         * @return this reader
-         */
+        /** Sets the state of an Item to a power reading. */
         public MapItemStateReader putWatts(String itemName, double watts) {
             return put(itemName, new QuantityType<Power>(watts, Units.WATT));
         }
 
-        /**
-         * Sets when an Item was last updated.
-         *
-         * @param itemName the Item name
-         * @param at the moment of the last update
-         * @return this reader
-         */
+        /** Sets when an Item was last updated. */
         public MapItemStateReader putLastUpdate(String itemName, Instant at) {
             updates.put(itemName, at);
             return this;
@@ -269,12 +192,7 @@ public final class EngineTestFixtures {
             return changes.get(itemName);
         }
 
-        /**
-         * Records when an Item last changed state, which is what the protection durations are measured from.
-         *
-         * @param itemName the Item name
-         * @param at the moment of the last state change
-         */
+        /** Records when an Item last changed state, which is what the protection durations are measured from. */
         public void putLastChange(String itemName, Instant at) {
             changes.put(itemName, at);
         }
@@ -286,14 +204,8 @@ public final class EngineTestFixtures {
         }
 
         /**
-         * Records what the site's persistence configuration says about an Item, which is what tells "nothing is
-         * keeping this history" from "the history is kept and holds no change yet". Unset
-         * leaves the reader saying {@link HistoryRetention#UNKNOWN}, which is what a reader with no view of the
-         * persistence configuration honestly answers.
-         *
-         * @param itemName the Item name
-         * @param retention whether that Item's history is being kept
-         * @return this reader
+         * Records what the site's persistence configuration says about an Item, which is what tells "nothing is keeping
+         * this history" from "the history is kept and holds no change yet".
          */
         public MapItemStateReader putRetention(String itemName, HistoryRetention retention) {
             retentions.put(itemName, retention);
@@ -301,16 +213,7 @@ public final class EngineTestFixtures {
         }
     }
 
-    /**
-     * Names the recording sink in a configuration map.
-     * <p>
-     * The engine deliberately dispatches only to a sink an operator has selected - binding one is not enough, so
-     * that nothing can become a site's writer by winning a binding race. Without this every actuation assertion
-     * below would pass vacuously.
-     *
-     * @param configuration the test's own configuration
-     * @return the configuration with the recording sink selected
-     */
+    /** Names the recording sink in a configuration map. */
     public static Map<String, Object> withRecordingSink(Map<String, Object> configuration) {
         Map<String, Object> merged = new LinkedHashMap<>(configuration);
         merged.put("actuationSink", "recording");
@@ -327,18 +230,12 @@ public final class EngineTestFixtures {
         private final List<Decision> dispatched = new ArrayList<>();
         private final String id;
 
-        /**
-         * Creates the sink under the id the fixtures name site-wide.
-         */
+        /** Creates the sink under the id the fixtures name site-wide. */
         public RecordingSink() {
             this("recording");
         }
 
-        /**
-         * Creates the sink under a given id, which is how a participant naming its own sink is exercised.
-         *
-         * @param sinkId the id this sink registers under
-         */
+        /** Creates the sink under a given id, which is how a participant naming its own sink is exercised. */
         public RecordingSink(String sinkId) {
             id = sinkId;
         }
@@ -353,11 +250,7 @@ public final class EngineTestFixtures {
             dispatched.add(decision);
         }
 
-        /**
-         * Returns what the engine dispatched, in order.
-         *
-         * @return the dispatched decisions
-         */
+        /** Returns what the engine dispatched, in order. */
         public List<Decision> dispatched() {
             return List.copyOf(dispatched);
         }
@@ -365,9 +258,6 @@ public final class EngineTestFixtures {
 
     /**
      * An event bus that records what it was posted, so a test can assert on the engine's outward voice.
-     * <p>
-     * It is a recorder rather than a bus: nothing it receives goes anywhere, which is what makes "the engine posted
-     * exactly these two event types and nothing else" a statement about the engine rather than about the runtime.
      *
      * @author Stamate Viorel - Initial contribution
      */
@@ -380,28 +270,17 @@ public final class EngineTestFixtures {
             posted.add(event);
         }
 
-        /**
-         * Returns everything posted so far, in order.
-         *
-         * @return the posted events
-         */
+        /** Returns everything posted so far, in order. */
         public List<Event> events() {
             return List.copyOf(posted);
         }
 
-        /**
-         * Returns the posted events of one type, in order.
-         *
-         * @param type the event type, as {@code Event.getType()} reports it
-         * @return the matching events
-         */
+        /** Returns the posted events of one type, in order. */
         public List<Event> events(String type) {
             return posted.stream().filter(event -> type.equals(event.getType())).toList();
         }
 
-        /**
-         * Forgets everything posted so far, so a test can assert about one cycle in isolation.
-         */
+        /** Forgets everything posted so far, so a test can assert about one cycle in isolation. */
         public void clear() {
             posted.clear();
         }
@@ -416,11 +295,7 @@ public final class EngineTestFixtures {
 
         private final List<EnergyParticipant> participants;
 
-        /**
-         * Creates the source.
-         *
-         * @param participants the participants of every cycle
-         */
+        /** Creates the source. */
         public FixedParticipants(EnergyParticipant... participants) {
             this.participants = List.of(participants);
         }
@@ -433,9 +308,6 @@ public final class EngineTestFixtures {
 
     /**
      * A level function that answers the same level whatever it is asked.
-     * <p>
-     * It takes the moment and the surplus like any other implementation and ignores both, which is the point: a test
-     * that wants a fixed level says so here rather than by arranging for a plan and a clock to agree.
      *
      * @author Stamate Viorel - Initial contribution
      */
@@ -443,11 +315,7 @@ public final class EngineTestFixtures {
 
         private final EnergyLevel level;
 
-        /**
-         * Creates the function.
-         *
-         * @param level the level of every cycle
-         */
+        /** Creates the function. */
         public FixedLevel(EnergyLevel level) {
             this.level = level;
         }

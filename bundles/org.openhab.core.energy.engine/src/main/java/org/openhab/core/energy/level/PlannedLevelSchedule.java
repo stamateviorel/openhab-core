@@ -55,9 +55,6 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
 
         /**
          * Tests whether the given instant falls inside this slot, start inclusive and end exclusive.
-         *
-         * @param instant the instant to test
-         * @return {@code true} if the slot covers the instant
          */
         public boolean covers(Instant instant) {
             return !instant.isBefore(start) && instant.isBefore(end);
@@ -83,8 +80,6 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
 
     /**
      * Returns the schedule holding no entry.
-     *
-     * @return a schedule holding no entry
      */
     public static PlannedLevelSchedule empty() {
         return new PlannedLevelSchedule(List.of());
@@ -92,18 +87,14 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
 
     /**
      * Returns the number of planned slots.
-     *
-     * @return the entry count
      */
     public int size() {
         return entries.size();
     }
 
     /**
-     * Returns the level planned for the given instant.
-     *
-     * @param instant the instant to look up
-     * @return the planned level, or {@link Optional#empty()} if the instant falls outside the plan or into a gap
+     * Returns the level planned for the given instant, or {@link Optional#empty()} if the instant falls outside the
+     * plan or into a gap.
      */
     public Optional<EnergyLevel> levelAt(Instant instant) {
         for (PlannedLevel entry : entries) {
@@ -115,9 +106,7 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
     }
 
     /**
-     * Returns the numeric level codes of every entry, in chronological order.
-     *
-     * @return one code per entry, 0 (blocked) through 3 (overcapacity)
+     * Returns the numeric level codes of every entry in chronological order, 0 (blocked) through 3 (overcapacity).
      */
     public List<Integer> codes() {
         List<Integer> codes = new ArrayList<>(entries.size());
@@ -129,9 +118,6 @@ public record PlannedLevelSchedule(List<PlannedLevel> entries) {
 
     /**
      * Returns the indices of the entries carrying the given level.
-     *
-     * @param level the level to look for
-     * @return the indices of the entries carrying that level
      */
     public SlotSelection slotsAt(EnergyLevel level) {
         List<Integer> found = new ArrayList<>();

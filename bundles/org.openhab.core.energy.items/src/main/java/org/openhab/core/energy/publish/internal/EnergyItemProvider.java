@@ -51,7 +51,6 @@ public class EnergyItemProvider extends AbstractProvider<Item> implements ItemPr
 
     private volatile boolean enabled;
 
-    /** Creates the provider with English texts and the Items off. */
     public EnergyItemProvider() {
         this(EnergyTexts.english(), Map.of());
     }
@@ -70,7 +69,6 @@ public class EnergyItemProvider extends AbstractProvider<Item> implements ItemPr
         enabled = isEnabled(properties);
     }
 
-    /** Applies a changed configuration: the Items appear or disappear. */
     @Modified
     public void modified(Map<String, Object> properties) {
         boolean wanted = isEnabled(properties);

@@ -34,13 +34,6 @@ final class ActionParser {
     private ActionParser() {
     }
 
-    /**
-     * Parses an action.
-     *
-     * @param text the text
-     * @return the action
-     * @throws IllegalArgumentException if the text is none of the forms above
-     */
     static ControlAction parse(String text) {
         String trimmed = text.trim();
         String lower = trimmed.toLowerCase(Locale.ROOT);

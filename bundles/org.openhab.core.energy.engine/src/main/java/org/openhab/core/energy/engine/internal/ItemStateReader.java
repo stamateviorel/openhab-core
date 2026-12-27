@@ -29,15 +29,13 @@ import org.openhab.core.types.State;
 public interface ItemStateReader {
 
     /**
+     * Whether the site keeps an Item's state history across a restart.
+     *
      * @author Stamate Viorel - Initial contribution
      */
-    /** Whether the site keeps an Item's state history across a restart. */
     enum HistoryRetention {
 
-        /**
-         * Some persistence service is configured to restore this Item on startup, so its last state
-         * change survives.
-         */
+        /** Some persistence service restores this Item on startup, so its last state change survives. */
         KEPT,
 
         /** No persistence service restores this Item on startup, so its history starts over on a restart. */
@@ -47,30 +45,23 @@ public interface ItemStateReader {
         UNKNOWN
     }
 
-    /** Reads the current state of an Item. */
     @Nullable
     State readState(String itemName);
 
-    /**
-     * Returns when the Item last received a state update, used to decide whether a safety-relevant
-     * measurement has gone stale.
-     */
+    /** Returns when the Item last received a state update, to tell whether a safety-relevant measurement is stale. */
     default @Nullable Instant lastUpdate(String itemName) {
         return null;
     }
 
     /**
-     * Returns when the Item last changed state, which is where every protection duration is
-     * measured from: the engine keeps no timers of its own, so a compressor's cooldown survives a
-     * restart exactly where the site persists that Item with {@code restoreOnStartup}, and an
-     * uncommanded OFF&rarr;ON transition starts the minimum runtime without the engine having to
-     * recognize who caused it.
+     * Returns when the Item last changed state, from which every protection duration is measured. The engine keeps
+     * no timers of its own, so a cooldown survives a restart where the Item is persisted with
+     * {@code restoreOnStartup}, and an uncommanded OFF&rarr;ON transition starts the minimum runtime.
      */
     default @Nullable Instant lastChange(String itemName) {
         return null;
     }
 
-    /** Tells whether the site keeps the state history of an Item, as far as it can be seen. */
     default HistoryRetention retentionOf(String itemName) {
         return HistoryRetention.UNKNOWN;
     }

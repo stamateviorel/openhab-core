@@ -43,17 +43,10 @@ import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.test.java.JavaTest;
 
 /**
- * The engine's operator-facing controls, tested for the failure modes an adversarial review found rather than for
- * the happy path: a master stop that survives an unrelated configuration edit and an unrelated service binding, a
- * shadow line that really is logged, an actuation sink nobody can become by accident, and an acknowledgement window
- * that survives the tracker being rebuilt.
- * <p>
- * The "unrelated service binding" used to be a contributed precedence strategy; that whiteboard is gone with the
- * ladder it configured, so these tests bind an actuation sink instead - the remaining dynamic whiteboard whose
- * binding runs the same reconciliation between what an operator engaged at runtime and what configuration says.
- * <p>
- * Every one of these is silent while shadow mode is on, which is exactly why they are asserted rather than
- * reasoned about.
+ * The engine's operator-facing controls, tested for the failure modes an adversarial review found rather than for the
+ * happy path: a master stop that survives an unrelated configuration edit and an unrelated service binding, a shadow
+ * line that really is logged, an actuation sink nobody can become by accident, and an acknowledgement window that
+ * survives the tracker being rebuilt.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -86,11 +79,8 @@ public class EngineControlsTest extends JavaTest {
     }
 
     /**
-     * An actuation sink that does nothing, used only as an unrelated service binding: binding one rebuilds the
-     * engine's derived components, which is the code path that once silently released a master stop.
-     *
-     * @param id the sink id
-     * @return the sink
+     * An actuation sink that does nothing, used only as an unrelated service binding: binding one rebuilds the engine's
+     * derived components, which is the code path that once silently released a master stop.
      */
     private static ActuationSink unrelatedSink(String id) {
         return new ActuationSink() {
@@ -162,15 +152,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(engine.isStopped(), is(true));
     }
 
-    /**
-     * A service binding used to be routed through the same path as a configuration edit, and the only configuration
-     * it had to hand was the effective one - runtime override already folded in. The binding therefore read as an
-     * operator changing the configured value, cleared the override, and let the <em>next</em> unrelated edit restore
-     * the ConfigAdmin setting. The engine came out of a master stop nobody had released.
-     * <p>
-     * Asserting the state immediately after the bind cannot see this: the stop is still engaged at that point. The
-     * regression only appears one configuration edit later, which is what these three tests do.
-     */
     @Test
     public void aMasterStopSurvivesAServiceBindingFollowedByAnUnrelatedEdit() {
         EnergyEngine engine = engine(withRecordingSink(Map.of("shadow", false)), wallbox);
@@ -220,10 +201,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(engine.isStopped(), is(true));
     }
 
-    /**
-     * Shadow and the master stop are two controls, so shadow on its own logs the "would have applied" line the
-     * requirement is demonstrated with.
-     */
     @Test
     public void theShadowLineIsLoggedWhileTheStopIsDisengaged() {
         EnergyEngine engine = engine(withRecordingSink(Map.of()), wallbox);
@@ -239,11 +216,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(sink.dispatched(), is(empty()));
     }
 
-    /**
-     * What a stopped engine says is <em>that it is stopped and what that costs</em>, not what it would have done: it
-     * never evaluated, so it does not know. The warning naming the unenforced protections is written once per
-     * engagement, not once per cycle.
-     */
     @Test
     public void aStoppedEngineReportsThatItIsEnforcingNothing() {
         EnergyEngine engine = engine(withRecordingSink(Map.of("shadow", false)), wallbox);
@@ -265,11 +237,6 @@ public class EngineControlsTest extends JavaTest {
         assertNoLogMessage(EnergyEngine.class);
     }
 
-    /**
-     * The one place a {@code stopped} outcome still comes from: a cycle already in flight when the stop lands. Its
-     * remaining decisions are not dispatched and are named, which is the narrow home the halt-everything reading
-     * leaves that outcome value.
-     */
     @Test
     public void aCycleAlreadyInFlightWhenTheStopLandsDispatchesNothingFurther() {
         EnergyEngine engine = engine(withRecordingSink(Map.of("shadow", false)), wallbox);
@@ -288,12 +255,6 @@ public class EngineControlsTest extends JavaTest {
                 "Master stop engaged: would have applied " + blocked.describe());
     }
 
-    /**
-     * The same stop, arriving from the configuration admin rather than through {@code setStopped}, stops the same
-     * cycle at the same point. One control must not have two behaviors decided by which route the operator took, so
-     * a configuration landing mid-cycle reconfigures the gate the cycle is already holding rather than handing the
-     * engine a second one the cycle in flight will never look at.
-     */
     @Test
     public void aConfiguredStopLandingMidCycleAlsoDispatchesNothingFurther() {
         EnergyEngine engine = engine(withRecordingSink(Map.of("shadow", false)), wallbox);
@@ -309,10 +270,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(sink.dispatched(), is(empty()));
     }
 
-    /**
-     * Nothing contributed runs while the engine is stopped - not "runs and is ignored", not at all. A stop that
-     * relied on every add-on to no-op would have stopped the engine's writes rather than the site's.
-     */
     @Test
     public void nothingContributedRunsWhileTheEngineIsStopped() {
         List<String> invocations = new ArrayList<>();
@@ -332,10 +289,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(invocations, hasSize(1));
     }
 
-    /**
-     * Releasing the stop starts from a clean slate for what the engine itself held: an acknowledgement window opened
-     * before the stop is not still counting down afterwards, because nobody is waiting for that command any more.
-     */
     @Test
     public void releasingTheStopStartsFromACleanSlateForWhatTheEngineHeld() {
         reader.put("wallbox_Current", new DecimalType(10));
@@ -405,10 +358,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(otherDispatched, hasSize(1));
     }
 
-    /**
-     * The requirement's "one site-wide sink, with a per-participant override": a participant that names its own sink
-     * is written through that one, and every participant that names none keeps the site-wide sink.
-     */
     @Test
     public void aParticipantMayNameItsOwnSinkAndTheRestKeepTheSiteWideOne() {
         RecordingSink ocpp = new RecordingSink("ocpp");
@@ -427,11 +376,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(sink.dispatched().get(0).participantId(), is("boiler"));
     }
 
-    /**
-     * A sink a participant names but that is not installed logs instead of dispatching. It is deliberately not
-     * replaced by the site-wide one: a named sink that is missing means the site is unsteered, which is safer than
-     * being steered through a component nobody chose for that device.
-     */
     @Test
     public void aParticipantSinkThatIsNamedButAbsentDoesNotFallBackToTheSiteWideOne() {
         EnergyConsumer viaMissing = wallbox("wallbox", 1, 6, 32).withSink("nowhere");
@@ -504,12 +448,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(registry.algorithms(), is(empty()));
     }
 
-    /**
-     * Every decision a cycle sees ends in exactly one named outcome carrying a free-text reason, and the finished
-     * cycle is readable as a structure rather than only as log lines. That is the half of the observability
-     * requirement this bundle can satisfy; publishing it as events, over REST or as an engine status Item all need a
-     * write, and this bundle is structurally incapable of one.
-     */
     @Test
     public void everyDecisionEndsInANamedOutcomeAndTheCycleIsReadable() {
         EnergyEngine engine = engine(withRecordingSink(Map.of("shadow", false)), wallbox);
@@ -528,10 +466,6 @@ public class EngineControlsTest extends JavaTest {
         assertThat(engine.lastCycle(), is(sameInstance(outcome)));
     }
 
-    /**
-     * A decision naming a participant the cycle does not know is rejected with a reason that names it, and counted -
-     * an algorithm addressing a device nobody declared is a configuration fault somebody has to be able to see.
-     */
     @Test
     public void aDecisionForAnUnknownParticipantIsRejectedWithAReasonAndCounted() {
         EnergyEngine engine = engine(withRecordingSink(Map.of("shadow", false)), wallbox);

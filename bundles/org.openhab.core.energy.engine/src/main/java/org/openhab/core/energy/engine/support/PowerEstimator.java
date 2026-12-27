@@ -36,13 +36,12 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Answers the one question the electrical-limit floor needs: how much site load would this action
- * cause, in watts. Load is positive under the site sign convention of {@link SignConvention}: a
- * consumer's power and a charging battery are load, PV and grid supply are negative load. A current
- * is converted as amperes times nominal voltage times phase count. A current-steered consumer that
- * declares no phases is taken to draw on three, the worst case for every limit; anything else that
- * declares none counts as one. A mode books the draw the site declared for it and has no estimate
- * when none was declared.
+ * Answers the question the electrical-limit floor needs: how much site load, in watts, would this
+ * action cause. Load is positive under the site sign convention of {@link SignConvention}: a consumer's power and
+ * a charging battery are load, PV and grid supply are negative load. A current is converted as amperes times
+ * nominal voltage times phase count. A current-steered consumer that declares no phases is taken to draw on three,
+ * the worst case for every limit; anything else that declares none counts as one. A mode books the draw the site
+ * declared for it and has no estimate when none was declared.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -52,7 +51,6 @@ public class PowerEstimator {
 
     private final double nominalVoltage;
 
-    /** Creates the estimator. */
     public PowerEstimator(double nominalVoltage) {
         this.nominalVoltage = nominalVoltage;
     }
@@ -80,9 +78,9 @@ public class PowerEstimator {
     }
 
     /**
-     * Returns how much of a load lands on each phase. Declared phases share it evenly. A participant
-     * that declares none may sit on any phase, so a load is booked on every one of the given phases
-     * at the share {@link #phaseCount} gives, and a supply is credited to none.
+     * Returns how much of a load lands on each phase. Declared phases share it evenly. A participant that declares
+     * none may sit on any phase, so a load is booked on every one of the given phases at the share
+     * {@link #phaseCount} gives, and a supply is credited to none.
      */
     public Map<Integer, Double> phaseShares(double watts, ParticipantState state, Set<Integer> undeclaredPhases) {
         Map<Integer, Double> shares = new TreeMap<>();
@@ -97,10 +95,7 @@ public class PowerEstimator {
         return shares;
     }
 
-    /**
-     * Tells whether the participant is running: it draws power, or it reports being on, a setpoint
-     * above zero, or a mode other than its most restricted one that draws power.
-     */
+    /** A participant runs when it draws power, reports being on, reports a setpoint above zero or a drawing mode. */
     public boolean isRunning(ParticipantState state) {
         if (state.hasMeasurement() && currentLoadWatts(state) > EngineUnits.EPSILON) {
             return true;
@@ -121,10 +116,7 @@ public class PowerEstimator {
         };
     }
 
-    /**
-     * Returns the load the participant is known to draw or to be set to, whichever is larger: its
-     * measurement, its reported setpoint or mode, its rating while it reports being on.
-     */
+    /** Returns the larger of its measured draw, its reported setpoint or mode, and its rating while reported on. */
     public double currentDrawWatts(ParticipantState state) {
         double draw = Math.max(0, currentLoadWatts(state));
         Optional<EnergyConsumer> consumer = state.consumer();
@@ -140,9 +132,6 @@ public class PowerEstimator {
         return Math.max(draw, reported);
     }
 
-    /**
-     * Tells whether an action can only lower the participant's draw or leave it where it is.
-     */
     public boolean doesNotRaise(ParticipantState state, ControlAction action) {
         if (action instanceof ControlAction.Stop || action instanceof ControlAction.Hold
                 || action instanceof ControlAction.Switch onOff && !onOff.on()) {
@@ -156,7 +145,6 @@ public class PowerEstimator {
         return estimate.isPresent() && estimate.getAsDouble() <= currentDrawWatts(state) + EngineUnits.EPSILON;
     }
 
-    /** Tells whether an action takes a running participant below the draw it has now. */
     public boolean lowers(ParticipantState state, ControlAction action) {
         if (!isRunning(state)) {
             return false;
@@ -172,10 +160,7 @@ public class PowerEstimator {
         return estimate.isPresent() && estimate.getAsDouble() < currentDrawWatts(state) - EngineUnits.EPSILON;
     }
 
-    /**
-     * Compares the mode an action selects with the one the participant reports by their position,
-     * negative when the action's is more restricted; empty when either is unknown.
-     */
+    // compares the action's mode with the reported one by position: negative when the action's is more restricted
     private static OptionalInt comparedToReportedMode(ParticipantState state, ControlAction action) {
         if (!(action instanceof ControlAction.SetMode mode) || !(state.participant() instanceof EnergyConsumer consumer)
                 || !(consumer.profile() instanceof ModeControllableProfile modes)) {
@@ -207,7 +192,6 @@ public class PowerEstimator {
         return modes.modes().stream().filter(mode -> mode.equalsIgnoreCase(trimmed)).findFirst();
     }
 
-    /** Estimates the site load an action would cause. */
     public OptionalDouble loadWatts(ParticipantState state, ControlAction action) {
         double sign = sign(state.participant());
         return switch (action) {
@@ -225,16 +209,11 @@ public class PowerEstimator {
         };
     }
 
-    /** Returns the load the participant is drawing right now, as far as the snapshot knows. */
     public double currentLoadWatts(ParticipantState state) {
         return state.hasMeasurement() ? sign(state.participant()) * state.measuredWatts() : 0;
     }
 
-    /**
-     * Returns the smallest site load the participant may be steered to while it keeps running - the
-     * hard floor of a {@link ControllableProfile}, below which the device has to be stopped instead
-     * of throttled.
-     */
+    /** Returns the hard floor of a {@link ControllableProfile}; below it the device is stopped, not throttled. */
     public OptionalDouble minimumLoadWatts(ParticipantState state) {
         if (!(state.participant() instanceof EnergyConsumer consumer)) {
             return OptionalDouble.empty();
@@ -248,7 +227,6 @@ public class PowerEstimator {
         return scale(EngineUnits.amperes(controllable.min()), nominalVoltage * phaseCount(state));
     }
 
-    /** Returns the largest site load the participant may be steered to. */
     public OptionalDouble ratedLoadWatts(ParticipantState state) {
         if (!(state.participant() instanceof EnergyConsumer consumer)) {
             return OptionalDouble.empty();
@@ -268,15 +246,10 @@ public class PowerEstimator {
         };
     }
 
-    /** Returns the nominal phase voltage used for current-to-power conversions. */
     public double nominalVoltage() {
         return nominalVoltage;
     }
 
-    /**
-     * Returns the coefficient turning a participant's own power into site load, under the one site
-     * sign convention.
-     */
     private static double sign(EnergyParticipant participant) {
         return SignConvention.loadWatts(participant, 1);
     }

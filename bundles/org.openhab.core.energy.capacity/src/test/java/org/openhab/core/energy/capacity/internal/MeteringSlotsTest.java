@@ -25,10 +25,6 @@ import org.junit.jupiter.api.Test;
 
 /**
  * {@code grid-constraints} <em>Metering slots follow the supplier's clock</em>.
- * <p>
- * The requirement is as much about what this must never be - a rolling window over the trailing interval - as about
- * what it is, because the two agree on the average and disagree on where a slot begins, and only one of them matches
- * a bill.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -37,7 +33,6 @@ public class MeteringSlotsTest {
 
     private static final ZoneId BRUSSELS = ZoneId.of("Europe/Brussels");
 
-    /** The requirement's own scenario: the running average commits at :15 and a fresh quarter starts. */
     @Test
     public void aQuarterBeginsOnTheSuppliersBoundaryAndNotWhereTheReadingStarted() {
         MeteringSlots slots = MeteringSlots.quarterHourly(BRUSSELS);
@@ -52,11 +47,6 @@ public class MeteringSlotsTest {
         assertThat(slots.sameSlot(insideTheQuarter, Instant.parse("2026-09-25T05:14:59Z")), is(true));
     }
 
-    /**
-     * Alignment is in local wall clock, so the quarters keep landing on :00/:15/:30/:45 through a daylight-saving
-     * change. Aligning on the instant instead would put them at :30 past for half the year in a zone with a
-     * half-hour offset, and would move them under a transition.
-     */
     @Test
     public void theBoundariesFollowTheWallClockThroughADaylightSavingChange() {
         MeteringSlots slots = MeteringSlots.quarterHourly(BRUSSELS);
@@ -67,7 +57,6 @@ public class MeteringSlotsTest {
         assertThat(slots.startOf(afterTheChange).atZone(BRUSSELS).getHour(), is(3));
     }
 
-    /** A length that cannot land on a repeating wall-clock boundary is rejected rather than quietly drifting. */
     @Test
     public void onlyLengthsThatDivideAnHourAreAccepted() {
         assertThrows(IllegalArgumentException.class, () -> new MeteringSlots(BRUSSELS, Duration.ofMinutes(7)));

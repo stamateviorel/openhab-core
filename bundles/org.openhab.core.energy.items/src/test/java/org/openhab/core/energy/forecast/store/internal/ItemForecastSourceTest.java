@@ -31,8 +31,7 @@ import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.unit.Units;
 
 /**
- * The Item-backed source: the one forecast source core itself ships, and the mechanism that turns "the provider went
- * dark" into ordinary source resolution rather than a special case.
+ * The Item-backed forecast source that core itself ships.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -52,10 +51,6 @@ public class ItemForecastSourceTest {
         return new ItemForecastSource(ITEM, ForecastRole.SOLAR_PRODUCTION, store, clock, null);
     }
 
-    /**
-     * A stored series is a forecast source: nothing that reads it knows it came out of an Item rather than off the
-     * network.
-     */
     @Test
     public void aStoredSeriesIsReadAsAForecast() {
         store.apply(ITEM, SeriesLayer.BASELINE,
@@ -68,19 +63,11 @@ public class ItemForecastSourceTest {
         assertThat(series.valueAt(StoreFixtures.DAY_START.plus(Duration.ofHours(7))).getAsDouble(), is(2000.0));
     }
 
-    /**
-     * An Item with nothing stored answers empty rather than throwing, because a site that has not filled its baseline
-     * in yet is an ordinary state.
-     */
     @Test
     public void anEmptyItemAnswersEmpty() {
         assertThat(source().getSeries(), is(Optional.empty()));
     }
 
-    /**
-     * It registers at the ranking core's own defaults use, so a contributed forecast service outranks it with no
-     * configuration at all - and the stored baseline is what remains when that service goes away.
-     */
     @Test
     public void theStoredSeriesIsOutrankedByAnyContributedSourceUntilItGoesAway() {
         store.apply(ITEM, SeriesLayer.BASELINE,

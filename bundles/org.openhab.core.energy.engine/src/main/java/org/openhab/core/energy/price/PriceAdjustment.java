@@ -31,25 +31,19 @@ import org.openhab.core.energy.window.SlotSeries;
 public sealed interface PriceAdjustment {
 
     /**
-     * Applies this step.
+     * Applies this step to the series as the previous step left it.
      *
-     * @param series the series as the previous step left it
-     * @return the adjusted series
      * @throws PriceCompositionException if this step cannot be carried out on this series
      */
     EnergyPriceSeries apply(EnergyPriceSeries series) throws PriceCompositionException;
 
     /**
      * Returns a short description of this step.
-     *
-     * @return the description
      */
     String describe();
 
     /**
      * Multiplies every price by a factor.
-     *
-     * @param factor the multiplier
      *
      * @author Stamate Viorel - Initial contribution
      */
@@ -112,7 +106,6 @@ public sealed interface PriceAdjustment {
     /**
      * Adds a fixed amount to every slot. The amount is stated per its own unit of energy and converted to the series'.
      *
-     * @param amount the amount to add
      * @param per the unit of energy the amount is per
      *
      * @author Stamate Viorel - Initial contribution
@@ -144,8 +137,6 @@ public sealed interface PriceAdjustment {
     /**
      * Restates the prices per a different unit of energy.
      *
-     * @param target the unit of energy the prices should be per
-     *
      * @author Stamate Viorel - Initial contribution
      */
     record Denomination(Unit<Energy> target) implements PriceAdjustment {
@@ -164,7 +155,6 @@ public sealed interface PriceAdjustment {
     /**
      * Adds a conditional tariff to the series. A tariff change inside a price slot splits that slot.
      *
-     * @param calendar the tariff calendar
      * @param alignment how the tariff's boundaries and the prices' are brought together
      *
      * @author Stamate Viorel - Initial contribution
@@ -173,8 +163,6 @@ public sealed interface PriceAdjustment {
 
         /**
          * Creates the step with the default alignment.
-         *
-         * @param calendar the tariff calendar
          */
         public ConditionalTariff(TariffCalendar calendar) {
             this(calendar, SeriesAlignment.unionOfBoundaries());

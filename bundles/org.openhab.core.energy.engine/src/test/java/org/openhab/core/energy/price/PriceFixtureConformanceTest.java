@@ -32,19 +32,8 @@ import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.energy.window.selection.SelectionStrategy;
 
 /**
- * The price plane's conformance gate: the day-ahead vector, read through the <em>typed</em> price series
- * rather than through a bare list of doubles, must produce the same answers the level plane already produces.
- * <p>
- * This is the point of the fixture for this change. {@code fixtures/dayahead-prices.csv} is real market data with a
- * known cheapest-slot answer, which the level plane reproduces; the typed series puts a currency, a unit of energy, a
- * market zone and a direction around those numbers, and the risk that creates is that the wrapper quietly changes an
- * answer - by rounding on the way through a {@code QuantityType}, by reordering on the way through a sense, or by
- * resolving a tie differently. Every test here asserts against the shipped vectors or against the bare-double path,
- * element by element.
- * <p>
- * The fixture also carries the evidence for {@code price-data} <em>Delivery-day identity and the market zone</em>: its
- * slots run 2023-03-23T23:00Z to 2023-03-24T22:00Z, which is exactly the CET calendar day 2023-03-24 and neither the
- * UTC day it straddles nor the publisher's own EET day.
+ * The price plane's conformance gate: the day-ahead vector, read through the <em>typed</em> price series rather than
+ * through a bare list of doubles, must produce the same answers the level plane already produces.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -56,16 +45,7 @@ public class PriceFixtureConformanceTest {
     private static final String HEATING_CONTROL = "/fixtures/expected-heating-control.csv";
     private static final String BOILER_CONTROL = "/fixtures/expected-boiler-control.csv";
 
-    /**
-     * Reads the day-ahead vector as a typed consumption-price series.
-     * <p>
-     * The prices are the fixture's own numbers, which its column names as cents per kilowatt hour. They are carried
-     * here as EUR per kilowatt hour, because cents cannot be a currency in core (see {@link EnergyPriceUnits}) and
-     * because <em>no test in this file depends on the scale</em>: every one of them is about an ordering, a selection
-     * or an identity, and multiplying a whole series by a hundred changes none of those.
-     *
-     * @return the fixture as a price series
-     */
+    /** Reads the day-ahead vector as a typed consumption-price series. */
     private static EnergyPriceSeries fixture() {
         List<FixtureCsv.Row> rows = FixtureCsv.read("/fixtures/dayahead-prices.csv");
         List<Slot> slots = new ArrayList<>(rows.size());
@@ -80,9 +60,6 @@ public class PriceFixtureConformanceTest {
                 PriceDirection.CONSUMPTION);
     }
 
-    /**
-     * Vector 1 - the delivery day is named in the market's zone, and it is neither the UTC day nor a guess.
-     */
     @Test
     public void theFixtureDayIsTheCetCalendarDayAndNotTheUtcOne() {
         EnergyPriceSeries prices = fixture();
@@ -94,10 +71,6 @@ public class PriceFixtureConformanceTest {
         assertThat(prices.end().atZone(ZoneOffset.UTC).toLocalDate(), is(LocalDate.of(2023, 3, 24)));
     }
 
-    /**
-     * Vector 2 - the eight cheapest slots of the typed series are exactly
-     * {@code fixtures/expected-heating-control.csv}, the 9 kW direct heating schedule.
-     */
     @Test
     public void theSharedWindowCalculationReproducesTheHeatingVectorThroughTheTypedSeries() {
         EnergyPriceSeries prices = fixture();
@@ -107,10 +80,6 @@ public class PriceFixtureConformanceTest {
         assertSelectionMatches(heating, prices, HEATING_CONTROL);
     }
 
-    /**
-     * Vector 3 - the next three cheapest slots, with the heating schedule excluded, are exactly
-     * {@code fixtures/expected-boiler-control.csv}.
-     */
     @Test
     public void theSharedWindowCalculationReproducesTheBoilerVectorThroughTheTypedSeries() {
         EnergyPriceSeries prices = fixture();
@@ -125,10 +94,6 @@ public class PriceFixtureConformanceTest {
         }
     }
 
-    /**
-     * The wrapper changes nothing. The same request answered off the series of bare doubles and off the typed
-     * price series gives the identical selection, so a currency and a market zone cost no arithmetic.
-     */
     @Test
     public void theTypedSeriesAndTheBareOneGiveTheIdenticalAnswer() {
         SlotSeries bare = FixtureCsv.prices();
@@ -143,11 +108,6 @@ public class PriceFixtureConformanceTest {
                 is(SelectionStrategy.consecutiveWindow().selectForDuration(bare, Duration.ofHours(3))));
     }
 
-    /**
-     * {@code price-data} <em>Shared window calculations</em> requires the most expensive selections as well as the
-     * cheapest, and no other scenario exercises one. The fixture can: the four most expensive slots of the
-     * day are exactly the four the level fixture classifies as blocked, so the vector already contains the answer.
-     */
     @Test
     public void theMostExpensiveSelectionIsTheBlockedBandOfTheLevelFixture() {
         EnergyPriceSeries prices = fixture();
@@ -165,10 +125,6 @@ public class PriceFixtureConformanceTest {
         assertThat(dearest.indices(), is(blocked));
     }
 
-    /**
-     * The best and the worst selection of one day never overlap, and together with the middle they account for every
-     * slot exactly once - which is the property that would break first if the two rankings disagreed about a tie.
-     */
     @Test
     public void theCheapestAndTheMostExpensiveSelectionsArePartitionsOfTheSameDay() {
         EnergyPriceSeries prices = fixture();
@@ -182,11 +138,6 @@ public class PriceFixtureConformanceTest {
         }
     }
 
-    /**
-     * The tie-break is <strong>the earlier slot wins</strong>, and it must not flip when the
-     * ranking does. The fixture contains no repeated price, so the tie is introduced deliberately: two slots are given
-     * the day's cheapest price and two the day's dearest, and both selections take the earlier of each pair.
-     */
     @Test
     public void aTieGoesToTheEarlierSlotInBothDirections() {
         EnergyPriceSeries prices = fixture();
@@ -204,15 +155,6 @@ public class PriceFixtureConformanceTest {
         assertThat(SelectionStrategy.cheapestSlots().select(withTies.values(), 2).indices(), is(List.of(13, 23)));
     }
 
-    /**
-     * A day whose every effective price is below zero, from {@code price-data} <em>Shared window calculations</em>.
-     * <p>
-     * <strong>This vector is derived, not sourced.</strong> There is no all-negative fixture, so the day is produced by
-     * negating the real one, and the expected answer is derived with it: negation reverses the order exactly, so the
-     * cheapest slots of the negated day are the most expensive slots of the real one. It is a genuine test of the
-     * requirement and it is <em>not</em> a substitute for a real negative-price day, which would also exercise a
-     * mixture of signs within one day.
-     */
     @Test
     public void aDayWhoseEveryPriceIsNegativeRanksInReverseAndIsNeverClamped() {
         EnergyPriceSeries prices = fixture();
@@ -230,13 +172,6 @@ public class PriceFixtureConformanceTest {
                 is(SelectionStrategy.worstSlots().select(prices.values(), 1).indices()));
     }
 
-    /**
-     * A grid-price pipeline that only scales and shifts cannot reorder the day, so a site that adds VAT and a
-     * transfer fee optimizes in exactly the same hours it would have without them. The point is not that the
-     * adjustments do nothing - the numbers change - but that the vector's answer is stable under them.
-     *
-     * @throws PriceCompositionException never, and the test fails if it does
-     */
     @Test
     public void vatAndAFixedFeeChangeEveryPriceAndNoSelection() throws PriceCompositionException {
         EnergyPriceSeries raw = fixture();
@@ -251,13 +186,7 @@ public class PriceFixtureConformanceTest {
                 is(SelectionStrategy.cheapestSlots().select(raw.values(), 8)));
     }
 
-    /**
-     * Compares a selection against a control fixture slot by slot, in the ON/OFF shape those files carry.
-     *
-     * @param selection the selection under test
-     * @param prices the series the selection indexes into
-     * @param resource the control fixture
-     */
+    /** Compares a selection against a control fixture slot by slot, in the ON/OFF shape those files carry. */
     private static void assertSelectionMatches(SlotSelection selection, EnergyPriceSeries prices, String resource) {
         List<FixtureCsv.Row> expected = FixtureCsv.read(resource);
         assertThat("the fixture and the series must describe the same day", expected, hasSize(prices.size()));

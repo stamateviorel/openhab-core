@@ -29,15 +29,11 @@ public interface EnergyPriceSource extends EnergySeriesSource<EnergyPriceSeries>
 
     /**
      * Returns what this source publishes.
-     *
-     * @return the price role
      */
     PriceRole getRole();
 
     /**
-     * Returns the prices this source currently has.
-     *
-     * @return the series, or empty when the source has nothing to offer (not a fault)
+     * Returns the prices this source currently has; empty when it has nothing to offer, which is not a fault.
      */
     @Override
     Optional<EnergyPriceSeries> getSeries();

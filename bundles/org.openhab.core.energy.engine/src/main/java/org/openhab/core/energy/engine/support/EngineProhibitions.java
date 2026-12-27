@@ -27,11 +27,10 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 
 /**
- * The engine-owned prohibitions, in the two shapes the electrical-limit rung and the safe state
- * need them: which participants they may not steer, and which ones a declared device protection is
- * currently holding. The list of prohibitions is closed and engine-owned - the hands-off flag, the
- * user-declared level gate, the readiness interlock, device protections, and which readings count
- * as safety inputs.
+ * The engine-owned prohibitions, as the electrical-limit rung and the safe state need them: which
+ * participants may not be steered, and which ones a declared device protection is currently holding. The list is
+ * closed: the hands-off flag, the user-declared level gate, the readiness interlock, device protections, and
+ * which readings count as safety inputs.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0

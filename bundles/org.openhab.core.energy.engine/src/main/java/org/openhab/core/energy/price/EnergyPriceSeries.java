@@ -52,14 +52,7 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     /**
      * Builds a series of equally wide slots; the sense follows the direction.
      *
-     * @param firstStart the start of the first slot
-     * @param width the width of every slot
-     * @param currency the currency
-     * @param energyUnit the unit of energy the prices are per
-     * @param marketZone the market's time zone
-     * @param direction the direction these prices value
      * @param prices the price of each slot, in chronological order
-     * @return the series
      */
     public static EnergyPriceSeries of(Instant firstStart, Duration width, Unit<Currency> currency,
             Unit<Energy> energyUnit, ZoneId marketZone, PriceDirection direction, double... prices) {
@@ -68,18 +61,14 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns the typed price unit.
-     *
-     * @return the price unit, for example {@code EUR/kWh}
+     * Returns the typed price unit, for example {@code EUR/kWh}.
      */
     public Unit<EnergyPrice> priceUnit() {
         return EnergyPriceUnits.priceUnit(currency, energyUnit);
     }
 
     /**
-     * Returns the number of slots.
-     *
-     * @return the slot count, at least one
+     * Returns the number of slots, at least one.
      */
     public int size() {
         return values.size();
@@ -89,7 +78,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
      * Returns one slot's time interval.
      *
      * @param index the zero-based slot index
-     * @return the slot
      * @throws IndexOutOfBoundsException if the index is out of range
      */
     public Slot slotAt(int index) {
@@ -97,10 +85,9 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns one slot's price as a quantity.
+     * Returns one slot's price as a quantity in {@link #priceUnit()}.
      *
      * @param index the zero-based slot index
-     * @return the price, in {@link #priceUnit()}
      * @throws IndexOutOfBoundsException if the index is out of range
      */
     public QuantityType<EnergyPrice> priceAt(int index) {
@@ -108,18 +95,14 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns the start of the first slot.
-     *
-     * @return the first instant the series covers
+     * Returns the start of the first slot, the first instant the series covers.
      */
     public Instant start() {
         return values.start();
     }
 
     /**
-     * Returns the end of the last slot.
-     *
-     * @return the first instant after the series
+     * Returns the end of the last slot, the first instant after the series.
      */
     public Instant end() {
         return values.end();
@@ -128,19 +111,14 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     /**
      * Returns the delivery day, the calendar date the series starts on in the market's zone (not the site's zone or
      * UTC).
-     *
-     * @return the market-zone calendar date
      */
     public LocalDate deliveryDay() {
         return start().atZone(marketZone).toLocalDate();
     }
 
     /**
-     * Tells whether this series covers exactly one whole delivery day in the market's zone; the day may be 23 or 25
-     * hours
-     * long.
-     *
-     * @return {@code true} if the series runs from the start of its delivery day to the start of the next
+     * Tells whether this series runs from the start of its delivery day to the start of the next in the market's
+     * zone; the day may be 23 or 25 hours long.
      */
     public boolean coversWholeDeliveryDay() {
         LocalDate day = deliveryDay();
@@ -152,7 +130,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     /**
      * Returns the same prices denominated per a different unit of energy. The currency is untouched.
      *
-     * @param target the unit of energy the prices should be per
      * @return the converted series, or this one when the unit already matches
      */
     public EnergyPriceSeries toEnergyUnit(Unit<Energy> target) {
@@ -165,9 +142,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
 
     /**
      * Returns this series with the prices multiplied by a factor.
-     *
-     * @param factor the multiplier
-     * @return the scaled series
      */
     public EnergyPriceSeries scaledBy(double factor) {
         return withValues(scaled(values, factor));
@@ -177,7 +151,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
      * Returns this series with an amount added to every slot. The result is not clamped and may be negative.
      *
      * @param amount the amount to add, in this series' currency per its unit of energy
-     * @return the shifted series
      */
     public EnergyPriceSeries plus(double amount) {
         List<Slot> shifted = new ArrayList<>(values.size());
@@ -189,9 +162,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
 
     /**
      * Returns this series with other numbers and every other property kept.
-     *
-     * @param newValues the new numbers
-     * @return the series
      */
     public EnergyPriceSeries withValues(SlotSeries newValues) {
         return new EnergyPriceSeries(newValues, currency, energyUnit, marketZone, direction);
@@ -199,9 +169,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
 
     /**
      * Returns this series relabeled as per another unit of energy, without touching the numbers.
-     *
-     * @param newEnergyUnit the unit of energy the prices are per
-     * @return the relabeled series
      */
     public EnergyPriceSeries withEnergyUnit(Unit<Energy> newEnergyUnit) {
         return new EnergyPriceSeries(values, currency, newEnergyUnit, marketZone, direction);
@@ -209,9 +176,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
 
     /**
      * Returns this series read as valuing another direction, keeping the numbers.
-     *
-     * @param newDirection the direction
-     * @return the series
      */
     public EnergyPriceSeries withDirection(PriceDirection newDirection) {
         return new EnergyPriceSeries(values.withSense(newDirection.sense()), currency, energyUnit, marketZone,
@@ -222,8 +186,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
      * Returns this series with a newer publication laid over it. Every slot of {@code newer} is kept; a slot of this
      * series survives only if no slot of {@code newer} overlaps it.
      *
-     * @param newer the newer publication
-     * @return the merged series
      * @throws IllegalArgumentException if the currency, energy unit, market zone or direction differ
      */
     public EnergyPriceSeries overwriteWith(EnergyPriceSeries newer) {
@@ -254,7 +216,6 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
      * policy has no default: {@link TimeSeries.Policy#REPLACE} clears the whole span between the first and last entry.
      *
      * @param policy how a persistence service should treat the entries
-     * @return the time series
      */
     public TimeSeries toTimeSeries(TimeSeries.Policy policy) {
         TimeSeries series = new TimeSeries(policy);
@@ -266,9 +227,8 @@ public record EnergyPriceSeries(SlotSeries values, Unit<Currency> currency, Unit
     }
 
     /**
-     * Returns a short description of the denomination, for messages.
-     *
-     * @return the description, for example {@code EUR/kWh CONSUMPTION in Europe/Paris}
+     * Returns a short description of the denomination for messages, for example
+     * {@code EUR/kWh CONSUMPTION in Europe/Paris}.
      */
     public String describe() {
         return currency.getName() + "/" + energyUnit + " " + direction + " in " + marketZone;

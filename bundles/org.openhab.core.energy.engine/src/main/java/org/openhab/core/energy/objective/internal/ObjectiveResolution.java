@@ -34,36 +34,26 @@ import org.openhab.core.energy.window.SlotSeries;
 public record ObjectiveResolution(String requestedId, Optional<OptimizationObjective> effective,
         Optional<SlotSeries> ranking, Set<ObjectiveCondition> conditions) {
 
-    /**
-     * Copies the condition set defensively.
-     */
     public ObjectiveResolution {
         conditions = Set.copyOf(conditions);
     }
 
     /**
-     * Returns whether the objective that ranked is the one that was asked for.
-     *
-     * @return {@code true} if nothing was degraded or refused
+     * Returns whether the objective that ranked is the one that was asked for, i.e. nothing was degraded or refused.
      */
     public boolean isAsRequested() {
         return effective.isPresent() && effective.get().getId().equals(requestedId);
     }
 
     /**
-     * Returns the id of the objective that ranked.
-     *
-     * @return the effective objective id, or empty when nothing ranked
+     * Returns the id of the objective that ranked, or empty when nothing ranked.
      */
     public Optional<String> effectiveId() {
         return effective.map(OptimizationObjective::getId);
     }
 
     /**
-     * Returns whether a condition is in force.
-     *
-     * @param condition the condition
-     * @return {@code true} if the plane reported it
+     * Returns whether the plane reported the given condition.
      */
     public boolean reports(ObjectiveCondition condition) {
         return conditions.contains(condition);

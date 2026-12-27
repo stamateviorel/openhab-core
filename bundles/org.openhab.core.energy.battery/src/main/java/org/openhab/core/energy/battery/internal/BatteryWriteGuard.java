@@ -23,15 +23,13 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.engine.support.BatterySettings;
 
 /**
- * Keeps the setpoint written to a battery from changing on every wobble of the grid reading. A change is let through
- * only when it is at least a step away from the last one sent and the minimum interval has passed. What a protection
- * of the battery asks for, such as stopping a discharge at the reserve, is let through at once, but still only when
- * it is a change.
+ * Keeps the setpoint written to a battery from changing on every wobble of the grid reading. A change passes only
+ * when it is at least a step away from the last one sent and the minimum interval has passed. A protective plan, such
+ * as stopping a discharge at the reserve, passes at once, but still only when it is a change.
  *
  * <p>
- * Whether a command is repeated while the device has not confirmed it is the business of the actuation sink and the
- * acknowledgement tracking; this guard only decides what is worth sending at all. It remembers what it let through,
- * not what the device did, so a command that fails is not retried by it.
+ * It remembers what it let through, not what the device did, so a failed command is not retried here; repeats are
+ * the business of the actuation sink and the acknowledgement tracking.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -86,7 +84,6 @@ final class BatteryWriteGuard {
         sent.keySet().retainAll(ids);
     }
 
-    /** Returns what was last sent to a battery, if anything. */
     @Nullable
     Double lastWatts(String id) {
         Sent last = sent.get(id);

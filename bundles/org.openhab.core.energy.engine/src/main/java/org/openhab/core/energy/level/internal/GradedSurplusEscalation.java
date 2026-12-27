@@ -37,10 +37,6 @@ public class GradedSurplusEscalation implements SurplusEscalationPolicy {
     private final QuantityType<Power> overcapacityFrom;
 
     /**
-     * Creates the policy.
-     *
-     * @param encouragedFrom the surplus from which the level is raised to {@code ENCOURAGED}
-     * @param overcapacityFrom the surplus from which the level is raised to {@code OVERCAPACITY}
      * @throws IllegalArgumentException if a threshold is not a power, is negative, or the thresholds are out of order
      */
     public GradedSurplusEscalation(QuantityType<Power> encouragedFrom, QuantityType<Power> overcapacityFrom) {
@@ -72,20 +68,10 @@ public class GradedSurplusEscalation implements SurplusEscalationPolicy {
         return escalated.atLeast(plannedLevel) ? escalated : plannedLevel;
     }
 
-    /**
-     * Returns the threshold for {@code ENCOURAGED}.
-     *
-     * @return the surplus from which the level is raised to {@code ENCOURAGED}
-     */
     public QuantityType<Power> encouragedFrom() {
         return encouragedFrom;
     }
 
-    /**
-     * Returns the threshold for {@code OVERCAPACITY}.
-     *
-     * @return the surplus from which the level is raised to {@code OVERCAPACITY}
-     */
     public QuantityType<Power> overcapacityFrom() {
         return overcapacityFrom;
     }

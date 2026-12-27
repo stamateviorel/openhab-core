@@ -44,11 +44,7 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Scenario tests for the {@code energy} item-metadata declaration mechanism.
- * <p>
- * Every test named after a {@code #### Scenario:} of the {@code energy-participants} requirements covers the
- * declaration half of that scenario - that the user can say the thing at all. What the engine then does with it is
- * tested with the engine.
+ * Tests that the {@code energy} item metadata can declare each kind of participant.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -74,9 +70,6 @@ public class EnergyMetadataParserTest {
         return (EnergyProvider) participant;
     }
 
-    /**
-     * Scenario: Marking a wallbox consumer, and Scenario: Wallbox as Controllable.
-     */
     @Test
     public void wallboxIsDeclaredOnAnExistingNumberItemAsControllable() throws EnergyMetadataParseException {
         EnergyConsumer wallbox = consumer("Wallbox_Current",
@@ -125,9 +118,6 @@ public class EnergyMetadataParserTest {
         assertThat(parsed.warnings(), hasItem(containsString("belowMinimum")));
     }
 
-    /**
-     * Scenario: Boiler as Simple.
-     */
     @Test
     public void boilerIsDeclaredAsSimple() throws EnergyMetadataParseException {
         EnergyConsumer boiler = consumer("Boiler_Switch", Map.of("profile", "simple", "priority", 2));
@@ -136,9 +126,6 @@ public class EnergyMetadataParserTest {
         assertThat(boiler.levelGate().isPresent(), is(true));
     }
 
-    /**
-     * Scenario: SG-ready heat pump as ModeControllable.
-     */
     @Test
     public void heatPumpIsDeclaredWithOrderedModes() throws EnergyMetadataParseException {
         EnergyConsumer heatPump = consumer("HeatPump_Mode",
@@ -151,9 +138,6 @@ public class EnergyMetadataParserTest {
         assertThat(profile.leastRestricted(), is("forced"));
     }
 
-    /**
-     * Scenario: Dishwasher as Batch, and Scenario: Dishwasher ready by 7am.
-     */
     private static final Map<String, Object> DISHWASHER_PROGRAMS = Map.of("profile", "batch", "ratedPower", "2000 W",
             "runtime", "2 h", "programs", "eco, intensive", "programItem", "Dishwasher_Program", "eco_ratedPower",
             "900 W", "eco_runtime", "3 h 30 m", "intensive_ratedPower", "2400 W");
@@ -254,9 +238,6 @@ public class EnergyMetadataParserTest {
         assertThat(demand.consecutive(), is(false));
     }
 
-    /**
-     * Scenario: Consecutive-hours demand.
-     */
     @Test
     public void demandCanRequireConsecutiveHours() throws EnergyMetadataParseException {
         EnergyConsumer boiler = consumer("Boiler_Switch",
@@ -266,9 +247,6 @@ public class EnergyMetadataParserTest {
         assertThat(demand.consecutive(), is(true));
     }
 
-    /**
-     * Scenario: PV and grid declared.
-     */
     @Test
     public void pvAndGridAreDeclaredAsProviders() throws EnergyMetadataParseException {
         EnergyProvider grid = provider("Grid_Power", Map.of("role", "grid"));
@@ -279,9 +257,6 @@ public class EnergyMetadataParserTest {
         assertThat(pv.role(), is(ProviderRole.PV));
     }
 
-    /**
-     * Scenario: Battery as negative load - the declaration half: setpoint item, clamp and state of charge.
-     */
     @Test
     public void batteryIsDeclaredAsAControllableProvider() throws EnergyMetadataParseException {
         EnergyProvider battery = provider("Battery_Power", Map.of("role", "battery", "control", "Battery_Setpoint",
@@ -296,9 +271,6 @@ public class EnergyMetadataParserTest {
         assertThat(Objects.requireNonNull(battery.maxPower()).getUnit(), is(Units.WATT));
     }
 
-    /**
-     * Scenario: Fridge duty-cycle guarantee, and Scenario: Cooldown respected - the declaration half.
-     */
     @Test
     public void simpleConsumerCarriesTheFullProtectionSet() throws EnergyMetadataParseException {
         EnergyConsumer fridge = consumer("Fridge_Switch", Map.of("profile", "simple", "onThreshold", "150 W", "minOn",
@@ -312,9 +284,6 @@ public class EnergyMetadataParserTest {
         assertThat(profile.maxOff(), is(Duration.ofMinutes(45)));
     }
 
-    /**
-     * Scenario: Pool pump waits for encouraged.
-     */
     @Test
     public void poolPumpDeclaresTheLevelItRunsFrom() throws EnergyMetadataParseException {
         EnergyConsumer poolPump = consumer("Pool_Pump", Map.of("profile", "simple", "level", "encouraged"));
@@ -324,9 +293,6 @@ public class EnergyMetadataParserTest {
         assertThat(gate.permits(EnergyLevel.NORMAL), is(false));
     }
 
-    /**
-     * Scenario: Manual-only device.
-     */
     @Test
     public void manualOnlyDeviceDeclaresItselfHandsOff() throws EnergyMetadataParseException {
         EnergyConsumer manual = consumer("Sauna_Switch", Map.of("profile", "simple", "handsOff", true));
@@ -336,10 +302,6 @@ public class EnergyMetadataParserTest {
                 manual.levelGate().orElseThrow().minimumLevel(), is(EnergyLevel.BLOCKED));
     }
 
-    /**
-     * Scenario: Hands-off on a class other than Simple - an EV charger and a dishwasher can say it too, which is
-     * the whole reason the flag moved off the Simple profile.
-     */
     @Test
     public void handsOffIsDeclarableOnEveryProfileClass() throws EnergyMetadataParseException {
         assertThat(
@@ -356,14 +318,6 @@ public class EnergyMetadataParserTest {
                 consumer("Boiler_Switch", Map.of("profile", "simple")).handsOff(), is(false));
     }
 
-    /**
-     * The former spelling is still read - on any class, since that is the population the move exists to serve - and
-     * reported, so a site is told to move it rather than silently losing the device from management.
-     */
-    /**
-     * Scenario: A hands-off device is still measured - the declaration keeps everything it declared, so marking a
-     * device hands-off never costs the electrical-limit floor its visibility of the load.
-     */
     @Test
     public void aHandsOffDeclarationKeepsItsMeasurement() throws EnergyMetadataParseException {
         EnergyConsumer sauna = consumer("Sauna_Switch",
@@ -374,9 +328,6 @@ public class EnergyMetadataParserTest {
         assertThat(sauna.measureItemName(), is("Sauna_Power"));
     }
 
-    /**
-     * Scenario: Not ready, not started - the declaration half.
-     */
     @Test
     public void readinessInterlockAndMeasurementAreDeclared() throws EnergyMetadataParseException {
         EnergyConsumer poolPump = consumer("Pool_Pump",
@@ -388,10 +339,6 @@ public class EnergyMetadataParserTest {
         assertThat(poolPump.measureItemName(), is("Pool_Pump_Power"));
     }
 
-    /**
-     * A gate always names a level now, so an unknown one is rejected and the word that used to mean "leave it alone"
-     * no longer reaches the gate at all.
-     */
     @Test
     public void aLevelGateAlwaysNamesOneOfTheFourLevels() throws EnergyMetadataParseException {
         assertThrows(EnergyMetadataParseException.class,
@@ -415,10 +362,6 @@ public class EnergyMetadataParserTest {
                 is(EnergyParticipant.DEFAULT_PRIORITY));
     }
 
-    /**
-     * Scenario: Whose charge is reclaimable - the declaration half. A provider carries a priority on the same scale
-     * consumers use, so the comparison is against a number the battery declares rather than against an assumption.
-     */
     @Test
     public void aProviderCarriesAPriorityOnTheConsumerScale() throws EnergyMetadataParseException {
         assertThat(provider("Battery_Power", Map.of("role", "battery")).priority(),
@@ -426,14 +369,7 @@ public class EnergyMetadataParserTest {
         assertThat(provider("Battery_Power", Map.of("role", "battery", "priority", 40)).priority(), is(40));
     }
 
-    /**
-     * Scenario: An unrecognized profile class is not defaulted - the absent half of it.
-     * <p>
-     * This test used to assert the opposite, under the name {@code anUndeclaredProfileFallsBackToTheDocumentedDefault}
-     * and with an explicit assertion that nothing was even reported. An absent class is now a configuration error like
-     * an unreadable one, so the assertion is inverted rather than deleted: the case it covers has not gone away, the
-     * answer to it has changed.
-     */
+    /** An absent class is a configuration error, like an unreadable one. */
     @Test
     public void anUndeclaredProfileIsRefusedRatherThanDefaultedToSimple() throws EnergyMetadataParseException {
         EnergyMetadataParseException failure = assertThrows(EnergyMetadataParseException.class,
@@ -444,11 +380,6 @@ public class EnergyMetadataParserTest {
                 containsString("controllable"));
     }
 
-    /**
-     * The other half of the same rule, and the reason the two halves have to agree: {@code profil="controllable"} is
-     * one keystroke from {@code profile="controllable"} and leaves the key absent, so a parser that refused only what
-     * it could read would let exactly the typo it exists to catch through.
-     */
     @Test
     public void anUnreadableProfileIsRejectedRatherThanDefaulted() throws EnergyMetadataParseException {
         EnergyMetadataParseException failure = assertThrows(EnergyMetadataParseException.class,
@@ -492,13 +423,6 @@ public class EnergyMetadataParserTest {
         assertThat(parsed.warnings(), hasItem(containsString("control")));
     }
 
-    /**
-     * The declaration surface for the acknowledgement window and tolerance band, on a consumer and on a provider
-     * alike: both override the engine's defaults for that participant alone, and both are optional.
-     * <p>
-     * The band is read as a quantity in the control Item's own dimension, so "0.01 A" stays amps rather than being
-     * flattened into the bare-number watts default.
-     */
     @Test
     public void acknowledgementTermsAreDeclarable() throws EnergyMetadataParseException {
         EnergyConsumer wallbox = consumer("Wallbox_Current", Map.of("profile", "controllable", "min", "6 A", "max",
@@ -555,10 +479,6 @@ public class EnergyMetadataParserTest {
         assertThat(watts.ackTolerance(), is(new QuantityType<>(1, Units.AMPERE)));
     }
 
-    /**
-     * The declaration surface for the maximum reading age. It is optional, and its absence does not mean a reading
-     * can never be stale - unreadable, {@code UNDEF} and {@code NULL} trip staleness on their own.
-     */
     @Test
     public void aMaximumReadingAgeIsDeclarable() throws EnergyMetadataParseException {
         assertThat(provider("Grid_Power", Map.of("role", "grid", "maxAge", "30 s")).maxReadingAge(),
@@ -568,9 +488,6 @@ public class EnergyMetadataParserTest {
         assertThat(provider("Grid_Power", Map.of("role", "grid")).maxReadingAge(), is(nullValue()));
     }
 
-    /**
-     * The cumulative energy counters of a provider and the one of a consumer are optional Item names.
-     */
     @Test
     public void cumulativeEnergyMetersAreDeclarable() throws EnergyMetadataParseException {
         EnergyProvider grid = provider("Grid_Power",
@@ -614,14 +531,7 @@ public class EnergyMetadataParserTest {
         assertThat(parsed.warnings(), contains("unknown key 'returnMeter' is ignored"));
     }
 
-    /**
-     * A declared window or age of zero is refused rather than read as "no declaration": a site that means the
-     * default leaves the key out, and one that typed zero has said something it cannot have meant.
-     * <p>
-     * It surfaces as a parse failure rather than as the model's own {@link IllegalArgumentException}, because the
-     * parser turns every model complaint into one - which is what makes a malformed declaration skip the whole
-     * participant instead of being half-accepted.
-     */
+    /** Surfaces as a parse failure, as the parser turns every model complaint into one. */
     @Test
     public void aZeroWindowOrAgeIsRefusedRatherThanReadAsAbsent() {
         assertThrows(EnergyMetadataParseException.class, () -> consumer("Boiler_Switch",
@@ -630,9 +540,6 @@ public class EnergyMetadataParserTest {
                 () -> provider("Grid_Power", Map.of("role", "grid", "maxAge", "PT0S")));
     }
 
-    /**
-     * Scenario: An inverter that disagrees - the declaration half.
-     */
     @Test
     public void aProviderThatCountsTheOtherWayRoundDeclaresTheInvertFlag() throws EnergyMetadataParseException {
         assertThat(provider("Battery_Power", Map.of("role", "battery", "invert", true)).invert(), is(true));
@@ -640,9 +547,6 @@ public class EnergyMetadataParserTest {
         assertThat(provider("Battery_Power", Map.of("role", "battery")).invert(), is(false));
     }
 
-    /**
-     * Scenario: Three-phase load, and Scenario: A consumer that declares no phase.
-     */
     @Test
     public void aConsumerDeclaresThePhasesItDrawsOn() throws EnergyMetadataParseException {
         assertThat(
@@ -658,16 +562,6 @@ public class EnergyMetadataParserTest {
                 () -> parse("Boiler_Switch", "consumer", Map.of("profile", "simple", "phases", "left")));
     }
 
-    /**
-     * A malformed phase declaration is reported and takes only its own participant down; a well-formed declaration
-     * on another Item is unaffected.
-     * <p>
-     * This is the successor of an engine-configuration test. Phases used to be assigned centrally, as
-     * {@code phases="wallbox=1,2,3;boiler=left"}, where one bad entry had to be skipped without losing the good ones.
-     * They are now declared on the device, so "the others still apply" is no longer a parsing rule the engine needs -
-     * it falls out of each Item being read on its own - and what is left to prove is that a bad phase declaration is
-     * refused whole rather than half-accepted.
-     */
     @Test
     public void aMalformedPhaseDeclarationIsRefusedWholeAndLeavesTheOthersAlone() throws EnergyMetadataParseException {
         EnergyMetadataParseException failure = assertThrows(EnergyMetadataParseException.class,
@@ -680,9 +574,6 @@ public class EnergyMetadataParserTest {
                 is(Set.of(1, 2, 3)));
     }
 
-    /**
-     * Scenario: Per-phase provider reading.
-     */
     @Test
     public void aProviderDeclaresAReadingPerPhase() throws EnergyMetadataParseException {
         EnergyProvider grid = provider("Grid_Power",
@@ -694,10 +585,6 @@ public class EnergyMetadataParserTest {
         assertThat(provider("Solar_Power", Map.of("role", "pv")).hasPerPhaseReadings(), is(false));
     }
 
-    /**
-     * Scenario: Simple consumer without a declared rating, and its opposite. The two power figures are distinct:
-     * one decides when to switch on, the other is what the floor books.
-     */
     @Test
     public void aSimpleConsumerMayDeclareItsRatedPowerSeparatelyFromItsThreshold() throws EnergyMetadataParseException {
         EnergyConsumer declared = consumer("Boiler_Switch",
@@ -714,9 +601,6 @@ public class EnergyMetadataParserTest {
         assertThat(inferred.powerFigure().orElseThrow().doubleValue(), is(1500.0));
     }
 
-    /**
-     * Scenario: Mode change carries no figure - unless the site says otherwise, per mode.
-     */
     @Test
     public void aModeConsumerMayDeclareWhatItsModesDraw() throws EnergyMetadataParseException {
         ModeControllableProfile plain = (ModeControllableProfile) consumer("HeatPump_Mode",
@@ -735,9 +619,6 @@ public class EnergyMetadataParserTest {
                 Map.of("profile", "mode", "modes", "off,on", "modeDraws", "on")));
     }
 
-    /**
-     * Scenario: A participant overrides the site sink.
-     */
     @Test
     public void aParticipantMayNameTheAdapterItIsWrittenThrough() throws EnergyMetadataParseException {
         assertThat(
@@ -751,10 +632,6 @@ public class EnergyMetadataParserTest {
                 consumer("Boiler_Switch", Map.of("profile", "simple")).sinkId(), is(nullValue()));
     }
 
-    /**
-     * Scenario: A controllable provider without a clamp - the participant is skipped whole rather than accepted with
-     * a setpoint the engine could write without bound.
-     */
     @Test
     public void aControllableProviderWithoutAClampIsRejected() throws EnergyMetadataParseException {
         assertThrows(EnergyMetadataParseException.class,
@@ -765,9 +642,6 @@ public class EnergyMetadataParserTest {
                 is(nullValue()));
     }
 
-    /**
-     * A provider clamp may be stated in either dimension, exactly like a Controllable consumer's bounds.
-     */
     @Test
     public void aProviderClampMayBeDeclaredInAmps() throws EnergyMetadataParseException {
         EnergyProvider battery = provider("Battery_Power",

@@ -22,11 +22,8 @@ import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 
 /**
- * A single proposal from an algorithm: do this to that participant, this cycle. It is a proposal, not an order: the
- * engine's guardrails apply to it before anything reaches a device.
- * <p>
- * A numerically lower priority is the stronger decision, as for {@link EnergyConsumer#priority()}. Equal priorities are
- * broken by participant id ascending.
+ * A single proposal from an algorithm, subject to the engine's guardrails. A lower priority is stronger, as for
+ * {@link EnergyConsumer#priority()}; ties break on participant id ascending.
  *
  * @param participantId the id of the participant this decision addresses
  * @param action what to do
@@ -46,11 +43,7 @@ import org.openhab.core.energy.EnergyConsumer;
 public record Decision(String participantId, ControlAction action, String algorithmId, int priority, DecisionKind kind,
         String reason, String reasonCode, Map<String, Object> reasonParams) {
 
-    /**
-     * A total order over decisions that ignores their {@link DecisionKind}: better priority first, then participant
-     * id, then algorithm id, then the rendered action. Sorting with it makes a cycle's outcome independent of
-     * registration and iteration order.
-     */
+    /** Total order ignoring {@link DecisionKind}: priority, participant id, algorithm id, rendered action. */
     public static final Comparator<Decision> PRIORITY_ORDER = Comparator.comparingInt(Decision::priority)
             .thenComparing(Decision::participantId).thenComparing(Decision::algorithmId)
             .thenComparing(decision -> decision.action().describe());
@@ -66,109 +59,52 @@ public record Decision(String participantId, ControlAction action, String algori
         reasonParams = Collections.unmodifiableMap(new LinkedHashMap<>(reasonParams));
     }
 
-    /**
-     * Creates a decision without a reason code.
-     *
-     * @param participantId the id of the participant this decision addresses
-     * @param action what to do
-     * @param algorithmId the id of the proposing algorithm
-     * @param priority the strength of the proposal, lower is stronger
-     * @param kind why the decision was proposed
-     * @param reason a free-text explanation, may be empty
-     */
+    /** Creates a decision without a reason code. */
     public Decision(String participantId, ControlAction action, String algorithmId, int priority, DecisionKind kind,
             String reason) {
         this(participantId, action, algorithmId, priority, kind, reason, "", Map.of());
     }
 
-    /**
-     * Creates an optimization decision without an explanation.
-     *
-     * @param participantId the participant to steer
-     * @param action what to do
-     * @param algorithmId the proposing algorithm
-     * @param priority the strength of the proposal, lower is stronger
-     * @return the decision
-     */
+    /** Creates an optimization decision without an explanation. */
     public static Decision of(String participantId, ControlAction action, String algorithmId, int priority) {
         return new Decision(participantId, action, algorithmId, priority, DecisionKind.OPTIMIZATION, "");
     }
 
-    /**
-     * Creates an optimization decision with an explanation.
-     *
-     * @param participantId the participant to steer
-     * @param action what to do
-     * @param algorithmId the proposing algorithm
-     * @param priority the strength of the proposal, lower is stronger
-     * @param reason why, for the log line
-     * @return the decision
-     */
+    /** Creates an optimization decision with an explanation. */
     public static Decision of(String participantId, ControlAction action, String algorithmId, int priority,
             String reason) {
         return new Decision(participantId, action, algorithmId, priority, DecisionKind.OPTIMIZATION, reason);
     }
 
-    /**
-     * Returns a copy of this decision with a different kind.
-     *
-     * @param newKind the kind to carry
-     * @return the copy
-     */
+    /** Returns a copy of this decision with a different kind. */
     public Decision withKind(DecisionKind newKind) {
         return new Decision(participantId, action, algorithmId, priority, newKind, reason, reasonCode, reasonParams);
     }
 
-    /**
-     * Returns a copy of this decision with a different action.
-     *
-     * @param newAction the action to carry
-     * @return the copy
-     */
+    /** Returns a copy of this decision with a different action. */
     public Decision withAction(ControlAction newAction) {
         return new Decision(participantId, newAction, algorithmId, priority, kind, reason, reasonCode, reasonParams);
     }
 
-    /**
-     * Returns a copy of this decision with a different explanation.
-     *
-     * @param newReason the explanation to carry
-     * @return the copy
-     */
+    /** Returns a copy of this decision with a different explanation. */
     public Decision withReason(String newReason) {
         return new Decision(participantId, action, algorithmId, priority, kind, newReason, reasonCode, reasonParams);
     }
 
-    /**
-     * Returns a copy of this decision with a machine-readable reason. The free-text reason is kept as it is.
-     *
-     * @param code the stable name of the reason
-     * @param params the figures behind it, keyed by name
-     * @return the copy
-     */
+    /** Returns a copy of this decision with a machine-readable reason. The free-text reason is kept as it is. */
     public Decision withReasonCode(String code, Map<String, ?> params) {
         return new Decision(participantId, action, algorithmId, priority, kind, reason, code,
                 new LinkedHashMap<String, Object>(params));
     }
 
-    /**
-     * Returns a copy of this decision with one more figure behind its reason.
-     *
-     * @param name the name of the figure
-     * @param value its value
-     * @return the copy
-     */
+    /** Returns a copy of this decision with one more figure behind its reason. */
     public Decision withReasonParam(String name, Object value) {
         Map<String, Object> params = new LinkedHashMap<>(reasonParams);
         params.put(name, value);
         return new Decision(participantId, action, algorithmId, priority, kind, reason, reasonCode, params);
     }
 
-    /**
-     * Renders the decision for a log line.
-     *
-     * @return a compact one-line rendering
-     */
+    /** Renders the decision for a log line. */
     public String describe() {
         return participantId + " " + action.describe() + " [" + algorithmId + ", priority " + priority + ", " + kind
                 + (reason.isEmpty() ? "" : ", " + reason) + "]";

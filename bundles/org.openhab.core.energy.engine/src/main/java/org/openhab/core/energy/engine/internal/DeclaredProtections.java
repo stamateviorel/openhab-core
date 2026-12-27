@@ -27,10 +27,10 @@ import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.EngineProhibitions;
 
 /**
- * The four declared Simple-consumer protections - {@code maxOn}, {@code minOn}, {@code maxOff} and
- * {@code minOff} - written out once as the question "what does this participant's own declaration
- * require of it right now". The protection algorithm and the check of a contributed protection claim
- * both ask it and must agree.
+ * The four declared Simple-consumer protections ({@code maxOn}, {@code minOn}, {@code maxOff},
+ * {@code minOff}) as the question "what does this participant's own declaration require of it right
+ * now". The protection algorithm and the check of a contributed protection claim both ask it and
+ * must agree.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -48,7 +48,6 @@ final class DeclaredProtections {
     record Due(ControlAction action, String reason) {
     }
 
-    /** Returns the declared protection that is due for a consumer in a given state, if one is. */
     static Optional<Due> due(SimpleProfile profile, boolean running, Duration elapsed) {
         if (running) {
             Duration maxOn = profile.maxOn();
@@ -77,8 +76,8 @@ final class DeclaredProtections {
     }
 
     /**
-     * Tests a contributed decision's claim to the device-protection rung against what the engine
-     * can see for itself.
+     * Tests a contributed decision's claim to the device-protection rung against what the engine can see for itself.
+     * Returns the reason the claim fails, or an empty string when it holds.
      */
     static String corroborate(Decision proposal, EnergyContext context) {
         if (proposal.kind() != DecisionKind.DEVICE_PROTECTION) {

@@ -80,7 +80,6 @@ public class GridFeedInPriceSource implements EnergyPriceSource {
         return delegate.getSeries();
     }
 
-    /** Returns the pipeline as a user would read it back. */
     public String describe() {
         return delegate.describe();
     }

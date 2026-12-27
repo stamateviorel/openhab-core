@@ -43,10 +43,6 @@ public record GridPriceProvider(String id, List<PriceAdjustment> adjustments) {
 
     /**
      * Creates a provider from a pipeline.
-     *
-     * @param id the provider's stable id
-     * @param adjustments the pipeline, in order
-     * @return the provider
      */
     public static GridPriceProvider of(String id, PriceAdjustment... adjustments) {
         return new GridPriceProvider(id, List.of(adjustments));
@@ -55,8 +51,6 @@ public record GridPriceProvider(String id, List<PriceAdjustment> adjustments) {
     /**
      * Runs the pipeline; an empty pipeline returns the raw series unchanged.
      *
-     * @param raw the series as the source published it
-     * @return the effective series
      * @throws PriceCompositionException if a step cannot be carried out
      */
     public EnergyPriceSeries apply(EnergyPriceSeries raw) throws PriceCompositionException {
@@ -68,9 +62,7 @@ public record GridPriceProvider(String id, List<PriceAdjustment> adjustments) {
     }
 
     /**
-     * Returns the pipeline written out in order for display.
-     *
-     * @return the description, for example {@code entsoe: per kWh, VAT 24.0%, +0.0279/kWh}
+     * Returns the pipeline written out in order, for example {@code entsoe: per kWh, VAT 24.0%, +0.0279/kWh}.
      */
     public String describe() {
         StringBuilder description = new StringBuilder(id).append(": ");

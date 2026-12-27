@@ -34,24 +34,13 @@ public final class SourceRanking {
     private SourceRanking() {
     }
 
-    /**
-     * Returns the comparator that puts the source that should answer first.
-     *
-     * @param <T> the source type
-     * @return highest ranking first, ties broken by lowest source id
-     */
+    /** Returns the comparator that puts the source that should answer first. */
     public static <T extends EnergySeriesSource<?>> Comparator<T> byPrecedence() {
         Comparator<T> byRanking = Comparator.comparingInt(EnergySeriesSource::getServiceRanking);
         return byRanking.reversed().thenComparing(EnergySeriesSource::getSourceId);
     }
 
-    /**
-     * Returns the candidates in the order they should be tried.
-     *
-     * @param <T> the source type
-     * @param candidates the sources for one role
-     * @return a new immutable list, best first
-     */
+    /** Returns the candidates in the order they should be tried. */
     public static <T extends EnergySeriesSource<?>> List<T> ranked(Collection<T> candidates) {
         List<T> ordered = new ArrayList<>(candidates);
         ordered.sort(byPrecedence());
@@ -61,8 +50,6 @@ public final class SourceRanking {
     /**
      * Returns the source that should answer for a role.
      *
-     * @param <T> the source type
-     * @param candidates the sources for one role
      * @return the winner, or empty when there are no candidates
      */
     public static <T extends EnergySeriesSource<?>> Optional<T> best(Collection<T> candidates) {
@@ -72,9 +59,6 @@ public final class SourceRanking {
     /**
      * Returns the candidate a site named explicitly. An explicit name is an override, not a ranking.
      *
-     * @param <T> the source type
-     * @param candidates the sources for one role
-     * @param sourceId the source id the site asked for; a blank string names none
      * @return the named source, or empty when none was named or the named one is not registered
      */
     public static <T extends EnergySeriesSource<?>> Optional<T> named(Collection<T> candidates, String sourceId) {

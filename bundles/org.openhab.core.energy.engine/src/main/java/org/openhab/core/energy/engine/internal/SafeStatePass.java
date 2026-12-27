@@ -44,49 +44,40 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Freeze and floor: what the engine does while a reading it counts as a safety input is stale. Every
- * action here is a reduction, so nothing can push the site past a limit. Increases are refused in
- * {@link ElectricalLimitFloor}; this pass floors what is already running. A setpoint consumer running
- * above its declared minimum drops to it, one at or below it is left alone, and one whose setpoint
- * cannot be read is left alone. A mode consumer drops to its most restricted mode. A Simple load is
- * switched off.
+ * action here is a reduction. Increases are refused in {@link ElectricalLimitFloor}; this pass floors what is
+ * already running. A setpoint consumer running above its declared minimum drops to it; one at or below it, or
+ * whose setpoint cannot be read, is left alone. A mode consumer drops to its most restricted mode. A Simple load
+ * is switched off.
  *
  * <p>
- * A Simple load inside its declared minimum runtime is held rather than shed. A program that is
- * already running is never interrupted, and a consumer marked hands-off is never touched, though its
- * draw still counts against the limits. A decision this cycle that keeps a participant above its
- * floor is replaced by the floor, unless it is an electrical limit or a device protection, the two
- * rungs the electrical floor lets through a stale reading. Decisions made here carry
- * {@link DecisionKind#ELECTRICAL_LIMIT}, the strongest rung.
+ * A Simple load inside its declared minimum runtime is held rather than shed. A running program is never
+ * interrupted, and a hands-off consumer is never touched, though its draw still counts against the limits. A
+ * decision this cycle that keeps a participant above its floor is replaced by the floor, unless it is an
+ * electrical limit or a device protection, the two rungs the electrical floor lets through a stale reading.
+ * Decisions made here carry {@link DecisionKind#ELECTRICAL_LIMIT}, the strongest rung.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class SafeStatePass {
 
-    /** The algorithm id the safe state's own decisions carry. */
     public static final String ID = "safe-state";
 
-    /**
-     * The priority of those decisions: the strongest available, since nothing may outbid a degraded
-     * safety input.
-     */
+    /** The strongest priority available: nothing may outbid a degraded safety input. */
     public static final int PRIORITY = 0;
 
     private final Logger logger = LoggerFactory.getLogger(SafeStatePass.class);
 
     private final PowerEstimator estimator;
 
-    /** Creates the pass at the default nominal voltage. */
     public SafeStatePass() {
         this(new PowerEstimator(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
     }
 
-    /** Creates the pass. */
     public SafeStatePass(PowerEstimator estimator) {
         this.estimator = estimator;
     }
 
-    /** Floors every steered participant the cycle has not already decided about. */
     public List<ElectricalLimitFloor.Admission> apply(EnergyContext context,
             List<ElectricalLimitFloor.Admission> floored) {
         return apply(context, floored, decision -> false);
@@ -141,10 +132,7 @@ public class SafeStatePass {
         return result;
     }
 
-    /**
-     * Returns the action that floors one participant, or empty when it is already there, has
-     * nothing to be floored to, or a declared protection is holding it.
-     */
+    // empty when the participant is already at its floor, has none, or a declared protection holds it
     private Optional<ControlAction> floorOf(ParticipantState state, EnergyContext context) {
         Optional<EnergyConsumer> maybeConsumer = state.consumer();
         if (maybeConsumer.isEmpty()) {
@@ -160,10 +148,8 @@ public class SafeStatePass {
         };
     }
 
-    /**
-     * Returns the floor of a participant whatever it reports: its minimum, its most restricted mode,
-     * or off unless a protection holds it.
-     */
+    // the floor whatever the participant reports: its minimum, its most restricted mode, or off unless a protection
+    // holds it
     private Optional<ControlAction> floorTarget(ParticipantState state, EnergyContext context) {
         Optional<EnergyConsumer> consumer = state.consumer();
         if (consumer.isEmpty()) {
@@ -179,7 +165,6 @@ public class SafeStatePass {
         };
     }
 
-    /** Tells whether an action keeps a participant above the floor it would be sent to. */
     private boolean isAbove(ParticipantState state, ControlAction action, ControlAction floor) {
         if (action instanceof ControlAction.Stop || action instanceof ControlAction.Hold
                 || action instanceof ControlAction.Switch onOff && !onOff.on()) {
@@ -194,10 +179,6 @@ public class SafeStatePass {
                 || load.getAsDouble() > floorLoad.getAsDouble() + EngineUnits.EPSILON;
     }
 
-    /**
-     * Floors a setpoint consumer at its minimum when it runs above it, and never raises one below
-     * it.
-     */
     private Optional<ControlAction> floorSetpoint(ParticipantState state, ControllableProfile profile) {
         OptionalDouble min = EngineUnits.minimumSetpoint(profile);
         OptionalDouble reported = EngineProhibitions.reportedSetpoint(state, profile);
@@ -207,9 +188,6 @@ public class SafeStatePass {
         return Optional.of(EngineUnits.setpoint(profile, min.getAsDouble()));
     }
 
-    /**
-     * Switches a Simple load off unless a declared device protection is currently holding it on.
-     */
     private Optional<ControlAction> switchOff(ParticipantState state, EnergyContext context) {
         if (!state.isReportedOn()) {
             return Optional.empty();
@@ -229,7 +207,6 @@ public class SafeStatePass {
                 .withReasonCode(ReasonCodes.SAFE_STATE, Map.of("staleItems", stale));
     }
 
-    /** Names the stale inputs, so the user can see which reading to look at. */
     static String reason(EnergyContext context) {
         List<StaleReading> readings = context.staleReadings();
         if (readings.isEmpty()) {

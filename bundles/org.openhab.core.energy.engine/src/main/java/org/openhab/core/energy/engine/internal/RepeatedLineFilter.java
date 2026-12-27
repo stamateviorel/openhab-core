@@ -21,9 +21,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * Tells whether a line about a subject is new, so that a decision the engine keeps re-reaching is
- * reported once rather than on every tick. The engine is a control loop: for as long as the world
- * does not change, every cycle reaches the same decision about the same device and would render
- * exactly the same line.
+ * reported once rather than on every cycle.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -32,9 +30,6 @@ class RepeatedLineFilter {
 
     private final Map<String, String> lastLineBySubject = new ConcurrentHashMap<>();
 
-    /**
-     * Records a line and says whether it differs from the one last recorded for the same subject.
-     */
     boolean isNew(String subject, String line) {
         return !Objects.equals(lastLineBySubject.put(subject, line), line);
     }
@@ -44,11 +39,7 @@ class RepeatedLineFilter {
         lastLineBySubject.remove(subject);
     }
 
-    /**
-     * Forgets every subject outside the given set, so that a device which leaves the site and comes
-     * back is reported again rather than silently suppressed, and the map cannot grow without
-     * bound.
-     */
+    /** Forgets every subject outside the set, so a device that leaves and returns is reported again. */
     void retainOnly(Set<String> subjects) {
         lastLineBySubject.keySet().removeIf(key -> {
             int split = key.indexOf('\n');

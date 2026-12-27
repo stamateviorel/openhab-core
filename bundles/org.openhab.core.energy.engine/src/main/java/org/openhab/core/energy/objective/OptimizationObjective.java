@@ -39,15 +39,12 @@ public interface OptimizationObjective {
     /**
      * Returns the stable id this objective is selected by in configuration. It must be unique among the installed
      * objectives.
-     *
-     * @return the objective id
      */
     String getId();
 
     /**
-     * Returns the series this objective needs before it can rank anything.
-     *
-     * @return the required inputs, never empty for an objective that ranks on data
+     * Returns the series this objective needs before it can rank anything; never empty for an objective that ranks on
+     * data.
      */
     Set<ObjectiveInput> requiredSeries();
 
@@ -60,10 +57,7 @@ public interface OptimizationObjective {
     Optional<SlotSeries> rank(ObjectiveInputs inputs);
 
     /**
-     * Returns what this objective has to report about ranking on these inputs.
-     *
-     * @param inputs the inputs it would rank on
-     * @return the conditions in force, empty for an objective with nothing to report
+     * Returns what this objective has to report about ranking on these inputs; empty when there is nothing to report.
      */
     default Set<ObjectiveCondition> conditionsFor(ObjectiveInputs inputs) {
         return Set.of();
@@ -81,9 +75,8 @@ public interface OptimizationObjective {
     }
 
     /**
-     * Returns the {@code service.ranking} this objective registers at.
-     *
-     * @return the service ranking, higher winning, defaulting to the OSGi default of zero
+     * Returns the {@code service.ranking} this objective registers at, higher winning; defaults to the OSGi default of
+     * zero.
      */
     default int getServiceRanking() {
         return 0;

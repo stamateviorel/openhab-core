@@ -46,20 +46,17 @@ import org.slf4j.LoggerFactory;
 @Component(service = { EnergyAlgorithm.class, EnergyOverrides.class })
 public class OverrideAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, EnergyOverrides {
 
-    /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "override";
 
-    /** The priority override decisions carry, stronger than every other algorithm's. */
+    /** Stronger than every other algorithm's priority. */
     public static final int PRIORITY = -1000;
 
-    /** What an override's decision reason starts with. */
     public static final String REASON_PREFIX = "override by rule";
 
     private final Logger logger = LoggerFactory.getLogger(OverrideAlgorithm.class);
     private final Clock clock;
     private final Map<String, OverrideInfo> active = new ConcurrentHashMap<>();
 
-    /** Creates the algorithm on the system clock. */
     public OverrideAlgorithm() {
         this(Clock.systemUTC());
     }

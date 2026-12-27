@@ -20,15 +20,12 @@ package org.openhab.core.io.rest.energy.internal;
  */
 public class OverrideDTO {
 
-    /** The participant the override addresses. */
     public String participantId = "";
 
     /** The action the rule asked for, as the engine logs it, for example {@code current=16 A}. */
     public String action = "";
 
-    /** When the override lapses by itself, in ISO 8601. */
     public String expiresAt = "";
 
-    /** Why the rule asked for it, may be empty. */
     public String reason = "";
 }

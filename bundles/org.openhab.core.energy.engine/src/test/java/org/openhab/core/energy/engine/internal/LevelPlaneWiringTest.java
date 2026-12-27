@@ -49,16 +49,6 @@ import org.openhab.core.library.unit.Units;
 /**
  * The wiring between the level classifier and the engine: prices become a plan, the engine computes the level of its
  * own cycle from that plan, and the level gates a consumer.
- * <p>
- * The three components were built independently against a shared contract, and this is where they meet. The
- * price series is the acceptance fixture itself, so what the engine acts on here is the same classification that
- * {@code LevelFixtureConformanceTest} pins against {@code expected-planned-levels.csv} - the level the engine
- * computes is demonstrably the specified level, not a re-derivation.
- * <p>
- * It also pins the direction of the dependency, which is the whole point of the seam: the engine <em>calls</em>
- * {@link org.openhab.core.energy.level.CurrentLevelFunction} with its own snapshot's instant and its own snapshot's
- * surplus. It never reads a level back, and the level plane never consults a clock - so a plan lookup and a live
- * escalation can never be answered for two different moments or from two different readings.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -211,12 +201,6 @@ public class LevelPlaneWiringTest {
         assertThat(levelSeen.get(1), is(EnergyLevel.NORMAL));
     }
 
-    /**
-     * The other half of the same guarantee, and the one a clock inside the level plane used to break: the plan slot
-     * is looked up at the snapshot's instant, and the only clock in the picture is the engine's. Here the two
-     * neighboring slots carry different levels, so a component answering from a clock of its own would sooner or
-     * later answer for the wrong slot.
-     */
     @Test
     public void thePlanIsLookedUpAtTheSnapshotsInstantAndNotAtAClockOfItsOwn() {
         EnergyLevelPlane levels = new EnergyLevelPlane(Map.of());
@@ -277,10 +261,6 @@ public class LevelPlaneWiringTest {
         assertThat(seasonal.derivePlan(prices).slotsAt(EnergyLevel.BLOCKED).indices(), hasSize(1));
     }
 
-    /**
-     * The level outside the plan is no longer a choice. It reads normal, always, and the absence of the plan is what
-     * gets reported - a failed price fetch must not be configurable into a cold house.
-     */
     @Test
     public void theLevelOutsideThePlanIsNormalAndFixed() {
         PlannedLevelSchedule plan = new PlannedLevelSchedule(List
@@ -303,10 +283,6 @@ public class LevelPlaneWiringTest {
         assertThat(EnergyLevelPlane.LEVEL_OUTSIDE_PLAN, is(EnergyLevel.NORMAL));
     }
 
-    /**
-     * A fresh site escalates on nothing and says so. Escalation is not off and it is not broken - it is waiting for
-     * a threshold only the site can supply, and that has to be visible rather than merely inert.
-     */
     @Test
     public void aFreshSiteReportsEscalationAsUnconfiguredRatherThanBeingSilentlyInert() {
         EnergyLevelPlane levels = new EnergyLevelPlane(Map.of());

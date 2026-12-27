@@ -28,28 +28,20 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public class RollupChunk {
 
-    /** The hours in a chunk. */
     public static final int HOURS = 24;
 
-    /** The layout of the data and of the figures in it; a chunk of another version is not used. */
     public int version;
 
-    /** What the figures were made from: the declarations of the participants. */
     public String signature = "";
 
-    /** The first hour of the chunk, in hours since the epoch. */
     public long firstHour;
 
-    /** The name of each figure of a row. */
     public List<String> columns = new ArrayList<>();
 
-    /** Whether the hour has a row. */
     public boolean[] present = new boolean[HOURS];
 
-    /** What the prices were in each hour when it was rolled up; the cost of the hour is stale when they differ. */
     public int[] priceKeys = new int[HOURS];
 
-    /** The figures of each hour, in the order of the columns. */
     public Double[][] values = new Double[HOURS][];
 
     /**
@@ -58,7 +50,6 @@ public class RollupChunk {
      */
     public String[][] warnings = new String[HOURS][];
 
-    /** Returns a copy that can be changed while the original is read. */
     RollupChunk copy() {
         RollupChunk copy = new RollupChunk();
         copy.version = version;
@@ -78,7 +69,6 @@ public class RollupChunk {
         return copy;
     }
 
-    /** Returns whether any hour has a figure. */
     boolean hasFigures() {
         for (int i = 0; i < HOURS; i++) {
             Double[] row = values[i];

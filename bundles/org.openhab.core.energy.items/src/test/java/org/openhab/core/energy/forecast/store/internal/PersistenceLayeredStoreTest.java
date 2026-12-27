@@ -42,9 +42,7 @@ import org.openhab.core.persistence.ModifiablePersistenceService;
 import org.openhab.core.types.State;
 
 /**
- * _Layered prediction series_ end to end: a baseline pre-filled, a forecast refining the days it covers, a cap written
- * onto today, and the collision the requirement leaves open - all against a persistence service that behaves the way
- * the interface says one does.
+ * Layered prediction series end to end against a persistence service that behaves the way the interface says.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -64,10 +62,6 @@ public class PersistenceLayeredStoreTest {
                 configuration);
     }
 
-    /**
-     * _PV baseline refined by forecast_: the baseline covers the whole day, the forecast covers three hours of it, and
-     * the hours it does not cover keep the baseline.
-     */
     @Test
     public void aForecastOverwritesTheHoursItCoversAndTheRestKeepsTheBaseline() {
         PersistenceLayeredStore store = store(Map.of());
@@ -85,11 +79,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(watts(hour(20)), is(0.0));
     }
 
-    /**
-     * _Hard generation cap written into today_: under the literal-words policy the cap is written straight onto the
-     * affected entries, which is what makes it visible to everything that reads the prediction. Asked for explicitly,
-     * because keeping caps apart is the shipped default.
-     */
     @Test
     public void aCapIsWrittenOntoTheAffectedEntriesOfToday() {
         PersistenceLayeredStore store = store(Map.of("writePolicy", "fresh-overwrites-old"));
@@ -105,11 +94,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(watts(hour(13)), is(2500.0));
     }
 
-    /**
-     * <strong>The collision, end to end.</strong> Under the requirement's own literal words the newest write wins and
-     * the report says a cap was overwritten. This is no longer what an unconfigured site gets - keeping caps apart is
-     * the default - so the policy is named here rather than inherited.
-     */
     @Test
     public void aRefreshAfterACapErasesItAndTheReportSaysSo() {
         PersistenceLayeredStore store = store(Map.of("writePolicy", "fresh-overwrites-old"));
@@ -124,9 +108,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(report.conditions(), hasItem(ForecastPlaneCondition.CAP_OVERWRITTEN_BY_REFRESH));
     }
 
-    /**
-     * The same site with the re-applying policy keeps the cap, because the cap is written again on top of the refresh.
-     */
     @Test
     public void theReapplyingPolicyKeepsTheCapThroughARefresh() {
         PersistenceLayeredStore store = store(Map.of("writePolicy", "reapply-caps"));
@@ -139,9 +120,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(watts(hour(12)), is(2500.0));
     }
 
-    /**
-     * The layer-order policy refuses the refresh where the cap outranks it, and the stored value never changes.
-     */
     @Test
     public void theLayerOrderPolicyRefusesTheRefreshWhereTheCapOutranksIt() {
         PersistenceLayeredStore store = store(
@@ -157,10 +135,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(watts(hour(12)), is(2500.0));
     }
 
-    /**
-     * The read-time policy keeps the cap out of the prediction entirely and applies it when the series is read, which
-     * is the one option that needs nothing to be remembered about who wrote what.
-     */
     @Test
     public void theReadTimePolicyKeepsTheCapInItsOwnSeriesAndAppliesItOnRead() {
         PersistenceLayeredStore store = store(
@@ -184,11 +158,6 @@ public class PersistenceLayeredStoreTest {
                 is(3000.0));
     }
 
-    /**
-     * A site that configures nothing keeps caps apart, so a refresh cannot erase one. Pinned
-     * because it is a shipped default, and because it carries a consequence worth seeing - a site that writes caps
-     * without naming a series to keep them in is now told so, by the test below.
-     */
     @Test
     public void aSiteThatConfiguresNothingKeepsCapsApart() {
         PersistenceLayeredStore store = store(Map.of("capSeries", List.of(ITEM + "=" + CAP_ITEM)));
@@ -201,10 +170,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(report.conditions(), not(hasItem(ForecastPlaneCondition.CAP_OVERWRITTEN_BY_REFRESH)));
     }
 
-    /**
-     * A site that chose to keep caps apart and named nowhere to keep them is told, rather than having its cap dropped
-     * quietly.
-     */
     @Test
     public void keepingCapsApartWithNoConstraintSeriesIsReported() {
         PersistenceLayeredStore store = store(Map.of("writePolicy", "cap-at-read-time"));
@@ -216,11 +181,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(report.conditions(), hasItem(ForecastPlaneCondition.CAP_SERIES_UNCONFIGURED));
     }
 
-    /**
-     * <strong>The feasibility dependency, enforced.</strong> A layered series needs a persistence service that can
-     * change what it stored; a site pointed at one that cannot is refused and told, rather than given a series that
-     * silently only ever appends.
-     */
     @Test
     public void aPersistenceServiceThatCannotModifyIsRefused() {
         PersistenceLayeredStore store = new PersistenceLayeredStore(items,
@@ -235,10 +195,6 @@ public class PersistenceLayeredStoreTest {
                 is(java.util.Optional.empty()));
     }
 
-    /**
-     * At startup the configured service can register after the first write; that is reported as not running, not as
-     * a service that cannot modify.
-     */
     @Test
     public void aPersistenceServiceNotRunningYetIsNotCalledUnmodifiable() {
         PersistenceLayeredStore store = new PersistenceLayeredStore(items, new StoreFixtures.FakeServiceRegistry(null),
@@ -251,10 +207,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(report.conditions(), contains(ForecastPlaneCondition.PERSISTENCE_UNAVAILABLE));
     }
 
-    /**
-     * A prediction series pointed at an Item that does not exist writes nothing and says which condition it is, since
-     * an unresolved name and a broken service are different problems with different fixes.
-     */
     @Test
     public void anItemThatDoesNotExistIsReportedRatherThanCreated() {
         PersistenceLayeredStore store = store(Map.of());
@@ -267,10 +219,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(persistence.size("Not_An_Item"), is(0));
     }
 
-    /**
-     * Reading gives back slots rather than points: each stored value applies until the next one, which is the same
-     * left-hold rule every calculation in the framework uses.
-     */
     @Test
     public void aStoredSeriesIsReadBackAsSlotsThatHoldUntilTheNextEntry() {
         PersistenceLayeredStore store = store(Map.of());
@@ -289,9 +237,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(read.valueAt(hour(11)).getAsDouble(), is(2000.0));
     }
 
-    /**
-     * _Forecast source fails_, in storage: nothing at all arrives, and everything that was there is still there.
-     */
     @Test
     public void aBaselineOutlivesAForecastThatNeverComes() {
         PersistenceLayeredStore store = store(Map.of());
@@ -380,7 +325,6 @@ public class PersistenceLayeredStoreTest {
         assertThat(store.rememberedCount(ITEM), is(0));
     }
 
-    /** A past day is read back from storage with the value in force at its start, an odd-minute point and all. */
     @Test
     public void aPastRangeIsReadBackFromStorage() {
         PersistenceLayeredStore store = store(Map.of("series", java.util.List.of("solar-production=" + ITEM)));

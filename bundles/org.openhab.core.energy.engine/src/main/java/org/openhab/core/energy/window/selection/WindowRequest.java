@@ -28,8 +28,6 @@ public sealed interface WindowRequest {
     /**
      * A request for a running time.
      *
-     * @param runningTime how long the load needs to run
-     *
      * @author Stamate Viorel - Initial contribution
      */
     record ForDuration(Duration runningTime) implements WindowRequest {
@@ -49,8 +47,6 @@ public sealed interface WindowRequest {
     /**
      * A request for a number of slots.
      *
-     * @param slotCount how many slots the load needs
-     *
      * @author Stamate Viorel - Initial contribution
      */
     record ForSlots(int slotCount) implements WindowRequest {
@@ -69,9 +65,6 @@ public sealed interface WindowRequest {
 
     /**
      * Creates a request for a running time.
-     *
-     * @param runningTime how long the load needs to run
-     * @return the request
      */
     static WindowRequest ofDuration(Duration runningTime) {
         return new ForDuration(runningTime);
@@ -79,9 +72,6 @@ public sealed interface WindowRequest {
 
     /**
      * Creates a request for a number of slots.
-     *
-     * @param slotCount how many slots the load needs
-     * @return the request
      */
     static WindowRequest ofSlots(int slotCount) {
         return new ForSlots(slotCount);

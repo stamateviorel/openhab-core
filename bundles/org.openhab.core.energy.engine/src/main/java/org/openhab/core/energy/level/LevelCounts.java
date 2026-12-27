@@ -48,11 +48,6 @@ public record LevelCounts(int overcapacitySlots, int encouragedSlots, int blocke
 
     /**
      * Creates a set of slot counts.
-     *
-     * @param overcapacitySlots how many of the cheapest slots become {@code OVERCAPACITY}
-     * @param encouragedSlots how many of the next-cheapest slots become {@code ENCOURAGED}
-     * @param blockedSlots how many of the most expensive slots become {@code BLOCKED}
-     * @return the counts
      */
     public static LevelCounts of(int overcapacitySlots, int encouragedSlots, int blockedSlots) {
         return new LevelCounts(overcapacitySlots, encouragedSlots, blockedSlots);
@@ -62,10 +57,6 @@ public record LevelCounts(int overcapacitySlots, int encouragedSlots, int blocke
      * Converts wall-clock durations into slot counts against a series with a single slot width.
      *
      * @param series the series the counts will be applied to
-     * @param overcapacity how much of the cheapest time becomes {@code OVERCAPACITY}
-     * @param encouraged how much of the next-cheapest time becomes {@code ENCOURAGED}
-     * @param blocked how much of the most expensive time becomes {@code BLOCKED}
-     * @return the equivalent slot counts
      * @throws IllegalArgumentException if the series mixes slot widths, or a duration is negative or not a whole
      *             multiple of the slot width
      */
@@ -92,8 +83,6 @@ public record LevelCounts(int overcapacitySlots, int encouragedSlots, int blocke
 
     /**
      * Returns how many slots are assigned a non-normal level in total.
-     *
-     * @return the sum of the three counts
      */
     public int total() {
         return overcapacitySlots + encouragedSlots + blockedSlots;

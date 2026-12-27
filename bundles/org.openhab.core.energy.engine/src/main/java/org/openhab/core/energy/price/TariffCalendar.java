@@ -31,7 +31,6 @@ import org.openhab.core.energy.window.SlotSeries;
  * period covers gets the default amount. Seasons and weekdays are read in the site's zone.
  *
  * @param zone the site's zone, in which seasons, weekdays and times of day are read
- * @param periods the conditions, in the order they are consulted
  * @param defaultAmount what applies where no period does
  *
  * @author Stamate Viorel - Initial contribution
@@ -56,10 +55,7 @@ public record TariffCalendar(ZoneId zone, List<TariffPeriod> periods, double def
     }
 
     /**
-     * Returns the amount in force at a moment.
-     *
-     * @param moment the moment
-     * @return the first applying period's amount, or the default amount
+     * Returns the amount in force at a moment: the first applying period's, or the default amount.
      */
     public double amountAt(Instant moment) {
         ZonedDateTime local = moment.atZone(zone);
@@ -73,12 +69,10 @@ public record TariffCalendar(ZoneId zone, List<TariffPeriod> periods, double def
 
     /**
      * Renders this calendar as a series over a span, with a boundary wherever the amount changes; adjacent equal
-     * amounts
-     * are merged.
+     * amounts are merged.
      *
      * @param from the start of the span, inclusive
      * @param to the end of the span, exclusive
-     * @return the tariff as a series
      * @throws PriceCompositionException if the span is empty or longer than a calendar will enumerate
      */
     public SlotSeries toSeries(Instant from, Instant to) throws PriceCompositionException {

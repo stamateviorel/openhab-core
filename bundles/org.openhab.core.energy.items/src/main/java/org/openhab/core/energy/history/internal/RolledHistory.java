@@ -40,17 +40,13 @@ import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.window.Slot;
 
 /**
- * Answers a history request from hours that were integrated once and kept, instead of integrating the persisted
- * values of the whole range again.
+ * Answers a history request from hours that were integrated once and kept in a {@link RollupStore}; a bucket is the
+ * sum of its hours. What is computed per request is the rest: the hour still going on, the edges of a range that do
+ * not fall on an hour, and a few hours not rolled up yet. When many hours are missing, as after a restart without
+ * storage, they are left out, the response says so, and they are handed to the {@link RollupWarmer}.
  * <p>
- * An hour that has passed does not change, so it is integrated by the {@link EnergyHistoryCalculator} one time and
- * kept in a {@link RollupStore}; a bucket is the sum of its hours. What is computed for a request is the rest: the
- * hour that is still going on, the edges of a range that do not fall on an hour, and a few hours that have not been
- * rolled up yet. When many hours are missing, as after a restart without storage, they are left out and the response
- * says so, and the ones asked for are handed to the {@link RollupWarmer}.
- * <p>
- * A kept hour is used only if it was made from the same declarations of the participants and, for its cost, from the
- * same prices as are in force now.
+ * A kept hour is used only if it was made from the same participant declarations and, for its cost, the same prices
+ * as are in force now.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -59,13 +55,10 @@ class RolledHistory {
 
     static final int VERSION = 4;
 
-    /** How long after an hour has ended the persisted values of it are taken as complete. */
     static final Duration SETTLE = Duration.ofMinutes(5);
 
-    /** The most hours that are integrated for a request when they should have been rolled up already. */
     static final int INLINE_LIMIT = 48;
 
-    /** How far back an hour without a forecast figure is integrated again. */
     static final Duration FORECAST_RETRY = Duration.ofHours(24);
 
     private static final String FORECAST_COLUMN = "solarForecast";
@@ -93,7 +86,6 @@ class RolledHistory {
         this.requests = requests;
     }
 
-    /** What a participant declares that the figures depend on, and the prices in force. */
     final class Context {
 
         final Collection<EnergyParticipant> participants;
@@ -132,7 +124,6 @@ class RolledHistory {
             this.keys = new PriceKeys(setup);
         }
 
-        /** Returns whether the chunk holds figures that are good for the hour. */
         boolean usable(@Nullable RollupChunk chunk, long hour, Instant now) {
             int index = (int) Math.floorMod(hour, (long) RollupChunk.HOURS);
             return chunk != null && chunk.version == VERSION && chunk.signature.equals(signature)
@@ -164,7 +155,6 @@ class RolledHistory {
         return !hourEnd.plus(SETTLE).isAfter(now);
     }
 
-    /** A part of a bucket: a whole hour, or less than one. */
     private record Piece(int bucket, Instant start, Instant end) {
 
         boolean wholeHour() {
@@ -177,11 +167,6 @@ class RolledHistory {
         }
     }
 
-    /**
-     * Computes the history of a range. Nothing after {@code now} is counted.
-     *
-     * @throws IllegalArgumentException as {@link EnergyHistoryCalculator#compute} does
-     */
     EnergyHistoryDTO compute(Collection<EnergyParticipant> participants, Instant from, Instant to,
             HistoryInterval interval, Instant now) {
         EnergyHistoryCalculator.validate(from, to, interval);
@@ -262,7 +247,6 @@ class RolledHistory {
         return dto;
     }
 
-    /** Splits pieces in time order into runs of pieces that touch. */
     private static List<List<Piece>> runs(List<Piece> pieces) {
         List<List<Piece>> runs = new ArrayList<>();
         List<Piece> current = new ArrayList<>();
@@ -279,7 +263,6 @@ class RolledHistory {
         return runs;
     }
 
-    /** Integrates the persisted values over pieces that touch, one row of figures for each. */
     private List<Double[]> integrate(Context context, List<Piece> run, HistoryWarnings warnings) {
         List<HistoryBucket> buckets = new ArrayList<>();
         for (Piece piece : run) {
@@ -318,7 +301,6 @@ class RolledHistory {
         };
     }
 
-    /** Keeps the rows of the whole hours of a run that have ended, and are not going to change. */
     private void store(Context context, List<Piece> run, List<Double[]> rows, HistoryWarnings warnings, Instant now) {
         List<String> kept = new ArrayList<>();
         warnings.messages.stream().filter(m -> !warnings.setup.contains(m)).map(RolledHistory::normalize).forEach(m -> {
@@ -347,7 +329,6 @@ class RolledHistory {
         changed.forEach((day, chunk) -> store.put(serviceId, day, chunk));
     }
 
-    /** Returns a copy of the chunk of the day to add hours to, or an empty one if it cannot be used any more. */
     private RollupChunk editable(Context context, long day) {
         RollupChunk existing = store.get(serviceId, day);
         if (existing != null && existing.version == VERSION && existing.signature.equals(context.signature)) {
@@ -370,13 +351,11 @@ class RolledHistory {
         return rounded;
     }
 
-    /** The count and the date of the unknown spans differ from one hour to the next, so they are left out. */
     private static String normalize(String message) {
         Matcher matcher = SPANS.matcher(message);
         return matcher.matches() ? matcher.group(1) + ": span(s) without a known value" : message;
     }
 
-    /** The figures of the buckets, summed from rows and from kept hours. */
     private static final class Accumulator {
 
         private final List<String> columns;
@@ -471,7 +450,6 @@ class RolledHistory {
         }
     }
 
-    /** Tells whether the prices that cost an hour are the same as when it was rolled up. */
     private static final class PriceKeys {
 
         private final List<Slot> consumption;
@@ -525,7 +503,6 @@ class RolledHistory {
         }
     }
 
-    /** What the {@link RollupWarmer} needs to fill the hours of the days one at a time. */
     final class Rolling implements RollupWarmer.Rolling {
 
         private final Context context;
@@ -534,7 +511,6 @@ class RolledHistory {
             this.context = new Context(participants);
         }
 
-        /** The hours of the day that have ended and have no usable row, first to last. */
         private List<Long> due(long epochDay, Instant now) {
             RollupChunk chunk = store.get(serviceId, epochDay);
             List<Long> hours = new ArrayList<>();

@@ -33,7 +33,6 @@ import org.openhab.core.energy.engine.ParticipantState;
 @NonNullByDefault
 public interface ProgramPlanner {
 
-    /** Returns why a program should be switched on now. */
     Optional<String> startReason(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
             BatchProfile profile, OptionalDouble offered);
 
@@ -42,6 +41,5 @@ public interface ProgramPlanner {
         return ReasonDetail.NONE;
     }
 
-    /** Forgets every program but the ones the last walk saw. */
     void retain(Set<String> ids);
 }

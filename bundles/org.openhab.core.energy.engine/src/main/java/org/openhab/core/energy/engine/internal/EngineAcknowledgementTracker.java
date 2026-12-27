@@ -32,21 +32,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The core-owned acknowledgement window: the engine remembers what it last sent to each participant
- * and does not send it again until the participant reports the commanded value, or until the window
- * runs out. This is what keeps a device whose reported state lags its command - an OCPP charger
- * with {@code autoupdate="false"}, whose current-limit Item only changes once the charger has
- * confirmed the SetChargingProfile - from being commanded again on every cycle. A command still
- * outstanding for a participant suppresses an identical decision; a different one is suppressed only
- * when configured to. A command is acknowledged when the reported state matches it within the
- * participant's tolerance, and lapses when its window passes. A hold is never recorded.
+ * The acknowledgement window: the engine remembers what it last sent to each participant and does not send it
+ * again until the participant reports the commanded value, or the window runs out. This keeps a device whose
+ * reported state lags its command, such as an OCPP charger with {@code autoupdate="false"}, from being commanded
+ * again on every cycle. An outstanding command suppresses an identical decision; a different one is suppressed
+ * only when configured to. A command is acknowledged when the reported state matches it within the participant's
+ * tolerance, and lapses when its window passes. A hold is never recorded.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class EngineAcknowledgementTracker implements AcknowledgementTracker {
 
-    /** The id under which this tracker is selected in configuration. */
     public static final String ID = "engine";
 
     private final Logger logger = LoggerFactory.getLogger(EngineAcknowledgementTracker.class);
@@ -55,7 +52,6 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
     private final Duration defaultWindow;
     private final boolean suppressChangedCommands;
 
-    /** Creates the tracker. */
     public EngineAcknowledgementTracker(Duration defaultWindow, boolean suppressChangedCommands) {
         this.defaultWindow = defaultWindow;
         this.suppressChangedCommands = suppressChangedCommands;
@@ -153,10 +149,6 @@ public class EngineAcknowledgementTracker implements AcknowledgementTracker {
         return outstanding == null ? null : outstanding.action();
     }
 
-    /**
-     * Returns the acknowledgement terms in force for a participant: its own declared window and
-     * tolerance band where it declares them, this tracker's defaults where it does not.
-     */
     private AcknowledgementTerms termsFor(@Nullable ParticipantState state) {
         return state == null ? new AcknowledgementTerms(defaultWindow, null)
                 : AcknowledgementTerms.declaredBy(state.participant(), defaultWindow);

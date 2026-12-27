@@ -32,9 +32,7 @@ public interface ExportCarbonCredit {
     double creditFactorAt(double effectiveFeedInPrice);
 
     /**
-     * Returns the id this rule is selected by in the configuration.
-     *
-     * @return the rule id, the simple class name unless overridden
+     * Returns the id this rule is selected by in the configuration, the simple class name unless overridden.
      */
     default String getId() {
         return getClass().getSimpleName();

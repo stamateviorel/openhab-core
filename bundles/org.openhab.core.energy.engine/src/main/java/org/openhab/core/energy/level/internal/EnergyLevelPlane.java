@@ -51,9 +51,7 @@ import org.slf4j.LoggerFactory;
         PlannedLevelPublisher.class }, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPublisher {
 
-    /**
-     * The {@code derivation} value selecting the fixed-count derivation, the default.
-     */
+    /** The {@code derivation} value selecting the fixed-count derivation, the default. */
     public static final String DERIVATION_FIXED_COUNTS = "fixed-counts";
 
     /** The {@code derivation} value selecting the percentile derivation. */
@@ -68,19 +66,16 @@ public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPubli
     private volatile LevelDerivation derivation = EnergyLevelConfiguration.defaults().createDerivation();
     private volatile SurplusEscalationPolicy escalation = EnergyLevelConfiguration.defaults().createEscalation();
 
-    /** Creates the level plane as OSGi activates it. */
     @Activate
     public EnergyLevelPlane(Map<String, Object> properties) {
         applyConfiguration(properties);
     }
 
-    /** Re-reads the configuration. */
     @Modified
     public void modified(Map<String, Object> properties) {
         applyConfiguration(properties);
     }
 
-    /** Returns the level in force at one moment, given the surplus measured at that same moment. */
     @Override
     public EnergyLevel levelAt(Instant moment, OptionalDouble surplusWatts) {
         Optional<EnergyLevel> resolved = resolver().currentAt(moment, watts(surplusWatts));
@@ -92,7 +87,6 @@ public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPubli
         return LEVEL_OUTSIDE_PLAN;
     }
 
-    /** Returns what the level plane cannot currently do, for whoever renders the site's status. */
     public Set<LevelPlaneCondition> conditionsAt(Instant moment) {
         Set<LevelPlaneCondition> conditions = EnumSet.noneOf(LevelPlaneCondition.class);
         if (plan.levelAt(moment).isEmpty()) {
@@ -104,23 +98,17 @@ public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPubli
         return conditions;
     }
 
-    /** Returns the planned schedule currently in force. */
     @Override
     public PlannedLevelSchedule getPlan() {
         return plan;
     }
 
-    /**
-     * Installs a planned schedule - the seam a price component, an add-on or a script uses to
-     * publish a plan.
-     */
     @Override
     public void setPlan(PlannedLevelSchedule schedule) {
         plan = schedule;
         logger.debug("A planned level schedule of {} slots is now in force", schedule.size());
     }
 
-    /** Derives and installs a plan from a price series with the configured derivation. */
     @Override
     public PlannedLevelSchedule derivePlan(SlotSeries series) {
         PlannedLevelSchedule derived = derivation.derive(series);
@@ -128,17 +116,11 @@ public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPubli
         return derived;
     }
 
-    /**
-     * Replaces the derivation, which is how the seasonal variant - and any variant a maintainer
-     * adds later - is selected without this component having to invent a configuration grammar for
-     * it.
-     */
     @Override
     public void setDerivation(LevelDerivation levelDerivation) {
         derivation = levelDerivation;
     }
 
-    /** Replaces the surplus escalation policy. */
     @Override
     public void setEscalation(SurplusEscalationPolicy policy) {
         escalation = policy;

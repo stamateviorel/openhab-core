@@ -62,7 +62,6 @@ import org.openhab.core.energy.engine.OverrideInfo;
 @SuppressWarnings("null")
 public class EnergyActionsTest {
 
-    /** Keeps what a script overrides, the way the engine does but without a clock. */
     private static final class RecordingOverrides implements EnergyOverrides {
         final List<OverrideInfo> kept = new ArrayList<>();
 
@@ -85,7 +84,6 @@ public class EnergyActionsTest {
         }
     }
 
-    /** Keeps the algorithms registered, the way the engine does. */
     private static final class RecordingRegistry implements EnergyAlgorithmRegistry {
         final Map<String, EnergyAlgorithm> registered = new ConcurrentHashMap<>();
 

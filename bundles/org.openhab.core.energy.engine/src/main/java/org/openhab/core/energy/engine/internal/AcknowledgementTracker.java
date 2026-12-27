@@ -42,13 +42,10 @@ public interface AcknowledgementTracker {
      */
     void observe(EnergyContext context);
 
-    /**
-     * Tells whether this decision must be held back because an earlier command has not been
-     * acknowledged.
-     */
+    /** Tells whether an earlier unacknowledged command means this decision must be held back. */
     boolean isSuppressed(Decision decision, EnergyContext context);
 
-    /** Records that a decision was dispatched, opening its acknowledgement window. */
+    /** Opens the acknowledgement window for a dispatched decision. */
     void recordDispatch(Decision decision, Instant at);
 
     /** Returns the participants with an outstanding, unacknowledged command. */
@@ -61,10 +58,7 @@ public interface AcknowledgementTracker {
         return null;
     }
 
-    /**
-     * Forgets every outstanding command - used when the master stop is engaged, so that releasing
-     * it starts from a clean slate rather than from commands nobody is waiting for any more.
-     */
+    /** Forgets every outstanding command; used when the master stop is engaged so releasing it starts clean. */
     void reset();
 
     /** Takes over the outstanding commands of the tracker this one replaces. */

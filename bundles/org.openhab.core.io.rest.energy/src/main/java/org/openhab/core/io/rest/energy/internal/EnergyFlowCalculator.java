@@ -41,10 +41,6 @@ class EnergyFlowCalculator {
     private final Function<String, @Nullable State> stateOf;
     private final Function<EnergyParticipant, ParticipantLabel> labelOf;
 
-    /**
-     * @param stateOf returns the state of the named Item, or {@code null} if there is no such Item
-     * @param labelOf returns the label of a participant
-     */
     EnergyFlowCalculator(Function<String, @Nullable State> stateOf,
             Function<EnergyParticipant, ParticipantLabel> labelOf) {
         this.stateOf = stateOf;

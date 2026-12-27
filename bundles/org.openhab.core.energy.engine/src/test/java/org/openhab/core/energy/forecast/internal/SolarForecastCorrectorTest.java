@@ -130,9 +130,6 @@ class SolarForecastCorrectorTest {
         assertThat(summary.peakWatts, is(nullValue()));
     }
 
-    /**
-     * A forecast source that drops the hours behind it still gives the whole day's forecast, also after sunset.
-     */
     @Test
     public void theDaysForecastKeepsTheHoursAlreadyBehind() {
         AtomicReference<ForecastSeries> live = new AtomicReference<>(forecast(DAY));

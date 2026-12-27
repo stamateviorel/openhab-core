@@ -40,11 +40,7 @@ public interface EnergySeriesSource<S> {
      */
     String getSourceId();
 
-    /**
-     * Returns the precedence of this source among the candidates for the same role. Higher wins.
-     *
-     * @return the service ranking
-     */
+    /** Returns the precedence of this source among the candidates for the same role. Higher wins. */
     default int getServiceRanking() {
         return 0;
     }

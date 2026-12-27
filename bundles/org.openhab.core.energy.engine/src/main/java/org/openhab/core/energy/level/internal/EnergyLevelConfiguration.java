@@ -36,11 +36,9 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Everything about the level plane that is a choice rather than a rule, read out of the component
- * properties once and kept as an immutable snapshot. It is the level-plane twin of {@link
- * EnergyEngineConfiguration}, and it exists for the same two reasons: the component should read its
- * configuration once rather than on every use, and the defaults the code falls back to should be
- * one set of named values that a test can hold the configuration description to.
+ * Everything about the level plane that is a choice rather than a rule, read once from the component
+ * properties. It is the level-plane twin of {@link EnergyEngineConfiguration}; the defaults the code
+ * falls back to are one set of named values that a test can hold the configuration description to.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -111,10 +109,7 @@ public record EnergyLevelConfiguration(String derivationId, LevelCounts counts, 
         return config;
     }
 
-    /**
-     * Reports every selection this configuration will silently fall back from, once, at the moment
-     * it is read - rather than every time a plan is derived or a level resolved.
-     */
+    /** Reports every selection this configuration will silently fall back from, once, when it is read. */
     private void reportUnusableSelections(Consumer<String> rejected) {
         String derivation = derivationId.toLowerCase(Locale.ROOT);
         if (!EnergyLevelPlane.DERIVATION_PERCENTILES.equals(derivation)
@@ -172,7 +167,6 @@ public record EnergyLevelConfiguration(String derivationId, LevelCounts counts, 
         return (int) Math.round(hours * 3_600_000 / width.toMillis());
     }
 
-    /** Reads the hours set for a band whose slot count is not set. */
     private static Map<String, Double> bandHours(Map<String, Object> properties, Consumer<String> rejected) {
         Map<String, Double> hours = new HashMap<>();
         HOURS_OF_SLOTS.forEach((slotKey, hoursKey) -> {

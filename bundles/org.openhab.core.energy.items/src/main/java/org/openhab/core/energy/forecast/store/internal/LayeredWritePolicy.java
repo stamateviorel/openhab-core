@@ -44,11 +44,7 @@ public enum LayeredWritePolicy {
         this.id = id;
     }
 
-    /**
-     * Returns the stable configuration id of this policy.
-     *
-     * @return the policy id
-     */
+    /** Returns the stable configuration id of this policy. */
     public String id() {
         return id;
     }
@@ -57,7 +53,6 @@ public enum LayeredWritePolicy {
      * Resolves a policy from its configuration id.
      *
      * @param text the id, case-insensitive, surrounding whitespace ignored
-     * @return the policy, or empty if no policy carries that id
      */
     public static Optional<LayeredWritePolicy> fromId(String text) {
         String wanted = text.trim().toLowerCase(Locale.ROOT);

@@ -38,8 +38,6 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
 
     /**
      * Returns inputs with no series.
-     *
-     * @return the empty inputs
      */
     public static ObjectiveInputs empty() {
         return new ObjectiveInputs(null, null, null, null, ExportShare.unknown());
@@ -47,9 +45,6 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
 
     /**
      * Returns inputs carrying a consumption price alone.
-     *
-     * @param prices the consumption price series
-     * @return the inputs
      */
     public static ObjectiveInputs ofPrices(SlotSeries prices) {
         return new ObjectiveInputs(prices, null, null, null, ExportShare.unknown());
@@ -58,9 +53,7 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
     /**
      * Returns inputs built from the effective price series.
      *
-     * @param consumption the effective consumption price series
      * @param feedIn the effective feed-in price series, or {@code null} when the site has none
-     * @return the inputs
      */
     public static ObjectiveInputs fromPrices(EnergyPriceSeries consumption, @Nullable EnergyPriceSeries feedIn) {
         return new ObjectiveInputs(consumption.values(), feedIn == null ? null : feedIn.values(), null, null,
@@ -68,10 +61,7 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
     }
 
     /**
-     * Returns whether one input is available.
-     *
-     * @param input the input
-     * @return {@code true} if a series is resolved for it
+     * Returns whether a series is resolved for the given input.
      */
     public boolean has(ObjectiveInput input) {
         return switch (input) {
@@ -83,36 +73,28 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
     }
 
     /**
-     * Returns the consumption price series.
-     *
-     * @return the series, or empty when none is available
+     * Returns the consumption price series, or empty when none is available.
      */
     public Optional<SlotSeries> consumptionPriceSeries() {
         return Optional.ofNullable(consumptionPrice);
     }
 
     /**
-     * Returns the feed-in price series.
-     *
-     * @return the series, or empty when none is available
+     * Returns the feed-in price series, or empty when none is available.
      */
     public Optional<SlotSeries> feedInPriceSeries() {
         return Optional.ofNullable(feedInPrice);
     }
 
     /**
-     * Returns the carbon series.
-     *
-     * @return the series, or empty when none is available
+     * Returns the carbon series, or empty when none is available.
      */
     public Optional<CarbonSeries> carbonSeries() {
         return Optional.ofNullable(carbon);
     }
 
     /**
-     * Returns the forecast surplus series.
-     *
-     * @return the series, or empty when none is available
+     * Returns the forecast surplus series, or empty when none is available.
      */
     public Optional<SlotSeries> surplusForecastSeries() {
         return Optional.ofNullable(surplusForecast);
@@ -120,9 +102,6 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
 
     /**
      * Returns these inputs with a consumption price series added.
-     *
-     * @param prices the series
-     * @return the extended inputs
      */
     public ObjectiveInputs withConsumptionPrice(SlotSeries prices) {
         return new ObjectiveInputs(prices, feedInPrice, carbon, surplusForecast, exportShare);
@@ -130,9 +109,6 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
 
     /**
      * Returns these inputs with a feed-in price series added.
-     *
-     * @param prices the series
-     * @return the extended inputs
      */
     public ObjectiveInputs withFeedInPrice(SlotSeries prices) {
         return new ObjectiveInputs(consumptionPrice, prices, carbon, surplusForecast, exportShare);
@@ -140,9 +116,6 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
 
     /**
      * Returns these inputs with a carbon series added.
-     *
-     * @param series the series
-     * @return the extended inputs
      */
     public ObjectiveInputs withCarbon(CarbonSeries series) {
         return new ObjectiveInputs(consumptionPrice, feedInPrice, series, surplusForecast, exportShare);
@@ -152,7 +125,6 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
      * Returns these inputs with a forecast surplus series added.
      *
      * @param watts the series, in watts
-     * @return the extended inputs
      */
     public ObjectiveInputs withSurplusForecast(SlotSeries watts) {
         return new ObjectiveInputs(consumptionPrice, feedInPrice, carbon, watts, exportShare);
@@ -160,9 +132,6 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
 
     /**
      * Returns these inputs with a different export share.
-     *
-     * @param share the export share
-     * @return the inputs carrying that share
      */
     public ObjectiveInputs withExportShare(ExportShare share) {
         return new ObjectiveInputs(consumptionPrice, feedInPrice, carbon, surplusForecast, share);
@@ -171,8 +140,9 @@ public record ObjectiveInputs(@Nullable SlotSeries consumptionPrice, @Nullable S
     /**
      * Returns these inputs with the export share derived from the forecast surplus for one load.
      *
+     * Unchanged when nothing forecasts the surplus.
+     *
      * @param loadWatts the load's own draw in watts
-     * @return the inputs carrying the derived share, unchanged when nothing forecasts the surplus
      */
     public ObjectiveInputs withExportShareFor(double loadWatts) {
         SlotSeries forecast = surplusForecast;

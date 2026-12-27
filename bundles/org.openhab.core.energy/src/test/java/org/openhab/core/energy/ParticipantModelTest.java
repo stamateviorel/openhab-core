@@ -34,10 +34,7 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * Foundation tests for the participant model: the invariants the other components rely on.
- * <p>
- * The per-scenario tests derived from the requirement scenarios live alongside the components that implement them;
- * this class only pins the data types themselves.
+ * Tests the invariants of the participant model data types.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -63,10 +60,6 @@ public class ParticipantModelTest {
         assertThat(LevelGate.always().minimumLevel(), is(EnergyLevel.BLOCKED));
     }
 
-    /**
-     * "Leave this device alone" is not a level any more. A gate always names one, so the only way to say it is
-     * {@link EnergyConsumer#handsOff()} - which is exactly what lets every profile class say it.
-     */
     @Test
     public void theGateAlwaysNamesALevelAndNeverMeansHandsOff() {
         for (EnergyLevel level : EnergyLevel.values()) {
@@ -117,10 +110,6 @@ public class ParticipantModelTest {
                 .isEmpty(), is(true));
     }
 
-    /**
-     * The requirement's _Hands-off on a class other than Simple_ scenario: an EV charger and a dishwasher can both
-     * be marked hands-off, which is the whole point of lifting the flag off the Simple profile.
-     */
     @Test
     public void handsOffIsReachableFromEveryProfileClass() {
         List<PowerProfile> everyClass = List.of(SimpleProfile.plain(), ControllableProfile.amperes(6, 32),
@@ -134,10 +123,6 @@ public class ParticipantModelTest {
         }
     }
 
-    /**
-     * A hands-off consumer still declares everything it declared, so the electrical-limit floor keeps its
-     * visibility of the load - marking a device hands-off must never be the cheapest way to hide it.
-     */
     @Test
     public void aHandsOffConsumerStillCarriesItsMeasurementAndItsFigure() {
         EnergyConsumer fridge = EnergyConsumer.of("fridge", "Fridge_Switch", SimpleProfile.switchingAt(150), 30)
@@ -150,10 +135,6 @@ public class ParticipantModelTest {
         assertThat(fridge.powerFigure().orElseThrow().doubleValue(), closeTo(150, 0.001));
     }
 
-    /**
-     * A declaration that names no priority is placed at 100 whichever mechanism produced it, and providers share the
-     * consumer scale so that "is this battery's charge reclaimable for that consumer?" compares two numbers.
-     */
     @Test
     public void anUndeclaredPriorityIsTheSameHundredOnEveryDeclarationPath() {
         assertThat(EnergyParticipant.DEFAULT_PRIORITY, is(100));
@@ -164,10 +145,6 @@ public class ParticipantModelTest {
                 .withPriority(40).priority(), is(40));
     }
 
-    /**
-     * Identity is the name of the Item carrying the declaration, so two statements about one device are recognizable
-     * as such without either side coordinating with the other.
-     */
     @Test
     public void identityDefaultsToTheItemNameAndIsOverridable() {
         assertThat(EnergyConsumer.of("Boiler_Switch", SimpleProfile.plain()).id(), is("Boiler_Switch"));
@@ -196,11 +173,6 @@ public class ParticipantModelTest {
         assertThrows(IllegalArgumentException.class, () -> ModeControllableProfile.of("a", "a"));
     }
 
-    /**
-     * A mode change carries no figure unless the site declares one, because what a mode draws is the device's
-     * decision - so the model must answer "none" rather than guess, and must refuse a draw for a mode that does not
-     * exist.
-     */
     @Test
     public void aModeCarriesNoPowerFigureUnlessTheSiteDeclaresOne() {
         ModeControllableProfile plain = ModeControllableProfile.of("blocked", "normal", "encouraged", "forced");
@@ -226,11 +198,6 @@ public class ParticipantModelTest {
                 () -> new SimpleProfile(null, null, null, null, Duration.ofMinutes(-1), null, LevelGate.always()));
     }
 
-    /**
-     * The requirement's _Simple consumer without a declared rating_ scenario: the on-threshold is used and the
-     * participant carries a declaration gap, and the declaration is emphatically not rejected. Declaring a rating
-     * closes the gap and changes the figure - the two numbers are different things.
-     */
     @Test
     public void aSimpleConsumerWithoutARatingFallsBackToItsThresholdAndReportsTheGap() {
         SimpleProfile inferred = SimpleProfile.switchingAt(1500);
@@ -247,10 +214,6 @@ public class ParticipantModelTest {
                 Objects.requireNonNull(declared.onThreshold()).doubleValue(), closeTo(1500, 0.001));
     }
 
-    /**
-     * The class fixes the figure: Controllable books its declared maximum, Batch its rated power scaled by the
-     * curve - by the mean for what it costs and by the peak for what the site has to carry while admitting it.
-     */
     @Test
     public void thePowerFigureIsFixedByTheProfileClass() {
         EnergyConsumer wallbox = EnergyConsumer.of("wallbox", "Wallbox_Current", ControllableProfile.amperes(6, 32), 1);
@@ -295,10 +258,6 @@ public class ParticipantModelTest {
         assertThrows(IllegalArgumentException.class, () -> EnergyProvider.of(" ", "I", ProviderRole.GRID));
     }
 
-    /**
-     * The requirement's _Battery reading enters site-load math_ and _A setpoint follows its own reading_ scenarios:
-     * one convention, fixed centrally, so two calculations cannot read one battery reading two ways.
-     */
     @Test
     public void oneSignConventionAnswersEveryRole() {
         assertThat("a battery charging at 2 kW is 2 kW of load", SignConvention.loadWatts(ProviderRole.BATTERY, 2000),
@@ -316,10 +275,6 @@ public class ParticipantModelTest {
                 closeTo(1200, 0.001));
     }
 
-    /**
-     * The requirement's _An inverter that disagrees_ scenario: a device that counts the other way round is
-     * normalized at its own boundary, and nothing above the declaration knows it disagreed.
-     */
     @Test
     public void aDeviceThatCountsTheOtherWayRoundIsNormalizedAtTheEdge() {
         EnergyProvider hybrid = EnergyProvider
@@ -333,10 +288,6 @@ public class ParticipantModelTest {
                 EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID).normalize(-2000), closeTo(-2000, 0.001));
     }
 
-    /**
-     * The requirement's _A controllable provider without a clamp_ scenario: accepting it would mean an unbounded
-     * setpoint write to an inverter, so the participant is refused whole rather than half-accepted.
-     */
     @Test
     public void aControllableProviderMustCarryACompleteClamp() {
         assertThrows(IllegalArgumentException.class,
@@ -350,10 +301,6 @@ public class ParticipantModelTest {
                 EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID).minPower(), is(nullValue()));
     }
 
-    /**
-     * A clamp may be stated in either dimension, exactly like a Controllable consumer's bounds, but not as a mix of
-     * the two - which would compare a current against a power.
-     */
     @Test
     public void aProviderClampMayBeStatedAsAPowerOrAsACurrent() {
         EnergyProvider amps = new EnergyProvider("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Setpoint",
@@ -372,10 +319,6 @@ public class ParticipantModelTest {
                         null, null, null, null, null));
     }
 
-    /**
-     * The requirement's _Phase declaration_: phases are the integer indices 1, 2 and 3, a participant declaring none
-     * is exempt rather than attributed to a guessed one, and a provider may name a reading Item per phase.
-     */
     @Test
     public void phasesAreTheIntegerIndicesOneToThree() {
         EnergyConsumer wallbox = EnergyConsumer.of("wallbox", "Wallbox_Current", ControllableProfile.amperes(6, 32), 1)
@@ -400,10 +343,6 @@ public class ParticipantModelTest {
         assertThrows(IllegalArgumentException.class, () -> grid.withPhaseItems(Map.of(4, "Grid_L4")));
     }
 
-    /**
-     * The requirement's _A participant overrides the site sink_ scenario: the write side is chosen by naming it,
-     * per participant as well as site-wide, and never by ranking.
-     */
     @Test
     public void aParticipantMayNameItsOwnActuationSink() {
         EnergyConsumer wallbox = EnergyConsumer.of("wallbox", "Wallbox_Current", ControllableProfile.amperes(6, 32), 1);

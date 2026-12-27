@@ -40,23 +40,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * An {@link EnergyAlgorithm} whose proposals come from a function in a script.
- * <p>
- * The engine calls it from its cycle thread, but a script language such as GraalJS lets one thread at a time into a
- * script. The call is therefore made on a worker thread, under the lock of the script's engine when it has one, and the
- * cycle waits no longer than the time budget for it. What the function returns is read inside the lock, because
- * reading it touches the script's objects, and handed to the engine as plain decisions.
- * <p>
- * A function that throws, runs over its budget or cannot get the lock costs the algorithm that one cycle. A function
- * that is still running when the next cycle comes is not called again until it has returned, so a stuck script cannot
- * pile up workers.
+ * An {@link EnergyAlgorithm} whose proposals come from a script function. The call runs on a worker thread under the
+ * script engine's lock when it has one, and the cycle waits no longer than the time budget. The result is read inside
+ * the lock, because reading touches script objects. A function that throws, runs over budget or cannot get the lock
+ * costs one cycle; one still running is not called again.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 final class ScriptedAlgorithm implements EnergyAlgorithm {
 
-    /** How long one call may take, lock wait included. */
     static final Duration DEFAULT_BUDGET = Duration.ofMillis(200);
 
     private final Logger logger = LoggerFactory.getLogger(ScriptedAlgorithm.class);
@@ -95,12 +88,10 @@ final class ScriptedAlgorithm implements EnergyAlgorithm {
         return priority;
     }
 
-    /** Tells whether a call into the script is still in flight. */
     boolean isRunning() {
         return running.get();
     }
 
-    /** Stops the algorithm from calling into the script any more. */
     void dispose() {
         disposed = true;
         warnings.forget(id);

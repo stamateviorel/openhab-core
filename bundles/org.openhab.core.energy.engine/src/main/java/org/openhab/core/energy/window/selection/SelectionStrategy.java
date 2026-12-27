@@ -35,9 +35,6 @@ public interface SelectionStrategy {
      * Picks the slots answering one window request, ranking candidates under the load's own shape. The
      * non-consecutive strategies ignore the weights.
      *
-     * @param series the series to pick from
-     * @param request what the load needs - a running time, or a number of slots
-     * @param excluded slots that are not available
      * @param weights the load's shape over its own running time, {@link CostWeights#flat()} for a rectangular load
      * @return the chosen slots, together with the request and how much of it they cover; the best partial answer when
      *         the request cannot be met in full
@@ -46,11 +43,6 @@ public interface SelectionStrategy {
 
     /**
      * Picks the slots answering one window request, for a load with no declared shape.
-     *
-     * @param series the series to pick from
-     * @param request what the load needs - a running time, or a number of slots
-     * @param excluded slots that are not available
-     * @return the chosen slots, together with the request and how much of it they cover
      */
     default WindowSelection select(SlotSeries series, WindowRequest request, SlotSelection excluded) {
         return select(series, request, excluded, CostWeights.flat());
@@ -58,11 +50,6 @@ public interface SelectionStrategy {
 
     /**
      * Picks the slots answering one window request under the load's own shape, with nothing excluded.
-     *
-     * @param series the series to pick from
-     * @param request what the load needs
-     * @param weights the load's shape over its own running time
-     * @return the chosen slots, together with the request and how much of it they cover
      */
     default WindowSelection select(SlotSeries series, WindowRequest request, CostWeights weights) {
         return select(series, request, SlotSelection.empty(), weights);
@@ -70,10 +57,6 @@ public interface SelectionStrategy {
 
     /**
      * Picks the slots answering one window request, with nothing excluded.
-     *
-     * @param series the series to pick from
-     * @param request what the load needs
-     * @return the chosen slots, together with the request and how much of it they cover
      */
     default WindowSelection select(SlotSeries series, WindowRequest request) {
         return select(series, request, SlotSelection.empty());
@@ -82,9 +65,6 @@ public interface SelectionStrategy {
     /**
      * Picks the given number of slots.
      *
-     * @param series the series to pick from
-     * @param slotCount how many slots the load needs
-     * @param excluded slots that are not available
      * @return the chosen slots, or as many of them as the series offers
      * @throws IllegalArgumentException if {@code slotCount} is negative
      */
@@ -95,9 +75,6 @@ public interface SelectionStrategy {
     /**
      * Picks enough slots to cover the given running time. The last slot may be used only partially.
      *
-     * @param series the series to pick from
-     * @param runningTime how long the load needs to run
-     * @param excluded slots that are not available
      * @return the chosen slots, or the best partial cover the series offers
      * @throws IllegalArgumentException if {@code runningTime} is negative
      */
@@ -107,10 +84,6 @@ public interface SelectionStrategy {
 
     /**
      * Picks the given number of slots with nothing excluded.
-     *
-     * @param series the series to pick from
-     * @param slotCount how many slots the load needs
-     * @return the chosen slots
      */
     default SlotSelection select(SlotSeries series, int slotCount) {
         return select(series, slotCount, SlotSelection.empty());
@@ -118,10 +91,6 @@ public interface SelectionStrategy {
 
     /**
      * Picks enough slots to cover the given running time with nothing excluded.
-     *
-     * @param series the series to pick from
-     * @param runningTime how long the load needs to run
-     * @return the chosen slots
      */
     default SlotSelection selectForDuration(SlotSeries series, Duration runningTime) {
         return selectForDuration(series, runningTime, SlotSelection.empty());
@@ -130,8 +99,6 @@ public interface SelectionStrategy {
     /**
      * Returns the non-consecutive strategy taking the best available slots according to the series'
      * {@link SeriesSense}. Ties go to the earlier slot.
-     *
-     * @return the strategy
      */
     static SelectionStrategy bestSlots() {
         return new RankedSlotsSelection(false);
@@ -139,8 +106,6 @@ public interface SelectionStrategy {
 
     /**
      * Returns the non-consecutive strategy taking the worst available slots. Ties go to the earlier slot.
-     *
-     * @return the strategy
      */
     static SelectionStrategy worstSlots() {
         return new RankedSlotsSelection(true);
@@ -149,8 +114,6 @@ public interface SelectionStrategy {
     /**
      * Returns the consecutive-window strategy for the best uninterrupted run of slots. A window is gap-free and free
      * of excluded slots; when none covers the request, the longest gap-free run that fits is returned.
-     *
-     * @return the strategy
      */
     static SelectionStrategy bestConsecutiveWindow() {
         return new ConsecutiveWindowSelection(false);
@@ -158,8 +121,6 @@ public interface SelectionStrategy {
 
     /**
      * Returns the consecutive-window strategy for the worst uninterrupted run, the window to keep a load out of.
-     *
-     * @return the strategy
      */
     static SelectionStrategy worstConsecutiveWindow() {
         return new ConsecutiveWindowSelection(true);
@@ -167,8 +128,6 @@ public interface SelectionStrategy {
 
     /**
      * Returns {@link #bestSlots()} under its price-plane name.
-     *
-     * @return the strategy
      */
     static SelectionStrategy cheapestSlots() {
         return bestSlots();
@@ -176,8 +135,6 @@ public interface SelectionStrategy {
 
     /**
      * Returns {@link #bestConsecutiveWindow()} under its price-plane name.
-     *
-     * @return the strategy
      */
     static SelectionStrategy consecutiveWindow() {
         return bestConsecutiveWindow();

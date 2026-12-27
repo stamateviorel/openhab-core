@@ -29,27 +29,22 @@ import org.openhab.core.energy.engine.EnergyContext;
 @NonNullByDefault
 public record CycleOutcome(EnergyContext context, List<DecisionOutcome> outcomes, boolean shadow, boolean stopped) {
 
-    /** Takes an immutable copy of the outcome list. */
     public CycleOutcome {
         outcomes = List.copyOf(outcomes);
     }
 
-    /** Returns the decisions that reached the actuation sink. */
     public List<Decision> applied() {
         return withStatus(DecisionStatus.APPLIED);
     }
 
-    /** Returns the decisions that would have been applied had shadow mode been off. */
     public List<Decision> shadowed() {
         return withStatus(DecisionStatus.SHADOWED);
     }
 
-    /** Returns the decisions carrying one status. */
     public List<Decision> withStatus(DecisionStatus status) {
         return outcomes.stream().filter(outcome -> outcome.status() == status).map(DecisionOutcome::decision).toList();
     }
 
-    /** Returns the outcome recorded for one participant, if the cycle produced one. */
     public Optional<DecisionOutcome> forParticipant(String participantId) {
         return outcomes.stream().filter(outcome -> outcome.decision().participantId().equals(participantId))
                 .findFirst();

@@ -31,12 +31,8 @@ import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.library.types.QuantityType;
 
 /**
- * The acknowledgement window: the <em>Acknowledgement-aware actuation</em> requirement and its "Charger with
- * lagging state" scenario, what expiry means, and what counts as an acknowledgement.
- * <p>
- * The last of those is the discriminating one. A value inside a declared tolerance band acknowledges the command;
- * with no band declared the comparison is exact. A band proportional to the commanded value would
- * accept 15.999 A for 16 A, pass for the wrong reason, and mean something different at 1.6 A.
+ * The acknowledgement window: the <em>Acknowledgement-aware actuation</em> requirement and its "Charger with lagging
+ * state" scenario, what expiry means, and what counts as an acknowledgement.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -57,14 +53,6 @@ public class EngineAcknowledgementTrackerTest {
                 .participant(ParticipantState.of(participant).withReportedState(reportedState)).build();
     }
 
-    /**
-     * Scenario "A wallbox that never lands exactly": a charger settling within a milliamp of any commanded value
-     * declares a band of 0.01 A, and a reported 15.999 A then acknowledges a commanded 16 A - through the tracker,
-     * on the participant's own declaration, rather than through a constant nobody chose.
-     * <p>
-     * The second half is what makes it a declaration: the identical reading on an identical charger that declares no
-     * band does <em>not</em> acknowledge, and the command stays outstanding.
-     */
     @Test
     public void aWallboxThatNeverLandsExactlyIsAcknowledgedWithinItsDeclaredBand() {
         EnergyConsumer tolerant = wallbox.withAckTolerance(new QuantityType<>("0.01 A"));
@@ -83,10 +71,6 @@ public class EngineAcknowledgementTrackerTest {
         assertThat("with no band declared the comparison is exact", strict.pendingParticipants(), contains("wallbox"));
     }
 
-    /**
-     * Scenario "A slow device gets a longer window": a device declaring three minutes keeps its command outstanding
-     * past the engine's 60-second default, and the default still governs every participant that declares none.
-     */
     @Test
     public void aSlowDeviceGetsTheLongerWindowItDeclaresAndOthersKeepTheDefault() {
         EnergyConsumer slow = wallbox.withAckWindow(Duration.ofMinutes(3));
@@ -110,10 +94,6 @@ public class EngineAcknowledgementTrackerTest {
         assertThat(byDefault.isSuppressed(sixteenAmps, other), is(false));
     }
 
-    /**
-     * Scenario "Neither is required": a participant declaring no window and no band is judged by the engine's default
-     * window and by an exact comparison, and nothing about it is a special case.
-     */
     @Test
     public void neitherDeclarationIsRequired() {
         assertThat(wallbox.ackWindow(), is(nullValue()));
@@ -125,11 +105,6 @@ public class EngineAcknowledgementTrackerTest {
         assertThat(terms.tolerance(), is(nullValue()));
     }
 
-    /**
-     * A band declared in a dimension the command does not use cannot judge it, and the comparison falls back to
-     * exact rather than to a number that means something else. A band of "0.01 A" says nothing about how close a
-     * watt setpoint has to land.
-     */
     @Test
     public void aBandInTheWrongDimensionDoesNotWidenAnything() {
         EnergyConsumer amps = wallbox.withAckTolerance(new QuantityType<>("0.01 A"));
@@ -180,21 +155,12 @@ public class EngineAcknowledgementTrackerTest {
         assertThat(tracker.isSuppressed(sixteenAmps, afterWindow), is(false));
     }
 
-    /**
-     * A reading inside a declared tolerance band acknowledges the command; the same reading with no band declared
-     * does not. Both halves matter: the first is the requirement, the second is what makes the band a declaration
-     * rather than a hidden constant.
-     */
     @Test
     public void aReadingInsideTheDeclaredToleranceBandAcknowledgesTheCommand() {
         assertThat(EngineUnits.acknowledges(15.999, 16, 0.01), is(true));
         assertThat(EngineUnits.acknowledges(15.999, 16, null), is(false));
     }
 
-    /**
-     * The band is absolute and in the control Item's own dimension, never a fraction of the commanded value. A band
-     * of 0.01 A means 0.01 A whether the command is 16 A or 1.6 A - which a proportional rule cannot express.
-     */
     @Test
     public void theToleranceBandIsAbsoluteRatherThanProportional() {
         assertThat(EngineUnits.acknowledges(1.599, 1.6, 0.01), is(true));
@@ -203,10 +169,6 @@ public class EngineAcknowledgementTrackerTest {
         assertThat(EngineUnits.acknowledges(15.99, 16, null), is(false));
     }
 
-    /**
-     * With no band declared, an exact command still acknowledges itself across a unit conversion - the comparison is
-     * exact up to representation error, not up to a device tolerance.
-     */
     @Test
     public void anExactEchoAcknowledgesEvenAcrossAUnitConversion() {
         EngineAcknowledgementTracker tracker = new EngineAcknowledgementTracker(WINDOW, false);
@@ -217,11 +179,6 @@ public class EngineAcknowledgementTrackerTest {
         assertThat(tracker.pendingParticipants(), is(empty()));
     }
 
-    /**
-     * On expiry the command lapses and control resumes - the engine is free to decide afresh. It does not withhold
-     * the participant from further commands, which is the preserved alternative and would silently drop a flaky
-     * charger out of management.
-     */
     @Test
     public void onExpiryTheCommandLapsesAndControlResumes() {
         EngineAcknowledgementTracker tracker = new EngineAcknowledgementTracker(WINDOW, false);
@@ -235,10 +192,6 @@ public class EngineAcknowledgementTrackerTest {
         assertThat(tracker.isSuppressed(sixteenAmps, afterWindow), is(false));
     }
 
-    /**
-     * Neither a window nor a band is required: a participant that declares nothing is judged by the engine's default
-     * window and by an exact comparison.
-     */
     @Test
     public void neitherAWindowNorABandIsRequired() {
         AcknowledgementTerms terms = AcknowledgementTerms.declaredBy(wallbox, WINDOW);

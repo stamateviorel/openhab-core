@@ -46,13 +46,11 @@ final class HistoryForecast {
         this.storedForecast = storedForecast;
     }
 
-    /** Tells whether an hour that has no forecast figure should have one, so that it is worth integrating again. */
     boolean expectsForecast() {
         StoredForecast reader = storedForecast;
         return reader != null && reader.expected();
     }
 
-    /** Lists the forecast PV production of the range by local hour. */
     @Nullable
     List<SolarForecastSlotDTO> solarForecast(Instant from, Instant to) {
         TreeMap<Instant, Double> hours = new TreeMap<>();
@@ -115,9 +113,6 @@ final class HistoryForecast {
         return pieces;
     }
 
-    /**
-     * The energy of a series within the range, leaving out what lies in the {@code skipFrom} to {@code skipTo} span.
-     */
     private static List<ForecastPiece> pieces(ForecastSeries series, Instant from, Instant to,
             @Nullable Instant skipFrom, @Nullable Instant skipTo) {
         List<ForecastPiece> pieces = new ArrayList<>();
@@ -149,9 +144,6 @@ final class HistoryForecast {
         }
     }
 
-    /**
-     * Returns the forecast energy in each bucket within {@code from} and {@code end}; a bucket without any has none.
-     */
     BucketSeries forecastFigures(List<HistoryBucket> buckets, Instant from, Instant end) {
         BucketSeries series = new BucketSeries(buckets.size());
         if (!end.isAfter(from)) {

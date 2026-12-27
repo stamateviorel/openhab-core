@@ -54,13 +54,8 @@ import org.openhab.core.persistence.QueryablePersistenceService;
 import org.openhab.core.types.State;
 
 /**
- * The Item-and-persistence edge of the price plane, end to end without OSGi: a future price series stored under
- * future timestamps, read back, and put through the configured pipeline.
- * <p>
- * This is where {@code price-data} <em>Generic grid-price provider</em>'s first clause - "reads a future price series
- * from an Item" - is actually met. The arithmetic it feeds is tested in the engine bundle against the acceptance
- * fixture; what is tested here is the reading, the slot reconstruction and the refusals, which is everything this
- * bundle exists for.
+ * The Item-and-persistence edge of the price plane without OSGi: a future price series read back, slot
+ * reconstruction, refusals and the configured pipeline.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -71,9 +66,6 @@ public class GridPriceSourceTest {
     private static final Instant NOW = LocalDate.of(2023, 1, 10).atStartOfDay(HELSINKI).toInstant();
     private static final Instant TOMORROW = LocalDate.of(2023, 1, 11).atStartOfDay(HELSINKI).toInstant();
 
-    /**
-     * A persisted entry.
-     */
     private record Entry(String name, Instant instant, State state) implements HistoricItem {
 
         @Override
@@ -92,9 +84,6 @@ public class GridPriceSourceTest {
         }
     }
 
-    /**
-     * A queryable persistence service holding exactly what a test put in it.
-     */
     private static final class FakeStore implements QueryablePersistenceService {
 
         private final List<HistoricItem> entries = new ArrayList<>();
@@ -145,9 +134,6 @@ public class GridPriceSourceTest {
         }
     }
 
-    /**
-     * A registry holding one service.
-     */
     private record SingleService(@Nullable PersistenceService service) implements PersistenceServiceRegistry {
 
         @Override
@@ -174,10 +160,6 @@ public class GridPriceSourceTest {
         }
     }
 
-    /**
-     * A persistence service that cannot be queried at all, which several of the ones a site may have installed
-     * cannot.
-     */
     private record WriteOnlyStore() implements PersistenceService {
 
         @Override
@@ -209,17 +191,6 @@ public class GridPriceSourceTest {
         return store;
     }
 
-    /**
-     * Builds a provider over a store, filling in the two declarations every test below takes for granted.
-     * <p>
-     * The currency and the market zone have <strong>no shipped value</strong> and the provider reads nothing until
-     * both are named; tests that are about something else say so once, here, rather than restating it eight times.
-     * That the two really are mandatory is asserted on its own, below, rather than left to this helper.
-     *
-     * @param store the persistence service, or {@code null} for a site with none
-     * @param configuration what the test is actually about
-     * @return the provider
-     */
     private static GridPriceSource source(@Nullable PersistenceService store, Map<String, Object> configuration) {
         Map<String, Object> properties = new LinkedHashMap<>(configuration);
         properties.putIfAbsent(GridPriceSource.CONFIG_CURRENCY, "EUR");
@@ -247,9 +218,6 @@ public class GridPriceSourceTest {
                 Clock.fixed(NOW, HELSINKI), configuration, false, () -> baseCurrency);
     }
 
-    /**
-     * Without a configured currency the prices are taken to be in openHAB's base currency.
-     */
     @Test
     public void anAbsentCurrencyFallsBackToTheBaseCurrency() {
         Unit<Currency> euro = EnergyPriceUnits.currency("EUR");
@@ -264,9 +232,6 @@ public class GridPriceSourceTest {
         assertThat(blank.currency(), is(euro));
     }
 
-    /**
-     * A configured currency wins over the base currency.
-     */
     @Test
     public void aConfiguredCurrencyWinsOverTheBaseCurrency() {
         EnergyPriceSeries series = flat(
@@ -281,10 +246,6 @@ public class GridPriceSourceTest {
                 Clock.fixed(NOW, HELSINKI), configuration);
     }
 
-    /**
-     * A flat price is one slot that reaches back as far as the history does and forward to the horizon, needs no
-     * market zone, and is the complete import price unless a role says otherwise.
-     */
     @Test
     public void aFixedPriceIsAFlatCompleteImportPriceWithNoItemAndNoMarketZone() {
         GridPriceSource provider = flat(
@@ -336,9 +297,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(0), is(50.0));
     }
 
-    /**
-     * Both prices come out of one configuration: the same page, a second series with the feed-in role.
-     */
     @Test
     public void theFeedInPriceIsASecondSeriesOfTheSameConfiguration() {
         Map<String, Object> configuration = Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30,
@@ -388,15 +346,6 @@ public class GridPriceSourceTest {
         assertThat(flat(configuration).getSeries().isPresent(), is(true));
     }
 
-    /**
-     * The market zone has no shipped value, and nothing is read until a site names one.
-     * <p>
-     * <strong>This is the requirement's own words, enforced.</strong> {@code price-data} <em>Delivery-day identity
-     * and the market zone</em> says a delivery day "is never inferred from the site's zone or from UTC"; this
-     * provider used to ship {@code UTC} as the default in the very element whose description says that. The failure
-     * was silent and off by a whole day: a central-European day runs 23:00Z to 22:00Z, so its own local date is the
-     * later one and the UTC reading names it the earlier one, with no condition reported anywhere.
-     */
     @Test
     public void theMarketZoneHasNoDefaultAndNothingIsReadWithoutIt() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(50), new DecimalType(80));
@@ -410,14 +359,6 @@ public class GridPriceSourceTest {
         assertThat(source(store, Map.of(GridPriceSource.CONFIG_ITEM, ITEM)).getSeries().isPresent(), is(true));
     }
 
-    /**
-     * The currency has no shipped value either.
-     * <p>
-     * An item carries a number and says nothing about its denomination. A guessed {@code EUR} is not a harmless
-     * placeholder: it is what {@code describe()} renders onto a settings page, and it is what the composition's
-     * currency guard compares a second component against, so a site running in another currency is either quietly
-     * mislabeled or told that its own two components disagree.
-     */
     @Test
     public void theCurrencyHasNoDefaultAndNothingIsReadWithoutIt() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(50), new DecimalType(80));
@@ -429,10 +370,6 @@ public class GridPriceSourceTest {
         assertThat(without.getSeries().isPresent(), is(false));
     }
 
-    /**
-     * The whole point of the package: future-timestamped entries stored under the {@code forecast} strategy are read
-     * back as a price series, with each slot ending where the next begins.
-     */
     @Test
     public void aFutureSeriesStoredUnderItsOwnTimestampsIsReadBackAsAPriceSeries() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(50), new DecimalType(80), new DecimalType(30));
@@ -450,11 +387,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(1), is(80.0));
     }
 
-    /**
-     * A typed {@code Number:EnergyPrice} state is what the requirement asks a source to publish, and a plain number is
-     * accepted too, because existing bindings publish one and the proposal promises they become sources "without
-     * breaking changes".
-     */
     @Test
     public void bothATypedPriceAndABareNumberAreAccepted() {
         FakeStore typed = new FakeStore();
@@ -471,16 +403,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(1), is(closeTo(0.20, 1e-9)));
     }
 
-    /**
-     * A typed state denominated per a different unit of energy is converted, not read as if it were the configured
-     * one.
-     * <p>
-     * <strong>This is the silent factor-of-a-thousand.</strong> An ENTSO-E binding publishes {@code EUR/MWh}; the
-     * configuration page's denominator says {@code kWh}. The reader used to take {@code quantity.doubleValue()} and
-     * drop the unit entirely, so 50 EUR/MWh became 50 EUR/kWh - a price a thousand times too high, on every slot,
-     * with nothing logged. The forecast plane's own reader has always converted and thrown on a mismatch; the two
-     * planes now agree.
-     */
     @Test
     public void aTypedStateInAnotherEnergyUnitIsConvertedRatherThanRead() {
         FakeStore store = new FakeStore();
@@ -496,12 +418,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(1), is(closeTo(0.08, 1e-12)));
     }
 
-    /**
-     * A typed state in another currency refuses the whole series rather than being read as the configured one.
-     * <p>
-     * Crossing currencies needs an exchange rate the user never saw, and the plane's own non-goal defers exchange -
-     * so the honest answer is the same one composition gives for a currency mismatch: refuse and say so.
-     */
     @Test
     public void aTypedStateInAnotherCurrencyRefusesTheWholeSeries() {
         FakeStore store = new FakeStore();
@@ -513,16 +429,6 @@ public class GridPriceSourceTest {
         assertThat(source(store, Map.of(GridPriceSource.CONFIG_ITEM, ITEM)).getSeries().isPresent(), is(false));
     }
 
-    /**
-     * A typo in a pipeline argument is reported where the configuration is read and the step is dropped, rather than
-     * throwing out of a read.
-     * <p>
-     * {@code vat=24%} used to reach {@code Double.parseDouble} on <em>every</em> call to {@code getSeries()}, because
-     * the pipeline was rebuilt from text each time. The resulting {@link NumberFormatException} escaped through the
-     * price plane's {@code conditions()} - the surface whose whole job is reporting configuration problems - and
-     * through the coordinator as a stack trace on every refresh. Every other malformed entry here is warned about and
-     * dropped; this one now is too.
-     */
     @Test
     public void aTypoInThePipelineIsDroppedRatherThanThrownOnEveryRead() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(0.10), new DecimalType(0.10));
@@ -549,9 +455,6 @@ public class GridPriceSourceTest {
         assertThat(warnings.get(0), containsString("denomination=7"));
     }
 
-    /**
-     * An unknown pipeline step is dropped with a warning too, rather than silently doing nothing.
-     */
     @Test
     public void anUnknownPipelineStepIsDropped() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(0.10), new DecimalType(0.10));
@@ -562,10 +465,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(0), is(closeTo(0.15, 1e-9)));
     }
 
-    /**
-     * The requirement's own scenario, end to end: raw EUR/MWh in the Item, VAT and a denomination in the
-     * configuration, a consumer price per kilowatt hour out.
-     */
     @Test
     public void aRawMegawattHourItemBecomesAConsumerPricePerKilowattHour() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(50), new DecimalType(80));
@@ -580,10 +479,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(1), is(closeTo(0.0992, 1e-9)));
     }
 
-    /**
-     * The order of the pipeline is the site's own list, and the two orders really do give different numbers - which is
-     * why the requirement's silence about it matters.
-     */
     @Test
     public void theConfiguredPipelineOrderIsTheOrderApplied() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(0.10), new DecimalType(0.10));
@@ -597,9 +492,6 @@ public class GridPriceSourceTest {
         assertThat(feeAfterVat, is(closeTo(0.174, 1e-9)));
     }
 
-    /**
-     * A conditional tariff configured as text lands as a tariff calendar read in the <em>site's</em> zone.
-     */
     @Test
     public void aTariffWindowConfiguredAsTextIsAppliedInTheSitesOwnZone() {
         State[] flat = new State[24];
@@ -617,10 +509,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(22), is(closeTo(0.12, 1e-9)));
     }
 
-    /**
-     * A services configuration file splits a list on commas, so a window written there separates its months and days
-     * with slashes.
-     */
     @Test
     public void aTariffWindowMayListMonthsAndDaysWithSlashes() {
         State[] flat = new State[24];
@@ -637,10 +525,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(7), is(closeTo(0.16, 1e-9)));
     }
 
-    /**
-     * The feed-in role produces a feed-in series, so the same generic provider serves both directions without a
-     * second component.
-     */
     @Test
     public void theFeedInRoleProducesAFeedInSeries() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(-0.05), new DecimalType(-0.02));
@@ -653,10 +537,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(0), is(closeTo(-0.05, 1e-9)));
     }
 
-    /**
-     * Only future entries are read. An Item that has been persisted for a year does not turn its history into a
-     * forecast.
-     */
     @Test
     public void onlyEntriesInsideTheHorizonAreRead() {
         FakeStore store = new FakeStore();
@@ -674,10 +554,6 @@ public class GridPriceSourceTest {
         assertThat(series.values().valueAt(1), is(2.0));
     }
 
-    /**
-     * One future entry has no successor and no predecessor, so its width cannot be inferred. That is refused rather
-     * than guessed at - the single inference this reader makes is stated and bounded.
-     */
     @Test
     public void aSingleFutureEntryIsRefusedRatherThanGivenAGuessedWidth() {
         FakeStore store = aDayOfHourlyPrices(new DecimalType(50));
@@ -685,10 +561,6 @@ public class GridPriceSourceTest {
         assertThat(source(store, Map.of(GridPriceSource.CONFIG_ITEM, ITEM)).getSeries().isPresent(), is(false));
     }
 
-    /**
-     * A state that is not a number is refused for the whole series rather than skipped, because a hole silently
-     * dropped out of a price series changes which hours look cheapest.
-     */
     @Test
     public void aNonNumericEntryRefusesTheWholeSeries() {
         FakeStore store = new FakeStore();
@@ -699,11 +571,6 @@ public class GridPriceSourceTest {
         assertThat(source(store, Map.of(GridPriceSource.CONFIG_ITEM, ITEM)).getSeries().isPresent(), is(false));
     }
 
-    /**
-     * A persistence service that cannot be queried, and one that is not installed at all, are both answered with
-     * "nothing" and a warning rather than with an exception - a misconfigured price source must not take an
-     * evaluation cycle down with it.
-     */
     @Test
     public void anUnqueryableOrMissingPersistenceServiceIsAnsweredWithNothing() {
         Map<String, Object> configuration = Map.of(GridPriceSource.CONFIG_ITEM, ITEM);
@@ -712,10 +579,6 @@ public class GridPriceSourceTest {
         assertThat(source(null, configuration).getSeries().isPresent(), is(false));
     }
 
-    /**
-     * An unknown role is refused rather than silently taken as something else, so a typo cannot turn a feed-in price
-     * into a consumption component.
-     */
     @Test
     public void anUnknownRoleFallsBackToSpotRatherThanBeingInvented() {
         GridPriceSource provider = source(new FakeStore(),
@@ -724,9 +587,6 @@ public class GridPriceSourceTest {
         assertThat(provider.getRole(), is(PriceRole.SPOT));
     }
 
-    /**
-     * The pipeline reads back as a sentence a user can check against their bill.
-     */
     @Test
     public void thePipelineIsDescribable() {
         GridPriceSource provider = source(new FakeStore(), Map.of(GridPriceSource.CONFIG_ITEM, ITEM,
@@ -735,10 +595,6 @@ public class GridPriceSourceTest {
         assertThat(provider.describe(), allOf(containsString("VAT 24"), containsString("0.0279")));
     }
 
-    /**
-     * The site's zone is read from {@link TimeZoneProvider} rather than from the market zone on the series, which is
-     * what the requirement means by "neither is inferred from the other".
-     */
     @Test
     public void theSiteZoneComesFromTheTimeZoneProviderAndNotFromTheSeries() {
         State[] flat = new State[24];
@@ -760,9 +616,6 @@ public class GridPriceSourceTest {
         assertThat(series.orElseThrow().values().valueAt(7), is(closeTo(0.15, 1e-9)));
     }
 
-    /**
-     * Half way through the 10:00 slot the running slot is part of the series, not only what starts after now.
-     */
     @Test
     public void theSlotRunningNowIsIncludedWhenNowIsMidSlot() {
         FakeStore store = new FakeStore();

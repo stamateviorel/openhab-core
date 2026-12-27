@@ -28,13 +28,6 @@ import org.openhab.core.energy.engine.support.SteeringSettings;
 
 /**
  * Reading the engine configuration.
- * <p>
- * Two things are pinned here that the cycle tests cannot see. First, the multi-valued parameters are declared
- * {@code multiple="true"}, so the framework hands them over as a collection and not as the comma string an earlier
- * revision assumed - both forms have to work, because a {@code .cfg} file still delivers a string. Second, a
- * malformed entry of one of the two map-shaped parameters is <em>reported</em> rather than dropped in silence: an
- * operator who mistypes a phase budget used to get no feedback at any log level and an unenforced budget on that
- * phase.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -85,11 +78,6 @@ public class EnergyEngineConfigurationTest {
         assertThat(rejected, is(empty()));
     }
 
-    /**
-     * Zero is a value in its own right for the two parameters that declare {@code min="0"}, and has to be told
-     * apart from "not configured". Reading it as "not configured" turned a deliberate "no debounce" into the
-     * five-second default.
-     */
     @Test
     public void zeroIsHonoredWhereTheParameterAllowsIt() {
         assertThat(read(Map.of("triggerDebounce", 0)).triggerDebounce(), is(Duration.ZERO));
@@ -148,9 +136,6 @@ public class EnergyEngineConfigurationTest {
                 is(0.0));
     }
 
-    /**
-     * The house's own settings: every explicit value is read as it stands.
-     */
     @Test
     public void theHouseConfigurationIsReadAsItStands() {
         EnergyEngineConfiguration config = read(Map.of("budget", "36570", "nominalVoltage", "230", "phaseCurrentLimit",

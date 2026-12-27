@@ -32,15 +32,12 @@ public interface SeriesAlignment {
 
     /**
      * Returns the stable id of this alignment, as named in configuration.
-     *
-     * @return the alignment id
      */
     String getId();
 
     /**
      * Brings every component onto one shared set of slot boundaries.
      *
-     * @param components the components to align
      * @return one series per component, all sharing the same slots, in the same order
      * @throws PriceCompositionException if the components cannot be aligned or share no time
      */
@@ -48,8 +45,6 @@ public interface SeriesAlignment {
 
     /**
      * Returns the default alignment: refine to every boundary of any component, holding each value from its own start.
-     *
-     * @return the alignment
      */
     static SeriesAlignment unionOfBoundaries() {
         return new UnionBoundaryAlignment();
@@ -57,8 +52,6 @@ public interface SeriesAlignment {
 
     /**
      * Returns the alignment that resamples every component onto a grid as fine as the finest one.
-     *
-     * @return the alignment
      */
     static SeriesAlignment finestComponent() {
         return new FinestComponentAlignment();
@@ -66,18 +59,13 @@ public interface SeriesAlignment {
 
     /**
      * Returns the alignment that refuses components that are not already aligned.
-     *
-     * @return the alignment
      */
     static SeriesAlignment strict() {
         return new StrictAlignment();
     }
 
     /**
-     * Returns the alignment a configuration names, or the default.
-     *
-     * @param id the alignment id; empty or unknown selects the default
-     * @return the alignment
+     * Returns the alignment a configuration names; an empty or unknown id selects the default.
      */
     static SeriesAlignment byId(String id) {
         return switch (id) {

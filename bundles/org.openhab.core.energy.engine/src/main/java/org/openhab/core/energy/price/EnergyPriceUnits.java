@@ -44,7 +44,6 @@ public final class EnergyPriceUnits {
      * unit is not registered globally.
      *
      * @param code the three-letter currency code, for example {@code EUR}
-     * @return the currency unit
      * @throws IllegalArgumentException if the code is not exactly three characters
      */
     public static Unit<Currency> currency(String code) {
@@ -58,10 +57,6 @@ public final class EnergyPriceUnits {
 
     /**
      * Returns the price unit for a currency and a unit of energy, for example {@code EUR/kWh}.
-     *
-     * @param currency the currency
-     * @param energyUnit the unit of energy the price is per
-     * @return the price unit
      */
     public static Unit<EnergyPrice> priceUnit(Unit<Currency> currency, Unit<Energy> energyUnit) {
         return asPrice(currency.divide(energyUnit));
@@ -69,10 +64,6 @@ public final class EnergyPriceUnits {
 
     /**
      * Returns the factor a price per {@code from} is multiplied by to become a price per {@code to}.
-     *
-     * @param from the unit of energy the price is currently per
-     * @param to the unit of energy the price should be per
-     * @return the multiplier
      */
     public static double energyDenominatorFactor(Unit<Energy> from, Unit<Energy> to) {
         return to.getConverterTo(from).convert(1d);
@@ -82,9 +73,6 @@ public final class EnergyPriceUnits {
      * Returns the factor that takes a value in {@code stateUnit} to {@code currency} per {@code energyUnit}. Units are
      * matched by equality, not by rendering, so two currencies are never confused.
      *
-     * @param stateUnit the unit the published state carries
-     * @param currency the currency the series is to be denominated in
-     * @param energyUnit the unit of energy the series is to be per
      * @return the multiplier, or empty when {@code stateUnit} is not that currency per a known unit of energy
      */
     public static OptionalDouble denominatorFactorFrom(Unit<?> stateUnit, Unit<Currency> currency,
@@ -99,19 +87,13 @@ public final class EnergyPriceUnits {
 
     /**
      * Tells whether two currencies are the same one, compared by name.
-     *
-     * @param first the first currency
-     * @param second the second currency
-     * @return {@code true} if both name the same currency
      */
     public static boolean isSameCurrency(Unit<Currency> first, Unit<Currency> second) {
         return first.getName().equals(second.getName());
     }
 
     /**
-     * Returns the unit prices are denominated in unless told otherwise.
-     *
-     * @return {@link Units#KILOWATT_HOUR}
+     * Returns the unit prices are denominated in unless told otherwise: {@link Units#KILOWATT_HOUR}.
      */
     public static Unit<Energy> defaultEnergyUnit() {
         return Units.KILOWATT_HOUR;

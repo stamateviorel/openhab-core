@@ -40,10 +40,8 @@ import org.osgi.service.component.annotations.Component;
 @Component(immediate = true, service = { ConfigStatusProvider.class, DeclarationStatusReporter.class })
 public class ParticipantDeclarationStatus implements ConfigStatusProvider, DeclarationStatusReporter {
 
-    /** The message key suffix of a declaration the parser refused. */
     public static final String KEY_MALFORMED_DECLARATION = "malformed-declaration";
 
-    /** The message key suffix of a declaration that was accepted with something redundant in it. */
     public static final String KEY_DECLARATION_WARNING = "declaration-warning";
 
     private static final String ERRORS = "1:";
@@ -87,7 +85,6 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider, Decla
         announce(changed);
     }
 
-    /** Records that a declaration was accepted, with whatever was redundant in it. */
     @Override
     public void declarationAccepted(String itemName, List<String> warnings) {
         boolean changed;
@@ -108,7 +105,6 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider, Decla
         announce(changed);
     }
 
-    /** Forgets everything reported about one item, which is what deleting its declaration means. */
     @Override
     public void declarationWithdrawn(String itemName) {
         boolean changed;

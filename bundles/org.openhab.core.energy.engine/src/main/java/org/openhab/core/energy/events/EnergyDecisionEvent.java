@@ -32,14 +32,7 @@ public class EnergyDecisionEvent extends AbstractEvent {
 
     private final EnergyDecisionDTO decision;
 
-    /**
-     * Constructs a new energy decision event.
-     *
-     * @param topic the topic of the event
-     * @param payload the payload of the event
-     * @param source the source of the event, may be {@code null}
-     * @param decision the decision and its outcome
-     */
+    /** Constructs a new energy decision event. */
     public EnergyDecisionEvent(String topic, String payload, @Nullable String source, EnergyDecisionDTO decision) {
         super(topic, payload, source);
         this.decision = decision;
@@ -50,29 +43,17 @@ public class EnergyDecisionEvent extends AbstractEvent {
         return TYPE;
     }
 
-    /**
-     * Returns the decision and its outcome.
-     *
-     * @return the payload object
-     */
+    /** Returns the decision and its outcome. */
     public EnergyDecisionDTO getDecision() {
         return decision;
     }
 
-    /**
-     * Returns the participant the decision addresses.
-     *
-     * @return the participant id
-     */
+    /** Returns the participant the decision addresses. */
     public String getParticipantId() {
         return decision.participantId;
     }
 
-    /**
-     * Returns what became of the decision.
-     *
-     * @return the outcome name
-     */
+    /** Returns what became of the decision. */
     public String getStatus() {
         return decision.status;
     }

@@ -82,23 +82,19 @@ public class EnergyContextFactory {
     private final ItemStateReader reader;
     private final Clock clock;
 
-    /**
-     * When each participant without readable state history was first seen, the fallback clock of
-     * its protections. Retained to the participants of the current cycle.
-     */
+    /** When each participant without readable state history was first seen: the fallback clock of its protections. */
     private final Map<String, Instant> firstObserved = new ConcurrentHashMap<>();
 
     private volatile Map<String, String> lastGaps = Map.of();
     private volatile Set<String> staleItems = Set.of();
     private volatile Set<String> leftOutItems = Set.of();
 
-    /** Creates the factory. */
     public EnergyContextFactory(ItemStateReader reader, Clock clock) {
         this.reader = reader;
         this.clock = clock;
     }
 
-    /** Reads everything one cycle needs and freezes it, against a level that is already known. */
+    /** Reads everything one cycle needs, against a level that is already known. */
     public EnergyContext createSnapshot(Collection<EnergyParticipant> participants, EnergyLevel level,
             SnapshotRequest request) {
         return createSnapshot(participants, (moment, surplus) -> level, request);
@@ -112,10 +108,7 @@ public class EnergyContextFactory {
         return lastGaps;
     }
 
-    /**
-     * Reads everything one cycle needs and freezes it, resolving the site level from the very
-     * readings it took.
-     */
+    /** Reads everything one cycle needs, resolving the site level from the very readings it took. */
     public EnergyContext createSnapshot(Collection<EnergyParticipant> participants, LevelResolver level,
             SnapshotRequest asked) {
         return createSnapshot(participants, level, asked, true);
@@ -339,10 +332,7 @@ public class EnergyContextFactory {
         }
     }
 
-    /**
-     * Reads the grid import on one phase, positive while importing. Without a reading for the phase
-     * the import is unknown and the caller assumes the worst.
-     */
+    /** Reads the grid import on one phase, positive while importing; without a reading the caller assumes the worst. */
     private PhaseReading phaseImport(List<EnergyProvider> grids, int phase, Instant now, SnapshotRequest request,
             Map<String, List<String>> gaps, List<StaleReading> staleReadings) {
         double imported = 0;
@@ -390,10 +380,7 @@ public class EnergyContextFactory {
         return new PhaseReading(read ? OptionalDouble.of(Math.max(0, imported)) : OptionalDouble.empty(), stale);
     }
 
-    /**
-     * Reads a current drawn from the grid. A plain number is read as amperes, and a negative one, an export, counts as
-     * no draw.
-     */
+    /** A plain number is read as amperes, and a negative one, an export, counts as no draw. */
     private OptionalDouble readAmperes(String itemName) {
         State state = reader.readState(itemName);
         if (state == null) {
@@ -430,15 +417,14 @@ public class EnergyContextFactory {
     }
 
     /**
-     * Computes the site energy level from the moment one cycle was taken at and the surplus it
-     * measured. The engine computes the level of a cycle; it never reads one back.
+     * Computes the site energy level from the moment of a cycle and the surplus it measured. The engine computes the
+     * level of a cycle; it never reads one back.
      *
      * @author Stamate Viorel - Initial contribution
      */
     @FunctionalInterface
     public interface LevelResolver {
 
-        /** Returns the level in force for this cycle. */
         EnergyLevel resolve(Instant moment, OptionalDouble surplusWatts);
     }
 
@@ -507,7 +493,6 @@ public class EnergyContextFactory {
         return Double.isFinite(value) && value >= 0 && value <= 100 ? OptionalDouble.of(value) : OptionalDouble.empty();
     }
 
-    /** Builds the state of one consumer, including the clock its protections are measured from. */
     private ParticipantState consumerState(EnergyConsumer consumer, OptionalDouble measured, Set<Integer> phases,
             boolean pending, Instant now, Map<String, List<String>> gaps) {
         ParticipantState state = ParticipantState.of(consumer).withPhases(phases).withCommandPending(pending)
@@ -535,9 +520,8 @@ public class EnergyContextFactory {
     }
 
     /**
-     * Returns how an Item's missing state history is to be understood. It is asked once per cycle
-     * and frozen into the snapshot, so the protection algorithm, the electrical floor and the report
-     * read the same answer.
+     * Asked once per cycle and frozen into the snapshot, so the protection algorithm, the electrical floor and the
+     * report read the same answer.
      */
     private ProtectionHistory conditionOf(String itemName) {
         return switch (reader.retentionOf(itemName)) {
@@ -570,7 +554,6 @@ public class EnergyContextFactory {
         return consumer.chargeMode();
     }
 
-    /** Evaluates the readiness interlock. */
     private boolean isReady(EnergyConsumer consumer) {
         String readyItem = consumer.readyItemName();
         if (readyItem == null) {
@@ -586,8 +569,8 @@ public class EnergyContextFactory {
     }
 
     /**
-     * Reads a power. A plain number is read as watts, and reported, since a reading in kilowatts
-     * would then be taken a thousand times too small.
+     * A plain number is read as watts and reported, since a reading in kilowatts would be taken a thousand times too
+     * small.
      */
     private OptionalDouble readWatts(String participantId, String itemName, Map<String, List<String>> gaps) {
         State state = reader.readState(itemName);
@@ -613,7 +596,6 @@ public class EnergyContextFactory {
         return state == null ? null : state.toFullString();
     }
 
-    /** Normalizes a raw device reading onto the site's one sign convention. */
     private static OptionalDouble normalize(OptionalDouble raw, boolean invert) {
         return raw.isEmpty() ? raw : OptionalDouble.of(SignConvention.normalize(raw.getAsDouble(), invert));
     }
@@ -627,7 +609,6 @@ public class EnergyContextFactory {
         return true;
     }
 
-    /** Returns the phases this participant draws on, as its own declaration states them. */
     private static Set<Integer> phasesOf(EnergyParticipant participant) {
         return switch (participant) {
             case EnergyConsumer consumer -> consumer.phases();
@@ -636,9 +617,8 @@ public class EnergyContextFactory {
     }
 
     /**
-     * Returns the age at which this participant's reading counts as stale: its own declared maximum
-     * where it states one, the engine-wide setting where one is set, and for a safety input the
-     * safe default otherwise. A setting of zero turns the check off.
+     * Returns the age at which this participant's reading counts as stale: its own declared maximum, else the
+     * engine-wide setting, else for a safety input the safe default. A setting of zero turns the check off.
      */
     private static @Nullable Duration maxAgeOf(EnergyParticipant participant, SnapshotRequest request,
             boolean safetyInput) {
@@ -649,7 +629,6 @@ public class EnergyContextFactory {
         return maxAgeOf(request, safetyInput);
     }
 
-    /** Returns the age at which a reading that declares none of its own counts as stale. */
     private static @Nullable Duration maxAgeOf(SnapshotRequest request, boolean safetyInput) {
         Duration configured = request.staleAfter();
         if (configured != null) {
@@ -684,7 +663,7 @@ public class EnergyContextFactory {
         return new StaleReading(itemName, participantId, role, phase, reader.lastUpdate(itemName), allowed, noValue);
     }
 
-    /** Says once, at INFO, which readings hold the site back, and again when they are all current. */
+    /** Logs at INFO once which readings hold the site back, and again when they are all current. */
     private void reportStaleChange(List<StaleReading> found, Instant now) {
         Set<String> items = found.stream().map(StaleReading::itemName).collect(Collectors.toCollection(TreeSet::new));
         Set<String> before = staleItems;
@@ -790,26 +769,22 @@ public class EnergyContextFactory {
                     phaseCurrentStaleAfter, nominalVoltage, batteryReserveItem, limitItem);
         }
 
-        /** Creates a request that leaves a battery discharge out of the surplus. */
         public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants,
                 @Nullable Duration staleAfter) {
             this(limits, pendingParticipants, staleAfter, BatteryDischarge.IGNORE);
         }
 
-        /** Creates a request without per-phase current Items and without a battery reserve Item. */
         public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
                 BatteryDischarge batteryDischarge) {
             this(limits, pendingParticipants, staleAfter, batteryDischarge, null);
         }
 
-        /** Creates a request without per-phase current Items. */
         public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
                 BatteryDischarge batteryDischarge, @Nullable String batteryReserveItem) {
             this(limits, pendingParticipants, staleAfter, batteryDischarge, Map.of(), null,
                     EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE, batteryReserveItem);
         }
 
-        /** Creates a request without a battery reserve Item. */
         public SnapshotRequest(ElectricalLimits limits, Set<String> pendingParticipants, @Nullable Duration staleAfter,
                 BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems,
                 @Nullable Duration phaseCurrentStaleAfter, double nominalVoltage) {

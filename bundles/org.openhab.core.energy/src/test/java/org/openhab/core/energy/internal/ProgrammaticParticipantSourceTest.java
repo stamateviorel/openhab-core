@@ -35,8 +35,7 @@ import org.openhab.core.energy.spi.DeclarationOrigin;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 
 /**
- * Tests the programmatic declaration mechanism: a script or add-on contributing participants at runtime, and taking
- * exactly its own contributions back when it goes away.
+ * Tests the programmatic declaration mechanism: contributions at runtime, withdrawn exactly when the contributor goes.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -62,10 +61,6 @@ public class ProgrammaticParticipantSourceTest {
         source = new ProgrammaticParticipantSource();
     }
 
-    /**
-     * Scenario: Script-contributed consumer - it arrives as an ordinary declaration, indistinguishable from an
-     * add-on's except for its origin.
-     */
     @Test
     public void aScriptContributedConsumerBecomesAnOrdinaryDeclaration() {
         source.declare(SCRIPT, POOL_PUMP);
@@ -97,11 +92,6 @@ public class ProgrammaticParticipantSourceTest {
         assertThat(source.getContributions(SCRIPT), contains(POOL_PUMP_REVISED));
     }
 
-    /**
-     * Scenario: A duplicate declaration is not an error - a second contributor describing one participant is a
-     * further statement about it. Both statements are kept, and the effective one is chosen by contributor id
-     * ascending rather than by who called first.
-     */
     @Test
     public void aSecondContributorsStatementIsKeptRatherThanRefused() {
         assertThat("'some-binding' sorts before 'user-script', so the first caller does not simply keep it",
@@ -115,11 +105,6 @@ public class ProgrammaticParticipantSourceTest {
         assertThat(source.getContributor("pool"), is(BINDING));
     }
 
-    /**
-     * The same two statements, made in the opposite order, produce the same participant - which is what "the
-     * outcome does not depend on the order in which the contributors registered" means when both of them arrive
-     * through one service.
-     */
     @Test
     public void theOrderTheTwoStatementsArriveInIsNotLoadBearing() {
         source.declare(BINDING, POOL_PUMP_REVISED);
@@ -133,10 +118,6 @@ public class ProgrammaticParticipantSourceTest {
         assertThat(otherOrder.getContributor("pool"), is(BINDING));
     }
 
-    /**
-     * A contributor whose statement is shadowed becomes effective by itself when the other withdraws - the
-     * participant does not leave the site while any statement about it stands.
-     */
     @Test
     public void aShadowedStatementTakesOverWhenTheEffectiveContributorWithdraws() {
         source.declare(SCRIPT, POOL_PUMP);
@@ -163,10 +144,6 @@ public class ProgrammaticParticipantSourceTest {
         assertThat(source.getAll(), is(empty()));
     }
 
-    /**
-     * Requirement: Runtime contribution - "unregistered when the contributor goes away", and only that
-     * contributor's participants.
-     */
     @Test
     public void withdrawingAContributorRemovesExactlyItsParticipants() {
         source.declare(SCRIPT, POOL_PUMP);
@@ -178,9 +155,6 @@ public class ProgrammaticParticipantSourceTest {
         assertThat(source.getContributions(SCRIPT), is(empty()));
     }
 
-    /**
-     * The two halves together: a contribution reaches the registry, and withdrawing it removes it there too.
-     */
     @Test
     public void contributionAndWithdrawalReachTheRegistry() {
         EnergyParticipantRegistryImpl registry = new EnergyParticipantRegistryImpl(Map.of());
@@ -205,10 +179,6 @@ public class ProgrammaticParticipantSourceTest {
         assertThat(source.getContributors("pool"), is(empty()));
     }
 
-    /**
-     * Scenario: Consumer that declares no priority - the programmatic path places it at the same 100 the metadata
-     * path does, so which mechanism declared a participant never changes where it sorts.
-     */
     @Test
     public void aContributedDeclarationWithoutAPriorityGetsTheSameDefault() {
         source.declare(SCRIPT, EnergyConsumer.of("Sauna_Switch", SimpleProfile.plain()));

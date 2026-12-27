@@ -42,10 +42,10 @@ import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 
 /**
- * The solar forecast as this site has found it to be. The engine shows it what the panels produce once per cycle,
- * against the forecast as it came from the forecast plane; everything that plans with the sun asks it for the
- * corrected forecast. See {@link SolarForecastCorrection} for how the correction is learned. On top of that, no slot
- * is forecast above the highest solar power ever measured here, once a few days have shown what that is.
+ * The solar forecast as this site has found it to be. The engine shows it what the panels produce once per
+ * cycle; everything that plans with the sun asks it for the corrected forecast. See
+ * {@link SolarForecastCorrection} for how the correction is learned. On top of that, no slot is forecast above the
+ * highest solar power ever measured here, once a few days have shown what that is.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -70,7 +70,6 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
     private SolarForecastCorrection correction;
     private @Nullable SolarForecastDTO summary;
 
-    /** Creates the corrector as OSGi activates it. */
     public SolarForecastCorrector() {
         this(new SolarForecastCorrection());
     }
@@ -79,35 +78,30 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
         this.correction = correction;
     }
 
-    /** Binds the forecast plane the raw solar forecast comes from. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setForecastRegistry(ForecastRegistry registry) {
         forecastRegistryRef.set(registry);
         raw = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
     }
 
-    /** Unbinds the forecast plane. */
     protected void unsetForecastRegistry(ForecastRegistry registry) {
         if (forecastRegistryRef.unset(registry)) {
             raw = Optional::empty;
         }
     }
 
-    /** Binds the time zone that tells one day from the next. */
     @Reference
     protected void setTimeZoneProvider(TimeZoneProvider provider) {
         timeZoneProviderRef.set(provider);
         zone = provider::getTimeZone;
     }
 
-    /** Unbinds the time zone provider. */
     protected void unsetTimeZoneProvider(TimeZoneProvider provider) {
         if (timeZoneProviderRef.unset(provider)) {
             zone = ZoneId::systemDefault;
         }
     }
 
-    /** Binds the storage that keeps the learned correction over a restart. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
         storageServiceRef.set(service);
@@ -127,7 +121,6 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
         storage = opened;
     }
 
-    /** Unbinds the storage. */
     protected void unsetStorageService(StorageService service) {
         if (storageServiceRef.unset(service)) {
             storage = null;

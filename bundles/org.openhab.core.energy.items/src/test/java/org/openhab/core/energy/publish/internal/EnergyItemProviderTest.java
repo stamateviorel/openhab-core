@@ -28,12 +28,7 @@ import org.openhab.core.items.Item;
 import org.openhab.core.library.items.StringItem;
 
 /**
- * The two Items installing this package brings with it.
- * <p>
- * They are provided rather than user-declared, which is the whole difference between "the energy framework has a
- * status Item" and "the user has to remember to create one and name it right". That the framework bundle next door
- * could not have provided them either - a provider hands over a mutable {@code Item}, and an initial state is a
- * write - is exactly why they live here.
+ * The two status Items installing this package brings with it.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -101,11 +96,6 @@ public class EnergyItemProviderTest {
         }
     }
 
-    /**
-     * The framework's events are deduplicated, so a publishing component that starts after the engine hears nothing
-     * until something changes. An Item reading {@code NULL} in the meantime would look like a fault; this says what
-     * is actually true.
-     */
     @Test
     public void bothItemsSayThatNothingHasBeenReportedYet() {
         Collection<Item> items = enabled().getAll();
@@ -115,10 +105,6 @@ public class EnergyItemProviderTest {
         }
     }
 
-    /**
-     * A provider is asked more than once, and a fresh Item each time would lose the state the publisher has been
-     * maintaining on it.
-     */
     @Test
     public void theSameItemsComeBackEveryTime() {
         EnergyItemProvider provider = enabled();

@@ -39,11 +39,6 @@ import org.w3c.dom.NodeList;
 /**
  * Holds {@code OH-INF/config/energy-forecast.xml} and the component that reads it to each other, the way the engine's
  * own conformance test does.
- * <p>
- * There is one difference worth stating, and it is the point of this plane: <strong>this configuration declares no
- * defaults at all</strong>, so there is nothing to compare a declared default against. That is asserted here rather
- * than left implicit, because a default quietly appearing in the XML - the natural thing for somebody filling in a
- * settings page to want - would decide a question that is deliberately left to the site.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -59,13 +54,6 @@ public class ForecastConfigDescriptionTest {
                 is(new TreeSet<>(ForecastConfiguration.CONFIG_KEYS)));
     }
 
-    /**
-     * Part B of the decision record covers thirty parameters and not one of them is in this plane. So the plane ships
-     * the shape and no number, and the absence of a declared default is what makes that true of the settings page as
-     * well as of the code.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void nothingInThisPlaneShipsADefault() throws Exception {
         declaredParameters(EnergyConstants.FORECAST_CONFIG_URI).forEach((name, parameter) -> assertThat(
@@ -73,12 +61,6 @@ public class ForecastConfigDescriptionTest {
                 parameter.getElementsByTagNameNS("*", "default").getLength(), is(0)));
     }
 
-    /**
-     * Every label and description an operator sees has to have a key in the default properties bundle, or it never
-     * reaches Crowdin and stays English for everybody, forever.
-     *
-     * @throws Exception if the configuration description or the properties bundle cannot be read
-     */
     @Test
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
@@ -91,12 +73,6 @@ public class ForecastConfigDescriptionTest {
         });
     }
 
-    /**
-     * The roles a site writes in the {@code sources} parameter are the roles the code resolves, so a settings page
-     * cannot name one the framework has never heard of.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void theRolesTheDescriptionNamesAreTheRolesTheCodeKnows() throws Exception {
         Element sources = Objects

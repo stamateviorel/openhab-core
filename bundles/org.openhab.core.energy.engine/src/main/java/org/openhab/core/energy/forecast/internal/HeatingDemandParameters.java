@@ -65,11 +65,7 @@ public record HeatingDemandParameters(@Nullable Double heatLossKilowattPerKelvin
     public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_HEAT_LOSS, CONFIG_BASE_TEMPERATURE, CONFIG_SOLAR_GAIN,
             CONFIG_PREHEAT_HORIZON, CONFIG_PREHEAT_DROP, CONFIG_PREHEAT_SHARE, CONFIG_PREHEAT_MODEL);
 
-    /**
-     * Returns parameters with nothing declared.
-     *
-     * @return the unconfigured parameters
-     */
+    /** Returns parameters with nothing declared. */
     public static HeatingDemandParameters unconfigured() {
         return new HeatingDemandParameters(null, null, null, null, null, null, null);
     }
@@ -78,8 +74,6 @@ public record HeatingDemandParameters(@Nullable Double heatLossKilowattPerKelvin
      * Returns parameters with only the linear heat-demand relation declared.
      *
      * @param heatLossKilowattPerKelvin the building's heat loss per kelvin
-     * @param baseTemperatureCelsius the temperature below which it needs heat
-     * @return the parameters, with no solar gain and no pre-heating
      */
     public static HeatingDemandParameters of(double heatLossKilowattPerKelvin, double baseTemperatureCelsius) {
         return new HeatingDemandParameters(heatLossKilowattPerKelvin, baseTemperatureCelsius, null, null, null, null,
@@ -90,61 +84,34 @@ public record HeatingDemandParameters(@Nullable Double heatLossKilowattPerKelvin
      * Returns these parameters with a solar-gain factor.
      *
      * @param factor how much heating need one kilowatt-hour of the solar series displaces
-     * @return the parameters
      */
     public HeatingDemandParameters withSolarGain(double factor) {
         return new HeatingDemandParameters(heatLossKilowattPerKelvin, baseTemperatureCelsius, factor, preheatHorizon,
                 preheatDropKelvin, preheatShare, preheatModel);
     }
 
-    /**
-     * Returns these parameters with pre-heating declared.
-     *
-     * @param horizon how far ahead a drop is looked for
-     * @param dropKelvin how steep the drop has to be
-     * @param share how much of the coming extra need is pulled forward
-     * @param model whether the pulled-forward energy is added or moved
-     * @return the parameters
-     */
+    /** Returns these parameters with pre-heating declared. */
     public HeatingDemandParameters withPreheat(Duration horizon, double dropKelvin, double share, PreheatModel model) {
         return new HeatingDemandParameters(heatLossKilowattPerKelvin, baseTemperatureCelsius, solarGainFactor, horizon,
                 dropKelvin, share, model);
     }
 
-    /**
-     * Tells whether the linear heat-demand relation can be evaluated.
-     *
-     * @return {@code true} if both the heat-loss coefficient and the base temperature are declared
-     */
+    /** Tells whether the linear heat-demand relation can be evaluated. */
     public boolean isDerivationConfigured() {
         return heatLossKilowattPerKelvin != null && baseTemperatureCelsius != null;
     }
 
-    /**
-     * Tells whether a solar forecast may reduce the derived demand.
-     *
-     * @return {@code true} if a solar-gain factor is declared
-     */
+    /** Tells whether a solar forecast may reduce the derived demand. */
     public boolean isSolarGainConfigured() {
         return solarGainFactor != null;
     }
 
-    /**
-     * Tells whether demand may be pulled forward ahead of a drop.
-     *
-     * @return {@code true} if the horizon, the drop threshold, the share and the model are all declared
-     */
+    /** Tells whether demand may be pulled forward ahead of a drop. */
     public boolean isPreheatConfigured() {
         return preheatHorizon != null && preheatDropKelvin != null && preheatShare != null && preheatModel != null;
     }
 
-    /**
-     * Reads the parameters from component properties. An unreadable value is reported and left undeclared.
-     *
-     * @param properties the component properties
-     * @param rejected receives one description per value that could not be used
-     * @return the parameters
-     */
+    /** Reads the parameters from component properties. An unreadable value is reported and left undeclared. */
     public static HeatingDemandParameters fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
         @Nullable
         Double heatLoss = positive(properties, CONFIG_HEAT_LOSS, rejected);

@@ -17,10 +17,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 /**
  * One term of the effective price: a named series, its role, and whether the user has it switched on.
  *
- * @param id the component's stable id
- * @param role what the component is
  * @param included whether the component takes part in the sum
- * @param series the component's own prices
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -41,11 +38,6 @@ public record PriceComponent(String id, PriceRole role, boolean included, Energy
 
     /**
      * Creates an included component.
-     *
-     * @param id the component's stable id
-     * @param role what the component is
-     * @param series the component's own prices
-     * @return the component
      */
     public static PriceComponent of(String id, PriceRole role, EnergyPriceSeries series) {
         return new PriceComponent(id, role, true, series);
@@ -53,9 +45,6 @@ public record PriceComponent(String id, PriceRole role, boolean included, Energy
 
     /**
      * Returns this component switched on or off.
-     *
-     * @param isIncluded whether the component takes part in the sum
-     * @return the component
      */
     public PriceComponent withIncluded(boolean isIncluded) {
         return new PriceComponent(id, role, isIncluded, series);

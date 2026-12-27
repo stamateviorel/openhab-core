@@ -36,9 +36,7 @@ final class SurplusChecks {
     /**
      * Validates a configured threshold and returns it in watts.
      *
-     * @param value the threshold to check
      * @param name the argument name, used in the exception message
-     * @return the threshold in watts
      * @throws IllegalArgumentException if the threshold is not a power or is negative
      */
     static double requireNotNegativeWatts(QuantityType<Power> value, String name) {
@@ -54,10 +52,7 @@ final class SurplusChecks {
     }
 
     /**
-     * Reads a live surplus as watts.
-     *
-     * @param surplus the live surplus, may be {@code null}
-     * @return the surplus in watts, or empty if it is unknown or not a power
+     * Reads a live surplus as watts; empty if it is {@code null} or not a power.
      */
     static OptionalDouble toWatts(@Nullable QuantityType<Power> surplus) {
         if (surplus == null) {

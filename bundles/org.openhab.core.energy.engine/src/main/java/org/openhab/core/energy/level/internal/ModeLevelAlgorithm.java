@@ -47,17 +47,14 @@ import org.osgi.service.component.annotations.Modified;
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class ModeLevelAlgorithm implements EnergyAlgorithm {
 
-    /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "mode-level";
 
     private volatile SteeringSettings settings;
 
-    /** Creates the algorithm with the default settings. */
     public ModeLevelAlgorithm() {
         this(SteeringSettings.defaults());
     }
 
-    /** Creates the algorithm as OSGi activates it. */
     @Activate
     public ModeLevelAlgorithm(Map<String, Object> properties) {
         this(SteeringSettings.fromProperties(properties));
@@ -67,7 +64,6 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
         this.settings = settings;
     }
 
-    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = SteeringSettings.fromProperties(properties);

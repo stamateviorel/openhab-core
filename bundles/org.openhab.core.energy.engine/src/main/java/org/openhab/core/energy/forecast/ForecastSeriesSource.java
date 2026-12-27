@@ -28,11 +28,7 @@ import org.openhab.core.energy.engine.spi.EnergySeriesSource;
 @NonNullByDefault
 public interface ForecastSeriesSource extends EnergySeriesSource<ForecastSeries> {
 
-    /**
-     * Returns what this source forecasts.
-     *
-     * @return the role of its series
-     */
+    /** Returns what this source forecasts. */
     ForecastRole getRole();
 
     /**
@@ -40,8 +36,6 @@ public interface ForecastSeriesSource extends EnergySeriesSource<ForecastSeries>
      * <p>
      * Empty means the source has nothing yet. A source whose data is stale should still return it; the registry
      * applies the configured maximum age.
-     *
-     * @return the current forecast, or empty when this source has none
      */
     @Override
     Optional<ForecastSeries> getSeries();
@@ -49,8 +43,6 @@ public interface ForecastSeriesSource extends EnergySeriesSource<ForecastSeries>
     /**
      * Returns whether this source can forecast anything on this site at all. A derivation whose input nobody
      * forecasts cannot, and a role served only by such sources is treated as not installed rather than failing.
-     *
-     * @return {@code false} when the source has no way to produce a forecast here
      */
     default boolean isInstalled() {
         return true;

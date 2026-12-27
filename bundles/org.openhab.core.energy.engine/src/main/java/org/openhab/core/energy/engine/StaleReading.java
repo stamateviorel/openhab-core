@@ -19,8 +19,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 
 /**
- * One input that made a cycle's measurements stale: the Item, whose participant it belongs to and in what role, when it
- * last changed and how old it may be.
+ * One input that made a cycle's measurements stale.
  *
  * @param itemName the Item that is too old or holds no usable value
  * @param participantId the participant the Item was declared for

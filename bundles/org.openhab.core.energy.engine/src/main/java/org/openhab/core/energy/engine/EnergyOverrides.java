@@ -19,10 +19,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.ControlAction;
 
 /**
- * Lets a rule or an add-on say what should happen to one participant for a while, for the cases the engine's own
- * algorithms cannot know about. An override is a decision like any other: it takes the place of the engine's own
- * optimization and level-gate decisions for that participant, but an electrical limit and a device protection still
- * outrank it, and shadow mode and the master stop still apply.
+ * Lets a rule or add-on dictate what happens to one participant for a while. It replaces the engine's optimization
+ * and level-gate decisions, but electrical limits, device protections, shadow mode and the master stop still apply.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -36,11 +34,6 @@ public interface EnergyOverrides {
     /**
      * Overrides what the engine does to a participant, replacing an override already in force for it.
      *
-     * @param participantId the participant
-     * @param action what to do
-     * @param duration how long the override lasts, positive and at most {@link #MAXIMUM_DURATION}
-     * @param reason why, shown in the decision reason and the engine status
-     * @return the override in force
      * @throws IllegalArgumentException if the participant id is blank or the duration is out of range
      */
     OverrideInfo override(String participantId, ControlAction action, Duration duration, String reason);
@@ -48,15 +41,10 @@ public interface EnergyOverrides {
     /**
      * Ends the override of a participant before it expires.
      *
-     * @param participantId the participant
      * @return {@code true} if an override was in force
      */
     boolean release(String participantId);
 
-    /**
-     * Returns the overrides in force now, ordered by participant id.
-     *
-     * @return the overrides
-     */
+    /** Returns the overrides in force now, ordered by participant id. */
     List<OverrideInfo> overrides();
 }

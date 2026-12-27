@@ -53,7 +53,6 @@ import org.slf4j.LoggerFactory;
 public class EnergyParticipantRegistryImpl extends
         AbstractRegistry<ParticipantDeclaration, String, EnergyParticipantSource> implements EnergyParticipantRegistry {
 
-    /** The configuration key listing the source ids to use. */
     public static final String CONFIG_SOURCES = "declarationSources";
 
     private final Logger logger = LoggerFactory.getLogger(EnergyParticipantRegistryImpl.class);
@@ -89,14 +88,12 @@ public class EnergyParticipantRegistryImpl extends
             Map<String, ParticipantDeclaration> effective) {
     }
 
-    /** Creates the registry. */
     @Activate
     public EnergyParticipantRegistryImpl(Map<String, @Nullable Object> configuration) {
         super(EnergyParticipantSource.class);
         applyConfiguration(configuration);
     }
 
-    /** Starts tracking {@link EnergyParticipantSource} providers once OSGi has activated the component. */
     @Activate
     protected void activate(ComponentContext componentContext) {
         super.activate(componentContext.getBundleContext());
@@ -239,7 +236,6 @@ public class EnergyParticipantRegistryImpl extends
         super.removeProvider(provider);
     }
 
-    /** Returns the effective declarations by participant id, resolving only when something changed. */
     private Map<String, ParticipantDeclaration> resolve() {
         long current = generation.get();
         Map<String, Set<String>> blocks = currentBlocks();
@@ -252,7 +248,6 @@ public class EnergyParticipantRegistryImpl extends
         return fresh.effective();
     }
 
-    /** The blocks every enabled source holds right now, by source id. */
     private Map<String, Set<String>> currentBlocks() {
         Map<String, Set<String>> blocks = new TreeMap<>();
         for (EnergyParticipantSource source : sources) {
@@ -266,7 +261,6 @@ public class EnergyParticipantRegistryImpl extends
         return blocks;
     }
 
-    /** Resolves the declarations into at most one per participant id. */
     private Map<String, ParticipantDeclaration> resolveNow(Map<String, Set<String>> blocks) {
         Map<String, ParticipantDeclaration> effective = new TreeMap<>();
         for (ParticipantDeclaration declaration : getAll()) {
@@ -307,10 +301,6 @@ public class EnergyParticipantRegistryImpl extends
         }
     }
 
-    /**
-     * Tells whether a declaration is strictly more authoritative than a source, and therefore survives that source's
-     * block.
-     */
     private static boolean outranks(ParticipantDeclaration declaration, EnergyParticipantSource source) {
         int byOrigin = Integer.compare(declaration.origin().rank(), source.getOrigin().rank());
         return byOrigin != 0 ? byOrigin > 0 : declaration.serviceRanking() > source.getServiceRanking();

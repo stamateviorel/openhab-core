@@ -65,15 +65,12 @@ import org.slf4j.LoggerFactory;
  * a site configured. It is registered at {@code service.ranking = -2}, so any add-on publishing a series for the same
  * role outranks it.
  * <p>
- * The provider stays inert until the Item (or {@value #CONFIG_FIXED_PRICE}) and, for an Item, the
- * {@value #CONFIG_MARKET_ZONE} are set. Without {@value #CONFIG_CURRENCY} the prices are taken to be in openHAB's base
- * currency, as long as one is configured; the zone is never inferred. Adjustments are
- * applied in the order named in {@value #CONFIG_PIPELINE}. Tariff windows are written
- * {@code id;months;days;from;to;amount}, for example
- * {@code winter-day;DEC,JAN,FEB;MON,TUE,WED,THU,FRI,SAT;07:00;22:00;0.06},
- * where empty months or days mean any, and are read in the site's zone. The feed-in price, published by
- * {@link GridFeedInPriceSource}, uses the {@code feedIn} keys and shares the persistence service, currency, energy
- * unit, market zone and horizon.
+ * It stays inert until the Item (or {@value #CONFIG_FIXED_PRICE}) and, for an Item, the {@value #CONFIG_MARKET_ZONE}
+ * are set; the zone is never inferred. Without {@value #CONFIG_CURRENCY} the prices are in openHAB's base currency.
+ * Adjustments are applied in the order named in {@value #CONFIG_PIPELINE}. Tariff windows are written
+ * {@code id;months;days;from;to;amount}, for example {@code winter-day;DEC,JAN,FEB;MON,TUE;07:00;22:00;0.06}; empty
+ * months or days mean any, and times are read in the site's zone. {@link GridFeedInPriceSource} shares this
+ * configuration through its {@code feedIn} keys.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -162,9 +159,6 @@ public class GridPriceSource implements EnergyPriceSource {
         applyConfiguration(properties);
     }
 
-    /**
-     * Returns the base currency openHAB is configured with (Settings, Regional Settings), empty while it has none.
-     */
     static Optional<Unit<Currency>> systemBaseCurrency() {
         String code = CurrencyUnits.BASE_CURRENCY.getName();
         // "DEF" is what the unit settings report while no provider has named a currency
@@ -174,10 +168,7 @@ public class GridPriceSource implements EnergyPriceSource {
         return Optional.of(EnergyPriceUnits.currency(code));
     }
 
-    /**
-     * Returns the currency the prices are read in: the configured one, else openHAB's base currency. A configured
-     * value that could not be read is not replaced, so a typo does not quietly price in another currency.
-     */
+    /** The configured currency, else the base currency; a configured value that cannot be read is not replaced. */
     @Nullable
     Unit<Currency> effectiveCurrency() {
         Unit<Currency> configured = configuration.currency();
@@ -250,11 +241,6 @@ public class GridPriceSource implements EnergyPriceSource {
                 timeZoneProvider.getTimeZone(), direction);
     }
 
-    /**
-     * Returns the pipeline as a user would read it back.
-     *
-     * @return the description
-     */
     public String describe() {
         return configuration.provider(timeZoneProvider.getTimeZone()).describe();
     }
@@ -308,22 +294,6 @@ public class GridPriceSource implements EnergyPriceSource {
         return view;
     }
 
-    /**
-     * What the provider was configured with, parsed once so that {@link #getSeries()} does no parsing.
-     *
-     * @param item the Item carrying the raw prices, or {@code null} while unconfigured
-     * @param persistenceService the persistence service to read from, or {@code null} for the site's default
-     * @param fixedPrice a flat price to use when there is no Item, or {@code null}
-     * @param role what the resulting series is
-     * @param currency the currency the numbers are in, or {@code null} while unset
-     * @param energyUnit the unit of energy the raw numbers are per
-     * @param marketZone the market's zone, which names the delivery day, or {@code null} while unset
-     * @param horizon how far ahead to read
-     * @param lookback how far back to read, so that a cost over a past span can be priced, or zero
-     * @param adjustments the pipeline, in the order the site named
-     * @param tariffPeriods the conditional tariff windows
-     * @param tariffDefault what applies where no window does
-     */
     record GridPriceConfiguration(@Nullable String item, @Nullable String persistenceService,
             @Nullable Double fixedPrice, PriceRole role, @Nullable Unit<Currency> currency, Unit<Energy> energyUnit,
             @Nullable ZoneId marketZone, Duration horizon, Duration lookback, List<Step> adjustments,
@@ -335,41 +305,18 @@ public class GridPriceSource implements EnergyPriceSource {
         private static final String STEP_DENOMINATION = "denomination";
         private static final String STEP_TARIFF = "tariff";
 
-        /**
-         * One parsed pipeline entry.
-         *
-         * @param name the step's name, lower case
-         * @param argument its argument, zero for a step that takes none
-         */
         record Step(String name, double argument) {
         }
 
-        /**
-         * Returns the configuration of a provider nobody has set up. The market zone has no default; an absent
-         * currency is filled in from openHAB's base currency when the prices are read.
-         *
-         * @return the unconfigured state
-         */
         static GridPriceConfiguration unconfigured() {
             return new GridPriceConfiguration(null, null, null, PriceRole.SPOT, null, Units.KILOWATT_HOUR, null,
                     Duration.ofHours(48), Duration.ZERO, List.of(), List.of(), 0);
         }
 
-        /**
-         * Returns the price direction implied by the role: only the feed-in role values an exported kilowatt-hour.
-         *
-         * @return the direction
-         */
         PriceDirection direction() {
             return role == PriceRole.FEED_IN ? PriceDirection.FEED_IN : PriceDirection.CONSUMPTION;
         }
 
-        /**
-         * Builds the pipeline this configuration describes.
-         *
-         * @param siteZone the site's own zone, in which the tariff windows are read
-         * @return the provider
-         */
         GridPriceProvider provider(ZoneId siteZone) {
             List<PriceAdjustment> steps = new ArrayList<>(adjustments.size());
             for (Step step : adjustments) {
@@ -390,13 +337,6 @@ public class GridPriceSource implements EnergyPriceSource {
             };
         }
 
-        /**
-         * Parses the component configuration, reporting each rejected entry to {@code onWarning}.
-         *
-         * @param properties the component configuration
-         * @param onWarning where a rejected entry is reported
-         * @return the configuration
-         */
         static GridPriceConfiguration fromProperties(Map<String, Object> properties,
                 java.util.function.Consumer<String> onWarning) {
             GridPriceConfiguration defaults = unconfigured();
@@ -444,13 +384,6 @@ public class GridPriceSource implements EnergyPriceSource {
                     horizon, lookback, pipeline, periods, number(properties, CONFIG_TARIFF_DEFAULT, 0).doubleValue());
         }
 
-        /**
-         * Reads the pipeline. An unparseable argument or an unknown step name is warned about and dropped.
-         *
-         * @param properties the component configuration
-         * @param onWarning where a rejected entry is reported
-         * @return the parsed steps, in the order the site named
-         */
         private static List<Step> pipeline(Map<String, Object> properties,
                 java.util.function.Consumer<String> onWarning) {
             List<String> explicit = list(properties.get(CONFIG_PIPELINE));
@@ -537,12 +470,6 @@ public class GridPriceSource implements EnergyPriceSource {
             return periods;
         }
 
-        /**
-         * Reads a price role, accepting the enum spelling and the camel-case one a configuration page shows.
-         *
-         * @param name the configured name
-         * @return the role, or {@code null} when nothing matches
-         */
         private static @Nullable PriceRole role(String name) {
             String normalized = name.replace("_", "").replace("-", "").toLowerCase(Locale.ROOT);
             for (PriceRole candidate : PriceRole.values()) {
@@ -553,13 +480,6 @@ public class GridPriceSource implements EnergyPriceSource {
             return null;
         }
 
-        /**
-         * Reads month names, accepting both the full name and the three-letter abbreviation a bill uses.
-         *
-         * @param text the list separated by commas, slashes or plus signs, empty meaning every month
-         * @return the months
-         * @throws IllegalArgumentException if a name matches nothing
-         */
         private static Set<Month> months(String text) {
             Set<Month> months = EnumSet.noneOf(Month.class);
             for (String name : text.split("[,/+]")) {
@@ -583,13 +503,6 @@ public class GridPriceSource implements EnergyPriceSource {
             return months;
         }
 
-        /**
-         * Reads day names, accepting both the full name and the three-letter abbreviation.
-         *
-         * @param text the list separated by commas, slashes or plus signs, empty meaning every day
-         * @return the days
-         * @throws IllegalArgumentException if a name matches nothing
-         */
         private static Set<DayOfWeek> days(String text) {
             Set<DayOfWeek> days = EnumSet.noneOf(DayOfWeek.class);
             for (String name : text.split("[,/+]")) {

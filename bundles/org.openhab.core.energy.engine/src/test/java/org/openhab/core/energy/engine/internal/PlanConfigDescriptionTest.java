@@ -42,11 +42,6 @@ import org.w3c.dom.NodeList;
 
 /**
  * Holds {@code OH-INF/config/energy-plan.xml} and the coordinator that reads it to each other.
- * <p>
- * The coordinator has the one parameter whose absence changes what the framework does rather than merely
- * what it reports, so this test carries a little more than parameter parity: it pins that the refresh interval ships
- * <em>no</em> default and that its description says what an empty value costs. A default appearing there later would
- * be somebody deciding a cadence for every site, and it would be invisible in a diff of the Java.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -55,22 +50,11 @@ public class PlanConfigDescriptionTest {
 
     private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config", "energy.xml");
 
-    /**
-     * Every key the coordinator reads is declared, and nothing is declared that it does not read.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void thePlanParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
         assertThat(declaredParameters().keySet(), is(new TreeSet<>(EnergyPlanCoordinator.CONFIG_KEYS)));
     }
 
-    /**
-     * The refresh interval declares the default the coordinator falls back to, and says that 0 turns the refresh
-     * off.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void theRefreshIntervalDeclaresTheDefaultTheCoordinatorUses() throws Exception {
         Element interval = Objects
@@ -85,12 +69,6 @@ public class PlanConfigDescriptionTest {
                 containsString("0 works it out again only when the configuration changes"));
     }
 
-    /**
-     * The surplus-forecast switch ships no default, because unset is the automatic case the code implements, and its
-     * description says what automatic means.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void theSurplusForecastShipsNoDefaultBecauseUnsetMeansAutomatic() throws Exception {
         Element surplus = Objects
@@ -101,12 +79,6 @@ public class PlanConfigDescriptionTest {
                 containsString("would only repeat the solar production forecast")));
     }
 
-    /**
-     * Every label and description an operator sees has a key in the default properties bundle, or it never reaches
-     * Crowdin and stays English for everybody.
-     *
-     * @throws Exception if the configuration description or the properties bundle cannot be read
-     */
     @Test
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
@@ -118,21 +90,6 @@ public class PlanConfigDescriptionTest {
         });
     }
 
-    /**
-     * Every status-message key the engine can report has a translation, checked by reflecting over the constants
-     * rather than by listing them.
-     * <p>
-     * <strong>This is here because listing them failed.</strong> {@code EnergyConfigStatus} declared eight
-     * {@code KEY_} constants and the properties bundle carried seven: the plan conditions - the newest of them, and
-     * the ones carrying the one degradation that has no default - rendered with no text at all. Each sibling
-     * test pinned only its own key, so nothing noticed the eighth. Reflecting over the constants closes the family
-     * instead of the two instances, and a ninth added tomorrow is covered the moment it is declared.
-     * <p>
-     * The type is not asserted, only that <em>some</em> severity carries the key, because whether a condition is a
-     * warning or a note is the reporting component's judgment and not this test's business.
-     *
-     * @throws Exception if the properties bundle cannot be read
-     */
     @Test
     public void everyConfigStatusMessageKeyHasATranslation() throws Exception {
         Map<String, String> translations = translations();

@@ -48,10 +48,7 @@ public class EnergyDecisionDTO {
     /** Why, in words. Never empty. */
     public String reason;
 
-    /**
-     * A stable, machine-readable name for the reason, such as {@code SURPLUS_SETPOINT}, so that a user interface can
-     * word it itself; {@code null} when the algorithm gives none. {@code reason} stays the text to show otherwise.
-     */
+    /** A stable machine-readable reason name such as {@code SURPLUS_SETPOINT}; {@code null} when none. */
     public String reasonCode;
 
     /**

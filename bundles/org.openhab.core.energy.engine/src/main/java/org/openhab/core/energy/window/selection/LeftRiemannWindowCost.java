@@ -50,23 +50,15 @@ public class LeftRiemannWindowCost implements WindowCost {
     }
 
     /**
-     * Returns the duration-weighted mean value of a window.
-     *
-     * @param series the series the window's slot indices refer to
-     * @param window the chosen window
-     * @return the duration-weighted mean value, or {@link Double#NaN} for a window covering no time
+     * Returns the duration-weighted mean value of a window, or {@link Double#NaN} for a window covering no time.
      */
     public double meanValue(SlotSeries series, WindowSelection window) {
         return meanValue(series, window, CostWeights.flat());
     }
 
     /**
-     * Returns the duration-weighted mean value of a window under the load's own shape.
-     *
-     * @param series the series the window's slot indices refer to
-     * @param window the chosen window
-     * @param weights the load's shape over its own running time
-     * @return the duration-weighted mean value, or {@link Double#NaN} for a window covering no time
+     * Returns the duration-weighted mean value of a window under the load's own shape, or {@link Double#NaN} for a
+     * window covering no time.
      */
     public double meanValue(SlotSeries series, WindowSelection window, CostWeights weights) {
         double seconds = toSeconds(window.granted());

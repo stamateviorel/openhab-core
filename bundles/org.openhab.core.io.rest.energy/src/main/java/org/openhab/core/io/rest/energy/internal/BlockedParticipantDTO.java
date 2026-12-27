@@ -22,13 +22,11 @@ import java.util.List;
  */
 public class BlockedParticipantDTO {
 
-    /** The participant id. */
     public String id = "";
 
     /** The Item whose metadata declaration is unreadable. Absent when no metadata source blocks the participant. */
     public String itemName;
 
-    /** The ids of the sources blocking it. */
     public List<String> sourceIds = new ArrayList<>();
 
     /** Why the declaration could not be read, when the declaration plane reported a reason. */

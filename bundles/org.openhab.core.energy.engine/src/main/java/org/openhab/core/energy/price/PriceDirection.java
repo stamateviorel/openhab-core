@@ -40,9 +40,7 @@ public enum PriceDirection {
     }
 
     /**
-     * Returns the sign this direction contributes to a cost.
-     *
-     * @return {@code +1} for consumption, {@code -1} for feed-in
+     * Returns the sign this direction contributes to a cost: {@code +1} for consumption, {@code -1} for feed-in.
      */
     public int costSign() {
         return costSign;
@@ -50,8 +48,6 @@ public enum PriceDirection {
 
     /**
      * Returns which end of a series of this direction a window search should prefer.
-     *
-     * @return the sense a series of this direction carries by default
      */
     public SeriesSense sense() {
         return sense;

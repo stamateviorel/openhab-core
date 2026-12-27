@@ -29,12 +29,9 @@ import org.openhab.core.items.Item;
 import org.openhab.core.semantics.SemanticsPredicates;
 
 /**
- * Names the participants for a user: by the semantic Equipment their Item belongs to, as a device is known to people,
- * and else by what the Item itself is called.
- * <p>
- * Providers that share one Equipment, such as the grid, PV and battery readings of one inverter, keep the label of
- * their
- * Item: the label of the Equipment would not tell them apart.
+ * Names the participants for a user: by the semantic Equipment their Item belongs to, else by what the Item itself is
+ * called. Providers that share one Equipment, such as the grid, PV and battery readings of one inverter, keep the label
+ * of their Item, because the Equipment's label would not tell them apart.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -44,16 +41,11 @@ class ParticipantLabels {
     private final Function<String, @Nullable Item> items;
     private final Supplier<Collection<EnergyParticipant>> participants;
 
-    /**
-     * @param items returns the named Item, or {@code null} if there is none
-     * @param participants returns the participants of the site
-     */
     ParticipantLabels(Function<String, @Nullable Item> items, Supplier<Collection<EnergyParticipant>> participants) {
         this.items = items;
         this.participants = participants;
     }
 
-    /** Returns the label of the participant, looking for an Equipment from its own Item and then its measurement. */
     ParticipantLabel of(EnergyParticipant participant) {
         String itemName = participant.itemName();
         String own = labelOf(itemName);
@@ -85,7 +77,6 @@ class ParticipantLabels {
         return false;
     }
 
-    /** Returns the label of the named Item, or the name when there is no such Item or it has no label. */
     String labelOf(String itemName) {
         Item item = items.apply(itemName);
         String label = item == null ? null : item.getLabel();

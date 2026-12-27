@@ -31,7 +31,6 @@ public interface WindowCost {
      * Returns the cost of running a load through the given window. Only the granted running time is costed.
      *
      * @param series the series the window's slot indices refer to
-     * @param window the chosen window
      * @param weights the load's shape over its own running time
      * @return the cost, in the series' own price unit times energy
      */
@@ -39,10 +38,6 @@ public interface WindowCost {
 
     /**
      * Returns the cost of a window under flat weights.
-     *
-     * @param series the series the window's slot indices refer to
-     * @param window the chosen window
-     * @return the cost under flat weights
      */
     default double cost(SlotSeries series, WindowSelection window) {
         return cost(series, window, CostWeights.flat());
@@ -50,8 +45,6 @@ public interface WindowCost {
 
     /**
      * Returns the shared calculation, integrating LEFT-Riemann over the slots the window occupies.
-     *
-     * @return the shared costing function
      */
     static WindowCost shared() {
         return new LeftRiemannWindowCost();

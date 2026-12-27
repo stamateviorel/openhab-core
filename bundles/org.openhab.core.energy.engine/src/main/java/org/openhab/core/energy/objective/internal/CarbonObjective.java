@@ -53,38 +53,20 @@ public class CarbonObjective implements OptimizationObjective {
 
     private volatile ExportCarbonCredit exportCredit;
 
-    /**
-     * Creates the objective with the shipped export-credit rule.
-     */
     public CarbonObjective() {
         this(new NegativeFeedInCarbonCredit());
     }
 
-    /**
-     * Creates the objective with an explicit export-credit rule.
-     *
-     * @param credit the rule
-     */
     CarbonObjective(ExportCarbonCredit credit) {
         exportCredit = credit;
     }
 
-    /**
-     * Creates the objective as OSGi activates it, reading the export-credit rule from the objective plane
-     * configuration.
-     *
-     * @param properties the component configuration
-     */
+    /** The export-credit rule comes from the objective plane configuration. */
     @Activate
     public CarbonObjective(Map<String, Object> properties) {
         exportCredit = ObjectivePlaneConfiguration.fromProperties(properties).createExportCarbonCredit();
     }
 
-    /**
-     * Re-reads the configuration.
-     *
-     * @param properties the new component configuration
-     */
     @Modified
     public void modified(Map<String, Object> properties) {
         exportCredit = ObjectivePlaneConfiguration.fromProperties(properties).createExportCarbonCredit();
@@ -129,21 +111,11 @@ public class CarbonObjective implements OptimizationObjective {
         return Set.copyOf(conditions);
     }
 
-    /**
-     * Returns the export-credit factor for the feed-in price in force now.
-     *
-     * @param feedInPriceNow the effective feed-in price in force now
-     * @return the credit factor, {@code 1} for the full credit and {@code 0} for none
-     */
+    /** Returns the credit factor for the feed-in price now: {@code 1} for the full credit, {@code 0} for none. */
     public double dispatchCreditFactor(double feedInPriceNow) {
         return exportCredit.creditFactorAt(feedInPriceNow);
     }
 
-    /**
-     * Returns the export-credit rule in force.
-     *
-     * @return the rule
-     */
     public ExportCarbonCredit getExportCarbonCredit() {
         return exportCredit;
     }

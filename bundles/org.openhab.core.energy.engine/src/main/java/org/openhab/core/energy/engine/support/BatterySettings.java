@@ -22,7 +22,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
 
 /**
- * What the battery planner is configured to do, read once from the component properties into an immutable value.
+ * The battery planner's configuration, read once from the component properties.
  *
  * @param reserveSoc the state of charge in percent below which the engine does not discharge the battery
  * @param reserveItem the Item that holds the reserve in percent and replaces {@code reserveSoc} while it has a

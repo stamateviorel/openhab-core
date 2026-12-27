@@ -32,8 +32,6 @@ public class PriceCompositionException extends Exception {
     private final PricePlaneCondition condition;
 
     /**
-     * Creates the exception.
-     *
      * @param condition the machine-readable condition
      * @param message what the user has to do about it
      */
@@ -44,8 +42,6 @@ public class PriceCompositionException extends Exception {
 
     /**
      * Returns the condition this exception reports.
-     *
-     * @return the condition
      */
     public PricePlaneCondition getCondition() {
         return condition;

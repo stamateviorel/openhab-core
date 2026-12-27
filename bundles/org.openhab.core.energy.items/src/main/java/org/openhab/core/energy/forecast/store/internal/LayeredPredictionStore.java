@@ -32,10 +32,9 @@ import org.openhab.core.energy.forecast.ForecastSeries;
 public interface LayeredPredictionStore {
 
     /**
-     * Applies one writer's values to a prediction series.
-     * <p>
-     * What happens where another layer holds an entry is the site's configured {@link LayeredWritePolicy}; by
-     * default the newest write wins and the collision is reported.
+     * Applies one writer's values to a prediction series. Where another layer holds an entry the site's
+     * {@link LayeredWritePolicy} decides; by default the newest write wins and the
+     * collision is reported.
      *
      * @param itemName the Item carrying the prediction series
      * @param layer which writer this is
@@ -56,8 +55,8 @@ public interface LayeredPredictionStore {
     Optional<ForecastSeries> read(String itemName, ForecastRole role, Instant from, @Nullable Instant to);
 
     /**
-     * Reads what was stored of the series the site configured for a role, over a range that may lie in the past. The
-     * value held at {@code from}, written before it, is included.
+     * Reads what was stored of the series the site configured for a role, over a range that may lie in the past,
+     * including the value held at {@code from}.
      *
      * @param role what the series is about
      * @param from the first instant of interest, inclusive

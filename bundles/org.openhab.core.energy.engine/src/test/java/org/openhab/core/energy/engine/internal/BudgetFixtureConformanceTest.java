@@ -36,21 +36,8 @@ import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.energy.level.FixtureCsv;
 
 /**
- * The acceptance fixtures' worked example, replayed through the runtime floor: 9 kW heating for 8 h
- * at priority 1 and a 3 kW boiler for 3 h at priority 2, under a 10 kW budget.
- * <p>
- * Two things are proven here, and one thing is deliberately <em>not</em>:
- * <ul>
- * <li>fed its own plan, the floor dispatches both control series unchanged - it never trims a plan that already
- * fits, which is the failure mode a safety floor most easily falls into;</li>
- * <li>fed a naive plan that puts both loads in the same cheap slots, the floor keeps the priority-1 load and defers
- * the priority-2 one, so no slot ever exceeds the budget - the "zero overlap with the heating schedule" property
- * the fixture README describes.</li>
- * </ul>
- * What the floor cannot do is <em>reproduce</em> {@code expected-boiler-control.csv} from a naive plan: moving the
- * boiler to the next-best hours is planning, not runtime enforcement, and it belongs to the {@code grid-constraints}
- * capability that is out of this slice. The fixture README attributes that file to {@code grid-constraints} and to
- * {@code engine-contract}'s conflict resolution together, and this test marks exactly where the line runs.
+ * The acceptance fixtures' worked example, replayed through the runtime floor: 9 kW heating for 8 h at priority 1 and
+ * a 3 kW boiler for 3 h at priority 2, under a 10 kW budget.
  *
  * @author Stamate Viorel - Initial contribution
  */

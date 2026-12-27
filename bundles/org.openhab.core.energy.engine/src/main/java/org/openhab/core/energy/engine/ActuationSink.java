@@ -26,20 +26,12 @@ import org.openhab.core.energy.EnergyParticipant;
 @NonNullByDefault
 public interface ActuationSink {
 
-    /**
-     * Returns the stable id of this sink, used in log lines.
-     *
-     * @return the sink id
-     */
+    /** Returns the stable id of this sink, used in log lines. */
     String getId();
 
     /**
-     * Carries out one decision.
-     *
-     * @param decision the decision to carry out, already conflict-resolved, limit-checked and gate-approved
-     * @param context the snapshot the decision was made against
-     * @throws RuntimeException if the decision cannot be carried out, with a message that says why; the engine then
-     *             records the decision as rejected and does not wait for it to be acknowledged
+     * Carries out one decision. Throws a {@link RuntimeException} that says why when it cannot; the engine then
+     * records the decision as rejected and does not wait for it to be acknowledged.
      */
     void dispatch(Decision decision, EnergyContext context);
 

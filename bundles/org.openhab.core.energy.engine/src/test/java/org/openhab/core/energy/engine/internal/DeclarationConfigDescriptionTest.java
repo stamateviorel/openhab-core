@@ -59,23 +59,12 @@ public class DeclarationConfigDescriptionTest {
                 is(new TreeSet<>(Set.of(EnergyParticipantRegistryImpl.CONFIG_SOURCES))));
     }
 
-    /**
-     * The precedence chain is fixed rather than configured, so no parameter may offer to reorder it. Asserting the
-     * absence rather than only the presence keeps a well-meaning re-introduction from passing the parity check.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
+    /** Asserts absence so a re-introduction cannot pass the parity check. */
     @Test
     public void noParameterOffersToReorderTheFixedPrecedenceChain() throws Exception {
         assertThat(declaredParameters(EnergyConstants.CONFIG_URI).keySet(), not(hasItem("precedence")));
     }
 
-    /**
-     * Every user-visible string of the declaration plane has a translation, including the message keys of the
-     * declaration status provider.
-     *
-     * @throws Exception if the configuration description or the properties bundle cannot be read
-     */
     @Test
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();

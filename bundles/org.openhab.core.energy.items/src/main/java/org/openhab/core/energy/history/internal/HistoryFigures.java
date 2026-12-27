@@ -68,11 +68,6 @@ final class HistoryFigures {
         this.selfConsumedUnknown = new boolean[cost.size()];
     }
 
-    /**
-     * Books the solar a stretch of a bucket used on site and what it would have cost to import. Without the solar
-     * or the export figure, or a price where solar was used, the bucket's value is unknown. A stretch longer than
-     * one price slot is only valued when the price is the same all through, unless {@code anyMean}.
-     */
     void selfConsumed(int bucket, @Nullable Double solar, @Nullable Double export, Instant lo, Instant hi,
             boolean anyMean) {
         if (solar == null || export == null) {

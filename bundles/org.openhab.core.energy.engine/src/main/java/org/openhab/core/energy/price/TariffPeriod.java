@@ -58,10 +58,7 @@ public record TariffPeriod(String id, Set<Month> months, Set<DayOfWeek> days, Lo
     /**
      * Creates a period that applies at every hour of the months it is in season.
      *
-     * @param id the period's stable id
      * @param months the months, empty meaning every month
-     * @param amount what the period adds per unit of energy
-     * @return the period
      */
     public static TariffPeriod allDay(String id, Set<Month> months, double amount) {
         return new TariffPeriod(id, months, Set.of(), LocalTime.MIDNIGHT, LocalTime.MIDNIGHT, amount);
@@ -71,7 +68,6 @@ public record TariffPeriod(String id, Set<Month> months, Set<DayOfWeek> days, Lo
      * Tells whether this period is in force at a moment.
      *
      * @param moment the moment, in the tariff calendar's zone
-     * @return {@code true} if month, day and time all match
      */
     public boolean applies(ZonedDateTime moment) {
         if (!months.isEmpty() && !months.contains(moment.getMonth())) {
@@ -85,9 +81,6 @@ public record TariffPeriod(String id, Set<Month> months, Set<DayOfWeek> days, Lo
 
     /**
      * Tells whether the time of day falls inside this period, midnight wrap included.
-     *
-     * @param time the local time
-     * @return {@code true} if the period covers it
      */
     public boolean coversTime(LocalTime time) {
         if (from.equals(to)) {

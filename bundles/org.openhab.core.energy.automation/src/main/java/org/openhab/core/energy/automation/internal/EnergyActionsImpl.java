@@ -55,20 +55,6 @@ import org.openhab.core.energy.price.EnergyPriceRegistry;
 @NonNullByDefault
 final class EnergyActionsImpl implements EnergyActions {
 
-    /**
-     * What every script's actions share.
-     *
-     * @param overrides the overrides the engine applies
-     * @param registry where algorithms are registered
-     * @param status the engine's read-only status
-     * @param participantRegistry the participants the engine knows
-     * @param prices the price registry, when one is bound
-     * @param forecasts the forecast registry, when one is bound
-     * @param executor where script algorithms are called
-     * @param budget how long a script algorithm may take
-     * @param clock the clock the warning limit reads
-     * @param owners which script registered which algorithm id
-     */
     record Services(EnergyOverrides overrides, EnergyAlgorithmRegistry registry, EnergyEngineStatus status,
             EnergyParticipantRegistry participantRegistry, Supplier<@Nullable EnergyPriceRegistry> prices,
             Supplier<@Nullable ForecastRegistry> forecasts, ExecutorService executor, Duration budget, Clock clock,
@@ -203,7 +189,6 @@ final class EnergyActionsImpl implements EnergyActions {
         return services.registry().unregisterAlgorithm(id);
     }
 
-    /** Removes everything this script registered; the script is gone. */
     void dispose() {
         for (String id : List.copyOf(registered.keySet())) {
             unregisterAlgorithm(id);
@@ -223,7 +208,6 @@ final class EnergyActionsImpl implements EnergyActions {
         return entry;
     }
 
-    /** Refuses an action the participant's declaration has no way to carry out, so the script learns at once. */
     private static void requireTakenBy(EnergyParticipant participant, ControlAction action) {
         if (action instanceof ControlAction.Hold) {
             return;

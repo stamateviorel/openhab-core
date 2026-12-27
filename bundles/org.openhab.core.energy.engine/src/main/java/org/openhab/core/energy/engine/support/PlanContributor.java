@@ -26,7 +26,6 @@ import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 @NonNullByDefault
 public interface PlanContributor {
 
-    /** Adds what the algorithm last planned between the two moments to the plan. */
     void contribute(Instant now, Instant until, EnergyPlanDTO plan);
 
     /** Rounds a figure of the plan to four decimals. */

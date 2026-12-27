@@ -31,8 +31,7 @@ import org.openhab.core.energy.engine.support.SteeringSettings;
 
 /**
  * Everything about the engine that is a choice rather than a rule, read once from the component
- * properties into an immutable value. Durations are configured in seconds, budgets in watts and the
- * nominal voltage in volts.
+ * properties. Durations are configured in seconds, budgets in watts and the nominal voltage in volts.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -44,13 +43,10 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         BatteryDischarge batteryDischarge, Map<Integer, String> phaseCurrentItems, Duration phaseCurrentStaleAfter,
         @Nullable String limitItem) {
 
-    /** The cadence the engine falls back to. */
     public static final Duration DEFAULT_CYCLE_INTERVAL = Duration.ofMinutes(1);
 
-    /** The acknowledgement window the engine falls back to. */
     public static final Duration DEFAULT_ACK_WINDOW = Duration.ofSeconds(60);
 
-    /** The shortest time between two triggered cycles when none is configured. */
     public static final Duration DEFAULT_TRIGGER_DEBOUNCE = Duration.ofSeconds(5);
 
     /** The nominal phase voltage used when none is configured. */
@@ -85,10 +81,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
     static final String CONFIG_PHASE_CURRENT_STALE_AFTER = "phaseCurrentStaleAfter";
     static final String CONFIG_LIMIT_ITEM = "limitItem";
 
-    /**
-     * Every parameter this record reads, so that the configuration description and the code can be
-     * held to each other instead of drifting apart.
-     */
+    /** Every parameter this record reads, so a test can hold the configuration description to the code. */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_SHADOW, CONFIG_STOPPED, CONFIG_CYCLE_INTERVAL,
             CONFIG_TRIGGER_DEBOUNCE, CONFIG_ACK_HANDLING, CONFIG_ACK_WINDOW, CONFIG_ACK_SUPPRESS_CHANGED_COMMANDS,
             CONFIG_ACTUATION_SINK, CONFIG_SHADOWED_ALGORITHMS, CONFIG_SHADOWED_PARTICIPANTS, CONFIG_BUDGET,
@@ -96,30 +89,23 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
             CONFIG_PHASE_CURRENT_ITEMS, CONFIG_PHASE_CURRENT_LIMIT, CONFIG_PHASE_CURRENT_STALE_AFTER,
             CONFIG_LIMIT_ITEM);
 
-    /** Takes immutable copies of the collection-valued parameters. */
     public EnergyEngineConfiguration {
         shadowedAlgorithms = Set.copyOf(shadowedAlgorithms);
         shadowedParticipants = Set.copyOf(shadowedParticipants);
         phaseCurrentItems = Map.copyOf(new TreeMap<>(phaseCurrentItems));
     }
 
-    /**
-     * Returns the configuration of an engine nobody has configured: shadow on, nothing stopped, no
-     * limits.
-     */
+    /** Returns the configuration of an engine nobody has configured: shadow on, nothing stopped, no limits. */
     public static EnergyEngineConfiguration defaults() {
         return fromProperties(Map.of());
     }
 
-    /** Reads a configuration out of OSGi component properties. */
     public static EnergyEngineConfiguration fromProperties(Map<String, Object> properties) {
         return fromProperties(properties, rejected -> {
         });
     }
 
-    /**
-     * Reads a configuration out of OSGi component properties, reporting anything it had to reject.
-     */
+    /** Reads a configuration out of OSGi component properties, reporting anything it had to reject. */
     public static EnergyEngineConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
         Map<Integer, Double> budgets = parsePhaseBudgets(stringValue(properties, CONFIG_PHASE_BUDGETS, ""), rejected);
         double volts = SteeringSettings.nominalVoltage(properties, rejected);
@@ -159,10 +145,7 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
                 limitItem.isBlank() ? null : limitItem.trim());
     }
 
-    /**
-     * Returns a copy of this configuration with a different shadow flag, so the runtime control and
-     * the configuration never drift apart.
-     */
+    /** Returns a copy with a different shadow flag, so the runtime control and the configuration never drift apart. */
     public EnergyEngineConfiguration withShadow(boolean newShadow) {
         return new EnergyEngineConfiguration(newShadow, stopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
@@ -170,7 +153,6 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
                 limitItem);
     }
 
-    /** Returns a copy of this configuration with a different master-stop flag. */
     public EnergyEngineConfiguration withStopped(boolean newStopped) {
         return new EnergyEngineConfiguration(shadow, newStopped, cycleInterval, triggerDebounce, ackWindow,
                 ackSuppressChangedCommands, ackHandlingId, actuationSinkId, shadowedAlgorithms, shadowedParticipants,
@@ -251,7 +233,6 @@ public record EnergyEngineConfiguration(boolean shadow, boolean stopped, Duratio
         return items;
     }
 
-    /** Reports a rejected entry of a multi-part parameter. */
     private static void reject(Consumer<String> rejected, String key, String entry, String reason) {
         rejected.accept("ignoring '" + entry.trim() + "' in the '" + key + "' configuration: " + reason);
     }

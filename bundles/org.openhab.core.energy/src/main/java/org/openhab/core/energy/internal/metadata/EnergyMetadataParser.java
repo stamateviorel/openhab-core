@@ -416,13 +416,10 @@ import org.openhab.core.util.DurationUtils;
 @NonNullByDefault
 public final class EnergyMetadataParser {
 
-    /** The item-metadata namespace this parser reads. */
     public static final String NAMESPACE = "energy";
 
-    /** The metadata value declaring a provider. */
     public static final String VALUE_PROVIDER = "provider";
 
-    /** The metadata value declaring a consumer. */
     public static final String VALUE_CONSUMER = "consumer";
 
     private static final String KEY_ID = "id";
@@ -472,7 +469,6 @@ public final class EnergyMetadataParser {
     private static final String KEY_RUNTIME = "runtime";
     private static final String KEY_SHAPE = "shape";
 
-    /** The per-phase reading Item keys of a provider, {@code phase1} to {@code phase3}, indexed by phase. */
     private static final Map<Integer, String> PHASE_ITEM_KEYS = Map.of(1, "phase1", 2, "phase2", 3, "phase3");
 
     private static final Set<String> PROVIDER_KEYS = union(
@@ -527,7 +523,6 @@ public final class EnergyMetadataParser {
         }
     }
 
-    /** Parses one metadata entry. */
     public static ParsedDeclaration parse(String itemName, String value, Map<String, Object> configuration)
             throws EnergyMetadataParseException {
         List<String> warnings = new ArrayList<>();
@@ -664,9 +659,6 @@ public final class EnergyMetadataParser {
                 text(configuration, KEY_METER), returnMeterItemName);
     }
 
-    /**
-     * Reads the per-phase reading Items of a provider, declared as {@code phase1}, {@code phase2} and {@code phase3}.
-     */
     private static Map<Integer, String> phaseItems(Map<String, Object> configuration) {
         Map<Integer, String> readings = new LinkedHashMap<>();
         PHASE_ITEM_KEYS.forEach((phase, key) -> {
@@ -732,7 +724,6 @@ public final class EnergyMetadataParser {
         return mode.get();
     }
 
-    /** Reads the phases a consumer draws on, declared as the integer indices {@code "1,2,3"}. */
     private static Set<Integer> phases(Map<String, Object> configuration) throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_PHASES);
         if (declared == null) {
@@ -761,7 +752,6 @@ public final class EnergyMetadataParser {
         return declared != null ? declared : EnergyParticipant.DEFAULT_PRIORITY;
     }
 
-    /** Resolves the declared profile class, which a consumer must state. */
     private static PowerProfile.Kind profileKind(Map<String, Object> configuration, List<String> warnings)
             throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_PROFILE);
@@ -776,7 +766,6 @@ public final class EnergyMetadataParser {
                 "unknown " + KEY_PROFILE + " '" + declared + "', use " + knownProfileKinds());
     }
 
-    /** Returns the profile classes a declaration may name, for an error message that tells a user what to write. */
     private static String knownProfileKinds() {
         List<String> keys = new ArrayList<>();
         for (PowerProfile.Kind kind : PowerProfile.Kind.values()) {
@@ -785,7 +774,6 @@ public final class EnergyMetadataParser {
         return humanList(keys);
     }
 
-    /** Joins words as "a, b or c". */
     private static String humanList(List<String> words) {
         if (words.size() < 2) {
             return String.join("", words);
@@ -810,10 +798,6 @@ public final class EnergyMetadataParser {
         return new ControllableProfile(min, max, belowMinimum(configuration));
     }
 
-    /**
-     * Reads what a setpoint consumer does while the surplus stays below its minimum: {@code stop} (solar only, the
-     * default) or {@code hold} (the minimum is a floor drawn from the grid if need be).
-     */
     private static BelowMinimum belowMinimum(Map<String, Object> configuration) throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_BELOW_MINIMUM);
         if (declared == null) {
@@ -840,7 +824,6 @@ public final class EnergyMetadataParser {
                 modeDraws(configuration));
     }
 
-    /** Reads the optional per-mode draw, declared as {@code modeDraws="normal=800, forced=2400"}. */
     private static Map<String, QuantityType<Power>> modeDraws(Map<String, Object> configuration)
             throws EnergyMetadataParseException {
         String declared = text(configuration, KEY_MODE_DRAWS);
@@ -926,14 +909,10 @@ public final class EnergyMetadataParser {
         }
     }
 
-    /**
-     * Resolves the participant id: the name of the Item carrying the declaration, overridden by an explicit {@code id}.
-     */
     private static String id(String itemName, Map<String, Object> configuration) {
         return participantId(itemName, configuration);
     }
 
-    /** Returns the identity a declaration claims, whether or not the rest of it can be read. */
     public static String participantId(String itemName, Map<String, Object> configuration) {
         String declared = text(configuration, KEY_ID);
         return declared != null ? declared : itemName;
@@ -1110,7 +1089,6 @@ public final class EnergyMetadataParser {
         return text == null ? null : toQuantity(text, key);
     }
 
-    /** Reads one declared quantity, given as a bare number or as a value with its own unit. */
     private static QuantityType<?> toQuantity(String text, String key) throws EnergyMetadataParseException {
         if (PLAIN_NUMBER.matcher(text).matches()) {
             return new QuantityType<>(toDouble(text, key), Units.WATT);

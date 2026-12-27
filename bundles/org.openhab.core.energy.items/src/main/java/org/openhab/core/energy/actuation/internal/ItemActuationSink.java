@@ -58,29 +58,22 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Sends the energy engine's decisions to the control Items of the participants as commands.
+ * Sends the engine's decisions to participants' control Items as commands. Used only when named by the engine's
+ * {@code actuationSink} setting or a participant's {@code sinkId}.
  * <p>
- * It is used only when it is named, by the {@code actuationSink} setting of the engine or by the {@code sinkId} of a
- * participant, and the engine hands it nothing while shadow mode, the master stop or a per-algorithm or
- * per-participant shadow applies.
+ * A switch becomes {@code ON}/{@code OFF}; a mode a string (or a number for a number-only Item); a power or current
+ * setpoint a quantity in the Item's unit, or plain watts/amperes for an Item without a dimension; a stop zero; a hold
+ * nothing. A setpoint to a provider that counts the opposite way round is negated.
  * <p>
- * The target is the participant's Item for a consumer and the control Item for a provider. A decision is translated
- * as follows: a switch becomes {@code ON} or {@code OFF}; a mode becomes a string, or a number for an Item that only
- * accepts numbers; a power or current setpoint becomes a quantity in the unit of the Item, or a plain number in watts
- * or amperes for an Item without a dimension; a stop becomes zero in the unit of the Item. A setpoint to a provider
- * that counts the opposite way round is negated.
- * A hold sends nothing.
+ * A decision the sink cannot deliver, because the participant has no control Item, the Item does not exist or cannot
+ * take the command, is refused with an {@link IllegalStateException} that names the Item and the reason.
  * <p>
- * A decision this sink cannot deliver, because the participant has no control Item, the Item does not exist or the
- * Item cannot take the command, is refused with an {@link IllegalStateException} that names the Item and the reason.
+ * An identical command is not resent while the Item does not report the commanded value and the participant's
+ * acknowledgement window (60 seconds by default) has not run out. A different command is sent at once.
  * <p>
- * This sink acknowledges for itself: an identical command is not sent again while the Item does not report the
- * commanded value and the participant's acknowledgement window (60 seconds by default) has not run out. A different
- * command is sent at once.
- * <p>
- * It watches who updates the state of the control Items it is asked about. Autoupdate sets the state of an Item that no
- * channel reports as soon as the Item receives a command, so for such an Item it reports a delivery gap: the state
- * follows every command whether the device took it or not.
+ * For an Item that no channel reports, autoupdate sets the state as soon as the Item receives a command. The sink
+ * watches who updates the state and reports a delivery gap for such an Item: the state follows every command whether
+ * the device took it or not.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -88,14 +81,8 @@ import org.slf4j.LoggerFactory;
 @Component(service = { ActuationSink.class, EventSubscriber.class })
 public class ItemActuationSink implements ActuationSink, EventSubscriber {
 
-    /**
-     * The id this sink is selected by.
-     */
     public static final String ID = "item";
 
-    /**
-     * The source of the commands this sink sends.
-     */
     public static final String SOURCE = AbstractEvent.buildSource(EnergyConstants.EVENT_SOURCE, null);
 
     static final Duration DEFAULT_WINDOW = Duration.ofSeconds(60);

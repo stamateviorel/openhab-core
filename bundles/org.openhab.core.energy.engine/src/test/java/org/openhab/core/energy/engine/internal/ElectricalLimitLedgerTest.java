@@ -40,8 +40,7 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * What the electrical-limit floor books before the first decision, and what it sends when a decision
- * does not fit.
+ * What the electrical-limit floor books before the first decision, and what it sends when a decision does not fit.
  *
  * @author Stamate Viorel - Initial contribution
  */

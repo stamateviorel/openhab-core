@@ -32,26 +32,13 @@ import org.openhab.core.energy.window.SlotSeries;
 
 /**
  * The synthetic day the objective scenarios are argued on, and the small builders they share.
- * <p>
- * One day, four series, all on the same hourly geometry so that a placement difference between two objectives is a
- * statement about the objectives rather than about their slot widths:
- * <ul>
- * <li>the grid is cheapest at night and dearest in the afternoon;</li>
- * <li>the sun, and with it the site's surplus, is there in the afternoon and nowhere else;</li>
- * <li>the grid is dirtiest at night - a wind-poor, coal-heavy night - and cleanest in the afternoon;</li>
- * <li>the feed-in price goes negative in the afternoon, when everybody's array is exporting at once.</li>
- * </ul>
- * That shape is the one the scenarios describe: a renewable afternoon that is "slightly pricier than the
- * night", and a negative feed-in hour that the export-credit rule turns on.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public final class ObjectiveFixtures {
 
-    /**
-     * Midnight UTC of the synthetic day.
-     */
+    /** Midnight UTC of the synthetic day. */
     public static final Instant DAY = Instant.parse("2026-06-01T00:00:00Z");
 
     private ObjectiveFixtures() {
@@ -60,28 +47,20 @@ public final class ObjectiveFixtures {
     /**
      * Returns the consumption price of the synthetic day, in cents per kilowatt-hour: cheap at night, dear in the
      * afternoon, with the afternoon only slightly dearer than the night.
-     *
-     * @return the price series, six four-hour slots
      */
     public static SlotSeries consumptionPrices() {
         return SlotSeries.uniform(DAY, java.time.Duration.ofHours(4), 8, 7, 12, 14, 9, 20);
     }
 
     /**
-     * Returns the feed-in price of the synthetic day, in cents per kilowatt-hour, negative through the sunny
-     * afternoon when everybody's array is exporting at once.
-     *
-     * @return the feed-in series, six four-hour slots
+     * Returns the feed-in price of the synthetic day, in cents per kilowatt-hour, negative through the sunny afternoon
+     * when everybody's array is exporting at once.
      */
     public static SlotSeries feedInPrices() {
         return SlotSeries.uniform(DAY, java.time.Duration.ofHours(4), 3, 3, -2, -2, 1, 4);
     }
 
-    /**
-     * Returns the forecast surplus of the synthetic day, in watts: nothing at night, a strong afternoon.
-     *
-     * @return the surplus series, six four-hour slots, higher being better
-     */
+    /** Returns the forecast surplus of the synthetic day, in watts: nothing at night, a strong afternoon. */
     public static SlotSeries surplusForecast() {
         return SlotSeries.uniform(DAY, java.time.Duration.ofHours(4), 0, 0, 4000, 3000, 0, 0)
                 .withSense(SeriesSense.HIGHER_IS_BETTER);
@@ -90,8 +69,6 @@ public final class ObjectiveFixtures {
     /**
      * Returns the grid carbon intensity of the synthetic day, in grams per kilowatt-hour: a coal-heavy night, a
      * renewable afternoon.
-     *
-     * @return the carbon series
      */
     public static CarbonSeries carbonIntensity() {
         return CarbonSeries.intensity("test-carbon", DAY,
@@ -99,32 +76,21 @@ public final class ObjectiveFixtures {
     }
 
     /**
-     * Returns the same day expressed as a renewable share in percent, which is the other form the requirement
-     * accepts and the one the export-credit rule cannot be applied to.
-     *
-     * @return the carbon series, higher being better
+     * Returns the same day expressed as a renewable share in percent, which is the other form the requirement accepts
+     * and the one the export-credit rule cannot be applied to.
      */
     public static CarbonSeries renewableShare() {
         return CarbonSeries.renewableShare("test-share", DAY,
                 SlotSeries.uniform(DAY, java.time.Duration.ofHours(4), 10, 15, 80, 75, 40, 20));
     }
 
-    /**
-     * Returns the inputs a fully equipped site has: prices, feed-in prices, carbon and a surplus forecast.
-     *
-     * @return the inputs, with the export share still unknown
-     */
+    /** Returns the inputs a fully equipped site has: prices, feed-in prices, carbon and a surplus forecast. */
     public static ObjectiveInputs fullyEquippedSite() {
         return new ObjectiveInputs(consumptionPrices(), feedInPrices(), carbonIntensity(), surplusForecast(),
                 ExportShare.unknown());
     }
 
-    /**
-     * Returns an objective plane with the three built-ins registered, configured as given.
-     *
-     * @param configuration the component configuration
-     * @return the plane
-     */
+    /** Returns an objective plane with the three built-ins registered, configured as given. */
     public static ObjectivePlane planeWithBuiltIns(Map<String, Object> configuration) {
         ObjectivePlane plane = new ObjectivePlane(configuration);
         plane.registerObjective(new CostObjective());
@@ -133,14 +99,7 @@ public final class ObjectiveFixtures {
         return plane;
     }
 
-    /**
-     * Returns a cycle snapshot of a site with the given grid reading and battery charge.
-     *
-     * @param gridWatts the grid reading, positive being export
-     * @param batteryWatts the battery reading, positive being charging
-     * @param batteryPriority the battery's priority on the shared scale
-     * @return the snapshot
-     */
+    /** Returns a cycle snapshot of a site with the given grid reading and battery charge. */
     public static EnergyContext siteWith(double gridWatts, double batteryWatts, int batteryPriority) {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY)
                 .withPriority(batteryPriority);
@@ -159,23 +118,13 @@ public final class ObjectiveFixtures {
         private final int ranking;
         private @Nullable CarbonSeries series;
 
-        /**
-         * Creates a source that publishes nothing yet.
-         *
-         * @param sourceId the source id
-         * @param ranking the service ranking it registers at
-         */
+        /** Creates a source that publishes nothing yet. */
         public TestCarbonSource(String sourceId, int ranking) {
             this.sourceId = sourceId;
             this.ranking = ranking;
         }
 
-        /**
-         * Publishes a series.
-         *
-         * @param published the series, or {@code null} to go quiet
-         * @return this source
-         */
+        /** Publishes a series. */
         public TestCarbonSource publishing(@Nullable CarbonSeries published) {
             series = published;
             return this;

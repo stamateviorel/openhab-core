@@ -49,12 +49,7 @@ public record LevelPercentiles(double overcapacityFraction, double encouragedFra
     }
 
     /**
-     * Creates a set of percentile fractions.
-     *
-     * @param overcapacityFraction the share of the cheapest slots that becomes {@code OVERCAPACITY}
-     * @param encouragedFraction the share of the next-cheapest slots that becomes {@code ENCOURAGED}
-     * @param blockedFraction the share of the most expensive slots that becomes {@code BLOCKED}
-     * @return the fractions
+     * Creates a set of percentile fractions, each 0..1.
      */
     public static LevelPercentiles of(double overcapacityFraction, double encouragedFraction, double blockedFraction) {
         return new LevelPercentiles(overcapacityFraction, encouragedFraction, blockedFraction);

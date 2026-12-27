@@ -25,10 +25,8 @@ import org.osgi.service.component.annotations.Component;
 
 /**
  * Creates the two event types this bundle publishes, and re-creates them from a topic and a JSON
- * payload when they come back off the bus. The factory is registered as an {@code EventFactory}
- * service for the second half of that: without it an event that has crossed the bus arrives as an
- * opaque payload, and a subscriber - the {@code org.openhab.core.energy.publish} package above all -
- * could not read a level or an outcome out of it.
+ * payload when they come back off the bus; without that, subscribers such as the {@code
+ * org.openhab.core.energy.publish} package would receive an opaque payload.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -37,17 +35,13 @@ import org.osgi.service.component.annotations.Component;
 @Component(service = EventFactory.class, immediate = true)
 public class EnergyEventFactory extends AbstractEventFactory {
 
-    /**
-     * The topic one decision's outcome is published on, the participant id filling the placeholder.
-     */
+    /** The topic one decision's outcome is published on, the participant id filling the placeholder. */
     public static final String DECISION_EVENT_TOPIC = "openhab/energy/{participantId}/decision";
 
-    /** The topic a cycle's summary is published on. */
     public static final String CYCLE_EVENT_TOPIC = "openhab/energy/engine/cycle";
 
     private static final Set<String> SUPPORTED_TYPES = Set.of(EnergyDecisionEvent.TYPE, EnergyCycleEvent.TYPE);
 
-    /** Creates the factory with the two types it supports. */
     public EnergyEventFactory() {
         super(SUPPORTED_TYPES);
     }
@@ -64,13 +58,11 @@ public class EnergyEventFactory extends AbstractEventFactory {
         throw new IllegalArgumentException("The event type '" + eventType + "' is not supported by this factory.");
     }
 
-    /** Creates the event announcing what became of one decision. */
     public static EnergyDecisionEvent createDecisionEvent(EnergyDecisionDTO decision) {
         String topic = DECISION_EVENT_TOPIC.replace("{participantId}", decision.participantId);
         return new EnergyDecisionEvent(topic, serializePayload(decision), null, decision);
     }
 
-    /** Creates the event summarizing one cycle. */
     public static EnergyCycleEvent createCycleEvent(EnergyCycleDTO cycle) {
         return new EnergyCycleEvent(CYCLE_EVENT_TOPIC, serializePayload(cycle), null, cycle);
     }

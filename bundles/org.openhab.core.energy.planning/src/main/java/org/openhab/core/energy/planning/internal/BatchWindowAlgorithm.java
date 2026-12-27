@@ -69,16 +69,14 @@ import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 
 /**
- * Starts program consumers - a dishwasher, a washing machine - once, at the start that suits the
- * site best. A program is switched on only, never off, so a running program is never interrupted,
- * and it is started once per readiness or deadline; one switched by hand counts as having run. A
- * program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared
- * window calculation: the best uninterrupted window for its runtime, weighed by its load curve,
- * between now and the deadline, over the ranking of the optimization objective in force (cheapest,
- * most self-consumed or least carbon) or, without one, over the solar production forecast. It starts
- * when that window starts now, when the surplus covers its rated power, or at the latest start that
- * still finishes by the deadline. Without a deadline it starts on surplus or after the maximum
- * wait.
+ * Starts program consumers (a dishwasher, a washing machine) once, at the start that suits the site best.
+ * A program is only switched on, never off, so a running program is never interrupted; it is started once
+ * per readiness or deadline, and one switched by hand counts as having run. A program with a deadline
+ * ({@link EnergyConsumer#demand()}) gets the best uninterrupted window for its runtime, weighed by its load
+ * curve, between now and the deadline, over the ranking of the optimization objective in force or, without
+ * one, over the solar production forecast. It starts when that window starts now, when the surplus covers its
+ * rated power, or at the latest start that still finishes by the deadline. Without a deadline it starts on
+ * surplus or after the maximum wait.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -104,7 +102,6 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
     private volatile Supplier<Optional<SlotSeries>> solarForecast = Optional::empty;
 
-    /** Creates the algorithm as OSGi activates it. */
     @Activate
     public BatchWindowAlgorithm(@Reference TimeZoneProvider timeZoneProvider, @Reference SharedAllocation allocation,
             Map<String, Object> properties) {
@@ -119,14 +116,12 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         allocation.joinPrograms(this);
     }
 
-    /** Leaves the shared allocation. */
     @Deactivate
     public void deactivate() {
         allocation.leavePrograms(this);
         allocation.leave(ID);
     }
 
-    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = SteeringSettings.fromProperties(properties);
@@ -157,10 +152,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         }
     }
 
-    /**
-     * Binds the corrected solar forecast, which places the windows when no objective ranking
-     * exists.
-     */
+    /** Binds the corrected solar forecast, which places the windows when no objective ranking exists. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setCorrectedSolarForecast(CorrectedSolarForecast corrector) {
         solarForecastCorrectorRef.set(corrector);
@@ -250,8 +242,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     }
 
     /**
-     * Tells whether the program ran since it last became ready, from the Items' own last changes. A
-     * site that persists both Items with {@code restoreOnStartup} keeps this across a restart.
+     * Uses the Items' own last changes, so it survives a restart when both Items are persisted with {@code
+     * restoreOnStartup}.
      */
     private static boolean ranSinceReady(ParticipantState state) {
         Instant changed = state.lastChangedAt();
@@ -260,11 +252,10 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     }
 
     /**
-     * Tells whether the program already ran for this deadline as far as its Items show, which is
-     * what keeps a restart from running it twice. The last change of a program that is off is the
-     * end of its run, so the run started a runtime before it and served the daily deadline that
-     * was next at that moment. A one-off deadline that has passed is not run for any more: it can
-     * no longer be met, and after a restart nothing tells whether it was.
+     * Tells whether the program already ran for this deadline as far as its Items show, which keeps a restart from
+     * running it twice. The last change of a program that is off is the end of its run, so the run started a runtime
+     * before it and served the daily deadline that was next at that moment. A one-off deadline that has passed is
+     * not run for any more: it can no longer be met, and after a restart nothing tells whether it was.
      */
     private boolean ranForDeadline(ParticipantState state, @Nullable Demand demand, BatchProfile profile,
             Instant deadline, Instant now) {
@@ -438,8 +429,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     }
 
     /**
-     * Returns the part of a series between two moments, its first slot cut to start at the first
-     * moment so that a window may start now.
+     * Returns the part of a series between two moments, its first slot cut to start at the first so a window may start
+     * now.
      */
     static Optional<SlotSeries> between(SlotSeries series, Instant from, Instant to) {
         List<Slot> slots = new ArrayList<>();

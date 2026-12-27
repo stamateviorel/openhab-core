@@ -38,10 +38,8 @@ import org.openhab.core.library.types.QuantityType;
 public record CurrentLevelResolver(PlannedLevelSchedule plan, SurplusEscalationPolicy escalation) {
 
     /**
-     * Returns the planned level for the given moment, ignoring live conditions entirely.
-     *
-     * @param moment the moment to look up
-     * @return the planned level, or {@link Optional#empty()} if the plan does not cover the moment
+     * Returns the planned level for the given moment, ignoring live conditions, or {@link Optional#empty()} if the
+     * plan does not cover the moment.
      */
     public Optional<EnergyLevel> plannedAt(Instant moment) {
         return plan.levelAt(moment);
@@ -51,9 +49,7 @@ public record CurrentLevelResolver(PlannedLevelSchedule plan, SurplusEscalationP
      * Returns the level for the given moment, escalated by the live surplus. Empty when the plan does not cover the
      * moment, which is not the same as {@code NORMAL}.
      *
-     * @param moment the moment to look up
      * @param surplus the live surplus, or {@code null} when it is unknown
-     * @return the current level, or {@link Optional#empty()} if the plan does not cover the moment
      */
     public Optional<EnergyLevel> currentAt(Instant moment, @Nullable QuantityType<Power> surplus) {
         return plannedAt(moment).map(planned -> {

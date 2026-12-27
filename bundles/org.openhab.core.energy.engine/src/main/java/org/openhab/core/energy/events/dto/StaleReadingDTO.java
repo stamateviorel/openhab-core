@@ -13,8 +13,8 @@
 package org.openhab.core.energy.events.dto;
 
 /**
- * An input that made the measurements of a cycle stale. It carries when the Item last changed rather than how old it
- * is, so that the same reading yields the same payload from one cycle to the next.
+ * An input that made a cycle's measurements stale. It carries the last-change instant, not the age, so an unchanged
+ * reading yields an identical payload.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0

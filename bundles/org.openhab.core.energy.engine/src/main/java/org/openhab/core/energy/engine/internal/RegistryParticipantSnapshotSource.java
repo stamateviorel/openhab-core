@@ -24,7 +24,7 @@ import org.osgi.service.component.annotations.Reference;
 
 /**
  * Feeds the engine from the participant registry. It is the only coupling between the engine and the
- * declaration mechanism, kept in its own component so the engine runs without it.
+ * declaration mechanism, so the engine runs without it.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -34,7 +34,6 @@ public class RegistryParticipantSnapshotSource implements ParticipantSnapshotSou
 
     private final EnergyParticipantRegistry registry;
 
-    /** Creates the source. */
     @Activate
     public RegistryParticipantSnapshotSource(@Reference EnergyParticipantRegistry registry) {
         this.registry = registry;

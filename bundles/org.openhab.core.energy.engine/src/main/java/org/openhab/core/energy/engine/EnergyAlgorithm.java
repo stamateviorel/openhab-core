@@ -36,27 +36,20 @@ public interface EnergyAlgorithm {
     /**
      * Proposes what should happen this cycle.
      *
-     * @param context the immutable snapshot of the cycle, shared with every other algorithm
      * @return the proposed decisions, possibly empty, never {@code null}
      */
     List<Decision> evaluate(EnergyContext context);
 
     /**
-     * Returns the stable id of this algorithm. It orders algorithms, tags their decisions and addresses the
-     * per-algorithm shadow configuration. The default is the simple class name, which is meaningless for a lambda;
-     * register lambdas through {@link EnergyAlgorithmRegistry#registerAlgorithm(String, int, EnergyAlgorithm)}.
-     *
-     * @return the algorithm id
+     * Returns the stable id of this algorithm, which orders it, tags its decisions and addresses its shadow
+     * configuration. The default, the simple class name, is meaningless for a lambda: register lambdas through
+     * {@link EnergyAlgorithmRegistry#registerAlgorithm(String, int, EnergyAlgorithm)}.
      */
     default String getId() {
         return getClass().getSimpleName();
     }
 
-    /**
-     * Returns the priority of decisions that do not state one. A numerically lower value is stronger.
-     *
-     * @return the default priority
-     */
+    /** Returns the priority of decisions that do not state one. A numerically lower value is stronger. */
     default int getPriority() {
         return DEFAULT_PRIORITY;
     }

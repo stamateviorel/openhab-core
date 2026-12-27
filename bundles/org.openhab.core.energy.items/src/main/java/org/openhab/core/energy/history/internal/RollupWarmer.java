@@ -54,35 +54,27 @@ class RollupWarmer implements AutoCloseable {
     private static final long MIN_PAUSE_MILLIS = 200;
     private static final long MAX_PAUSE_MILLIS = 5_000;
 
-    /** Takes in the days a response was short of. */
     interface Requests {
         void request(String serviceId, Collection<Long> epochDays);
     }
 
-    /** The hours of the days of one persistence service. */
     interface Rolling {
 
-        /** Whether the day has hours that have ended and have no usable figures. */
         boolean isDue(long epochDay, Instant now);
 
-        /** Whether the day is rolled up and has no figure at all. */
         boolean isEmpty(long epochDay);
 
-        /** Rolls up the hours of the day that are due. */
         void roll(long epochDay, Instant now);
     }
 
-    /** Where the work is. */
     interface Source {
 
-        /** The persistence service to keep rolled up without being asked, or {@code null} if there is none. */
         @Nullable
         String defaultServiceId();
 
         @Nullable
         Rolling rolling(String serviceId);
 
-        /** Forgets what was rolled up for the days before the given one. */
         void purge(long beforeEpochDay);
     }
 
@@ -107,7 +99,6 @@ class RollupWarmer implements AutoCloseable {
                 .newSingleThreadScheduledExecutor(new NamedThreadFactory(THREAD_ID, true, Thread.MIN_PRIORITY));
     }
 
-    /** Starts working after a while, when the persistence services are likely to be there. */
     void start() {
         schedule(START_DELAY.toMillis(), false);
     }
@@ -155,11 +146,6 @@ class RollupWarmer implements AutoCloseable {
         }
     }
 
-    /**
-     * Rolls up one day.
-     *
-     * @return whether there may be more to do
-     */
     boolean step(Instant now) {
         Key key;
         synchronized (this) {

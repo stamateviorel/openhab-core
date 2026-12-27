@@ -31,8 +31,6 @@ public final class EnergyValuation {
     /**
      * Returns the cost of moving energy in a direction at a price.
      *
-     * @param direction whether the energy is imported or exported
-     * @param price the price per unit of energy
      * @param energy the amount of energy, in the unit the price is per
      * @return the cost; positive is money leaving, negative is money arriving
      */
@@ -43,10 +41,7 @@ public final class EnergyValuation {
     /**
      * Returns the cost of moving energy through one slot of a series.
      *
-     * @param series the price series, whose direction decides the sign
-     * @param slotIndex the slot
      * @param energy the amount of energy, in the series' energy unit
-     * @return the cost
      * @throws IndexOutOfBoundsException if the slot index is out of range
      */
     public static double cost(EnergyPriceSeries series, int slotIndex, double energy) {
@@ -56,9 +51,6 @@ public final class EnergyValuation {
     /**
      * Returns what consuming energy locally is worth compared with importing it and exporting an equal amount.
      *
-     * @param consumptionPrice the consumption price for the slot
-     * @param feedInPrice the feed-in price for the same slot
-     * @param energy the amount of energy
      * @return the benefit; positive when local consumption is worth more than exporting
      */
     public static double selfConsumptionBenefit(double consumptionPrice, double feedInPrice, double energy) {
@@ -69,11 +61,7 @@ public final class EnergyValuation {
     /**
      * Returns the self-consumption benefit in one slot of a matched pair of series.
      *
-     * @param consumption the consumption price series
      * @param feedIn the feed-in price series, sharing the consumption series' geometry
-     * @param slotIndex the slot
-     * @param energy the amount of energy
-     * @return the benefit
      * @throws IllegalArgumentException if the series are not a consumption and a feed-in series, or do not share the
      *             slot
      * @throws IndexOutOfBoundsException if the slot index is out of range

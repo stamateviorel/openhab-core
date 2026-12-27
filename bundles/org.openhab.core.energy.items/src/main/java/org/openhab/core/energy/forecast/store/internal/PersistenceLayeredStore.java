@@ -71,10 +71,8 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
 
     private static final int PAGE_SIZE = 100_000;
 
-    /** How far before a range {@link #readConfigured} looks for the value in force at its start. */
     private static final Duration LOOK_BACK = Duration.ofHours(6);
 
-    /** What the ledger remembers per Item: entries older than this, and beyond the cap, can no longer collide. */
     static final Duration LEDGER_RETENTION = Duration.ofDays(14);
     static final int LEDGER_MAX_ENTRIES = 20_000;
 
@@ -190,7 +188,6 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         return configuration.seriesItems().containsKey(role);
     }
 
-    /** The remembered entries a write can collide with: those inside the span it writes, not the whole ledger. */
     private List<LayeredEntry> rememberedEntries(String itemName, List<LayeredEntry> incoming) {
         NavigableMap<Instant, LayeredEntry> remembered = ledger.get(itemName);
         if (remembered == null || incoming.isEmpty()) {
@@ -225,13 +222,11 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         return written;
     }
 
-    /** Returns how many entries the ledger remembers of an Item. */
     int rememberedCount(String itemName) {
         NavigableMap<Instant, LayeredEntry> remembered = ledger.get(itemName);
         return remembered == null ? 0 : remembered.size();
     }
 
-    /** Keeps the ledger of one Item bounded in age and size. */
     private void prune(NavigableMap<Instant, LayeredEntry> remembered) {
         remembered.headMap(clock.instant().minus(LEDGER_RETENTION)).clear();
         while (remembered.size() > LEDGER_MAX_ENTRIES) {

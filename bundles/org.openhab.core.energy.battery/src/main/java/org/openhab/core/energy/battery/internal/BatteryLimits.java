@@ -38,15 +38,8 @@ final class BatteryLimits {
     }
 
     /**
-     * Applies the window to a requested setpoint.
-     *
-     * @param requested the requested setpoint in watts, positive charging
-     * @param soc the state of charge in percent, or {@code null} when it could not be read
-     * @param socDeclared whether the battery declares a state of charge at all; without one the window cannot be
-     *            enforced and the request passes
-     * @param reserve the reserve in percent
-     * @param ceiling the upper limit in percent
-     * @return the setpoint to use
+     * Applies the window to a requested setpoint in watts, positive charging. A battery that declares no state of
+     * charge cannot be windowed and the request passes; an unreadable one only loses its discharge.
      */
     static Result apply(double requested, @Nullable Double soc, boolean socDeclared, double reserve, double ceiling) {
         if (!socDeclared) {

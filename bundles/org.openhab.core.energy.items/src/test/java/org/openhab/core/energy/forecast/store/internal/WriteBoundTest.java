@@ -27,26 +27,15 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 
 /**
- * The bound on what the forecast store package writes, asserted rather than promised - and the direction of the
- * dependency between it
- * and the framework.
- * <p>
- * "May write" is a license that grows if nobody writes the limits down. Its neighbor {@code org.openhab.core.energy}
- * proves it writes nothing with five structural tests; the honest counterpart here is to prove that what this one
- * writes is history and one named Item's time series, and never a command or a state update that would move a device.
+ * Asserts the bound on what the forecast store package writes: history and one named Item's time series, never a
+ * command or a state update that would move a device, and the framework bundle does not depend on this one.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public class WriteBoundTest {
 
-    /**
-     * Returns a source file with its comments removed, so the scan judges the code rather than the prose about it.
-     *
-     * @param file the source file
-     * @return the file's code, comments blanked out
-     * @throws IOException if the file cannot be read
-     */
+    /** Returns the source with comments blanked out, so the scan judges code rather than prose. */
     private static String codeOf(Path file) throws IOException {
         return Files.readString(file, StandardCharsets.UTF_8).replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)//.*$",
                 " ");
@@ -63,12 +52,6 @@ public class WriteBoundTest {
         }
     }
 
-    /**
-     * Nothing in this package can command an Item or update its state. A time series is neither: it carries values for
-     * other moments in time, and what an Item currently reads is untouched by it.
-     *
-     * @throws IOException if the sources cannot be read
-     */
     @Test
     public void nothingInThisBundleCommandsAnItemOrChangesItsCurrentState() throws IOException {
         List<String> offenses = new ArrayList<>();
@@ -85,12 +68,6 @@ public class WriteBoundTest {
         assertThat(offenses, is(empty()));
     }
 
-    /**
-     * Exactly one class may publish anything, and exactly one may store anything - so acquiring a second writer is a
-     * failing test rather than a quiet commit.
-     *
-     * @throws IOException if the sources cannot be read
-     */
     @Test
     public void theWritingIsConfinedToTwoClasses() throws IOException {
         List<String> publishing = new ArrayList<>();
@@ -109,13 +86,6 @@ public class WriteBoundTest {
         assertThat(storing, contains("PersistenceLayeredStore.java"));
     }
 
-    /**
-     * <strong>The dependency runs one way.</strong> The framework bundle does not know this one exists: nothing in its
-     * sources names this package, so a checkout with this directory deleted still builds and still passes its
-     * own tests.
-     *
-     * @throws IOException if the sources cannot be read
-     */
     @Test
     public void theFrameworkBundleDoesNotKnowThisOneExists() throws IOException {
         List<String> referring = new ArrayList<>();
@@ -128,12 +98,6 @@ public class WriteBoundTest {
         assertThat(referring, is(empty()));
     }
 
-    /**
-     * The framework's own no-write invariant is not weakened by this package existing: the tokens this package is built
-     * on are still absent from every source next door.
-     *
-     * @throws IOException if the sources cannot be read
-     */
     @Test
     public void theFrameworkBundleStillNamesNoPersistenceCall() throws IOException {
         List<String> offenses = new ArrayList<>();

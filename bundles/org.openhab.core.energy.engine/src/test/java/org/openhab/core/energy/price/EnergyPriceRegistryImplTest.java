@@ -46,10 +46,6 @@ import org.w3c.dom.NodeList;
 
 /**
  * The per-role source selection, the composition it feeds, and the configuration description it is held to.
- * <p>
- * Two properties matter here and they are both about <em>not</em> surprising a user. Selection must never depend on
- * the order in which bundles happened to start, which is what a ranking plus a total tie-break buys; and the plane
- * must never answer with a price nobody supplied, which is what every condition below asserts the absence of.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -60,9 +56,7 @@ public class EnergyPriceRegistryImplTest {
     private static final Instant MIDNIGHT = LocalDate.of(2023, 1, 11).atStartOfDay(HELSINKI).toInstant();
     private static final Path CONFIG_XML = Path.of("src", "main", "resources", "OH-INF", "config", "energy-price.xml");
 
-    /**
-     * A price source that answers with whatever it was built with.
-     */
+    /** A price source that answers with whatever it was built with. */
     private static final class TestSource implements EnergyPriceSource {
 
         private final String sourceId;
@@ -185,10 +179,6 @@ public class EnergyPriceRegistryImplTest {
         assertThat(registry.sourceFor(PriceRole.SPOT).orElseThrow().getSourceId(), is("entsoe"));
     }
 
-    /**
-     * The core-shipped generic provider registers at {@code -2} so that it is a floor rather than a privilege, and
-     * removing the add-on that outranked it hands the role straight back.
-     */
     @Test
     public void aCoreShippedProviderIsUsedOnlyWhileNothingBetterIsInstalled() {
         EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(
@@ -203,9 +193,6 @@ public class EnergyPriceRegistryImplTest {
         assertThat(registry.sourceFor(PriceRole.SPOT).orElseThrow().getSourceId(), is("core-generic"));
     }
 
-    /**
-     * Equal rankings are broken on the source id, so the answer is the same whichever bundle started first.
-     */
     @Test
     public void aTiedRankingIsBrokenOnTheSourceIdRatherThanOnRegistrationOrder() {
         EnergyPriceRegistryImpl first = new EnergyPriceRegistryImpl(Map.of());
@@ -229,10 +216,6 @@ public class EnergyPriceRegistryImplTest {
         assertThat(registry.sourceFor(PriceRole.SPOT).orElseThrow().getSourceId(), is("core-generic"));
     }
 
-    /**
-     * A source that is present but currently has nothing - a day-ahead feed before publication - is not a source
-     * missing, and neither of the two is met with an invented price.
-     */
     @Test
     public void aSourceWithNothingToOfferIsNotTheSameAsNoSource() {
         EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(
@@ -261,10 +244,6 @@ public class EnergyPriceRegistryImplTest {
         assertThat(registry.conditions(), is(empty()));
     }
 
-    /**
-     * Feed-in is a role, never a component of the consumption sum: adding it to the composition would make an export
-     * price part of what a site pays to import.
-     */
     @Test
     public void feedInIsARoleOfItsOwnAndNotPartOfTheConsumptionSum() throws PriceCompositionException {
         EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(
@@ -277,10 +256,6 @@ public class EnergyPriceRegistryImplTest {
         assertThat(registry.feedInPrice().orElseThrow().values().valueAt(0), is(closeTo(-0.05, 1e-9)));
     }
 
-    /**
-     * An unknown component name is ignored with a warning rather than taken as a role, so a typo cannot silently
-     * change what a site's effective price is made of.
-     */
     @Test
     public void anUnknownComponentNameIsIgnoredRatherThanGuessed() {
         EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(
@@ -290,16 +265,6 @@ public class EnergyPriceRegistryImplTest {
         assertThat(registry.components().stream().map(PriceComponent::role).toList(), is(List.of(PriceRole.SPOT)));
     }
 
-    /**
-     * A feed-in component named in the composition is dropped with a warning rather than summed into the consumption
-     * price.
-     * <p>
-     * The configuration page only offers the three consumption roles, but a site configuring from a file is not held
-     * to the page's options. Summing a feed-in series into a consumption price produces a series whose sense is
-     * inverted, and the plan derived from it blocks the cheapest hours of the day - a plausible-looking answer that
-     * is exactly backwards. <em>Feed-in pricing</em> requires the two to be modeled separately, so the accessor
-     * answers it and the composition refuses it.
-     */
     @Test
     public void aFeedInComponentIsNotSummedIntoTheConsumptionPrice() throws Exception {
         EnergyPriceRegistryImpl registry = new EnergyPriceRegistryImpl(
@@ -315,13 +280,6 @@ public class EnergyPriceRegistryImplTest {
         assertThat("and it is still readable where it belongs", registry.feedInPrice().isPresent(), is(true));
     }
 
-    /**
-     * Composition refuses a direction mismatch the way it already refuses a currency and a market-zone one.
-     * <p>
-     * The registry drops the role before it can happen, so this drives {@link PriceComposition} directly: the guard
-     * belongs beside the other two rather than depending on one caller having filtered its input, and anything that
-     * builds components itself - a script, a rule, a future contributed composition - gets the same refusal.
-     */
     @Test
     public void composingAcrossTheTwoDirectionsIsRefused() {
         List<PriceComponent> components = List.of(
@@ -335,27 +293,12 @@ public class EnergyPriceRegistryImplTest {
         assertThat(refused.getMessage(), containsString("feedin"));
     }
 
-    /**
-     * The configuration description and the component that reads it are two statements about the same thing, and this
-     * is the test that keeps them from drifting apart.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void thePriceParametersAreDeclaredExactlyAsTheyAreRead() throws Exception {
         assertThat(declaredParameters(EnergyConstants.PRICE_CONFIG_URI),
                 is(new TreeSet<>(EnergyPriceRegistryImpl.CONFIG_KEYS)));
     }
 
-    /**
-     * Every label, description and option an operator sees on the price page has a key in the translations bundle.
-     * <p>
-     * The price plane was the only one of the four whose configuration page had <em>no</em> entries at all: three
-     * sibling planes assert this and each asserted only its own, so the page that is the entry point to the whole
-     * capability would have stayed English for everybody, forever, and nothing would have gone red.
-     *
-     * @throws Exception if the configuration description or the properties bundle cannot be read
-     */
     @Test
     public void everyUserVisibleStringOnThePricePageHasATranslationKey() throws Exception {
         Properties translations = new Properties();
@@ -381,13 +324,7 @@ public class EnergyPriceRegistryImplTest {
         }
     }
 
-    /**
-     * Reads the parameter elements declared for one configuration URI.
-     *
-     * @param uri the configuration description URI
-     * @return the declared parameters by name
-     * @throws Exception if the XML cannot be read
-     */
+    /** Reads the parameter elements declared for one configuration URI. */
     private static Map<String, Element> declaredElements(String uri) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
@@ -411,13 +348,7 @@ public class EnergyPriceRegistryImplTest {
         return parameters;
     }
 
-    /**
-     * Reads the parameter names declared for one configuration URI.
-     *
-     * @param uri the configuration description URI
-     * @return the declared parameter names
-     * @throws Exception if the XML cannot be read
-     */
+    /** Reads the parameter names declared for one configuration URI. */
     private static Set<String> declaredParameters(String uri) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");

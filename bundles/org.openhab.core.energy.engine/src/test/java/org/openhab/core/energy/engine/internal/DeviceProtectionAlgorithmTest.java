@@ -42,10 +42,6 @@ import org.openhab.core.library.unit.Units;
  * The two scenarios of the <em>Simple-consumer protection parameters</em> requirement - the fridge duty-cycle
  * guarantee and the compressor cooldown - plus the two remaining parameters and the precedence question they make
  * reachable.
- * <p>
- * These two scenarios are also the only route by which a {@link DecisionKind#DEVICE_PROTECTION} decision exists at all,
- * and therefore the only route by which the precedence of protections over the electrical-limit floor is
- * reachable outside a hand-built test decision.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -65,16 +61,7 @@ public class DeviceProtectionAlgorithmTest {
         return engine;
     }
 
-    /**
-     * Builds a Simple consumer with protection times.
-     *
-     * @param id the participant and Item name
-     * @param minOn the minimum ON runtime, or {@code null}
-     * @param maxOn the maximum ON runtime, or {@code null}
-     * @param minOff the cooldown, or {@code null}
-     * @param maxOff the duty-cycle guarantee, or {@code null}
-     * @return the consumer
-     */
+    /** Builds a Simple consumer with protection times. */
     private static EnergyConsumer protectedConsumer(String id, @Nullable Duration minOn, @Nullable Duration maxOn,
             @Nullable Duration minOff, @Nullable Duration maxOff) {
         return EnergyConsumer.of(id, id, new SimpleProfile(new QuantityType<Power>(200, Units.WATT), null, minOn, maxOn,
@@ -162,12 +149,6 @@ public class DeviceProtectionAlgorithmTest {
         assertThat(outcome.shadowed().get(0).describe(), containsString("maxOn"));
     }
 
-    /**
-     * A protection whose elapsed time cannot be read is <strong>reported</strong>, and its clock starts at the first
-     * cycle that observed the device - it is not silently disabled. Nothing fires
-     * yet, because nothing has been observed for long enough to prove a duty cycle has expired, and that is the
-     * conservative half of the answer.
-     */
     @Test
     public void aProtectionWhoseHistoryIsUnreadableIsReportedRatherThanSilentlyDropped() {
         EnergyConsumer fridge = protectedConsumer("fridge", null, null, null, Duration.ofMinutes(30));
@@ -187,10 +168,6 @@ public class DeviceProtectionAlgorithmTest {
         assertThat(later.shadowed().get(0).action(), is(ControlAction.on()));
     }
 
-    /**
-     * The report clears the moment real history becomes readable, and the protection goes back to being measured
-     * from the device rather than from the engine's first sight of it.
-     */
     @Test
     public void theProtectionUnknownReportClearsOnceTheHistoryIsReadable() {
         EnergyConsumer fridge = protectedConsumer("fridge", null, null, null, Duration.ofMinutes(30));
@@ -208,9 +185,6 @@ public class DeviceProtectionAlgorithmTest {
         assertThat(protections.protectionUnknown(), is(empty()));
     }
 
-    /**
-     * A consumer with no declared protection is not reported as protection-unknown: it has no guarantee to degrade.
-     */
     @Test
     public void aConsumerWithoutProtectionsIsNotReportedAsUnknown() {
         EnergyConsumer plain = protectedConsumer("plain", null, null, null, null);
@@ -225,11 +199,6 @@ public class DeviceProtectionAlgorithmTest {
         assertThat(protections.protectionUnknown(), is(empty()));
     }
 
-    /**
-     * A start the engine did not command starts the minimum runtime exactly as an engine-initiated start would -
-     * which falls out for free, because the elapsed time is measured from the device's own last state change and the
-     * algorithm never learns who caused it.
-     */
     @Test
     public void aStartTheEngineDidNotCommandStartsTheMinimumRuntime() {
         EnergyConsumer compressor = protectedConsumer("compressor", Duration.ofMinutes(15), null, null, null);
@@ -259,11 +228,6 @@ public class DeviceProtectionAlgorithmTest {
         assertThat(engine(Map.of(), manual).runCycleNow().outcomes(), is(empty()));
     }
 
-    /**
-     * The stop halts the protections too, and that is the owner's decision rather than an oversight: a stopped engine
-     * does not even invoke this algorithm, so no protection decision exists to be blocked. What the engine does
-     * instead is say so - see {@code EngineControlsTest}.
-     */
     @Test
     public void aProtectionIsNotEvenEvaluatedWhileTheMasterStopIsEngaged() {
         EnergyConsumer fridge = protectedConsumer("fridge", null, null, null, Duration.ofMinutes(30));

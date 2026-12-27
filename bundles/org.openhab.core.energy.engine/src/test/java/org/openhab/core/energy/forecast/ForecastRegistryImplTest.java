@@ -43,10 +43,6 @@ public class ForecastRegistryImplTest {
 
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
-    /**
-     * _Swapping forecast services_: the consumer asks for a role, one service is replaced by another, and nothing on
-     * the consumer's side changes.
-     */
     @Test
     public void swappingOneForecastServiceForAnotherChangesNothingAboveTheRegistry() {
         ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
@@ -68,9 +64,6 @@ public class ForecastRegistryImplTest {
         assertThat(registry.getAnsweringSourceId(ForecastRole.SOLAR_PRODUCTION), is(Optional.of("otherforecast")));
     }
 
-    /**
-     * _Nothing configured, ranking decides_.
-     */
     @Test
     public void theHigherRankedSourceAnswersWhenTheSiteNamesNoPreference() {
         ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
@@ -88,9 +81,6 @@ public class ForecastRegistryImplTest {
         assertThat(registry.getSourceIds(ForecastRole.SOLAR_PRODUCTION), is(List.of("contributed", "core-default")));
     }
 
-    /**
-     * ...and naming the other one in the role's configuration overrides that, with no code change.
-     */
     @Test
     public void namingASourceForARoleOverridesTheRanking() {
         ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock,
@@ -109,10 +99,6 @@ public class ForecastRegistryImplTest {
                 not(hasItem(ForecastPlaneCondition.PREFERRED_SOURCE_ABSENT)));
     }
 
-    /**
-     * A named source that is not installed falls through to the ranking and says so, because a mistyped id and an
-     * uninstalled add-on look identical from here and both need saying out loud.
-     */
     @Test
     public void aNamedSourceThatIsNotInstalledFallsThroughAndIsReported() {
         ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock,
@@ -127,10 +113,6 @@ public class ForecastRegistryImplTest {
                 hasItem(ForecastPlaneCondition.PREFERRED_SOURCE_ABSENT));
     }
 
-    /**
-     * _Forecast source fails_ and _Forecast source removed mid-day_: the live service goes dark, the stored baseline
-     * is simply the next source down, and the plane keeps answering.
-     */
     @Test
     public void aDarkForecastServiceDegradesToTheBaselineRatherThanToNothing() {
         ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
@@ -152,10 +134,6 @@ public class ForecastRegistryImplTest {
         assertThat(registry.getAnsweringSourceId(ForecastRole.SOLAR_PRODUCTION), is(Optional.of("stored-baseline")));
     }
 
-    /**
-     * A source that is installed but has nothing to say is skipped rather than answered with - a service that has just
-     * started is a normal state, not a fault.
-     */
     @Test
     public void aSourceWithNothingToSayIsSkipped() {
         ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
@@ -169,10 +147,6 @@ public class ForecastRegistryImplTest {
         assertThat(read(registry), is(2500.0));
     }
 
-    /**
-     * Nothing at all for a role is an answered condition rather than an exception, because the answer to a
-     * missing data plane is to carry on and report.
-     */
     @Test
     public void aRoleNothingIsInstalledForIsAFeatureNotUsedRatherThanAFailure() {
         ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
@@ -222,10 +196,6 @@ public class ForecastRegistryImplTest {
         assertThat(registry.getConditions(ForecastRole.WIND), is(empty()));
     }
 
-    /**
-     * A site that declared a maximum age is told when it is planning on something older - and a site that declared
-     * none is told <em>that</em>, which is the honest half of shipping no number.
-     */
     @Test
     public void anOldRunIsReportedOnlyAgainstAnAgeTheSiteDeclared() {
         ForecastSeriesSource yesterday = ForecastFixtures.source("solarforecast", ForecastRole.SOLAR_PRODUCTION,
@@ -246,10 +216,6 @@ public class ForecastRegistryImplTest {
                 contains(ForecastPlaneCondition.SOURCE_STALE));
     }
 
-    /**
-     * A source publishing the wrong quantity under a role is skipped and reported, never converted into something it
-     * is not.
-     */
     @Test
     public void aSourcePublishingTheWrongQuantityIsSkippedAndReported() {
         ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
@@ -265,10 +231,6 @@ public class ForecastRegistryImplTest {
                 hasItem(ForecastPlaneCondition.UNIT_MISMATCH));
     }
 
-    /**
-     * Two sources at the same ranking are ordered by their ids, so the answer never depends on which of them
-     * registered first.
-     */
     @Test
     public void anEqualRankingIsBrokenDeterministically() {
         ForecastRegistryImpl one = ForecastRegistryImpl.withClock(clock, Map.of());
@@ -289,10 +251,6 @@ public class ForecastRegistryImplTest {
                 .hourly(ForecastRole.SOLAR_PRODUCTION, id, Units.WATT, ForecastFixtures.GENERATED_AT, value), 0);
     }
 
-    /**
-     * `extension-surface` _Graceful degradation on contributor loss_ requires the degraded source to be reported. The
-     * plane's own conditions are machine-readable; this is where they reach the surface a user actually reads.
-     */
     @Test
     public void whatThePlaneSettledForReachesTheReportAUserReads() {
         org.openhab.core.energy.engine.internal.EnergyConfigStatus status = new org.openhab.core.energy.engine.internal.EnergyConfigStatus();

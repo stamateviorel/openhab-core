@@ -34,9 +34,7 @@ import org.openhab.core.energy.forecast.ForecastPlaneCondition;
 public record LayeredWritePlan(List<LayeredEntry> entries, List<LayeredEntry> constraints, List<LayeredEntry> refused,
         List<Instant> collisions, Set<ForecastPlaneCondition> conditions) {
 
-    /**
-     * Takes defensive immutable copies.
-     */
+    /** Takes defensive immutable copies. */
     public LayeredWritePlan {
         entries = List.copyOf(entries);
         constraints = List.copyOf(constraints);
@@ -45,20 +43,12 @@ public record LayeredWritePlan(List<LayeredEntry> entries, List<LayeredEntry> co
         conditions = Set.copyOf(conditions);
     }
 
-    /**
-     * Tells whether this plan writes anything at all.
-     *
-     * @return {@code true} if neither the prediction nor the constraint series receives an entry
-     */
+    /** Tells whether this plan writes anything at all. */
     public boolean isEmpty() {
         return entries.isEmpty() && constraints.isEmpty();
     }
 
-    /**
-     * Tells whether a cap and a refresh met on at least one entry.
-     *
-     * @return {@code true} if the plan had a collision to resolve
-     */
+    /** Tells whether a cap and a refresh met on at least one entry. */
     public boolean hasCollision() {
         return !collisions.isEmpty();
     }

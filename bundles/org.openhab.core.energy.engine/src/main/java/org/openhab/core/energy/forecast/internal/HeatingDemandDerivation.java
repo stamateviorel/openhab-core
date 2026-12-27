@@ -54,11 +54,7 @@ public final class HeatingDemandDerivation {
     /**
      * Derives a heating-demand series.
      *
-     * @param temperature the outdoor-temperature forecast
      * @param solar the solar forecast standing in for passive gain, or {@code null} when there is none
-     * @param parameters the site's building parameters
-     * @param sourceId the id the derived series is published under
-     * @return the derived series, or the reasons there is none
      */
     public static DerivedDemand derive(ForecastSeries temperature, @Nullable ForecastSeries solar,
             HeatingDemandParameters parameters, String sourceId) {

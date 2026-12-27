@@ -51,15 +51,10 @@ public class EnergyCycleDTO {
     /** How many decisions ended in each outcome, keyed by outcome name. */
     public Map<String, Integer> outcomes;
 
-    /**
-     * The participants steered with a gap in their declaration, keyed by participant id, each with the gap in words.
-     */
+    /** The participants steered with a gap in their declaration, keyed by participant id, with the gap in words. */
     public Map<String, String> participantGaps;
 
-    /**
-     * How the solar forecast is corrected, absent when there is no solar forecast. Only the engine status carries it;
-     * the cycle event leaves it out.
-     */
+    /** How the solar forecast is corrected; {@code null} without one. Carried by the engine status, not the event. */
     public SolarForecastDTO solarForecast;
 
     /** Creates an empty DTO. */

@@ -39,9 +39,6 @@ public interface LevelDerivation {
     /**
      * Returns the fixed-count derivation: the {@code n} cheapest slots become {@code OVERCAPACITY}, the next
      * {@code m} {@code ENCOURAGED}, the {@code k} most expensive {@code BLOCKED} and the rest {@code NORMAL}.
-     *
-     * @param counts how many slots each non-normal level gets
-     * @return the derivation
      */
     static LevelDerivation fixedCounts(LevelCounts counts) {
         return new FixedCountLevelDerivation(counts);
@@ -50,9 +47,6 @@ public interface LevelDerivation {
     /**
      * Returns the percentile derivation: level boundaries are price thresholds at the given quantiles of the series,
      * so slots at an identical price share a level.
-     *
-     * @param percentiles what share of the distribution each non-normal level gets
-     * @return the derivation
      */
     static LevelDerivation percentiles(LevelPercentiles percentiles) {
         return new PercentileLevelDerivation(percentiles);
@@ -60,9 +54,6 @@ public interface LevelDerivation {
 
     /**
      * Returns a derivation that picks another derivation by the date of the series.
-     *
-     * @param parameters the seasons, their derivations and the fallback outside them
-     * @return the derivation
      */
     static LevelDerivation seasonal(SeasonalParameters parameters) {
         return new SeasonalLevelDerivation(parameters);

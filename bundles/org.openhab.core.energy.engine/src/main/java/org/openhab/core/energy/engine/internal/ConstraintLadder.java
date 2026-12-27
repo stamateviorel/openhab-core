@@ -19,21 +19,15 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 
 /**
- * The one fixed constraint ladder, written out once so that the order is readable rather than
- * emergent. The master stop is not a rung here because it is not a decision kind: it is enforced in
- * {@link EnergyEngine#runCycleNow()}, which returns before a snapshot is taken, before any
- * algorithm is invoked and therefore before any decision of any kind exists.
+ * The fixed constraint ladder. The master stop is not a rung because it is not a decision kind: it is
+ * enforced in {@link EnergyEngine#runCycleNow()}, which returns before any decision exists.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 final class ConstraintLadder {
 
-    /**
-     * The total order the ladder induces on decisions: strongest rung first, then {@link
-     * Decision#PRIORITY_ORDER}, which breaks every remaining tie on the decision's own content and
-     * therefore carries nothing between cycles.
-     */
+    /** Strongest rung first, then {@link Decision#PRIORITY_ORDER}, which breaks ties on the decision's own content. */
     static final Comparator<Decision> STRENGTH_ORDER = (left, right) -> {
         int byRung = Integer.compare(rank(left.kind()), rank(right.kind()));
         return byRung != 0 ? byRung : Decision.PRIORITY_ORDER.compare(left, right);
@@ -42,7 +36,6 @@ final class ConstraintLadder {
     private ConstraintLadder() {
     }
 
-    /** Returns the rung a decision kind sits on. */
     static int rank(DecisionKind kind) {
         return switch (kind) {
             case ELECTRICAL_LIMIT -> 0;

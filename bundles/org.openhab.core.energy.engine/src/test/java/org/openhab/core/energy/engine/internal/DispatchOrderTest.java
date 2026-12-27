@@ -50,8 +50,8 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * What reaches a device: what will not be sent is decided before anything is booked, readiness only
- * holds back a start, and the safe state outranks whatever an algorithm decided.
+ * What reaches a device: what will not be sent is decided before anything is booked, readiness only holds back a
+ * start, and the safe state outranks whatever an algorithm decided.
  *
  * @author Stamate Viorel - Initial contribution
  */

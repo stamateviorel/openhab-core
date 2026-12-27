@@ -35,12 +35,8 @@ import org.openhab.core.items.events.ItemCommandEvent;
 import org.openhab.core.items.events.ItemStateEvent;
 
 /**
- * The half of A8 that only a bundle allowed to write Items can do.
- * <p>
- * The framework next door publishes a decision and a cycle summary as events and stops there, because writing an
- * Item is precisely what it may not do. This component listens and writes the two Items - and the assertions below
- * are as much about what it does <em>not</em> write (never a command, never an Item it does not own, never an
- * unchanged value) as about what it does.
+ * The status Items are written only from cycle and decision events: never a command, never an Item the component does
+ * not own, never an unchanged value.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -50,14 +46,6 @@ public class EnergyStatusPublisherTest {
     private final RecordingBus bus = new RecordingBus();
     private final EnergyStatusPublisher publisher = new EnergyStatusPublisher(bus);
 
-    /**
-     * Builds a cycle summary the way the framework would.
-     *
-     * @param level the level in force
-     * @param participants how many participants the cycle knew about
-     * @param outcomes how the cycle's decisions came out
-     * @return the payload
-     */
     private static EnergyCycleDTO cycle(String level, int participants, Map<String, Integer> outcomes) {
         EnergyCycleDTO dto = new EnergyCycleDTO();
         dto.timestamp = "2026-07-01T10:00:00Z";
@@ -68,24 +56,10 @@ public class EnergyStatusPublisherTest {
         return dto;
     }
 
-    /**
-     * Wraps a cycle summary in the event the framework posts it on.
-     *
-     * @param dto the payload
-     * @return the event
-     */
     private static EnergyCycleEvent cycleEvent(EnergyCycleDTO dto) {
         return new EnergyCycleEvent("openhab/energy/engine/cycle", "{}", null, dto);
     }
 
-    /**
-     * Builds the event the framework posts about one decision.
-     *
-     * @param participantId the participant
-     * @param status what became of the decision
-     * @param action the action, rendered
-     * @return the event
-     */
     private static EnergyDecisionEvent decisionEvent(String participantId, String status, String action) {
         EnergyDecisionDTO dto = new EnergyDecisionDTO();
         dto.participantId = participantId;
@@ -97,12 +71,6 @@ public class EnergyStatusPublisherTest {
         return new EnergyDecisionEvent("openhab/energy/" + participantId + "/decision", "{}", null, dto);
     }
 
-    /**
-     * Returns what one Item was told, in order.
-     *
-     * @param itemName the Item
-     * @return its published states
-     */
     private List<String> statesOf(String itemName) {
         return bus.posted().stream().filter(ItemStateEvent.class::isInstance).map(ItemStateEvent.class::cast)
                 .filter(event -> itemName.equals(event.getItemName())).map(event -> event.getItemState().toString())
@@ -152,10 +120,6 @@ public class EnergyStatusPublisherTest {
                 contains("OVERCAPACITY · shadow · 5 participants · 2 shadowed"));
     }
 
-    /**
-     * The framework deduplicates its events and this component deduplicates its writes, for the same reason: an
-     * unchanged site must not produce a state update per tick on a bus the whole runtime shares.
-     */
     @Test
     public void anUnchangedCycleWritesNothingASecondTime() {
         publisher.receive(cycleEvent(cycle("NORMAL", 3, Map.of("SHADOWED", 1))));
@@ -180,10 +144,6 @@ public class EnergyStatusPublisherTest {
                 contains("NORMAL · shadow · 3 participants · 1 deferred, 1 shadowed"));
     }
 
-    /**
-     * A stopped engine takes no snapshot, so it has no level. Publishing the last one would be a lie that outlives
-     * the fact, and a rule keyed on the level would go on acting on a stale verdict.
-     */
     @Test
     public void aStoppedEngineIsReportedAsStoppedRatherThanAsItsLastLevel() {
         publisher.receive(cycleEvent(cycle("OVERCAPACITY", 5, Map.of("SHADOWED", 2))));
@@ -216,10 +176,6 @@ public class EnergyStatusPublisherTest {
                 contains("NORMAL · shadow · 3 participants · 1 shadowed · last: SHADOWED boiler ON"));
     }
 
-    /**
-     * The participant conditions the framework reports on its pull surface are summarized here, which is the half of
-     * "reported on one surface" that needed an Item.
-     */
     @Test
     public void participantConditionsAreSummarizedOnTheStatusItem() {
         EnergyCycleDTO withGaps = cycle("NORMAL", 3, Map.of());
@@ -240,10 +196,6 @@ public class EnergyStatusPublisherTest {
                 contains("NORMAL · shadow · 3 participants · measurements stale · 2 deferred"));
     }
 
-    /**
-     * The bound on the license this package has: two Items, state updates only, nothing else. A command from here
-     * would move a device that the framework deliberately refused to move.
-     */
     @Test
     public void everythingItWritesIsAStateUpdateToOneOfItsOwnTwoItems() {
         publisher.receive(cycleEvent(cycle("NORMAL", 3, Map.of("SHADOWED", 1))));
@@ -259,10 +211,6 @@ public class EnergyStatusPublisherTest {
         }
     }
 
-    /**
-     * The site is steered by the framework, which does not know this component exists. A bus that refuses a status
-     * update must therefore not propagate out of here.
-     */
     @Test
     public void aFailingBusIsAReportingProblemAndNotACrash() {
         EnergyStatusPublisher failing = new EnergyStatusPublisher(event -> {

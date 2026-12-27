@@ -51,11 +51,6 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
 
     /**
      * Creates an emission-intensity series in g/kWh; lower is better.
-     *
-     * @param sourceId the source that published it
-     * @param generatedAt when it was produced
-     * @param values the values and their slot geometry
-     * @return the series, read as lower-is-better
      */
     public static CarbonSeries intensity(String sourceId, Instant generatedAt, SlotSeries values) {
         return new CarbonSeries(sourceId, Units.GRAM_PER_KILOWATT_HOUR, generatedAt,
@@ -64,20 +59,14 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
 
     /**
      * Creates a renewable-share series as a percentage; higher is better.
-     *
-     * @param sourceId the source that published it
-     * @param generatedAt when it was produced
-     * @param values the values and their slot geometry
-     * @return the series, read as higher-is-better
      */
     public static CarbonSeries renewableShare(String sourceId, Instant generatedAt, SlotSeries values) {
         return new CarbonSeries(sourceId, Units.PERCENT, generatedAt, values.withSense(SeriesSense.HIGHER_IS_BETTER));
     }
 
     /**
-     * Returns whether this series is an emission intensity rather than a share.
-     *
-     * @return {@code true} if the unit is compatible with {@code g/kWh}
+     * Returns whether this series is an emission intensity, i.e. its unit is compatible with {@code g/kWh}, rather
+     * than a share.
      */
     public boolean isEmissionIntensity() {
         return unit.isCompatible(Units.GRAM_PER_KILOWATT_HOUR);
@@ -85,8 +74,6 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
 
     /**
      * Returns which end of this series is the good end.
-     *
-     * @return the sense
      */
     public SeriesSense sense() {
         return values.sense();
@@ -94,8 +81,6 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
 
     /**
      * Returns the number of slots.
-     *
-     * @return the slot count
      */
     public int size() {
         return values.size();
@@ -104,8 +89,6 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     /**
      * Returns one slot.
      *
-     * @param index the slot index
-     * @return the slot
      * @throws IndexOutOfBoundsException if the index is out of range
      */
     public Slot slotAt(int index) {
@@ -115,8 +98,6 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     /**
      * Returns one value in this series' unit.
      *
-     * @param index the slot index
-     * @return the value
      * @throws IndexOutOfBoundsException if the index is out of range
      */
     public double valueAt(int index) {
@@ -126,8 +107,6 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     /**
      * Returns one value as a quantity.
      *
-     * @param index the slot index
-     * @return the value with its unit
      * @throws IndexOutOfBoundsException if the index is out of range
      */
     public QuantityType<?> quantityAt(int index) {
@@ -137,8 +116,6 @@ public record CarbonSeries(String sourceId, Unit<?> unit, Instant generatedAt, S
     /**
      * Returns the same series carrying different values, keeping identity, unit and sense.
      *
-     * @param derived the derived values
-     * @return the derived series
      * @throws IllegalArgumentException if the derived series has a different number of slots
      */
     public CarbonSeries withValues(SlotSeries derived) {

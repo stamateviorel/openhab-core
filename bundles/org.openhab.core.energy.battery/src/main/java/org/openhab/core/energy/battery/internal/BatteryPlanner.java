@@ -40,12 +40,8 @@ final class BatteryPlanner {
     }
 
     /**
-     * What the battery is asked to do.
-     *
-     * @param watts the setpoint in watts, positive charging
-     * @param reason why, for the log line
-     * @param protective whether a protection changed the plan, which then is not held back by the write protection
-     * @param shaving whether the plan discharges to keep the site's import inside its budget
+     * What the battery is asked to do. A protective plan is not held back by the write guard; {@code shaving} marks
+     * a discharge that keeps the site's import inside its budget.
      */
     record Plan(double watts, String reason, boolean protective, boolean shaving) {
 
@@ -55,17 +51,9 @@ final class BatteryPlanner {
     }
 
     /**
-     * What the planner needs to know about one battery and the site in one cycle.
-     *
-     * @param gridWatts the grid reading, positive when exporting
-     * @param batteryWatts the battery reading, positive when charging
-     * @param minWatts the largest discharge the battery accepts as a negative number
-     * @param maxWatts the largest charge the battery accepts
-     * @param soc the state of charge in percent, {@code null} when unreadable
-     * @param socDeclared whether the battery declares a state of charge Item
-     * @param reserveItemReading the reading of the reserve Item in percent, if it has one
-     * @param price what the price plan asks of the battery in the slot that is going on
-     * @param importBudgetWatts the most the site may import, if a budget is declared
+     * What the planner needs for one battery in one cycle. Grid watts are positive when exporting, battery watts
+     * positive when charging, {@code minWatts} is the largest discharge as a negative number, and the state of charge
+     * is in percent ({@code null} when unreadable).
      */
     record Input(double gridWatts, double batteryWatts, double minWatts, double maxWatts, @Nullable Double soc,
             boolean socDeclared, OptionalDouble reserveItemReading, BatteryFillPlanner.Now price,

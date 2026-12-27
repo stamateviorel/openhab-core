@@ -48,48 +48,24 @@ import org.openhab.core.types.State;
 
 /**
  * The fakes the storage tests run against: an in-memory persistence service that can modify what it stored, one that
- * cannot, and the small registries around them.
- * <p>
- * They are deliberately literal about the one contract this package depends on - "adding data with the same time as an
- * existing record should update the current record value rather than adding a new record" - because that sentence is
- * what makes a layered series possible at all, and a fake that appended instead would let a broken implementation
- * pass.
+ * cannot, and the small registries around them. They are literal about the contract the package depends on - adding
+ * data with the same time as an existing record updates it rather than adding a new one.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public final class StoreFixtures {
 
-    /**
-     * Midnight of the synthetic day the storage tests use.
-     */
     public static final Instant DAY_START = Instant.parse("2026-01-15T00:00:00Z");
 
     private StoreFixtures() {
     }
 
-    /**
-     * Returns a forecast of hourly values from {@link #DAY_START}.
-     *
-     * @param role what the series is about
-     * @param unit what the values are in
-     * @param values the hourly values
-     * @return the series
-     */
     public static ForecastSeries hourly(ForecastRole role, Unit<?> unit, double... values) {
         return ForecastSeries.of(role, "fixture", unit, DAY_START.minus(Duration.ofHours(1)),
                 SlotSeries.hourly(DAY_START, values));
     }
 
-    /**
-     * Returns a forecast of hourly values starting at a given hour of the synthetic day.
-     *
-     * @param role what the series is about
-     * @param unit what the values are in
-     * @param firstHour the hour of the day the first value applies from
-     * @param values the hourly values
-     * @return the series
-     */
     public static ForecastSeries hourlyFrom(ForecastRole role, Unit<?> unit, int firstHour, double... values) {
         return ForecastSeries.of(role, "fixture", unit, DAY_START.minus(Duration.ofHours(1)),
                 SlotSeries.hourly(DAY_START.plus(Duration.ofHours(firstHour)), values));
@@ -171,24 +147,11 @@ public final class StoreFixtures {
             return answer;
         }
 
-        /**
-         * Returns how many values are stored for an item, which is what tells an overwrite from an append.
-         *
-         * @param itemName the item
-         * @return the number of stored values
-         */
         public int size(String itemName) {
             NavigableMap<Instant, State> series = stored.get(itemName);
             return series == null ? 0 : series.size();
         }
 
-        /**
-         * Returns one stored value.
-         *
-         * @param itemName the item
-         * @param timestamp the timestamp
-         * @return the state, or {@code null} when nothing is stored at that timestamp
-         */
         public @Nullable State valueAt(String itemName, Instant timestamp) {
             NavigableMap<Instant, State> series = stored.get(itemName);
             return series == null ? null : series.get(timestamp);
@@ -251,11 +214,6 @@ public final class StoreFixtures {
 
         private final @Nullable PersistenceService service;
 
-        /**
-         * Creates a registry over one service.
-         *
-         * @param service the service, or {@code null} for a site with none
-         */
         public FakeServiceRegistry(@Nullable PersistenceService service) {
             this.service = service;
         }
@@ -284,12 +242,6 @@ public final class StoreFixtures {
         }
     }
 
-    /**
-     * Returns an item registry holding exactly the named items, and refusing anything else the way the real one does.
-     *
-     * @param itemNames the items that exist
-     * @return the registry
-     */
     public static ItemRegistry itemRegistry(String... itemNames) {
         Map<String, Item> items = new LinkedHashMap<>();
         for (String name : itemNames) {

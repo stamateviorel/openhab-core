@@ -19,7 +19,6 @@ package org.openhab.core.io.rest.energy.internal;
  */
 public class AlgorithmDTO {
 
-    /** The algorithm id. */
     public String id = "";
 
     /** The priority its decisions carry, lower is stronger. */

@@ -43,18 +43,14 @@ public enum AbsentDataPlanePolicy {
 
     /**
      * Returns the stable configuration id of this policy.
-     *
-     * @return the policy id
      */
     public String id() {
         return id;
     }
 
     /**
-     * Resolves a policy from its configuration id.
-     *
-     * @param text the id, case-insensitive, surrounding whitespace ignored
-     * @return the policy, or empty if no policy carries that id
+     * Resolves a policy from its configuration id, case-insensitive and ignoring surrounding whitespace; empty if no
+     * policy carries that id.
      */
     public static Optional<AbsentDataPlanePolicy> parse(String text) {
         String normalized = text.trim().toLowerCase(Locale.ROOT);

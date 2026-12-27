@@ -47,28 +47,26 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The runtime floor beneath every plan: no cycle may dispatch the site past its declared total
- * budget or past the headroom of a phase, whatever the algorithm proposed and whichever algorithm
- * proposed it. Decisions arrive in {@link ConstraintLadder#STRENGTH_ORDER} and claim headroom from
- * the strongest down, so an overload is resolved from the worst priority up. A continuous setpoint
- * that does not fit is trimmed to the largest value that fits, rounded down to the step and never
- * above what was decided, if that is still at or above the declared minimum. Otherwise a running
- * participant is sent to its floor: a Simple load is switched off unless a device protection holds
- * it, a setpoint consumer is stopped or held at its minimum as it declares, a mode consumer drops to
- * its most restricted mode. A decision that raises the draw or keeps it is then deferred; one that
- * lowers it is never deferred, since refusing it would leave the higher draw in place. A running
- * program and a hands-off consumer are never touched, and their draw is booked first.
+ * budget or past the headroom of a phase, whichever algorithm proposed it. Decisions arrive in
+ * {@link ConstraintLadder#STRENGTH_ORDER} and claim headroom from the strongest down, so an overload
+ * is resolved from the worst priority up. A continuous setpoint that does not fit is trimmed to the
+ * largest value that fits, rounded down to the step and never above what was decided, if that is
+ * still at or above the declared minimum. Otherwise a running participant is sent to its floor: a
+ * Simple load is switched off unless a device protection holds it, a setpoint consumer is stopped or
+ * held at its minimum as it declares, a mode consumer drops to its most restricted mode. A decision
+ * that raises the draw or keeps it is then deferred; one that lowers it is never deferred, since
+ * refusing it would leave the higher draw in place. A running program and a hands-off consumer are
+ * never touched, and their draw is booked first.
  *
  * <p>
  * Before the first decision the ledger books every load the snapshot subtracted from the
  * uncontrolled load (book what you subtract), a command still in flight, and the measured charging
  * of a battery. A decision that will not be sent, being shadowed or suppressed, replaces its
- * participant's booking only where it books more, so it never frees headroom. A
- * consumer is booked at the larger of its declared figure and its live measurement, a provider at
- * its declared figure but never below zero. A
- * participant that declares no phases is booked on every budgeted phase. While a safety input is
- * stale every increase is deferred except a device-protection decision, because a stale reading is
- * an unknown rather than a known overload. Watts are site load under the sign convention of
- * {@link SignConvention}.
+ * participant's booking only where it books more, so it never frees headroom. A consumer is booked at the larger
+ * of its declared figure and its live measurement, a provider at its declared figure but never below zero. A
+ * participant that declares no phases is booked on every budgeted phase. While a safety input is stale every
+ * increase is deferred except a device-protection decision, because a stale reading is an unknown rather than a
+ * known overload. Watts are site load under the sign convention of {@link SignConvention}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -76,8 +74,8 @@ import org.slf4j.LoggerFactory;
 public class ElectricalLimitFloor {
 
     /**
-     * The algorithm id of the decisions the floor makes itself, such as the switch-off or stop that
-     * stands in for a deferral.
+     * The algorithm id of the decisions the floor makes itself, such as the switch-off or stop that stands in for a
+     * deferral.
      */
     public static final String ID = "electrical-limits";
 
@@ -89,24 +87,22 @@ public class ElectricalLimitFloor {
     private final double currentStep;
     private final double powerStep;
 
-    /** Creates the floor with the default setpoint steps. */
     public ElectricalLimitFloor(PowerEstimator estimator) {
         this(estimator, SteeringSettings.DEFAULT_CURRENT_STEP, SteeringSettings.DEFAULT_POWER_STEP);
     }
 
-    /** Creates the floor. */
     public ElectricalLimitFloor(PowerEstimator estimator, double currentStep, double powerStep) {
         this.estimator = estimator;
         this.currentStep = currentStep;
         this.powerStep = powerStep;
     }
 
-    /** Applies the floor to one cycle's conflict-resolved decisions, every one of which will be sent. */
+    /** Applies the floor to a cycle's conflict-resolved decisions, every one of which will be sent. */
     public Result apply(EnergyContext context, List<Decision> ordered) {
         return apply(context, ordered, (decision, replaced) -> true);
     }
 
-    /** Applies the floor to one cycle's conflict-resolved decisions, booking only what will be sent. */
+    /** Applies the floor to a cycle's conflict-resolved decisions, booking only what will be sent. */
     public Result apply(EnergyContext context, List<Decision> ordered, Dispatch dispatch) {
         Ledger ledger = new Ledger(context);
         Pass pass = new Pass(context, ledger, dispatch);
@@ -168,10 +164,7 @@ public class ElectricalLimitFloor {
         return new Result(pass.admitted, pass.rejected);
     }
 
-    /**
-     * Sends a reduction that does not fit through anyway, or the participant's floor in its place
-     * when the floor is lower still: refusing it would leave the higher draw in place.
-     */
+    /** Sends a reduction that does not fit through anyway, or the participant's floor when that is lower still. */
     private void lower(Pass pass, Decision decision, ParticipantState state, String reason, double needed,
             double allowed) {
         Optional<ControlAction> floor = floorAction(state, pass.context);
@@ -184,7 +177,6 @@ public class ElectricalLimitFloor {
                 allowed);
     }
 
-    /** Sends a running participant whose decision was deferred to its floor. */
     private void floor(Pass pass, Decision decision, ParticipantState state, String reason, double needed,
             double allowed) {
         if (decision.action() instanceof ControlAction.Switch onOff && !onOff.on()
@@ -206,8 +198,8 @@ public class ElectricalLimitFloor {
     }
 
     /**
-     * Returns the lowest draw a running participant may be sent to by the floor, or empty when it
-     * is not running, is already there, or a protection holds it.
+     * Returns the lowest draw the floor may send a running participant to, or empty when it is not running, is already
+     * there, or a protection holds it.
      */
     private Optional<ControlAction> floorAction(ParticipantState state, EnergyContext context) {
         if (!estimator.isRunning(state) || state.consumer().isEmpty()) {
@@ -245,11 +237,10 @@ public class ElectricalLimitFloor {
     }
 
     /**
-     * Returns what the floor books for an action: for a consumer the larger of its declared figure
-     * and its live measurement, since a device follows a command with a lag, so a reduction frees no
-     * headroom before the measurement shows it. A provider is booked at its declared figure but never
-     * below zero: supply it is only told to give may never come, and what it supplies now is in the
-     * phase readings already.
+     * Returns what the floor books for an action: for a consumer the larger of its declared figure and its live
+     * measurement, since a device follows a command with a lag, so a reduction frees no headroom before the
+     * measurement shows it. A provider is booked at its declared figure but never below zero: supply it is only told
+     * to give may never come, and what it supplies now is in the phase readings already.
      */
     private OptionalDouble bookedWatts(ParticipantState state, ControlAction action) {
         OptionalDouble declared = estimator.loadWatts(state, action);
@@ -266,7 +257,6 @@ public class ElectricalLimitFloor {
         return measured > declared.getAsDouble() ? OptionalDouble.of(measured) : declared;
     }
 
-    /** Trims a setpoint to the headroom, never above the setpoint that was decided. */
     private Optional<ControlAction> trim(ParticipantState state, ControlAction action, double allowedWatts) {
         if (allowedWatts <= 0) {
             return Optional.empty();
@@ -291,10 +281,9 @@ public class ElectricalLimitFloor {
 
     private Optional<ControlAction> trimPower(ParticipantState state, double allowedWatts) {
         if (state.participant() instanceof EnergyProvider provider) {
-            // a provider setpoint takes the sign of its own reading (SignConvention), and a battery
-            // charging at 3 kW *is* 3 kW of load, so the setpoint that fits the remaining headroom
-            // is the headroom itself; for a role whose positive direction is supply, fitting the
-            // headroom means supplying that much
+            // a provider setpoint takes the sign of its own reading (SignConvention): a battery charging at
+            // 3 kW is 3 kW of load, so the setpoint that fits is the headroom itself; where positive means
+            // supply, fitting the headroom means supplying that much
             double setpoint = provider.role() == ProviderRole.BATTERY ? allowedWatts : -allowedWatts;
             QuantityType<?> minPower = provider.minPower();
             OptionalDouble minimum = minPower == null ? OptionalDouble.empty() : EngineUnits.watts(minPower);
@@ -330,8 +319,7 @@ public class ElectricalLimitFloor {
     }
 
     /**
-     * Tells whether a decision will reach its device, so that only what is sent claims or frees
-     * headroom.
+     * Tells whether a decision will reach its device, so that only what is sent claims or frees headroom.
      *
      * @author Stamate Viorel - Initial contribution
      */
@@ -339,8 +327,8 @@ public class ElectricalLimitFloor {
     public interface Dispatch {
 
         /**
-         * Tells whether this decision will be sent; a decision the floor made in place of another is
-         * given the one it replaces as well.
+         * Tells whether this decision will be sent; a decision the floor made in place of another is given the one it
+         * replaces too.
          */
         boolean willSend(Decision decision, @Nullable Decision replaced);
     }
@@ -365,8 +353,8 @@ public class ElectricalLimitFloor {
         }
 
         /**
-         * Admits a decision. One that will not be sent never frees headroom, but still claims what
-         * it would draw, so a shadow cycle reports what a live one would do.
+         * A decision that will not be sent never frees headroom but still claims what it would draw, so a shadow cycle
+         * reports what a live one would do.
          */
         private void admit(Decision decision, @Nullable Decision original, String detail, double watts,
                 ParticipantState state) {
@@ -376,7 +364,6 @@ public class ElectricalLimitFloor {
             admitted.add(new Admission(decision, original, detail));
         }
 
-        /** Admits a decision the floor makes in place of another. */
         private void standIn(Decision replaced, ParticipantState state, ControlAction action, String reason,
                 String detail, double needed, double allowed) {
             Map<String, Object> params = new LinkedHashMap<>();
@@ -410,8 +397,7 @@ public class ElectricalLimitFloor {
     }
 
     /**
-     * The running budget of one cycle: how much of the total and of each phase has been claimed so
-     * far.
+     * The running budget of one cycle: how much of the total and of each phase has been claimed so far.
      *
      * @author Stamate Viorel - Initial contribution
      */
@@ -446,17 +432,13 @@ public class ElectricalLimitFloor {
             for (ParticipantState state : context.providers()) {
                 if (state.provider().filter(provider -> provider.role() == ProviderRole.BATTERY).isPresent()
                         && state.measuredWatts() > 0) {
-                    // the site load leaves a battery's charging out, and the phase readings have it
-                    // in already
+                    // the site load leaves a battery's charging out, and the phase readings have it in already
                     place(state, new Booking(state.measuredWatts(), Map.of()));
                 }
             }
         }
 
-        /**
-         * Returns what a consumer draws or is about to: its measurement or the command still in
-         * flight to it, whichever is larger.
-         */
+        /** Returns its measurement or the command still in flight to it, whichever is larger. */
         private double inFlight(ParticipantState state) {
             double draw = Math.max(0, estimator.currentLoadWatts(state));
             ControlAction pending = state.pendingCommand();
@@ -464,9 +446,8 @@ public class ElectricalLimitFloor {
         }
 
         /**
-         * Books a consumer before the first decision: its measured draw where the snapshot
-         * subtracted it, phase by phase as it was subtracted, and anything above that as a load of
-         * its own.
+         * Books the measured draw where the snapshot subtracted it, phase by phase, and anything above that as a load
+         * of its own.
          */
         private void prebook(ParticipantState state, double watts) {
             double subtracted = state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : 0;
@@ -483,13 +464,11 @@ public class ElectricalLimitFloor {
             place(state, new Booking(total, phases));
         }
 
-        /** Returns what a participant is booked for so far. */
         private double bookedFor(ParticipantState state) {
             Booking booking = booked.get(state.id());
             return booking == null ? 0 : booking.total();
         }
 
-        /** Drops a participant's booking, which is what switching it off does to the site load. */
         private void release(ParticipantState state) {
             Booking booking = booked.remove(state.id());
             if (booking != null) {
@@ -498,10 +477,7 @@ public class ElectricalLimitFloor {
             }
         }
 
-        /**
-         * Returns the note the floor appends to a refusal, naming the load it was not allowed to
-         * shed.
-         */
+        /** Returns the note appended to a refusal, naming the load the floor was not allowed to shed. */
         private String exemptNote() {
             return exempt.isEmpty() ? ""
                     : " (" + format(exemptWatts) + " W of it booked for " + String.join(", ", exempt)
@@ -509,8 +485,8 @@ public class ElectricalLimitFloor {
         }
 
         /**
-         * Returns the largest total load this participant may still be given, its own booking
-         * included: a command to a running device replaces what it draws rather than adding to it.
+         * Returns the largest total load this participant may still be given, its own booking included: a command to a
+         * running device replaces what it draws.
          */
         private double headroomFor(ParticipantState state) {
             double allowed = Double.POSITIVE_INFINITY;
@@ -530,7 +506,6 @@ public class ElectricalLimitFloor {
             return allowed;
         }
 
-        /** Books what a decision will draw, in place of whatever the participant was booked for. */
         private void commit(double watts, ParticipantState state) {
             release(state);
             place(state, new Booking(watts, estimator.phaseShares(watts, state, budgeted)));
@@ -558,7 +533,6 @@ public class ElectricalLimitFloor {
      */
     public record Result(List<Admission> admitted, List<DecisionOutcome> rejected) {
 
-        /** Takes immutable copies of both lists. */
         public Result {
             admitted = List.copyOf(admitted);
             rejected = List.copyOf(rejected);

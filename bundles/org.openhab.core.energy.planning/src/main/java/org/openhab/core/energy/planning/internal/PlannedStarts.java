@@ -35,8 +35,8 @@ import org.openhab.core.energy.window.Slot;
 final class PlannedStarts {
 
     /**
-     * How long a planned start is reported without a cycle confirming it. A consumer the planner stops being asked
-     * about, because its mode changed or it left the site, drops out after this.
+     * How long a planned start is reported without a cycle confirming it, so a consumer that changed mode or left
+     * the site drops out.
      */
     static final Duration STALE_AFTER = Duration.ofMinutes(15);
 

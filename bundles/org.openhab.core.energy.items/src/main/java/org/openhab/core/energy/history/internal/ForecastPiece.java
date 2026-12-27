@@ -26,7 +26,6 @@ import org.eclipse.jdt.annotation.Nullable;
 @NonNullByDefault
 record ForecastPiece(Instant start, Instant end, double kilowattHours) {
 
-    /** Returns the part of this piece that lies within the range, its energy in proportion. */
     @Nullable
     ForecastPiece within(Instant lo, Instant hi) {
         Instant from = start.isBefore(lo) ? lo : start;

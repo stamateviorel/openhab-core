@@ -67,15 +67,12 @@ import org.slf4j.LoggerFactory;
         ObjectiveRanking.class }, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyPlanCoordinator implements ObjectiveRanking {
 
-    /** The {@code refreshInterval} configuration key, in seconds. */
+    /** Configuration key for the refresh interval, in seconds. */
     public static final String CONFIG_REFRESH_INTERVAL = "refreshInterval";
 
-    /** The {@code surplusForecast} configuration key. */
     public static final String CONFIG_SURPLUS_FORECAST = "surplusForecast";
 
-    /**
-     * Every configuration key this component reads, which the configuration description is held to.
-     */
+    /** Every configuration key this component reads; the configuration description is held to this set. */
     public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_REFRESH_INTERVAL, CONFIG_SURPLUS_FORECAST);
 
     /** How often the plan is re-derived when the site sets no {@code refreshInterval}. */
@@ -99,7 +96,6 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
     private volatile Duration retryDelay = Duration.ofSeconds(30);
     private volatile @Nullable SolarForecastCorrector solarCorrector;
 
-    /** Creates the coordinator as OSGi activates it. */
     @Activate
     public EnergyPlanCoordinator(@Reference EnergyPriceRegistry priceRegistry,
             @Reference ForecastRegistry forecastRegistry, @Reference ObjectivePlane objectivePlane,
@@ -122,28 +118,23 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         applyConfiguration(properties);
     }
 
-    /**
-     * Re-reads the configuration and re-derives the plan.
-     */
     @Modified
     public void modified(Map<String, Object> properties) {
         applyConfiguration(properties);
     }
 
-    /** Stops the periodic refresh when OSGi deactivates the component. */
     @Deactivate
     public void deactivate() {
         cancelRefresh();
         logger.debug("Energy plan coordinator deactivated");
     }
 
-    /** Binds the solar forecast correction the surplus forecast is built on. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setSolarForecastCorrector(SolarForecastCorrector corrector) {
         solarCorrector = corrector;
     }
 
-    /** Unbinds the solar forecast correction; the surplus forecast then takes the solar forecast as it comes. */
+    /** Unbinding leaves the surplus forecast built on the uncorrected solar forecast. */
     public void unsetSolarForecastCorrector(SolarForecastCorrector corrector) {
         if (corrector.equals(solarCorrector)) {
             solarCorrector = null;
@@ -156,12 +147,10 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         return refreshInterval;
     }
 
-    /** Returns what the last derivation had to say. */
     public Set<PlanDerivationCondition> getConditions() {
         return conditions;
     }
 
-    /** Derives the level plan from whatever the data planes currently offer and installs it. */
     public Optional<PlannedLevelSchedule> derive() {
         Set<PlanDerivationCondition> found = EnumSet.noneOf(PlanDerivationCondition.class);
         if (refreshInterval == null) {
@@ -176,8 +165,7 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
             }
             return derived;
         } catch (RuntimeException e) {
-            // a contributed objective or source is arbitrary code; it must not be able to stop the
-            // refresh
+            // a contributed objective or source is arbitrary code and must not stop the refresh
             logger.warn("Deriving the energy level plan failed and the previous plan stands", e);
             conditions = Set.copyOf(found);
             report();
@@ -231,8 +219,7 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         try {
             return Optional.of(priceRegistry.effectiveConsumptionPrice());
         } catch (PriceCompositionException e) {
-            // the price plane reports which of its own conditions caused this; here it is only the
-            // plan that suffered
+            // the price plane reports its own cause; here only the plan suffered
             found.add(PlanDerivationCondition.PRICE_COMPOSITION_FAILED);
             logger.debug("No effective consumption price, so no level plan was derived: {}", e.getMessage());
             return Optional.empty();
@@ -240,10 +227,9 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
     }
 
     /**
-     * Assembles the forecast surplus the self-consumption and carbon objectives ask for. Unset, the
-     * forecast is used where the house's own demand can be netted out of the production figure and
-     * withheld where it cannot, because a production forecast presented as surplus schedules a load
-     * into hours the house uses first. {@code false} never uses it, {@code true} always does.
+     * Unset, the surplus forecast is used only where the house's own demand can be netted out of the production
+     * figure; production presented as surplus would schedule a load into hours the house uses first.
+     * {@code false} never uses it, {@code true} always does.
      */
     private Optional<SlotSeries> resolveSurplusForecast(Set<PlanDerivationCondition> found) {
         Boolean declared = surplusForecast;
@@ -294,7 +280,6 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         return Optional.of(new SlotSeries(netted, producedWatts.sense()));
     }
 
-    /** Converts a forecast to average watts per slot, whatever unit it arrived in. */
     private static SlotSeries wattsOf(ForecastSeries series) {
         SlotSeries values = series.values();
         List<Slot> watts = new ArrayList<>(values.size());
@@ -336,10 +321,6 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         status.planNotes(notes);
     }
 
-    /**
-     * Says in a sentence what a condition means for the site, which is the half of a status message
-     * a person can act on.
-     */
     private static String describe(PlanDerivationCondition condition) {
         return switch (condition) {
             case NO_SERIES_TO_DERIVE_FROM ->
@@ -412,8 +393,7 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         }
     }
 
-    // after a restart the price sources fetch in the background, so the first derivation usually finds nothing and
-    // the plan would stay empty until the next refresh
+    // after a restart the price sources fetch in the background, so the first derivation usually finds nothing
     private void scheduleRetry() {
         Duration interval = refreshInterval;
         Duration delay = retryDelay;

@@ -55,33 +55,7 @@ import org.openhab.core.library.unit.Units;
 import org.openhab.core.test.java.JavaTest;
 
 /**
- * <strong>THE SHADOW-MODE DEMONSTRATION</strong> of the requirement "decisions computed and
- * logged, zero writes".
- * <p>
- * A small synthetic site - grid, PV and a controllable battery as providers, a Simple boiler and a Controllable
- * wallbox as consumers - is declared through the <em>real</em> wiring rather than a stub: participants go into a
- * {@link ProgrammaticParticipantSource}, which an {@link EnergyParticipantRegistryImpl} aggregates, which a
- * {@link RegistryParticipantSnapshotSource} feeds to the engine. Several cycles are then run across a day whose
- * surplus rises and falls.
- * <p>
- * What is asserted is deliberately of three different kinds, because "it wrote nothing" deserves more than one
- * witness:
- * <ol>
- * <li><strong>Behavioral</strong> - decisions were computed, every one of them came back {@code SHADOWED}, and the
- * actuation sink was never handed anything.</li>
- * <li><strong>Observable</strong> - the "would have applied" lines really are in the log, captured from the engine's
- * own SLF4J logger, so an operator running this on a live site has the side-by-side comparison the requirement
- * promises.</li>
- * <li><strong>Structural</strong> - the bundle's main sources contain no call that could write to an Item at all.
- * This is the grep a reviewer would run, executed as a test, and it holds no matter what shadow mode is set to.</li>
- * <li><strong>Published</strong> - the engine reports its decisions on the event bus, so the fourth
- * witness is what a live cycle actually posts: this bundle's own two event types and nothing else, with the sink
- * still empty while they went out.</li>
- * </ol>
- * <p>
- * {@link #theBundleContainsNoCodePathThatWritesToAnItem} carries the argument for the structural test's forbidden
- * list. The invariant itself - no command, no state update, no {@code ItemRegistry} mutation - is pinned by five
- * tests, the last of which reads the emitted class files rather than the source.
+ * THE SHADOW-MODE DEMONSTRATION of the requirement "decisions computed and logged, zero writes".
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -116,9 +90,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
 
     /**
      * Builds the site through the production wiring: contributor -> source -> registry -> snapshot source -> engine.
-     *
-     * @param configuration the engine configuration
-     * @return the engine, with the synthetic site behind it
      */
     private EnergyEngine site(Map<String, Object> configuration) {
         ProgrammaticParticipantSource source = new ProgrammaticParticipantSource();
@@ -145,16 +116,7 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         return engine;
     }
 
-    /**
-     * Moves the synthetic day on one step: a new reading for every Item the site declares, and a new hour.
-     * <p>
-     * Every declared reading is written, including the two consumer measurements. That is not decoration: a declared
-     * reading the engine cannot read at all counts as a degraded safety input and freezes the site, so a demonstration
-     * that left them unset would be demonstrating the safe state rather than shadow mode.
-     *
-     * @param gridWatts the grid reading, positive = export
-     * @param pvWatts the PV reading
-     */
+    /** Moves the synthetic day on one step: a new reading for every Item the site declares, and a new hour. */
     private void nextHour(double gridWatts, double pvWatts) {
         reader.putWatts("Grid_Power", gridWatts);
         reader.putWatts("PV_Power", pvWatts);
@@ -212,11 +174,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
                 "Shadow mode: would have applied " + boilerDecision.describe());
     }
 
-    /**
-     * The other half of "observable": the trail has to be readable, which means the same unchanged decision must
-     * not be repeated at {@code info} on every tick. At the default cadence that would be fourteen hundred
-     * identical lines a day per device, in the mode a fresh installation starts in.
-     */
     @Test
     public void theSameShadowDecisionIsNotRepeatedOnEveryCycle() {
         EnergyEngine engine = site(Map.of());
@@ -239,11 +196,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         assertNoLogMessage(EnergyEngine.class);
     }
 
-    /**
-     * The same site with the master stop engaged writes nothing - and, under the halt-everything reading, decides
-     * nothing either. The engine does not evaluate, so there is no "would have applied" trail while it is stopped;
-     * that is the cost of the stop, and it is the reason shadow mode is a separate control.
-     */
     @Test
     public void theSameSiteStillWritesNothingWhenTheMasterStopIsEngaged() {
         EnergyEngine engine = site(Map.of("shadow", "false"));
@@ -294,25 +246,16 @@ public class ShadowModeDemonstrationTest extends JavaTest {
     }
 
     /**
-     * Returns a source file with its comments removed, so that a structural scan judges the code rather than the
-     * prose about the code - {@link LoggingActuationSink}'s own JavaDoc, for instance, names the very calls this
-     * test forbids, in order to tell a reviewer to grep for them.
-     *
-     * @param file the source file
-     * @return the file's code, comments blanked out
-     * @throws IOException if the file cannot be read
+     * Returns a source file with its comments removed, so that a structural scan judges the code rather than the prose
+     * about the code - {@link LoggingActuationSink}'s own JavaDoc, for instance, names the very calls this test
+     * forbids, in order to tell a reviewer to grep for them.
      */
     private static String codeOf(Path file) throws IOException {
         return Files.readString(file, StandardCharsets.UTF_8).replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)//.*$",
                 " ");
     }
 
-    /**
-     * Returns every main source file of this bundle.
-     *
-     * @return the source files
-     * @throws IOException if the tree cannot be walked
-     */
+    /** Returns every main source file of this bundle. */
     private static List<Path> mainSources() throws IOException {
         Path main = Path.of("src", "main", "java");
         assertThat("the source tree must be where this test expects it", Files.isDirectory(main), is(true));
@@ -321,54 +264,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         }
     }
 
-    /**
-     * The structural half of the shadow-only rule: there is no code path in this bundle that could write to an Item,
-     * whatever the configuration says. This is the reviewer's grep, run as a test.
-     * <p>
-     * <strong>One token was removed from this list on purpose, and this paragraph is the argument for it.</strong>
-     * The token is {@code EventPublisher}. It was here because the list was written as a proxy - "name everything
-     * that smells like output" - and a proxy that over-reaches is cheap right up until the moment the requirement it
-     * is standing in front of needs one of the things it over-reached onto. That moment arrived: decisions are
-     * published as deduplicated events, which ship in this bundle, while the status Item and the REST view live in
-     * {@code org.openhab.core.energy.publish}. So the list is widened here rather than the requirement being
-     * weakened there.
-     * <p>
-     * <strong>Why posting an event is not an Item write.</strong> The invariant this test exists for is: this bundle
-     * never commands an Item, never updates an Item's state, and never mutates the {@code ItemRegistry}. An
-     * {@link org.openhab.core.events.Event} is a message on a bus that nothing is obliged to act on; the engine's
-     * two event types carry a decision and a cycle summary, and a subscriber that wants an Item written has to write
-     * it itself, in its own bundle, under its own rules. The distinction is core's own: core publishes events
-     * everywhere and leaves persistence, presentation and actuation to whoever wants them.
-     * <p>
-     * <strong>What the list still guarantees, with {@code EventPublisher} gone.</strong> An Item write over the bus
-     * needs an {@code ItemCommandEvent}, an {@code ItemStateEvent}, an {@code ItemStateUpdatedEvent} or an
-     * {@code ItemTimeSeriesEvent}, and every one of those four has a <em>protected</em> constructor: the only way to
-     * build one is {@code ItemEventFactory}, which is still forbidden here, as are the four event classes
-     * themselves. (One class in {@code org.openhab.core.items.events} does have a public constructor -
-     * {@code ItemStatePredictedEvent} - and it is deliberately not on this list, because it writes nothing: it is
-     * autoupdate's prediction hint, it changes no registry and no Item state. Importing it would still fail
-     * {@link #theOnlyItemAccessInTheBundleIsReading}, which pins the whole package prefix rather than a list of
-     * class names.) Belt and braces, that test independently pins {@code org.openhab.core.items.} to three named
-     * read-only files, none of which is allowed to touch a publisher. The direct routes - {@code sendCommand},
-     * {@code postUpdate}, {@code GenericItem.setState} - were never on the bus and are all still listed. So a write
-     * now needs a reviewer to defeat three independent tests and a protected constructor, where before it needed to
-     * defeat two tests. The invariant did not move; one over-broad proxy for it did.
-     * <p>
-     * <strong>The four added tokens are not decoration.</strong> They close a route the old list closed only
-     * incidentally, through {@code EventPublisher}: a hand-rolled {@code AbstractEvent} whose {@code getType()}
-     * returns the literal {@code "ItemCommandEvent"} on topic {@code openhab/items/X/command} is reconstructed by
-     * the receiving side's registered {@code ItemEventFactory} and acted on by {@code ItemUpdater} - a genuine Item
-     * write with no {@code org.openhab.core.items} import anywhere in it. The string literal now trips this grep.
-     * What no grep can catch is a deliberately concatenated literal; that was equally true of the old list, and
-     * {@link #everyEventThisBundlePostsIsItsOwn} catches it at runtime for every path a cycle exercises.
-     * <p>
-     * The narrowness of the widening is itself asserted, by
-     * {@link #theOnlyPlaceThatPostsAnEventIsTheReporter} (only two files may name a publisher at all), by
-     * {@link #everyEventThisBundlePostsIsItsOwn} (what actually comes out of a running cycle) and by
-     * {@link #theCompiledBundleCannotEvenResolveAnItemEventType} (what the compiler actually emitted).
-     *
-     * @throws IOException if the sources cannot be read
-     */
     @Test
     public void theBundleContainsNoCodePathThatWritesToAnItem() throws IOException {
         List<String> offenses = new ArrayList<>();
@@ -385,16 +280,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         assertThat(offenses, is(empty()));
     }
 
-    /**
-     * The compensating pin for the one token the list above gave up: an event publisher may be named in exactly two
-     * files, and only one of them may post anything.
-     * <p>
-     * Without this, "we removed {@code EventPublisher} from the grep" would be an invitation for the next component
-     * in this bundle to acquire one quietly. With it, acquiring a second one is a failing test that a reviewer has
-     * to read the argument above before deleting.
-     *
-     * @throws IOException if the sources cannot be read
-     */
     @Test
     public void theOnlyPlaceThatPostsAnEventIsTheReporter() throws IOException {
         List<String> holdingAPublisher = new ArrayList<>();
@@ -415,14 +300,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         assertThat(posting, contains("CycleEventReporter.java"));
     }
 
-    /**
-     * The behavioral half of the same compensation: run the real site through several cycles with a publisher
-     * bound, and check what actually came out.
-     * <p>
-     * A grep proves the bundle cannot build an Item event. This proves it does not post one - every event a live
-     * cycle emits is one of this bundle's own two types, and the actuation sink still received nothing while they
-     * were emitted.
-     */
     @Test
     public void everyEventThisBundlePostsIsItsOwn() {
         EnergyEngine engine = site(Map.of());
@@ -443,24 +320,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         assertThat(sink.dispatched(), is(empty()));
     }
 
-    /**
-     * The strongest of the four witnesses, and the only one no source-level trick can get past: the classes the
-     * compiler actually emitted contain no reference to {@code org.openhab.core.items.events} at all.
-     * <p>
-     * This is what OSGi ends up enforcing. bnd derives {@code Import-Package} from exactly these references, so a
-     * package that appears in none of them is absent from the bundle manifest, and a class in it is therefore
-     * <em>not resolvable in this bundle's classloader at runtime</em> - an Item write compiled in here would fail
-     * with {@code NoClassDefFoundError} rather than merely fail a review. The assertion is made against
-     * {@code target/classes} rather than the built jar because surefire runs before bnd packages one; the input to
-     * the manifest is the same either way, and this version cannot be skipped by building differently.
-     * <p>
-     * It also survives refactors the token scan cannot see - a renamed class, a wildcard import, a fully-qualified
-     * inline reference, an anonymous subclass - because it reads type references rather than text. The positive
-     * control is deliberate: the same scan must <em>find</em> the read-only Item API the bundle does use, or it
-     * would be passing by looking at nothing.
-     *
-     * @throws IOException if the compiled classes cannot be read
-     */
     @Test
     public void theCompiledBundleCannotEvenResolveAnItemEventType() throws IOException {
         Path classes = Path.of("target", "classes");
@@ -485,12 +344,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
                 is(not(empty())));
     }
 
-    /**
-     * The other half of the same guarantee: only two files in the bundle refer to openHAB's Item API at all, and
-     * every one of them only reads.
-     *
-     * @throws IOException if the sources cannot be read
-     */
     @Test
     public void theOnlyItemAccessInTheBundleIsReading() throws IOException {
         List<String> touchingItems = new ArrayList<>();
@@ -500,9 +353,7 @@ public class ShadowModeDemonstrationTest extends JavaTest {
             }
         }
 
-        // the reader that calls getState() and the engine, which only receives an ItemRegistry in its DS constructor
-        // and hands it straight to the reader (the metadata source that watches the MetadataRegistry now lives in the
-        // contracts bundle)
+        // The state reader, and the engine, which only passes its ItemRegistry on to the reader.
         assertThat(touchingItems, containsInAnyOrder("RegistryItemStateReader.java", "EnergyEngine.java"));
 
         String engine = codeOf(Path.of("src", "main", "java", "org", "openhab", "core", "energy", "engine", "internal",
@@ -515,13 +366,6 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         assertThat(engine.split("persistenceConfigurations", -1).length - 1, is(2));
     }
 
-    /**
-     * The persistence dependency is read-only in the same sense the Item one is: the bundle asks the persistence
-     * <em>configuration</em> registry what a site has declared and never calls a persistence service, so no history
-     * is queried, nothing is stored, and the engine cannot write through this seam either.
-     *
-     * @throws IOException if the sources cannot be read
-     */
     @Test
     public void theOnlyPersistenceAccessInTheBundleIsReadingTheConfiguration() throws IOException {
         List<String> touchingPersistence = new ArrayList<>();

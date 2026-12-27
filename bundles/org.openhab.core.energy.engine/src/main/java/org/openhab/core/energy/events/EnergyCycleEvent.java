@@ -31,14 +31,7 @@ public class EnergyCycleEvent extends AbstractEvent {
 
     private final EnergyCycleDTO cycle;
 
-    /**
-     * Constructs a new energy cycle event.
-     *
-     * @param topic the topic of the event
-     * @param payload the payload of the event
-     * @param source the source of the event, may be {@code null}
-     * @param cycle what the cycle saw and concluded
-     */
+    /** Constructs a new energy cycle event. */
     public EnergyCycleEvent(String topic, String payload, @Nullable String source, EnergyCycleDTO cycle) {
         super(topic, payload, source);
         this.cycle = cycle;
@@ -49,20 +42,12 @@ public class EnergyCycleEvent extends AbstractEvent {
         return TYPE;
     }
 
-    /**
-     * Returns what the cycle saw and concluded.
-     *
-     * @return the payload object
-     */
+    /** Returns what the cycle saw and concluded. */
     public EnergyCycleDTO getCycle() {
         return cycle;
     }
 
-    /**
-     * Returns the energy level in force for the cycle.
-     *
-     * @return the level name
-     */
+    /** Returns the energy level in force for the cycle. */
     public String getLevel() {
         return cycle.level;
     }

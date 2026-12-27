@@ -44,8 +44,6 @@ public final class PriceComposition {
     /**
      * Composes the effective price under the default alignment.
      *
-     * @param components the components, in the user's order
-     * @return the effective price series
      * @throws PriceCompositionException if nothing is included or the components cannot be summed
      */
     public static EnergyPriceSeries compose(List<PriceComponent> components) throws PriceCompositionException {
@@ -55,9 +53,7 @@ public final class PriceComposition {
     /**
      * Composes the effective price from the included components.
      *
-     * @param components the components, in the user's order
      * @param alignment how components of differing geometry are brought onto one set of slots
-     * @return the effective price series
      * @throws PriceCompositionException if nothing is included or the components cannot be summed
      */
     public static EnergyPriceSeries compose(List<PriceComponent> components, SeriesAlignment alignment)

@@ -43,8 +43,8 @@ import org.slf4j.LoggerFactory;
  * Turns the Simple-consumer protection parameters into decisions: a device off longer than {@code
  * maxOff} is switched on, one on longer than {@code maxOn} is switched off, one on for less than
  * {@code minOn} is kept on, and one off for less than {@code minOff} is kept off. The last two
- * propose the state the device is already in, and conflict resolution lets that proposal outrank any
- * optimizer proposal for the same participant by {@link ConstraintLadder}.
+ * propose the state the device is already in; {@link ConstraintLadder} lets that outrank any optimizer
+ * proposal for the same participant.
  *
  * <p>
  * The elapsed time comes from {@link ParticipantState#protectionElapsed}: the Item's own last state
@@ -60,7 +60,6 @@ public class DeviceProtectionAlgorithm implements EnergyAlgorithm, EngineOwnedAl
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "device-protection";
 
-    /** The priority protection decisions carry. */
     public static final int PRIORITY = 0;
 
     private final Logger logger = LoggerFactory.getLogger(DeviceProtectionAlgorithm.class);
@@ -68,8 +67,8 @@ public class DeviceProtectionAlgorithm implements EnergyAlgorithm, EngineOwnedAl
     private final Set<String> protectionUnknown = ConcurrentHashMap.newKeySet();
 
     /**
-     * Which condition each protection-unknown participant is in, so the report can say whether the
-     * site has anything to fix.
+     * The condition of each protection-unknown participant, so the report can say whether the site has anything to
+     * fix.
      */
     private final Map<String, ProtectionHistory> conditions = new ConcurrentHashMap<>();
 
@@ -112,15 +111,11 @@ public class DeviceProtectionAlgorithm implements EnergyAlgorithm, EngineOwnedAl
         return decisions;
     }
 
-    /** Returns the participants whose protections run on the first-observation fallback clock. */
     public Set<String> protectionUnknown() {
         return Set.copyOf(protectionUnknown);
     }
 
-    /**
-     * Publishes the protection-unknown set, logging only what changed so that a permanently
-     * unpersisted Item does not produce one line per cycle.
-     */
+    /** Logs only what changed, so a permanently unpersisted Item does not produce one line per cycle. */
     private void report(Map<String, ProtectionHistory> unknown) {
         conditions.keySet().retainAll(unknown.keySet());
         conditions.putAll(unknown);
@@ -156,7 +151,6 @@ public class DeviceProtectionAlgorithm implements EnergyAlgorithm, EngineOwnedAl
         }
     }
 
-    /** Applies the four protection rules to one consumer. */
     private Optional<Decision> protect(EnergyConsumer consumer, SimpleProfile profile, boolean running,
             Duration elapsed) {
         return DeclaredProtections.due(profile, running, elapsed)

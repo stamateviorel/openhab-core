@@ -65,10 +65,7 @@ public record WindowSelection(WindowRequest request, SlotSelection slots, Durati
     }
 
     /**
-     * Returns the answer to a request nothing could be found for.
-     *
-     * @param request what the caller asked for
-     * @return an answer holding no slot and granting no time
+     * Returns the answer to a request nothing could be found for: no slot and no granted time.
      */
     public static WindowSelection none(WindowRequest request) {
         return new WindowSelection(request, SlotSelection.empty(), Duration.ZERO, List.of());
@@ -77,11 +74,7 @@ public record WindowSelection(WindowRequest request, SlotSelection slots, Durati
     /**
      * Returns an answer whose granted time fills the chosen slots in time order, as an uninterrupted run does.
      *
-     * @param request what the caller asked for
-     * @param slots the chosen slots
-     * @param granted how much running time those slots grant
      * @param series the series the indices refer to, which is where the slot widths come from
-     * @return the answer
      */
     public static WindowSelection fillingInTimeOrder(WindowRequest request, SlotSelection slots, Duration granted,
             SlotSeries series) {
@@ -110,8 +103,6 @@ public record WindowSelection(WindowRequest request, SlotSelection slots, Durati
 
     /**
      * Returns the number of chosen slots.
-     *
-     * @return the selection size
      */
     public int size() {
         return slots.size();
@@ -119,8 +110,6 @@ public record WindowSelection(WindowRequest request, SlotSelection slots, Durati
 
     /**
      * Tests whether nothing was chosen.
-     *
-     * @return {@code true} if no slot is chosen
      */
     public boolean isEmpty() {
         return slots.isEmpty();
@@ -128,18 +117,14 @@ public record WindowSelection(WindowRequest request, SlotSelection slots, Durati
 
     /**
      * Tests whether a slot is part of this answer.
-     *
-     * @param index the slot index to test
-     * @return {@code true} if the slot is chosen
      */
     public boolean contains(int index) {
         return slots.contains(index);
     }
 
     /**
-     * Tells whether the request was met in full.
-     *
-     * @return {@code true} if the whole requested running time, or the whole requested number of slots, was granted
+     * Tells whether the request was met in full: the whole requested running time, or the whole requested number of
+     * slots, was granted.
      */
     public boolean isComplete() {
         return switch (request) {
@@ -149,9 +134,7 @@ public record WindowSelection(WindowRequest request, SlotSelection slots, Durati
     }
 
     /**
-     * Tells whether this is a best-effort answer to a request that could not be met in full.
-     *
-     * @return {@code true} if less was granted than was requested
+     * Tells whether this is a best-effort answer, because less was granted than was requested.
      */
     public boolean isPartial() {
         return !isComplete();

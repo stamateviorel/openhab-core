@@ -28,51 +28,21 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public interface ForecastRegistry {
 
-    /**
-     * Returns the forecast currently in force for a role.
-     *
-     * @param role the role
-     * @return the series, or empty when no registered source has one
-     */
+    /** Returns the forecast currently in force for a role. */
     Optional<ForecastSeries> getSeries(ForecastRole role);
 
-    /**
-     * Returns the forecast of one source of a role, whether or not that source is the one in force.
-     *
-     * @param role the role
-     * @param sourceId the id of the source
-     * @return the series, or empty when the role has no such source or the source has no series
-     */
+    /** Returns the forecast of one source of a role, whether or not that source is the one in force. */
     Optional<ForecastSeries> getSeries(ForecastRole role, String sourceId);
 
-    /**
-     * Returns the ids of every source registered for a role, in resolution order.
-     *
-     * @param role the role
-     * @return the source ids, empty when nothing is registered for the role
-     */
+    /** Returns the ids of every source registered for a role, in resolution order. */
     List<String> getSourceIds(ForecastRole role);
 
-    /**
-     * Returns the id of the source the last answer for a role came from.
-     *
-     * @param role the role
-     * @return the source id, or empty when the role has not been answered
-     */
+    /** Returns the id of the source the last answer for a role came from. */
     Optional<String> getAnsweringSourceId(ForecastRole role);
 
-    /**
-     * Returns the conditions currently reported for a role.
-     *
-     * @param role the role
-     * @return the conditions, possibly empty
-     */
+    /** Returns the conditions currently reported for a role. */
     Set<ForecastPlaneCondition> getConditions(ForecastRole role);
 
-    /**
-     * Returns the conditions currently reported across all roles.
-     *
-     * @return the conditions, possibly empty
-     */
+    /** Returns the conditions currently reported across all roles. */
     Set<ForecastPlaneCondition> getConditions();
 }

@@ -35,11 +35,6 @@ public class FixedCountLevelDerivation implements LevelDerivation {
 
     private final LevelCounts counts;
 
-    /**
-     * Creates the derivation.
-     *
-     * @param counts how many slots each non-normal level gets
-     */
     public FixedCountLevelDerivation(LevelCounts counts) {
         this.counts = counts;
     }
@@ -66,11 +61,6 @@ public class FixedCountLevelDerivation implements LevelDerivation {
         return LevelSchedules.build(series, levels);
     }
 
-    /**
-     * Returns the configured counts.
-     *
-     * @return the slot counts this derivation applies
-     */
     public LevelCounts counts() {
         return counts;
     }

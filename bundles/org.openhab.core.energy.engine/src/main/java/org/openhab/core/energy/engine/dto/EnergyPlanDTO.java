@@ -98,10 +98,7 @@ public class EnergyPlanDTO {
         /** The highest state of charge it is planned up to, in percent. */
         public Double maxSoc;
 
-        /**
-         * Why there is no price plan, when there is none: the battery then runs on self-consumption alone. {@code null}
-         * when {@link #windows} holds the plan.
-         */
+        /** Why there is no price plan (the battery then self-consumes); {@code null} when {@link #windows} has it. */
         public String note;
 
         /** The plan as consecutive windows of one mode each, oldest first. */
@@ -115,10 +112,7 @@ public class EnergyPlanDTO {
      */
     public static class BatteryWindow {
 
-        /**
-         * {@code GRID_CHARGE} charges from the grid, {@code HOLD} keeps the charge for later rather than covering the
-         * load now, {@code SELF_CONSUMPTION} stores the solar surplus and covers the load.
-         */
+        /** {@code GRID_CHARGE}, {@code HOLD} (keep the charge for later) or {@code SELF_CONSUMPTION}. */
         public String mode = "";
 
         public String start = "";
@@ -127,22 +121,13 @@ public class EnergyPlanDTO {
         /** The energy charged from the grid or held back in the window, in kWh; {@code null} on self-consumption. */
         public Double energyKWh;
 
-        /**
-         * The energy-weighted import price of the window: what the grid charge is bought at, or what the house pays
-         * for the import a hold leaves to the grid. {@code null} on self-consumption.
-         */
+        /** The energy-weighted import price of the window. {@code null} on self-consumption. */
         public Double pricePaid;
 
-        /**
-         * The energy-weighted import price of the later hours the energy is kept for, which it saves the house from
-         * paying. {@code null} on self-consumption.
-         */
+        /** The energy-weighted import price of the hours the energy is kept for; {@code null} on self-consumption. */
         public Double priceCovered;
 
-        /**
-         * The start of the earliest later hour the energy is kept for; {@code null} on self-consumption or when not
-         * known.
-         */
+        /** The start of the earliest later hour the energy is kept for; {@code null} when unknown. */
         public String coveredFrom;
 
         /** The end of the latest later hour the energy is kept for; {@code null} like {@link #coveredFrom}. */
@@ -164,18 +149,13 @@ public class EnergyPlanDTO {
         /** The label of the participant, filled in by the REST API; empty from the engine. */
         public String participantLabel = "";
 
-        /**
-         * {@code demand-window} for a device that needs its energy by a deadline, {@code batch-window} for a program.
-         */
+        /** {@code demand-window} for a deadline device, {@code batch-window} for a program. */
         public String algorithmId = "";
 
         /** When it is planned to start; the present moment when it runs or is starting now. */
         public String start = "";
 
-        /**
-         * Whether {@link #start} is only the latest moment: it starts earlier when the surplus covers it or prices
-         * arrive that place it earlier.
-         */
+        /** Whether {@link #start} is only the latest moment; it may start earlier. */
         public boolean latest;
 
         /** The deadline it runs for, {@code null} for a program without one. */

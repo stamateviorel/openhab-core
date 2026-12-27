@@ -32,27 +32,22 @@ import org.openhab.core.energy.engine.support.PowerEstimator;
 @NonNullByDefault
 public class EngineEnforcedParticipantGuard {
 
-    /** The id of this guard, used in log lines. */
     public static final String ID = "engine-enforced";
 
     private final PowerEstimator estimator;
 
-    /** Creates the guard at the default nominal voltage. */
     public EngineEnforcedParticipantGuard() {
         this(new PowerEstimator(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE));
     }
 
-    /** Creates the guard. */
     public EngineEnforcedParticipantGuard(PowerEstimator estimator) {
         this.estimator = estimator;
     }
 
-    /** Returns the id of this guard. */
     public String getId() {
         return ID;
     }
 
-    /** Tests a decision against the addressed participant's own declaration. */
     public Optional<String> veto(Decision decision, EnergyContext context) {
         ParticipantState state = context.participants().get(decision.participantId());
         if (state == null || state.consumer().isEmpty()) {
@@ -73,10 +68,7 @@ public class EngineEnforcedParticipantGuard {
         return Optional.empty();
     }
 
-    /**
-     * Tells whether this action would start a participant that is not running. An electrical limit
-     * and anything that does not raise the draw is never a start.
-     */
+    // an electrical limit, or anything that does not raise the draw, is never a start
     private boolean isStart(Decision decision, ParticipantState state) {
         if (decision.kind() == DecisionKind.ELECTRICAL_LIMIT || estimator.isRunning(state)) {
             return false;
@@ -84,10 +76,6 @@ public class EngineEnforcedParticipantGuard {
         return wouldRun(decision.action()) && !estimator.doesNotRaise(state, decision.action());
     }
 
-    /**
-     * Tells whether this action would run the participant - the only thing a closed level gate
-     * forbids.
-     */
     private boolean wouldRun(ControlAction action) {
         return switch (action) {
             case ControlAction.Switch onOff -> onOff.on();
@@ -97,7 +85,6 @@ public class EngineEnforcedParticipantGuard {
         };
     }
 
-    /** Tells whether the ladder lets the level gate outrank this decision. */
     private boolean belowTheGateRung(Decision decision) {
         // an override is the owner's explicit word and outranks the gate; the electrical limits above it still apply
         if (OverrideAlgorithm.ID.equals(decision.algorithmId())) {

@@ -35,16 +35,14 @@ import org.openhab.core.energy.engine.support.ConfigValues;
 record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy absentDataPlane,
         String exportCarbonCreditId, String levelInput, String preferredCarbonSource) {
 
-    /** The objective in force when a site selects none. */
     static final String DEFAULT_OBJECTIVE = CostObjective.ID;
 
-    /** The export-credit rule in force when a site selects none. */
     static final String DEFAULT_EXPORT_CREDIT = NegativeFeedInCarbonCredit.ID;
 
-    /** The {@code levelInput} value that cuts the level bands out of the consumption price. */
+    /** {@code levelInput} value that cuts the level bands out of the consumption price. */
     static final String LEVEL_INPUT_PRICE = "price";
 
-    /** The {@code levelInput} value that cuts the level bands out of the active objective's ranking. */
+    /** {@code levelInput} value that cuts the level bands out of the active objective's ranking. */
     static final String LEVEL_INPUT_OBJECTIVE = "objective";
 
     static final String CONFIG_OBJECTIVE = "objective";
@@ -53,36 +51,20 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
     static final String CONFIG_LEVEL_INPUT = "levelInput";
     static final String CONFIG_CARBON_SOURCE = "carbonSource";
 
-    /** Every parameter this record reads. */
     static final Set<String> CONFIG_KEYS = Set.of(CONFIG_OBJECTIVE, CONFIG_ABSENT_DATA_PLANE,
             CONFIG_EXPORT_CARBON_CREDIT, CONFIG_LEVEL_INPUT, CONFIG_CARBON_SOURCE);
 
-    /**
-     * Returns the configuration of an objective plane nobody has configured.
-     *
-     * @return the default configuration
-     */
     static ObjectivePlaneConfiguration defaults() {
         return fromProperties(Map.of());
     }
 
-    /**
-     * Reads a configuration out of OSGi component properties.
-     *
-     * @param properties the component properties
-     * @return the configuration
-     */
     static ObjectivePlaneConfiguration fromProperties(Map<String, Object> properties) {
         return fromProperties(properties, rejected -> {
         });
     }
 
     /**
-     * Reads a configuration out of OSGi component properties, reporting anything it had to reject.
-     *
-     * @param properties the component properties
      * @param rejected receives one description per value that could not be used
-     * @return the configuration
      */
     static ObjectivePlaneConfiguration fromProperties(Map<String, Object> properties, Consumer<String> rejected) {
         return new ObjectivePlaneConfiguration(ConfigValues.text(properties, CONFIG_OBJECTIVE, DEFAULT_OBJECTIVE),
@@ -90,21 +72,11 @@ record ObjectivePlaneConfiguration(String objectiveId, AbsentDataPlanePolicy abs
                 ConfigValues.text(properties, CONFIG_CARBON_SOURCE, ""));
     }
 
-    /**
-     * Returns the export-credit rule this configuration selects.
-     *
-     * @return the rule
-     */
     ExportCarbonCredit createExportCarbonCredit() {
         return UnconditionalExportCredit.ID.equals(exportCarbonCreditId) ? new UnconditionalExportCredit()
                 : new NegativeFeedInCarbonCredit();
     }
 
-    /**
-     * Returns whether the level bands are cut out of the active objective's ranking rather than the price series.
-     *
-     * @return {@code true} if the levels follow the objective
-     */
     boolean levelsFollowObjective() {
         return LEVEL_INPUT_OBJECTIVE.equals(levelInput);
     }

@@ -43,11 +43,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * Freeze and floor: what the engine does while a reading it counts as a safety input is stale.
- * <p>
- * The freeze half - refusing increases - lives in the electrical-limit floor and is asserted there. What is asserted
- * here is the floor half, one case per profile class, plus the three things it must <em>not</em> do. Getting the
- * protection case backwards would shed a compressor inside its minimum runtime every time a measurement bridge went
- * quiet, which is a safety bug rather than a behavioral preference.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -114,11 +109,6 @@ public class SafeStatePassTest {
         assertThat(actionFor(result, "heating"), is(ControlAction.off()));
     }
 
-    /**
-     * The whole thing is subject to device protections: a Simple load inside its declared minimum runtime is
-     * <strong>held</strong>, not shed. The freeze still applies immediately - increases are refused by the floor -
-     * while the shedding waits for the protection to expire.
-     */
     @Test
     public void aProtectionHoldsALoadTheSafeStateWouldOtherwiseShed() {
         EnergyConsumer compressor = EnergyConsumer.of("compressor", "Compressor_Switch",
@@ -131,11 +121,6 @@ public class SafeStatePassTest {
         assertThat(safeState.apply(context, List.of()), is(empty()));
     }
 
-    /**
-     * The same hold on a site that does not persist the compressor's Item: the protection runs on the
-     * first-observation clock, and the safe state reads that clock rather than treating an unreadable history as no
-     * protection at all.
-     */
     @Test
     public void aProtectionOnTheFirstObservationClockHoldsTheLoadHereToo() {
         EnergyConsumer compressor = EnergyConsumer.of("compressor", "Compressor_Switch",
@@ -166,9 +151,6 @@ public class SafeStatePassTest {
         assertThat(safeState.apply(context, List.of()), is(empty()));
     }
 
-    /**
-     * The safe state floors what nobody is steering; it does not overrule a reduction somebody already asked for.
-     */
     @Test
     public void aParticipantTheCycleAlreadyDecidedAboutIsLeftAlone() {
         EnergyConsumer heating = simple("heating", 1, 9000);
@@ -182,10 +164,6 @@ public class SafeStatePassTest {
         assertThat(result.get(0), is(already));
     }
 
-    /**
-     * A load already sitting at its floor is not commanded there again, so a bridge that stays quiet for an hour does
-     * not produce one identical command per cycle.
-     */
     @Test
     public void aLoadAlreadyAtItsFloorIsNotCommandedAgain() {
         EnergyConsumer wallbox = EnergyConsumer.of("wallbox", "Wallbox_Current", ControllableProfile.amperes(6, 32), 1);

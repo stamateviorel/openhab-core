@@ -106,7 +106,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private volatile HouseLoadProfile load = new HouseLoadProfile();
     private volatile boolean restored;
 
-    /** Creates the algorithm as OSGi activates it. */
     @Activate
     public BatteryAlgorithm(Map<String, Object> properties) {
         this(BatterySettings.fromProperties(properties));
@@ -116,7 +115,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         this.settings = settings;
     }
 
-    /** Binds the price plane that tells the cheap hours from the dear ones. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setPriceRegistry(EnergyPriceRegistry registry) {
         priceRegistryRef.set(registry);
@@ -129,14 +127,12 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         };
     }
 
-    /** Unbinds the price plane. */
     protected void unsetPriceRegistry(EnergyPriceRegistry registry) {
         if (priceRegistryRef.unset(registry)) {
             prices = Optional::empty;
         }
     }
 
-    /** Binds the corrected solar forecast, which tells how much the battery will fill by itself. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setCorrectedSolarForecast(CorrectedSolarForecast corrector) {
         solarForecastCorrectorRef.set(corrector);
@@ -162,21 +158,18 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         }
     }
 
-    /** Binds the time zone the house load is learned in. */
     @Reference
     protected void setTimeZoneProvider(TimeZoneProvider provider) {
         timeZoneProviderRef.set(provider);
         zone = provider::getTimeZone;
     }
 
-    /** Unbinds the time zone provider. */
     protected void unsetTimeZoneProvider(TimeZoneProvider provider) {
         if (timeZoneProviderRef.unset(provider)) {
             zone = ZoneId::systemDefault;
         }
     }
 
-    /** Binds the storage that keeps the learned house load over a restart. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
         storageServiceRef.set(service);
@@ -190,7 +183,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         storage = opened;
     }
 
-    /** Unbinds the storage. */
     protected void unsetStorageService(StorageService service) {
         if (storageServiceRef.unset(service)) {
             storage = null;
@@ -214,7 +206,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         solar = solarSource;
     }
 
-    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = BatterySettings.fromProperties(properties);
@@ -373,11 +364,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     /**
-     * Returns the decisions that send every steered battery that is not already at zero back to neutral, which is what
-     * the engine asks for when it stops.
-     *
-     * @param context a snapshot of the participants
-     * @return one decision per battery that is not at neutral
+     * Returns one decision per steered battery that is not at neutral, sending it there; used when the engine stops.
      */
     @Override
     public List<Decision> neutralDecisions(EnergyContext context) {
@@ -415,7 +402,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
                         .withReasonCode(ReasonCodes.BATTERY_NEUTRAL, Map.of()));
     }
 
-    /** Learns the house load from what this cycle measured. */
     private void learn(EnergyContext context) {
         boolean changed = load.observe(context.timestamp(), houseLoadWatts(context), zone.get());
         Storage<Object> kept = storage;
@@ -495,9 +481,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     /**
-     * The plan of one battery as the last cycle made it.
-     *
-     * @param note why there is no price plan, {@code null} when there is one
+     * The plan of one battery as the last cycle made it; {@code note} says why there is no price plan, {@code null}
+     * when there is one.
      *
      * @author Stamate Viorel - Initial contribution
      */

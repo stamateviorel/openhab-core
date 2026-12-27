@@ -55,7 +55,6 @@ final class HistoryResponse {
 
     static final String TOTAL_BASIS = "loadShifting + selfConsumption; absent unless both are there.";
 
-    /** Returns the consumers that have a measurement Item or a counter, in the order of the participants. */
     static List<EnergyHistoryConsumerDTO> consumerInfos(Collection<EnergyParticipant> participants) {
         List<EnergyHistoryConsumerDTO> infos = new ArrayList<>();
         for (EnergyParticipant participant : participants) {
@@ -74,7 +73,6 @@ final class HistoryResponse {
         return infos;
     }
 
-    /** Builds the response from the figures of the buckets of a range. */
     EnergyHistoryDTO toDto(Collection<EnergyParticipant> participants, HistoryFigures figures,
             List<HistoryBucket> buckets, Instant from, Instant to, Instant end, HistoryInterval interval,
             HistoryWarnings warnings) {
@@ -162,10 +160,6 @@ final class HistoryResponse {
         return dto;
     }
 
-    /**
-     * Works out what a period saved, or {@code null} when nothing can be: load shifting needs the cost, the import and
-     * a price for part of the period, the self-consumption value comes worked out per hour.
-     */
     static @Nullable EnergyHistorySavingsDTO savings(HistoryFigures figures, @Nullable Double gridImport,
             @Nullable Double unpricedImport, @Nullable Double cost, @Nullable Double selfConsumedSolar,
             @Nullable Double selfConsumedValue, Instant lo, Instant hi) {
@@ -221,7 +215,6 @@ final class HistoryResponse {
         return String.format(Locale.ROOT, "%.2f kWh", value);
     }
 
-    /** Returns the share of the total that did not come from or go to the grid, or {@code null} if undefined. */
     private static @Nullable Double share(@Nullable Double total, @Nullable Double viaGrid) {
         if (total == null || viaGrid == null || total <= 0) {
             return null;

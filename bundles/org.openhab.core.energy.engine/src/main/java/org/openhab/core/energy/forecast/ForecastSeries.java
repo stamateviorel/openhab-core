@@ -61,12 +61,8 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
     /**
      * Creates a series, taking the sense the role falls back to.
      *
-     * @param role what the series is about
-     * @param sourceId the id of the source that produced it
      * @param unit the unit every value is in
-     * @param generatedAt when the run was made
      * @param values the numbers and their slot geometry
-     * @return the series, carrying the role's default sense
      */
     public static ForecastSeries of(ForecastRole role, String sourceId, Unit<?> unit, Instant generatedAt,
             SlotSeries values) {
@@ -82,29 +78,17 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
         return values.size();
     }
 
-    /**
-     * Returns the start of the first slot.
-     *
-     * @return the first instant the forecast covers
-     */
+    /** Returns the start of the first slot. */
     public Instant start() {
         return values.start();
     }
 
-    /**
-     * Returns the end of the last slot.
-     *
-     * @return the first instant after the forecast
-     */
+    /** Returns the end of the last slot. */
     public Instant end() {
         return values.end();
     }
 
-    /**
-     * Returns the sense of the series.
-     *
-     * @return the sense the series carries
-     */
+    /** Returns the sense of the series. */
     public SeriesSense sense() {
         return values.sense();
     }
@@ -123,7 +107,6 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
     /**
      * Returns the value covering an instant.
      *
-     * @param instant the instant to look up
      * @return the value, or empty when the instant falls outside the forecast or into a gap
      */
     public OptionalDouble valueAt(Instant instant) {
@@ -172,22 +155,12 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
         return converted.doubleValue();
     }
 
-    /**
-     * Returns this series normalized onto the site's {@link SignConvention}.
-     *
-     * @param invert whether the source counts the opposite way round
-     * @return the normalized series, or this one when nothing has to change
-     */
+    /** Returns this series normalized onto the site's {@link SignConvention}. */
     public ForecastSeries normalized(boolean invert) {
         return invert ? mapValues(value -> SignConvention.normalize(value, true)) : this;
     }
 
-    /**
-     * Returns this series with every value passed through a function, keeping everything else.
-     *
-     * @param function what to do to each value
-     * @return the mapped series
-     */
+    /** Returns this series with every value passed through a function, keeping everything else. */
     public ForecastSeries mapValues(DoubleUnaryOperator function) {
         List<Slot> mapped = new ArrayList<>(values.size());
         for (Slot slot : values.slots()) {
@@ -196,23 +169,12 @@ public record ForecastSeries(ForecastRole role, String sourceId, Unit<?> unit, I
         return new ForecastSeries(role, sourceId, unit, generatedAt, new SlotSeries(mapped, values.sense()));
     }
 
-    /**
-     * Returns this series with different values and the same identity.
-     *
-     * @param newValues the numbers to carry instead
-     * @return the series carrying the given numbers
-     */
+    /** Returns this series with different values and the same identity. */
     public ForecastSeries withValues(SlotSeries newValues) {
         return new ForecastSeries(role, sourceId, unit, generatedAt, newValues);
     }
 
-    /**
-     * Tells whether this series is older than a given age.
-     *
-     * @param now the moment to measure from
-     * @param maximumAge how old a run may be before it counts as stale
-     * @return {@code true} if the run is older than the given age
-     */
+    /** Tells whether this series is older than a given age. */
     public boolean isStale(Instant now, Duration maximumAge) {
         return generatedAt.plus(maximumAge).isBefore(now);
     }

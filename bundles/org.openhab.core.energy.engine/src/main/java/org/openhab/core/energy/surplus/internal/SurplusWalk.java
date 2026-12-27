@@ -58,25 +58,22 @@ import org.openhab.core.energy.level.internal.ModeLevelAlgorithm;
 import org.openhab.core.library.types.QuantityType;
 
 /**
- * Hands the live surplus to the on/off, setpoint and program consumers of one cycle in a single
- * walk, best priority first, so that a watt given to one is not offered to the next. The walk
- * starts from what the site would export if every steerable consumer now running were off: the
- * signed surplus a consumer may claim ({@link EnergyContext#signedSurplusWattsFor(int)}) plus the
- * draw of those consumers. Each consumer is offered what is left after the better-priority ones, so
- * a shortfall falls on the worst priority first. What cannot be given up is never offered: the
- * minimum of a running setpoint consumer, the draw of an on/off consumer inside its minimum
- * runtime and the whole draw of a consumer whose mode is fast. A started on/off consumer is booked
- * at its rated power, a started program at the first sample of its load curve times its rated
- * power.
+ * Hands the live surplus to the on/off, setpoint and program consumers of one cycle in a single walk, best
+ * priority first, so that a watt given to one is not offered to the next. The walk starts from what the site would
+ * export if every steerable consumer now running were off: the signed surplus a consumer may claim
+ * ({@link EnergyContext#signedSurplusWattsFor(int)}) plus the draw of those consumers. Each consumer is offered
+ * what is left after the better-priority ones, so a shortfall falls on the worst priority first. What cannot be
+ * given up is never offered: the minimum of a running setpoint consumer, the draw of an on/off consumer inside its
+ * minimum runtime and the whole draw of a consumer whose mode is fast. A started on/off consumer is booked at its
+ * rated power, a started program at the first sample of its load curve times its rated power.
  *
  * <p>
- * A setpoint consumer is set to its offer rounded down to the setpoint step and clamped to its
- * bounds, and is not started below its minimum. One declared to hold its minimum is held there. One
- * declared to stop below it is stopped after the offer stays below the minimum for the stop delay
- * and started again after it covers the minimum for the start delay; meanwhile its minimum stays
- * reserved. A change smaller than one step, or sooner than the setpoint interval after the control
- * Item last changed, is not sent. Amounts are watts; a current converts at nominal voltage times the
- * phase count.
+ * A setpoint consumer is set to its offer rounded down to the setpoint step and clamped to its bounds, and is not
+ * started below its minimum. One declared to hold its minimum is held there. One declared to stop below it is
+ * stopped after the offer stays below the minimum for the stop delay and started again after it covers the minimum
+ * for the start delay; meanwhile its minimum stays reserved. A change smaller than one step, or sooner than the
+ * setpoint interval after the control Item last changed, is not sent. Amounts are watts; a current converts at
+ * nominal voltage times the phase count.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -124,8 +121,8 @@ public final class SurplusWalk {
                 double booked = program(context, claim, batch, programs, offered, decisions);
                 granted += bookPrograms ? booked : 0;
             } else if (claim.pending() || claim.profile() instanceof ModeControllableProfile) {
-                // no decision of its own: a pending command is awaited, a mode is the mode
-                // algorithm's; what either is about to draw is not offered to a consumer further down
+                // no decision of its own: a pending command is awaited, a mode is the mode algorithm's; what
+                // either is about to draw is not offered to a consumer further down
                 granted += claim.draw();
             } else if (surplus.isPresent() || ignoresSurplus(claim)) {
                 double available = pool(context, claim, reclaimable) - granted + claim.fixed();
@@ -148,8 +145,7 @@ public final class SurplusWalk {
         }
         Set<String> remembered = new HashSet<>();
         for (ParticipantState state : context.consumers()) {
-            // a consumer awaiting an acknowledgement keeps its clock; one that is not ready or not
-            // steered loses it
+            // a consumer awaiting an acknowledgement keeps its clock; one not ready or not steered loses it
             boolean timed = steerSetpoints
                     && state.consumer().filter(c -> c.profile() instanceof ControllableProfile).isPresent()
                     || steerSimple && state.consumer().filter(c -> c.profile() instanceof SimpleProfile).isPresent();
@@ -162,7 +158,6 @@ public final class SurplusWalk {
         return decisions;
     }
 
-    /** Tells whether the consumer's mode decides without looking at the surplus. */
     private static boolean ignoresSurplus(Claim claim) {
         return switch (claim.state().chargeMode()) {
             case OFF, FAST -> true;
@@ -174,10 +169,8 @@ public final class SurplusWalk {
         return context.signedSurplusWattsFor(claim.consumer().priority()).orElse(0) + reclaimable;
     }
 
-    /**
-     * Plans one program and returns what it is booked at: the first sample of its load curve times
-     * its rated power when it starts now, nothing otherwise.
-     */
+    // returns what the program is booked at: the first sample of its load curve times its rated power when it starts
+    // now, else 0
     private double program(EnergyContext context, Claim claim, BatchProfile profile, ProgramPlanner programs,
             OptionalDouble offered, List<Decision> decisions) {
         EnergyConsumer consumer = claim.consumer();
@@ -243,10 +236,8 @@ public final class SurplusWalk {
         return Optional.empty();
     }
 
-    /**
-     * Claims what a consumer with an unacknowledged command is about to draw on top of what it
-     * draws now, so that the same surplus is not offered to a consumer further down.
-     */
+    // claims what an unacknowledged command is about to draw on top of the present draw, so the same surplus is not
+    // offered further down
     private Claim pending(ParticipantState state, EnergyConsumer consumer, PowerProfile profile) {
         ControlAction command = state.pendingCommand();
         double now = estimator.currentDrawWatts(state);
@@ -255,16 +246,12 @@ public final class SurplusWalk {
         return Claim.rising(state, consumer, profile, estimator.isRunning(state), rise, true);
     }
 
-    /** Tells whether a switched load changed so recently that its meter may not show it yet. */
     private boolean settling(EnergyContext context, ParticipantState state) {
         Optional<Duration> inState = state.timeInState(context.timestamp());
         return inState.isPresent() && inState.get().compareTo(SWITCH_SETTLE) < 0;
     }
 
-    /**
-     * Claims the extra draw of the mode the site level selects, when the site declared what that
-     * mode draws.
-     */
+    // claims the extra draw of the mode the site level selects, when the site declared what that mode draws
     private Optional<Claim> modeClaim(EnergyContext context, ParticipantState state, EnergyConsumer consumer,
             ModeControllableProfile profile) {
         if (state.commandPending()) {
@@ -505,8 +492,8 @@ public final class SurplusWalk {
     }
 
     /**
-     * The reason of a stop: the shortfall is only checked on a cycle, so it can have lasted longer than the stop delay,
-     * and the delay is named when the two read differently.
+     * The shortfall is only checked once per cycle, so it can have lasted longer than the stop delay; the delay is
+     * named when the two read differently.
      */
     public static String stopReason(Object minimum, Duration shortFor, Duration stopDelay) {
         String observed = Durations.describe(shortFor);

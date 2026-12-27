@@ -15,9 +15,8 @@ package org.openhab.core.energy.engine.internal;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * What became of a proposed decision by the end of a cycle. Every proposal a cycle sees ends in
- * exactly one of these, carrying a free-text reason alongside it, which is what makes a shadow run
- * comparable against an existing automation line by line.
+ * What became of a proposed decision by the end of a cycle. Every proposal ends in exactly one of
+ * these, with a free-text reason alongside it.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -34,29 +33,23 @@ public enum DecisionStatus {
     SUPERSEDED,
 
     /**
-     * Dropped by the electrical-limit floor: there was no headroom for it, and the action could not
-     * be trimmed to fit within the participant's declared minimum.
+     * Dropped by the electrical-limit floor: no headroom, and the action could not be trimmed to the participant's
+     * minimum.
      */
     DEFERRED,
 
-    /**
-     * Held back because an earlier command to the same participant has not been acknowledged yet.
-     */
+    /** Held back because an earlier command to the same participant is not acknowledged yet. */
     SUPPRESSED,
 
     /**
-     * Withheld by one of the engine-owned prohibitions - the participant is hands-off, its
-     * user-declared level gate is closed, or its readiness interlock is open - rather than by
-     * anything the engine or an algorithm wanted.
+     * Withheld by an engine-owned prohibition: the participant is hands-off, its level gate is closed, or its
+     * readiness interlock is open.
      */
     WITHHELD,
 
     /** Not dispatched because the master stop was engaged while the cycle was in flight. */
     STOPPED,
 
-    /**
-     * Discarded before it was ever considered - a decision naming a participant this cycle does not
-     * know, or one the actuation sink refused.
-     */
+    /** Discarded before consideration: it named an unknown participant, or the actuation sink refused it. */
     REJECTED
 }

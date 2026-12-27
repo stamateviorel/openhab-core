@@ -49,8 +49,6 @@ public interface SurplusEscalationPolicy {
 
     /**
      * Tells whether this policy has the thresholds it needs to escalate at all.
-     *
-     * @return {@code true} if the policy can escalate, {@code false} if it is waiting for configuration
      */
     default boolean isConfigured() {
         return true;
@@ -59,8 +57,6 @@ public interface SurplusEscalationPolicy {
     /**
      * Returns the policy of a site that declared no threshold: it never escalates and {@link #isConfigured()} is
      * {@code false}.
-     *
-     * @return the unconfigured policy
      */
     static SurplusEscalationPolicy unconfigured() {
         return new UnconfiguredSurplusEscalation();
@@ -70,7 +66,6 @@ public interface SurplusEscalationPolicy {
      * Returns the graded policy with {@code overcapacityFrom} at twice {@code encouragedFrom}.
      *
      * @param encouragedFrom the surplus from which the level is raised to {@code ENCOURAGED}
-     * @return the policy
      * @throws IllegalArgumentException if the threshold is not a power or is negative
      */
     static SurplusEscalationPolicy graded(QuantityType<Power> encouragedFrom) {
@@ -83,7 +78,6 @@ public interface SurplusEscalationPolicy {
      *
      * @param encouragedFrom the surplus from which the level is raised to {@code ENCOURAGED}
      * @param overcapacityFrom the surplus from which the level is raised to {@code OVERCAPACITY}
-     * @return the policy
      * @throws IllegalArgumentException if a threshold is not a power, is negative, or the thresholds are out of order
      */
     static SurplusEscalationPolicy graded(QuantityType<Power> encouragedFrom, QuantityType<Power> overcapacityFrom) {

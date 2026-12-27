@@ -40,10 +40,6 @@ import org.openhab.core.library.unit.Units;
 @NonNullByDefault
 public class ForecastPlaneScenarioTest {
 
-    /**
-     * _A demand forecast is not sign-ambiguous_: a derived heating demand and a photovoltaic forecast for the same
-     * hours are both positive, meaning consumption and production respectively.
-     */
     @Test
     public void aDemandForecastAndAProductionForecastAreBothPositive() {
         ForecastSeries solar = ForecastFixtures.solarDay();
@@ -61,10 +57,6 @@ public class ForecastPlaneScenarioTest {
         assertThat("both series cover the same hours", demand.start(), is(solar.start()));
     }
 
-    /**
-     * The other half of the same requirement: a source that counts the opposite way round is normalized at the edge,
-     * so nothing downstream ever sees the disagreement.
-     */
     @Test
     public void aSourceThatDisagreesAboutTheSignIsNormalizedAtTheEdge() {
         ForecastSeries asPublished = ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "inverted", Units.WATT,
@@ -78,10 +70,6 @@ public class ForecastPlaneScenarioTest {
         assertThat(normalized.generatedAt(), is(asPublished.generatedAt()));
     }
 
-    /**
-     * _PV-first boiler window_: a strong midday plateau is where a solar-first load goes, and it is emphatically not
-     * where the cheapest grid hours are.
-     */
     @Test
     public void aSolarFirstLoadIsPlacedInTheMiddayPlateauRatherThanTheCheapestHours() {
         ForecastSeries solar = ForecastFixtures.solarDay();
@@ -99,10 +87,6 @@ public class ForecastPlaneScenarioTest {
         assertThat(ForecastWindows.energyKilowattHours(solar, sunniest), is(closeTo(12.0, 1e-9)));
     }
 
-    /**
-     * _A PV window request takes the same shape as a price one_: the same request type, answered on slot boundaries,
-     * with requested-versus-granted when the horizon is shorter than the request.
-     */
     @Test
     public void aPhotovoltaicWindowRequestTakesTheSameShapeAsAPriceOne() {
         ForecastSeries shortHorizon = ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "short", Units.WATT,
@@ -121,16 +105,6 @@ public class ForecastPlaneScenarioTest {
         assertThat(shortHorizon.slotAt(answer.indices().getFirst()).start(), is(ForecastFixtures.DAY_START));
     }
 
-    /**
-     * The maximization is not a second search: it is the shared one, reading the series' own sense.
-     * <p>
-     * The assertion compares the forecast plane's answer on a higher-is-better series against the shared strategy's
-     * answer on the <em>negated</em> series, and requires them to be identical, tie-break included. That equality is
-     * the reason the plane can express "more is better" by stating a sense rather than by re-signing the values: the
-     * two formulations pick the same window, so only one of them needs to exist. An earlier form of the plane did
-     * negate, and this test is what makes removing that safe rather than hopeful - it still compares the two, and
-     * would fail if they ever came apart.
-     */
     @Test
     public void theBestWindowOfAForecastIsTheSharedSearchReadThroughTheSeriesSense() {
         ForecastSeries solar = ForecastFixtures.solarDay();
@@ -144,10 +118,6 @@ public class ForecastPlaneScenarioTest {
         assertThat(viaForecastPlane.indices(), is(viaSharedCalculation.indices()));
     }
 
-    /**
-     * A forecast in a unit its role does not carry is refused rather than reinterpreted - the check that keeps a
-     * watt from being read as a degree.
-     */
     @Test
     public void aRoleRefusesAUnitItDoesNotCarry() {
         assertThat(ForecastRole.TEMPERATURE.accepts(SIUnits.CELSIUS), is(true));
@@ -158,10 +128,6 @@ public class ForecastPlaneScenarioTest {
         assertThat(ForecastRole.HEATING_DEMAND.accepts(Units.KILOWATT_HOUR), is(true));
     }
 
-    /**
-     * Slot geometry is inherited whole from the shared calculation, so a fifteen-minute forecast and a mixed-width one
-     * need no special case anywhere in this plane.
-     */
     @Test
     public void aForecastIsIndependentOfTheResolutionItArrivesIn() {
         Instant start = ForecastFixtures.DAY_START;

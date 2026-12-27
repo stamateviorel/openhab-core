@@ -50,22 +50,6 @@ import org.w3c.dom.NodeList;
 
 /**
  * Holds {@code OH-INF/config/energy.xml} and the components that read it to each other.
- * <p>
- * The configuration description is what an operator sees and what the framework persists when a settings page is
- * saved, so a default declared there and a default hard-coded in Java are two statements about the same thing and
- * have to agree. They did not: the three percentile fractions were declared as {@code 0.1667} and implemented as
- * {@code 1.0 / 6}, and because the nearest-rank ceiling turns {@code 0.1667 * 24} into a fifth slot, merely opening
- * and saving the Energy Levels page reclassified the day away from the value the acceptance fixture pins.
- * <p>
- * Three properties are asserted, and together they close that whole class of defect rather than the one instance:
- * <ol>
- * <li>every parameter declared in the XML is one the code reads, and every parameter the code reads is declared;</li>
- * <li>configuring every declared default explicitly produces exactly the configuration the components fall back to
- * when nothing is configured at all - checked both with the raw declared text and with the typed values the
- * framework materialises them into;</li>
- * <li>the two level derivations still agree on the acceptance fixture when the percentile one runs on the declared
- * defaults, which is the behavior the original divergence broke.</li>
- * </ol>
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -143,12 +127,6 @@ public class ConfigDescriptionConformanceTest {
                 is(unconfigured));
     }
 
-    /**
-     * The behavioral half: an operator who saves the Energy Levels page untouched and then switches the derivation
-     * to percentiles must get the same classification of the acceptance fixture as the fixed-count default gives.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void theDeclaredFractionsClassifyTheFixtureLikeTheDeclaredCounts() throws Exception {
         SlotSeries prices = FixtureCsv.prices();
@@ -169,12 +147,6 @@ public class ConfigDescriptionConformanceTest {
         }
     }
 
-    /**
-     * Every label and description an operator sees has to be translatable, which means it has to have a key in the
-     * default properties bundle. Without one it never reaches Crowdin and stays English for everybody, forever.
-     *
-     * @throws Exception if the configuration description or the properties bundle cannot be read
-     */
     @Test
     public void everyUserVisibleStringHasATranslationKey() throws Exception {
         Map<String, String> translations = translations();
@@ -197,14 +169,6 @@ public class ConfigDescriptionConformanceTest {
         }
     }
 
-    /**
-     * The master stop halts <em>everything</em>, protections included, and that is the one description an operator
-     * reads at the moment they reach for the kill switch. It used to promise the opposite - "the engine keeps
-     * evaluating and logging while it is engaged" - which is the reading the owner overrode, and a wrong promise in
-     * that direction is the dangerous one: it says the protections are still being enforced when they are not.
-     *
-     * @throws Exception if the configuration description cannot be read
-     */
     @Test
     public void theMasterStopDescriptionSaysThatEvaluationStopsToo() throws Exception {
         Element stop = declaredParameters(EnergyConstants.CONFIG_URI).get("stopped");
@@ -227,13 +191,7 @@ public class ConfigDescriptionConformanceTest {
         return translations;
     }
 
-    /**
-     * Returns the text of a parameter's child element, collapsed the way the translation generator collapses it.
-     *
-     * @param parameter the parameter element
-     * @param tag the child element name
-     * @return the collapsed text
-     */
+    /** Returns the text of a parameter's child element, collapsed the way the translation generator collapses it. */
     private static String text(Element parameter, String tag) {
         NodeList children = parameter.getElementsByTagNameNS("*", tag);
         assertThat("parameter '" + parameter.getAttribute("name") + "' has no <" + tag + ">", children.getLength(),
@@ -241,13 +199,7 @@ public class ConfigDescriptionConformanceTest {
         return children.item(0).getTextContent().replaceAll("\\s+", " ").trim();
     }
 
-    /**
-     * Returns the parameters declared for one configuration description, by name.
-     *
-     * @param uri the configuration description URI
-     * @return the parameter elements, keyed and ordered by parameter name
-     * @throws Exception if the configuration description cannot be read
-     */
+    /** Returns the parameters declared for one configuration description, by name. */
     private static Map<String, Element> declaredParameters(String uri) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
@@ -297,15 +249,7 @@ public class ConfigDescriptionConformanceTest {
         return groups;
     }
 
-    /**
-     * Returns every declared default of one configuration description as component properties.
-     *
-     * @param uri the configuration description URI
-     * @param typed {@code true} to convert each default into the type the framework materialises it as, {@code false}
-     *            to keep the declared text, which is what a {@code .cfg} file delivers
-     * @return the properties
-     * @throws Exception if the configuration description cannot be read
-     */
+    /** Returns every declared default of one configuration description as component properties. */
     private static Map<String, Object> declaredDefaults(String uri, boolean typed) throws Exception {
         Map<String, Object> properties = new LinkedHashMap<>();
         declaredParameters(uri).forEach((name, parameter) -> {

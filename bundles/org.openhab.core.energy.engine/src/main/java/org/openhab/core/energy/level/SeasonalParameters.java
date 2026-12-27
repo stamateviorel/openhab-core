@@ -59,9 +59,6 @@ public record SeasonalParameters(ZoneId zone, List<Season> seasons, LevelDerivat
 
         /**
          * Tests whether the given local date falls inside this season, wrap-around included.
-         *
-         * @param date the local date to test
-         * @return {@code true} if the season covers the date
          */
         public boolean covers(LocalDate date) {
             MonthDay monthDay = MonthDay.from(date);
@@ -101,9 +98,6 @@ public record SeasonalParameters(ZoneId zone, List<Season> seasons, LevelDerivat
 
     /**
      * Returns the derivation that applies on the given local date, or the fallback if no season covers it.
-     *
-     * @param date the local date to look up
-     * @return the derivation to use
      */
     public LevelDerivation derivationFor(LocalDate date) {
         Optional<Season> season = seasonFor(date);

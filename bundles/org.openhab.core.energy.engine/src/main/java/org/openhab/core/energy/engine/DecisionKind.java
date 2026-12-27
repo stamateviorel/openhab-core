@@ -18,8 +18,8 @@ import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.SimpleProfile;
 
 /**
- * Why a {@link Decision} was proposed. When decisions collide the engine ranks them as electrical limits, then
- * device protections, then level gates, then optimization; the declaration order of this enum carries no meaning.
+ * Why a {@link Decision} was proposed. On collision the engine ranks electrical limits, device protections, level
+ * gates, optimization, in that order; the declaration order carries no meaning.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0

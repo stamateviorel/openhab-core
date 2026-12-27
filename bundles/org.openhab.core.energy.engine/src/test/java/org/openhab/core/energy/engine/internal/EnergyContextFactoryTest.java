@@ -42,8 +42,8 @@ import org.openhab.core.library.unit.Units;
 import org.openhab.core.types.UnDefType;
 
 /**
- * What the snapshot reads for the electrical-limit floor: the uncontrolled load per phase, and what
- * it does with a reading that is missing, stale or in an unknown unit.
+ * What the snapshot reads for the electrical-limit floor: the uncontrolled load per phase, and what it does with a
+ * reading that is missing, stale or in an unknown unit.
  *
  * @author Stamate Viorel - Initial contribution
  */

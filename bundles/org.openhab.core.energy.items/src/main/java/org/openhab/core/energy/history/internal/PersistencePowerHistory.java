@@ -31,29 +31,23 @@ import org.openhab.core.persistence.QueryablePersistenceService;
 import org.openhab.core.types.State;
 
 /**
- * A {@link PowerHistory} backed by a persistence service.
- * <p>
- * The service is read a page at a time and the samples are never all in memory: what is returned is bounded by the
- * length of the range, not by how often the Item updated. Over a long range, samples are merged into bins of 1 to 300
- * seconds aligned to the epoch, which no hour, day or month boundary of the site's zone falls inside. A power merges
- * into its time-weighted mean, so the energy it integrates to is kept; a counter keeps its last reading of each bin and
- * every reading that is lower than the one before it, so a reset stays visible.
+ * A {@link PowerHistory} backed by a persistence service, read a page at a time so that memory is bounded by the length
+ * of the range. Over a long range, samples are merged into bins of 1 to 300 seconds aligned to the epoch, which no
+ * hour, day or month boundary of the site's zone falls inside. A power merges into its time-weighted mean, so the
+ * energy it integrates to is kept; a counter keeps its last reading of each bin and every reading lower than the one
+ * before it, so a reset stays visible.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 class PersistencePowerHistory implements PowerHistory {
 
-    /** The readings asked of the persistence service at a time. */
     static final int PAGE_SIZE = 10_000;
 
-    /** The most readings of one Item taken in for one range, before they are merged. */
     static final long MAX_RAW_SAMPLES = 5_000_000;
 
-    /** The most samples of one Item handed on, after merging. */
     static final int MAX_SAMPLES = 250_000;
 
-    /** The range up to which no merging is needed. */
     private static final long UNMERGED_SECONDS = 100_000;
 
     private static final long[] BIN_SECONDS = { 1, 5, 15, 60, 300 };
@@ -82,7 +76,6 @@ class PersistencePowerHistory implements PowerHistory {
         return binner.finish();
     }
 
-    /** Returns the width of the bins a range is merged into, or zero when it is short enough to keep as it is. */
     private static long binSeconds(Instant from, Instant to) {
         long span = Math.max(1, Duration.between(from, to).toSeconds());
         for (long bin : BIN_SECONDS) {
@@ -93,11 +86,6 @@ class PersistencePowerHistory implements PowerHistory {
         return BIN_SECONDS[BIN_SECONDS.length - 1];
     }
 
-    /**
-     * Feeds the last reading before the range, then every reading in it, in time order, one page at a time.
-     *
-     * @throws IllegalArgumentException if the Item has more readings in the range than can be taken in
-     */
     private void forEach(String itemName, Instant from, Instant to, Consumer<HistoricItem> consumer,
             Runnable afterLead) {
         FilterCriteria before = new FilterCriteria().setItemName(itemName).setEndDate(from.atZone(zone))
@@ -145,7 +133,6 @@ class PersistencePowerHistory implements PowerHistory {
         }
     }
 
-    /** Merges the power readings of a range into bins. */
     private static final class PowerBinner {
 
         private final long bin;
@@ -175,7 +162,6 @@ class PersistencePowerHistory implements PowerHistory {
             pending = sample;
         }
 
-        /** Ends what has been read so far at {@code at}, so that nothing is merged across it. */
         void barrier(Instant at) {
             PowerSample previous = pending;
             if (previous != null) {
@@ -229,7 +215,6 @@ class PersistencePowerHistory implements PowerHistory {
         }
     }
 
-    /** Merges the counter readings of a range into bins. */
     private static final class EnergyBinner {
 
         private final long bin;
@@ -275,10 +260,6 @@ class PersistencePowerHistory implements PowerHistory {
         }
     }
 
-    /**
-     * Returns the state as kilowatt-hours, or {@code null} if it is {@code UNDEF}, {@code NULL}, missing or not an
-     * energy. A plain number counts as kilowatt-hours.
-     */
     static @Nullable Double toKilowattHours(@Nullable State state) {
         Double kilowattHours = null;
         if (state instanceof QuantityType<?> quantity) {
@@ -290,7 +271,6 @@ class PersistencePowerHistory implements PowerHistory {
         return kilowattHours == null || !Double.isFinite(kilowattHours) ? null : kilowattHours;
     }
 
-    /** Returns the state as watts, or {@code null} if it is {@code UNDEF}, {@code NULL}, missing or not a power. */
     static @Nullable Double toWatts(@Nullable State state) {
         Double watts = null;
         if (state instanceof QuantityType<?> quantity) {

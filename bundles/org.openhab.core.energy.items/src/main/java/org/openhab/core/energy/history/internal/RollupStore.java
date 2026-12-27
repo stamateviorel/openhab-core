@@ -35,7 +35,6 @@ class RollupStore {
     private final @Nullable Storage<RollupChunk> storage;
     private final Map<String, RollupChunk> cache = new ConcurrentHashMap<>();
 
-    /** Creates a store; without a storage the hours are only kept in memory. */
     RollupStore(@Nullable Storage<RollupChunk> storage) {
         this.storage = storage;
     }
@@ -44,7 +43,6 @@ class RollupStore {
         return serviceId + "/" + epochDay;
     }
 
-    /** Returns the chunk of a UTC day, or {@code null} if there is none. The chunk must not be changed. */
     @Nullable
     RollupChunk get(String serviceId, long epochDay) {
         String key = key(serviceId, epochDay);
@@ -68,7 +66,6 @@ class RollupStore {
         }
     }
 
-    /** Forgets the chunks of the days before the given one. */
     void purgeBefore(long epochDay) {
         List<String> stale = new ArrayList<>();
         Storage<RollupChunk> store = storage;

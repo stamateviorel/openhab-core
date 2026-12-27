@@ -47,13 +47,6 @@ import org.openhab.core.library.unit.Units;
 /**
  * One test per {@code #### Scenario:} of the {@code energy-levels} capability, plus the behaviors those scenarios
  * imply but do not spell out.
- * <p>
- * The scenarios covered here are <em>Numeric exchange</em>, <em>Mode round trip</em>, <em>Overcapacity drives mode
- * 4</em>, <em>Binary collapse</em>, <em>Repeated prices</em>, <em>First graded step</em>, <em>Second graded step</em>,
- * <em>Battery charging is part of the surplus</em>, <em>A site that has set no threshold does not escalate</em>,
- * <em>Plan says normal, sun says overcapacity</em>, <em>Consecutive window at 15-minute resolution</em>, <em>Not
- * enough eligible slots</em> and <em>Winter widens cheap windows</em>. <em>Cheapest-hours classification</em> is
- * pinned against the fixture in {@link LevelFixtureConformanceTest}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -63,10 +56,6 @@ public class EnergyLevelScenarioTest {
     private static final ZoneId BRUSSELS = ZoneId.of("Europe/Brussels");
     private static final Instant MIDNIGHT = Instant.parse("2026-01-15T00:00:00Z");
 
-    /**
-     * Scenario "Numeric exchange": the four codes are fixed centrally, so a level written as a number by one
-     * component and read back by another returns the level it started from.
-     */
     @Test
     public void aLevelWrittenAsANumberReadsBackAsTheSameLevel() {
         assertThat(EnergyLevel.BLOCKED.code(), is(0));
@@ -81,10 +70,6 @@ public class EnergyLevelScenarioTest {
         assertThat(EnergyLevel.fromCode(4).isEmpty(), is(true));
     }
 
-    /**
-     * Scenario "Overcapacity drives mode 4": the site level maps onto a heat pump's mode with no translation logic,
-     * in both directions and for all four levels.
-     */
     @Test
     public void sgReadyModeMapsOneToOneOntoTheScale() {
         assertThat(SgReadyMode.of(EnergyLevel.BLOCKED), is(SgReadyMode.BLOCKED_OPERATION));
@@ -98,11 +83,6 @@ public class EnergyLevelScenarioTest {
         assertThat(SgReadyMode.fromMode(5).isEmpty(), is(true));
     }
 
-    /**
-     * Scenario "Mode round trip": the correspondence is named and total, and the two scales differ by exactly one
-     * throughout - so no level's code is ever the mode it maps to, and nobody may reach a mode by arithmetic on a
-     * code that happens to look right.
-     */
     @Test
     public void anSgReadyModeRoundTripsAndNeverEqualsTheLevelCode() {
         for (EnergyLevel level : EnergyLevel.values()) {
@@ -115,10 +95,6 @@ public class EnergyLevelScenarioTest {
         }
     }
 
-    /**
-     * Scenario "Binary collapse": a Simple ON/OFF consumer subscribing to levels sees allow/deny, through the level
-     * gate of the participant model.
-     */
     @Test
     public void simpleConsumerCollapsesTheScaleToAllowOrDeny() {
         EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch",
@@ -131,13 +107,6 @@ public class EnergyLevelScenarioTest {
         assertThat(gate.permits(EnergyLevel.OVERCAPACITY), is(true));
     }
 
-    /**
-     * Scenario "Repeated prices": more slots tie on a price than the band has room for, and the same slots land in
-     * the band both times - decided by the stated tie-break, the earlier slot, and not by which slot was visited
-     * first.
-     * <p>
-     * The shipped fixture has no repeated price, so this needs a series of its own. It tests the rule, not the data.
-     */
     @Test
     public void repeatedPricesAreSplitByTheEarlierSlotAndSplitTheSameWayTwice() {
         SlotSeries tied = SlotSeries.hourly(MIDNIGHT, 5, 3, 3, 4, 3);
@@ -153,10 +122,6 @@ public class EnergyLevelScenarioTest {
                 is(List.of(1, 2, 4, 3, 0)));
     }
 
-    /**
-     * Scenario "PV escalation" and "Plan says normal, sun says overcapacity": live surplus raises the current level
-     * while the stored plan stays untouched.
-     */
     @Test
     public void pvSurplusEscalatesTheCurrentLevelWithoutChangingThePlan() {
         SlotSeries series = FixtureCsv.prices();
@@ -177,10 +142,6 @@ public class EnergyLevelScenarioTest {
         assertThat(plan.levelAt(normalHour), is(Optional.of(EnergyLevel.NORMAL)));
     }
 
-    /**
-     * Scenario "First graded step": an hour planned normal reads encouraged once surplus reaches the site's declared
-     * threshold, and the plan is untouched.
-     */
     @Test
     public void theFirstGradedStepReachesEncouragedAtTheDeclaredThreshold() {
         SurplusEscalationPolicy graded = SurplusEscalationPolicy.graded(watts(1500));
@@ -190,10 +151,6 @@ public class EnergyLevelScenarioTest {
         assertThat(graded.isConfigured(), is(true));
     }
 
-    /**
-     * Scenario "Second graded step": a site that declares only {@code encouragedFrom} gets {@code overcapacityFrom}
-     * at twice that.
-     */
     @Test
     public void theSecondGradedStepDefaultsToTwiceTheFirst() {
         SurplusEscalationPolicy graded = SurplusEscalationPolicy.graded(watts(1500));
@@ -205,15 +162,6 @@ public class EnergyLevelScenarioTest {
                 is(EnergyLevel.ENCOURAGED));
     }
 
-    /**
-     * Scenario "Battery charging is part of the surplus": 3 kW absorbed by a battery the engine may reclaim counts
-     * towards the thresholds exactly as exported power would.
-     * <p>
-     * Composing that figure - grid export plus the battery charging that is reclaimable for a better-priority
-     * consumer - is the engine's job under the site's single sign convention; a policy is handed the number and never
-     * derives it. What the level plane owes the requirement is that it cannot tell the two apart, which is what this
-     * pins.
-     */
     @Test
     public void batteryChargingCountsTowardsTheThresholdsExactlyAsExportWould() {
         SurplusEscalationPolicy graded = SurplusEscalationPolicy.graded(watts(1500));
@@ -227,10 +175,6 @@ public class EnergyLevelScenarioTest {
                 is(EnergyLevel.OVERCAPACITY));
     }
 
-    /**
-     * Scenario "A site that has set no threshold does not escalate": the current level stays at its planned value at
-     * any surplus, and the absence of a threshold is what says so.
-     */
     @Test
     public void aSiteThatHasSetNoThresholdDoesNotEscalateAndSaysWhy() {
         SurplusEscalationPolicy unconfigured = SurplusEscalationPolicy.unconfigured();
@@ -241,10 +185,6 @@ public class EnergyLevelScenarioTest {
                 is(false));
     }
 
-    /**
-     * Escalation raises and never lowers. The requirement's verb is "escalate", and a policy that could demote would
-     * turn the live plane into a second, competing derivation.
-     */
     @Test
     public void gradedEscalationRaisesButNeverLowers() {
         SurplusEscalationPolicy graded = SurplusEscalationPolicy.graded(watts(500), watts(3000));
@@ -257,11 +197,6 @@ public class EnergyLevelScenarioTest {
                 is(EnergyLevel.NORMAL));
     }
 
-    /**
-     * The resolver answers "no plan covers this moment" rather than inventing a level. Turning that into the decided
-     * answer - normal, with the absence reported - belongs to the component that owns the report, and is pinned in
-     * {@code LevelPlaneWiringTest}.
-     */
     @Test
     public void theResolverReportsThatNoPlanCoversAMoment() {
         SlotSeries series = FixtureCsv.prices();
@@ -272,11 +207,6 @@ public class EnergyLevelScenarioTest {
         assertThat(resolver.plannedAt(Instant.parse("2023-03-20T12:00:00Z")), is(Optional.empty()));
     }
 
-    /**
-     * Scenario "Consecutive window at 15-minute resolution": a load needing two uninterrupted hours gets the cheapest
-     * contiguous run of eight quarter-hour slots - which here is deliberately not the same set as the eight
-     * individually cheapest slots.
-     */
     @Test
     public void consecutiveWindowFindsTheCheapestEightQuarterHourRun() {
         SlotSeries series = SlotSeries.uniform(Instant.parse("2023-03-24T00:00:00Z"), Duration.ofMinutes(15), 8, 8, 8,
@@ -297,11 +227,6 @@ public class EnergyLevelScenarioTest {
         assertThat(interruptible.indices(), is(List.of(4, 6, 8, 9, 10, 11, 12, 13)));
     }
 
-    /**
-     * Scenario "Not enough eligible slots": a 3-hour request against 2 hours of eligible slots is answered with the
-     * best 2 hours, carrying requested = 3 h and granted = 2 h - <em>from either strategy</em>, because shortfall has
-     * to behave identically everywhere.
-     */
     @Test
     public void aRequestThatCannotBeMetIsAnsweredWithTheBestPartialByBothStrategies() {
         SlotSeries twoHours = SlotSeries.hourly(MIDNIGHT, 5, 2);
@@ -320,10 +245,6 @@ public class EnergyLevelScenarioTest {
         }
     }
 
-    /**
-     * The shared calculation, under the flat weights that are its default: a window costs each slot's own price for
-     * exactly the time the load spends in it, including a final slot it only partly uses.
-     */
     @Test
     public void theSharedCalculationCostsAWindowUnderFlatWeightsByDefault() {
         SlotSeries series = SlotSeries.hourly(MIDNIGHT, 9, 2, 3, 9);
@@ -339,10 +260,6 @@ public class EnergyLevelScenarioTest {
                 cost.cost(series, ninetyMinutes, CostWeights.flat()), is(cost.cost(series, ninetyMinutes)));
     }
 
-    /**
-     * Scenario "Winter widens cheap windows": the same prices classified on a winter and on a summer date give
-     * different bands, with no user action between the two.
-     */
     @Test
     public void seasonalParametersSwitchTheHourCountsByDate() {
         LevelDerivation winter = LevelDerivation.fixedCounts(LevelCounts.of(6, 6, 2));
@@ -364,9 +281,6 @@ public class EnergyLevelScenarioTest {
         assertThat(inJuly.slotsAt(EnergyLevel.BLOCKED).size(), is(6));
     }
 
-    /**
-     * A season may wrap around the turn of the year, and a date no season covers falls back.
-     */
     @Test
     public void seasonsWrapAroundNewYearAndFallBack() {
         LevelDerivation heating = LevelDerivation.fixedCounts(LevelCounts.of(8, 4, 0));

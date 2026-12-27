@@ -17,8 +17,7 @@ import java.time.Duration;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * Writes a duration the way a person reads it, for decision reasons, status notes and log lines, instead of the
- * ISO-8601 form {@link Duration#toString()} produces.
+ * Writes a duration the way a person reads it, instead of the ISO-8601 form {@link Duration#toString()} produces.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0

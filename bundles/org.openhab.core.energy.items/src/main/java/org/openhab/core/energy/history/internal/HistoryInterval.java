@@ -33,7 +33,6 @@ enum HistoryInterval {
     DAY,
     MONTH;
 
-    /** Returns the interval of the given name, case-insensitive. */
     static Optional<HistoryInterval> parse(String name) {
         for (HistoryInterval interval : values()) {
             if (interval.id().equals(name.trim().toLowerCase(Locale.ROOT))) {
@@ -55,7 +54,6 @@ enum HistoryInterval {
         return name().toLowerCase(Locale.ROOT);
     }
 
-    /** Returns the start of the bucket the instant is in. */
     ZonedDateTime floor(ZonedDateTime time) {
         return switch (this) {
             case HOUR -> time.truncatedTo(ChronoUnit.HOURS);
@@ -64,7 +62,6 @@ enum HistoryInterval {
         };
     }
 
-    /** Returns the start of the bucket after the one starting at the given instant. */
     ZonedDateTime next(ZonedDateTime start) {
         return switch (this) {
             case HOUR -> start.plusHours(1);

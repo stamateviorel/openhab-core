@@ -55,7 +55,6 @@ public class SurplusAllocation implements SharedAllocation {
     private volatile @Nullable DemandPlanner demands;
     private final Map<EnergyContext, Walked> lastWalk = new IdentityHashMap<>();
 
-    /** Creates the allocation as OSGi activates it. */
     @Activate
     public SurplusAllocation(Map<String, Object> properties) {
         this(SteeringSettings.fromProperties(properties));
@@ -74,7 +73,6 @@ public class SurplusAllocation implements SharedAllocation {
         this.settings = settings;
     }
 
-    /** Re-reads the settings. */
     @Modified
     protected void modified(Map<String, Object> properties) {
         settings = SteeringSettings.fromProperties(properties);
@@ -151,8 +149,7 @@ public class SurplusAllocation implements SharedAllocation {
     }
 
     /**
-     * The walk of the last snapshot, which every algorithm sharing the allocation is handed in that
-     * cycle.
+     * The walk of the last snapshot, handed to every algorithm sharing the allocation in that cycle.
      *
      * @author Stamate Viorel - Initial contribution
      */

@@ -35,10 +35,7 @@ final class ControlUnitCheck {
     private ControlUnitCheck() {
     }
 
-    /**
-     * Returns a one-sentence warning when the bounds are watts and the Item's dimension is not
-     * power.
-     */
+    /** Returns a one-sentence warning when the bounds are watts and the Item's dimension is not power. */
     static Optional<String> mismatch(EnergyConsumer consumer, @Nullable String itemType) {
         if (!(consumer.profile() instanceof ControllableProfile controllable) || itemType == null) {
             return Optional.empty();

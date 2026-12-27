@@ -74,7 +74,6 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         this.clock = clock;
     }
 
-    /** Binds the level plane whose planned schedule is reported. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setLevelPublisher(PlannedLevelPublisher publisher) {
         levels = publisher::getPlan;
@@ -90,7 +89,6 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         }
     }
 
-    /** Binds the price plane. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setPriceRegistry(EnergyPriceRegistry registry) {
         prices = () -> {
@@ -111,7 +109,6 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         }
     }
 
-    /** Binds the forecast plane the raw solar forecast comes from. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setForecastRegistry(ForecastRegistry registry) {
         rawSolar = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
@@ -126,7 +123,6 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         }
     }
 
-    /** Binds the solar forecast correction. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setSolarForecastCorrector(SolarForecastCorrector solarCorrector) {
         corrector = solarCorrector;
@@ -139,7 +135,7 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         }
     }
 
-    /** Binds an algorithm; only the ones that plan ahead have anything to add. */
+    // only algorithms that plan ahead have anything to contribute
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     public void addAlgorithm(EnergyAlgorithm algorithm) {
         if (algorithm instanceof PlanContributor) {

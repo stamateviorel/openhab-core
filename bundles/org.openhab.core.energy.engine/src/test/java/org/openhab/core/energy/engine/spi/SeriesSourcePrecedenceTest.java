@@ -43,20 +43,6 @@ import org.openhab.core.library.unit.Units;
 
 /**
  * The one precedence rule, proved to be one rule in all three planes at once.
- * <p>
- * <strong>What this test is defending against, and why it is not paranoid.</strong> The price, forecast and carbon
- * planes were built in parallel and each hand-rolled the rule that decides which of several sources answers. All
- * three happened to agree - highest {@code service.ranking} wins, ties broken by the lowest source id - but nothing
- * made them agree, no test compared them, and each expressed it differently enough ({@code max} over an ascending
- * comparator, a descending {@code sort}, {@code min} over a reversed one) that a later edit to any one of them would
- * plausibly have changed only that plane. The user-visible failure is nasty precisely because it is quiet: a site
- * with two equally-ranked sources sees its price source honored and its forecast source ignored, no error is logged
- * anywhere, and the symptom is "the plan is wrong sometimes".
- * <p>
- * So the rule now lives in {@code SourceRanking} and the three planes call it. That is only half a fix - a later
- * agent could inline it again in one plane. This test is the other half: it drives the three <em>real</em>
- * registries, not the helper, with the same deliberately awkward set of sources, and asserts that the answers agree.
- * Re-introducing a private comparator anywhere breaks it.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -70,9 +56,6 @@ public class SeriesSourcePrecedenceTest {
         return SlotSeries.uniform(MIDNIGHT, Duration.ofHours(1), 1, 2, 3);
     }
 
-    /**
-     * The highest ranking answers, in every plane, when the rankings differ.
-     */
     @Test
     public void theHighestRankedSourceAnswersInEveryPlane() {
         assertThat(priceWinner(List.of(source("low", -2), source("high", 5), source("middle", 0))), is("high"));
@@ -81,10 +64,6 @@ public class SeriesSourcePrecedenceTest {
         assertThat(carbonWinner(List.of(carbon("low", -2), carbon("high", 5), carbon("middle", 0))), is("high"));
     }
 
-    /**
-     * Equal rankings are broken the same way in every plane - and the answer does not depend on the order the
-     * sources were registered in, which is the property that makes it survive a restart.
-     */
     @Test
     public void anEqualRankingIsBrokenTheSameWayInEveryPlaneAndDoesNotDependOnRegistrationOrder() {
         List<String> ids = List.of("zulu", "alpha", "mike");
@@ -105,10 +84,6 @@ public class SeriesSourcePrecedenceTest {
         assertThat(List.of(priceReversed, forecastReversed, carbonReversed), everyItem(is(price)));
     }
 
-    /**
-     * A ranking beats an alphabetically earlier id: the tie-break is only ever reached on a genuine tie, in every
-     * plane. Without this the previous assertion would also pass on an implementation that ignored the ranking.
-     */
     @Test
     public void theTieBreakIsOnlyReachedOnAGenuineTie() {
         assertThat(priceWinner(List.of(source("alpha", 0), source("zulu", 1))), is("zulu"));
@@ -116,12 +91,6 @@ public class SeriesSourcePrecedenceTest {
         assertThat(carbonWinner(List.of(carbon("alpha", 0), carbon("zulu", 1))), is("zulu"));
     }
 
-    /**
-     * Core's own sources sit below anything a site installs, so an add-on registering at the OSGi default of zero
-     * takes over with no configuration at all. That is what the {@code -2} in
-     * {@link EnergySeriesSource#CORE_DEFAULT_RANKING} buys, and the number is asserted rather than described because
-     * it is the thing a contributor has to be able to beat without knowing it.
-     */
     @Test
     public void aCoreShippedSourceIsOutrankedByAnythingInstalled() {
         assertThat(EnergySeriesSource.CORE_DEFAULT_RANKING, is(-2));
@@ -135,11 +104,6 @@ public class SeriesSourcePrecedenceTest {
                 is("addon"));
     }
 
-    /**
-     * The three plane SPIs really are one contract now, rather than three interfaces that merely look alike. This is
-     * a compile-time fact given form, so that deleting the shared supertype fails a test instead of quietly
-     * reintroducing three shapes.
-     */
     @Test
     public void allThreePlaneSourcesAreTheSameContract() {
         assertThat(EnergySeriesSource.class.isAssignableFrom(EnergyPriceSource.class), is(true));

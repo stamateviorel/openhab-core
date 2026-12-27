@@ -30,8 +30,6 @@ import org.openhab.core.energy.window.selection.WindowSelection;
 
 /**
  * The shared window calculation's two extensions: a declared load curve as the costing weights, and a direction.
- * <p>
- * Both close scenarios of {@code price-data} <em>Shared window calculations</em>.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -40,13 +38,6 @@ public class WindowCurveAndSenseTest {
 
     private static final Instant MIDNIGHT = Instant.parse("2023-01-11T00:00:00Z");
 
-    /**
-     * "Energy under a curve": each interval's energy is integrated LEFT-Riemann and priced at that interval's own
-     * price, so two conforming implementations cost the same dishwasher identically.
-     * <p>
-     * The curve draws a tenth of its rating for the first hour and its full rating for the second, over a two-hour
-     * window whose hours cost 1 and 10. Flat weights would cost 11; the curve costs {@code 0.1 x 1 + 1.0 x 10}.
-     */
     @Test
     public void aCurveIsCostedIntervalByIntervalAgainstEachSlotsOwnPrice() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 1, 10);
@@ -60,10 +51,6 @@ public class WindowCurveAndSenseTest {
         assertThat(shaped, is(closeTo((0.1 * 1 + 1.0 * 10) * 3600, 1e-6)));
     }
 
-    /**
-     * A single-sample curve is the flat case, so a rectangular program costs exactly what it did before curves
-     * existed - the guarantee that adding the parameter changed no existing answer.
-     */
     @Test
     public void aSingleSampleCurveIsExactlyTheFlatCase() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 3, 1, 4, 1, 5);
@@ -74,11 +61,6 @@ public class WindowCurveAndSenseTest {
                 is(closeTo(WindowCost.shared().cost(prices, window), 1e-9)));
     }
 
-    /**
-     * The curve's samples are read at the resolution the curve has, not at the resolution the slots impose: a
-     * three-sample curve over a two-hour window has a sample boundary in the middle of the second hour, and the mean
-     * draw over that hour is the average of the two samples covering it.
-     */
     @Test
     public void aCurveWhoseSamplesDoNotLineUpWithTheSlotsIsAveragedOverTheOverlap() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 1, 1);
@@ -92,10 +74,6 @@ public class WindowCurveAndSenseTest {
         assertThat(cost, is(closeTo(3.0 * 2 * 3600, 1e-6)));
     }
 
-    /**
-     * "Cheapest consecutive window for a curve": the curve moves the answer. A load that draws almost everything in
-     * its last hour prefers a window whose <em>last</em> hour is cheap, which is not the window a flat load prefers.
-     */
     @Test
     public void aCurveMovesTheCheapestConsecutiveWindow() {
         // two candidate two-hour windows cost the same flat (2 + 8 = 8 + 2), and differently under a late-drawing load
@@ -122,15 +100,6 @@ public class WindowCurveAndSenseTest {
                 SelectionStrategy.consecutiveWindow().select(prices, request, lateDrawer).indices(), is(List.of(1, 2)));
     }
 
-    /**
-     * "A window starts on a slot boundary": the restriction binds rather than coinciding with the optimum.
-     * <p>
-     * The scenario's whole content is that a cheaper mid-slot start is deliberately <em>not</em> returned, so
-     * asserting only that the answer starts on a boundary proves nothing - every answer does. What is asserted here
-     * is that the boundary answer is strictly worse than a placement twenty minutes later, which is what makes this a
-     * restriction of the search space rather than a property of the optimum. An implementation that quietly gained
-     * continuous placement would pass every other assertion in this class and fail this one.
-     */
     @Test
     public void aWindowStartsOnASlotBoundaryEvenWhenACheaperOffsetStartExists() {
         // a cheap hour between two dear ones, and a load that draws almost everything in its middle third
@@ -151,13 +120,8 @@ public class WindowCurveAndSenseTest {
     }
 
     /**
-     * Costs a two-hour run starting {@code offset} into the first slot, which is the placement the boundary
-     * restriction forbids. Built by hand precisely because no shipped strategy can express it.
-     *
-     * @param prices three hourly slots
-     * @param offset how far into the first slot the run starts
-     * @param weights the load's shape
-     * @return what that placement would cost
+     * Costs a two-hour run starting {@code offset} into the first slot, which is the placement the boundary restriction
+     * forbids.
      */
     private static double offsetCost(SlotSeries prices, Duration offset, CostWeights weights) {
         Instant start = MIDNIGHT.plus(offset);
@@ -171,17 +135,6 @@ public class WindowCurveAndSenseTest {
                 weights);
     }
 
-    /**
-     * The one shared costing function costs a non-consecutive selection the way the strategy that made it allocated
-     * it, which is not the way filling slots in time order would.
-     * <p>
-     * <strong>This is the failure the allocation exists to prevent.</strong> On hourly prices {@code [1, 100, 2]} a
-     * two-and-a-half-hour interruptible request takes slots 0 and 2 whole and only half of slot 1, because slot 1 is
-     * the worst-ranked of the three. Costing it by filling in time order charges a whole hour to slot 1 and half an
-     * hour to slot 2 - 367 200 against the 190 800 the plan actually costs, out by a factor of nearly two. The
-     * requirement asks for one function under which two conforming implementations cost the same load identically;
-     * the two shipped strategies did not agree with each other through it.
-     */
     @Test
     public void aNonConsecutiveSelectionIsCostedAsTheStrategyAllocatedIt() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 1, 100, 2);
@@ -198,9 +151,6 @@ public class WindowCurveAndSenseTest {
         assertThat(WindowCost.shared().cost(prices, chosen), is(closeTo(1 * 3600 + 100 * 1800 + 2 * 3600.0, 1e-9)));
     }
 
-    /**
-     * The most expensive selection, which {@code Shared window calculations} requires.
-     */
     @Test
     public void theWorstSelectionIsTheMostExpensiveSlots() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 3, 1, 4, 1, 5);
@@ -210,10 +160,6 @@ public class WindowCurveAndSenseTest {
                 is(List.of(3, 4)));
     }
 
-    /**
-     * A series whose higher values are the better ones - a photovoltaic forecast, a green share - ranks the other way
-     * round from the same call, which is what makes one calculation serve every plane.
-     */
     @Test
     public void aHigherIsBetterSeriesRanksTheOtherWayRoundFromTheSameCall() {
         SlotSeries production = SlotSeries.hourly(MIDNIGHT, 0, 2, 9, 4, 1).withSense(SeriesSense.HIGHER_IS_BETTER);
@@ -225,10 +171,6 @@ public class WindowCurveAndSenseTest {
                 is(List.of(1, 2, 3)));
     }
 
-    /**
-     * The tie-break does not flip with the direction: it is a statement about when to act, not about the value, so
-     * the earlier slot wins under every combination of sense and direction.
-     */
     @Test
     public void theEarlierSlotWinsATieUnderEverySenseAndDirection() {
         SlotSeries lowerIsBetter = SlotSeries.hourly(MIDNIGHT, 5, 1, 5, 1);
@@ -240,10 +182,6 @@ public class WindowCurveAndSenseTest {
         assertThat(SelectionStrategy.worstSlots().select(higherIsBetter, 1).indices(), is(List.of(1)));
     }
 
-    /**
-     * The price-flavored aliases are the same objects as the neutral names, so no caller has two behaviors to keep
-     * in step.
-     */
     @Test
     public void thePriceFlavoredNamesAreTheNeutralOnes() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 3, 1, 4);
@@ -254,10 +192,6 @@ public class WindowCurveAndSenseTest {
                 is(SelectionStrategy.bestConsecutiveWindow().selectForDuration(prices, Duration.ofHours(2))));
     }
 
-    /**
-     * A series' sense is a property of the numbers rather than of the slots, so re-reading the same slots under the
-     * other sense changes the ranking and nothing else.
-     */
     @Test
     public void changingTheSenseChangesTheRankingAndNothingElse() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 3, 1, 4);
@@ -269,15 +203,6 @@ public class WindowCurveAndSenseTest {
         assertThat(flipped.worstRankedIndices(), is(prices.rankedIndices()));
     }
 
-    /**
-     * Two windows whose costs differ by less than any tariff expresses are a tie, and the earlier
-     * one takes it.
-     * <p>
-     * An exact tie was always safe - the incumbent keeps it - so the defect only shows when the *later* window comes
-     * out marginally cheaper through arithmetic rather than through price. Here the last hour is cheaper by a
-     * millionth of a millionth of a cent, which is noise, not money. Compared exactly that noise moves the load three
-     * hours; compared within the tolerance it does not.
-     */
     @Test
     public void aLaterWindowCheaperOnlyByNoiseDoesNotTakeTheTie() {
         SlotSeries prices = SlotSeries.hourly(MIDNIGHT, 1.0, 1.0, 1.0, 1.0, 1.0 - 1e-12);

@@ -22,8 +22,6 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * Slots carry their own end, so a series may mix slot widths. The value has no unit of its own; the typed series
  * wrapping it defines unit and meaning, together with {@link SlotSeries#sense()}.
  *
- * @param start the inclusive start of the slot
- * @param end the exclusive end of the slot
  * @param value the value that applies inside the slot, in whatever unit the whole series shares
  *
  * @author Stamate Viorel - Initial contribution
@@ -49,29 +47,20 @@ public record Slot(Instant start, Instant end, double value) {
     /**
      * Creates a slot from its start and width.
      *
-     * @param start the inclusive start of the slot
-     * @param width the slot width
-     * @param value the value that applies inside the slot
-     * @return the slot
      */
     public static Slot of(Instant start, Duration width, double value) {
         return new Slot(start, start.plus(width), value);
     }
 
     /**
-     * Returns the width of this slot.
-     *
-     * @return the slot width, always positive
+     * Returns the width of this slot, always positive.
      */
     public Duration duration() {
         return Duration.between(start, end);
     }
 
     /**
-     * Tests whether this slot ends exactly where the given slot starts.
-     *
-     * @param next the slot that would follow this one
-     * @return {@code true} if the two slots touch without a gap
+     * Tests whether this slot ends exactly where the given slot starts, so the two touch without a gap.
      */
     public boolean abuts(Slot next) {
         return end.equals(next.start);
@@ -79,9 +68,6 @@ public record Slot(Instant start, Instant end, double value) {
 
     /**
      * Tests whether the given instant falls inside this slot, start inclusive and end exclusive.
-     *
-     * @param instant the instant to test
-     * @return {@code true} if the slot covers the instant
      */
     public boolean covers(Instant instant) {
         return !instant.isBefore(start) && instant.isBefore(end);

@@ -24,8 +24,6 @@ import org.openhab.core.energy.window.selection.SelectionStrategy;
  * A set of chosen slot indices into a {@link SlotSeries}, as returned by a {@link SelectionStrategy}. The indices are
  * distinct and ascending.
  *
- * @param indices the chosen slot indices, ascending and distinct
- *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
  */
@@ -50,8 +48,6 @@ public record SlotSelection(List<Integer> indices) {
 
     /**
      * Returns the empty selection.
-     *
-     * @return a selection holding no slot
      */
     public static SlotSelection empty() {
         return EMPTY;
@@ -61,7 +57,6 @@ public record SlotSelection(List<Integer> indices) {
      * Creates a selection from the given slot indices.
      *
      * @param indices the chosen slot indices, in any order
-     * @return the selection
      */
     public static SlotSelection of(int... indices) {
         List<Integer> boxed = new ArrayList<>(indices.length);
@@ -73,8 +68,6 @@ public record SlotSelection(List<Integer> indices) {
 
     /**
      * Returns the number of chosen slots.
-     *
-     * @return the selection size
      */
     public int size() {
         return indices.size();
@@ -82,8 +75,6 @@ public record SlotSelection(List<Integer> indices) {
 
     /**
      * Tests whether this selection is empty.
-     *
-     * @return {@code true} if no slot is chosen
      */
     public boolean isEmpty() {
         return indices.isEmpty();
@@ -91,19 +82,13 @@ public record SlotSelection(List<Integer> indices) {
 
     /**
      * Tests whether a slot is part of this selection.
-     *
-     * @param index the slot index to test
-     * @return {@code true} if the slot is chosen
      */
     public boolean contains(int index) {
         return indices.contains(index);
     }
 
     /**
-     * Returns the union of this selection and another one.
-     *
-     * @param other the selection to merge in
-     * @return a selection holding every slot of either
+     * Returns a selection holding every slot of this selection and of another one.
      */
     public SlotSelection union(SlotSelection other) {
         List<Integer> merged = new ArrayList<>(indices);
@@ -136,7 +121,6 @@ public record SlotSelection(List<Integer> indices) {
      * Returns the total time the chosen slots cover.
      *
      * @param series the series the indices refer to
-     * @return the summed duration of the chosen slots
      * @throws IndexOutOfBoundsException if the selection holds an index outside the series
      */
     public Duration coveredDuration(SlotSeries series) {

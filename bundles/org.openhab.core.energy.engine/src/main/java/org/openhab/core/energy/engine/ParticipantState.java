@@ -32,11 +32,8 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
 /**
- * One participant as observed at the start of a cycle: the declaration plus what the engine read about it, frozen.
- * <p>
- * Protection durations ({@code minOn}, {@code maxOn}, {@code minOff}, {@code maxOff}) are measured from
- * {@code lastChangedAt}. When the Item has no readable history the clock starts at {@code firstObservedAt} and
- * {@link #protectionHistoryUnknown()} is {@code true}; use {@link #protectionElapsed(Instant)} to read either.
+ * One participant as observed at the start of a cycle. Protection durations are measured from {@code lastChangedAt},
+ * or from {@code firstObservedAt} when the Item has no readable history; see {@link #protectionElapsed(Instant)}.
  *
  * @param participant the declaration this state belongs to
  * @param measuredPower the measured draw, or {@code null} when the participant declares no measurement or the
@@ -96,152 +93,87 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
         phases = Collections.unmodifiableSet(new TreeSet<>(phases));
     }
 
-    /**
-     * Creates the state of a participant about which nothing has been read yet: ready, nothing pending.
-     *
-     * @param participant the declaration
-     * @return the state
-     */
+    /** Creates the state of a participant about which nothing has been read yet: ready, nothing pending. */
     public static ParticipantState of(EnergyParticipant participant) {
         return new ParticipantState(participant, null, null, true, false, Set.of(), null, null,
                 ProtectionHistory.FROM_DEVICE, null, null,
                 participant instanceof EnergyConsumer consumer ? consumer.chargeMode() : ChargeMode.AUTO, null);
     }
 
-    /**
-     * Returns a copy carrying a measured power.
-     *
-     * @param watts the measured draw in watts
-     * @return the copy
-     */
+    /** Returns a copy carrying a measured power. */
     public ParticipantState withMeasuredWatts(double watts) {
         return new ParticipantState(participant, new QuantityType<>(watts, Units.WATT), reportedState, ready,
                 commandPending, phases, lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt,
                 pendingCommand, chargeMode, stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying a reported state.
-     *
-     * @param state the steered Item's state as reported
-     * @return the copy
-     */
+    /** Returns a copy carrying a reported state. */
     public ParticipantState withReportedState(String state) {
         return new ParticipantState(participant, measuredPower, state, ready, commandPending, phases, lastChangedAt,
                 firstObservedAt, protectionHistory, readyChangedAt, pendingCommand, chargeMode, stateOfCharge);
     }
 
-    /**
-     * Returns a copy of this state with a state of charge.
-     *
-     * @param percent the charge in percent
-     * @return the copy
-     */
+    /** Returns a copy of this state with a state of charge. */
     public ParticipantState withStateOfCharge(double percent) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
                 lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt, pendingCommand, chargeMode, percent);
     }
 
-    /**
-     * Returns a copy carrying the charge mode in force this cycle.
-     *
-     * @param mode the mode
-     * @return the copy
-     */
+    /** Returns a copy carrying the charge mode in force this cycle. */
     public ParticipantState withChargeMode(ChargeMode mode) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
                 lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt, pendingCommand, mode, stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying a readiness flag.
-     *
-     * @param isReady whether the readiness interlock permits an engine-initiated start
-     * @return the copy
-     */
+    /** Returns a copy carrying a readiness flag. */
     public ParticipantState withReady(boolean isReady) {
         return new ParticipantState(participant, measuredPower, reportedState, isReady, commandPending, phases,
                 lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt, pendingCommand, chargeMode,
                 stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying a pending-command flag.
-     *
-     * @param pending whether an earlier command is still unacknowledged
-     * @return the copy
-     */
+    /** Returns a copy carrying a pending-command flag. */
     public ParticipantState withCommandPending(boolean pending) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, pending, phases, lastChangedAt,
                 firstObservedAt, protectionHistory, readyChangedAt, pending ? pendingCommand : null, chargeMode,
                 stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying the command still awaiting acknowledgement, which also marks a command as pending.
-     *
-     * @param command the unacknowledged command
-     * @return the copy
-     */
+    /** Returns a copy carrying the command still awaiting acknowledgement, which also marks a command as pending. */
     public ParticipantState withPendingCommand(ControlAction command) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, true, phases, lastChangedAt,
                 firstObservedAt, protectionHistory, readyChangedAt, command, chargeMode, stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying a phase assignment.
-     *
-     * @param assignedPhases the phase numbers this participant draws on
-     * @return the copy
-     */
+    /** Returns a copy carrying a phase assignment. */
     public ParticipantState withPhases(Set<Integer> assignedPhases) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, assignedPhases,
                 lastChangedAt, firstObservedAt, protectionHistory, readyChangedAt, pendingCommand, chargeMode,
                 stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying the moment the steered Item last changed state.
-     *
-     * @param changedAt when the steered Item last changed state
-     * @return the copy
-     */
+    /** Returns a copy carrying the moment the steered Item last changed state. */
     public ParticipantState withLastChangedAt(Instant changedAt) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases, changedAt,
                 firstObservedAt, ProtectionHistory.FROM_DEVICE, readyChangedAt, pendingCommand, chargeMode,
                 stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying the moment the readiness Item last changed state.
-     *
-     * @param changedAt when the readiness Item last changed state
-     * @return the copy
-     */
+    /** Returns a copy carrying the moment the readiness Item last changed state. */
     public ParticipantState withReadyChangedAt(Instant changedAt) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
                 lastChangedAt, firstObservedAt, protectionHistory, changedAt, pendingCommand, chargeMode,
                 stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying the moment this participant was first observed.
-     *
-     * @param observedAt the moment of the first cycle that saw it
-     * @return the copy
-     */
+    /** Returns a copy carrying the moment this participant was first observed. */
     public ParticipantState withFirstObservedAt(Instant observedAt) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
                 lastChangedAt, observedAt, protectionHistory, readyChangedAt, pendingCommand, chargeMode,
                 stateOfCharge);
     }
 
-    /**
-     * Returns a copy carrying where the protection clock comes from.
-     *
-     * @param condition where the protection clock is coming from
-     * @return the copy
-     */
+    /** Returns a copy carrying where the protection clock comes from. */
     public ParticipantState withProtectionHistory(ProtectionHistory condition) {
         return new ParticipantState(participant, measuredPower, reportedState, ready, commandPending, phases,
                 lastChangedAt, firstObservedAt, condition, readyChangedAt, pendingCommand, chargeMode, stateOfCharge);
@@ -251,7 +183,6 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      * Returns how long the participant has been in its current state at the given moment, from the device's own
      * history alone.
      *
-     * @param now the moment of the snapshot
      * @return the time since the last state change, or empty when that moment is unknown
      */
     public Optional<Duration> timeInState(Instant now) {
@@ -266,7 +197,6 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
      * Returns the elapsed time device protections are measured against: since the last state change where readable,
      * otherwise since the participant was first observed.
      *
-     * @param now the moment of the snapshot
      * @return the elapsed time, or empty when neither clock is available
      */
     public Optional<Duration> protectionElapsed(Instant now) {
@@ -290,11 +220,7 @@ public record ParticipantState(EnergyParticipant participant, @Nullable Quantity
         return lastChangedAt == null && firstObservedAt != null;
     }
 
-    /**
-     * Returns the participant id.
-     *
-     * @return the id
-     */
+    /** Returns the participant id. */
     public String id() {
         return participant.id();
     }

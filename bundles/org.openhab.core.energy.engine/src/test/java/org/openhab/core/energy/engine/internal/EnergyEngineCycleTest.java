@@ -58,9 +58,6 @@ import org.openhab.core.types.UnDefType;
 /**
  * The engine spine end to end: one snapshot per cycle, the shadow default, the master stop, the acknowledgement
  * window, the electrical-limit floor applied to a script-contributed algorithm, and the fixed cadence.
- * <p>
- * Every test drives the engine through {@code runCycleNow()} on the test thread with a mocked scheduler, so a cycle
- * is a plain function call and nothing is timing-dependent.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -406,14 +403,6 @@ public class EnergyEngineCycleTest {
         assertThat(outcome.outcomes(), is(empty()));
     }
 
-    /**
-     * Scenario "Battery charging is part of the surplus": nothing exported and 3 kW absorbed by a battery the engine
-     * may reclaim, and a solar-first consumer is started on it rather than starved.
-     * <p>
-     * This is the composition half of the requirement - that the engine builds the figure out of the grid reading and
-     * the battery reading under the one sign convention. The level plane's half, that a policy handed the number
-     * cannot tell reclaimed charge from export, is pinned separately by the level scenarios.
-     */
     @Test
     public void batteryChargingIsPartOfTheSurplus() {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY);
@@ -433,13 +422,6 @@ public class EnergyEngineCycleTest {
         assertThat(outcome.outcomes().get(0).decision().participantId(), is("heating"));
     }
 
-    /**
-     * Scenario "Battery charging is part of the surplus", the discriminating half: the charge is surplus to a
-     * consumer that outranks the battery and is not surplus to one that does not.
-     * <p>
-     * A tie does not outrank - the requirement says a better-priority consumer, which is a strictly lower priority
-     * number.
-     */
     @Test
     public void whoseChargeIsReclaimableDependsOnWhoIsAsking() {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY).withPriority(100);
@@ -455,10 +437,6 @@ public class EnergyEngineCycleTest {
         assertThat("and the site-wide figure counts it all", context.surplusWatts().getAsDouble(), is(3000.0));
     }
 
-    /**
-     * A discharging battery is not surplus: the sign convention says battery + = charging, so a negative reading is
-     * storage being drained and there is nothing to reclaim.
-     */
     @Test
     public void aDischargingBatteryContributesNoSurplus() {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY);
@@ -472,14 +450,6 @@ public class EnergyEngineCycleTest {
         assertThat(context.surplusWattsFor(1).getAsDouble(), is(500.0));
     }
 
-    /**
-     * Scenario "Importing while the battery charges" - the vector that discriminates the two readings of the
-     * composition. The site imports 1 kW while 3 kW goes into the battery: the
-     * literal sum of two non-negative terms reports 3 kW, and stopping the battery would actually free 2 kW.
-     * <p>
-     * Everything else in this file agrees under either reading - the other battery scenario has the grid at exactly
-     * zero - so without this test the difference is unobservable.
-     */
     @Test
     public void importingWhileTheBatteryChargesReportsOnlyWhatStoppingItWouldFree() {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY).withPriority(100);
@@ -497,10 +467,6 @@ public class EnergyEngineCycleTest {
                 context.surplusWattsFor(140).getAsDouble(), is(0.0));
     }
 
-    /**
-     * Scenario "Surplus is never negative": the clamp keeps the figure a magnitude, so the escalation thresholds it
-     * feeds stay comparable and a deficit is read from the grid figure that carries it.
-     */
     @Test
     public void surplusIsNeverNegative() {
         reader.putWatts("Grid_Power", -2000);
@@ -511,12 +477,6 @@ public class EnergyEngineCycleTest {
         assertThat(context.gridPower(), is(new QuantityType<Power>(-2000, Units.WATT)));
     }
 
-    /**
-     * The netting reaches the level plane too, because the level is resolved from the very figure the snapshot was
-     * built with. A site importing 1 kW while 3 kW charges the battery does not escalate past a 2500 W threshold -
-     * under the literal sum it would have, and the consumer started on that would have pushed the site further into
-     * import.
-     */
     @Test
     public void theNettedSurplusIsWhatTheLevelPlaneIsHandedForTheSameCycle() {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY);
@@ -535,10 +495,6 @@ public class EnergyEngineCycleTest {
         assertThat(outcome.context().level(), is(EnergyLevel.NORMAL));
     }
 
-    /**
-     * The battery a worse-priority consumer cannot reclaim does not start it either - the pool each consumer is
-     * served from is its own, not the site-wide figure.
-     */
     @Test
     public void aWorsePriorityConsumerIsNotStartedOnChargeItDoesNotOutrank() {
         EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY).withPriority(100);
@@ -554,13 +510,6 @@ public class EnergyEngineCycleTest {
         assertThat("the battery outranks it, so the charge is not its to take", outcome.outcomes(), is(empty()));
     }
 
-    /**
-     * Scenario "Declared age exceeded": a participant declaring a maximum reading age of 30 seconds has its reading
-     * treated as stale once it has not updated for longer than that, on an engine configured with no age of its own.
-     * <p>
-     * The declaration is what does the work here - without it the same frozen reading is not stale, which is the
-     * discriminating half.
-     */
     @Test
     public void aReadingOlderThanTheDeclaredAgeIsStale() {
         EnergyProvider aging = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID)
@@ -575,13 +524,6 @@ public class EnergyEngineCycleTest {
                 engine(Map.of(), silent).runCycleNow().context().measurementsStale(), is(false));
     }
 
-    /**
-     * Scenario "Undefined state with no declared age": an {@code UNDEF} reading counts as stale anyway, which is what
-     * makes the age optional rather than load-bearing.
-     * <p>
-     * Scenario "A frozen item made observable" rides on the same rule: a site that puts core's {@code expire}
-     * namespace on a source that stops updating without going undefined turns it into exactly this case.
-     */
     @Test
     public void anUndefinedReadingIsStaleWithNoDeclaredAge() {
         EnergyProvider provider = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
@@ -655,12 +597,6 @@ public class EnergyEngineCycleTest {
         assertThat(outcome.outcomes(), is(empty()));
     }
 
-    /**
-     * A gap in an <em>accepted</em> declaration reaches the configuration status surface, not only the log: a Simple
-     * consumer that declares no rated power is managed on its on-threshold, and a participant naming an actuation
-     * sink nothing installed is steered by nothing at all. Both are things an operator can only fix if they can see
-     * them.
-     */
     @Test
     public void aGapInAnAcceptedDeclarationIsReportedAsConfigurationStatus() {
         EnergyConsumer heating = simple("heating", 1, 3000).withSink("ocpp");

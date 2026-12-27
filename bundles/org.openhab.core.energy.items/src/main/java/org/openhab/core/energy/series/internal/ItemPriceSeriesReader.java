@@ -64,31 +64,13 @@ public class ItemPriceSeriesReader {
         this.persistenceServices = persistenceServices;
     }
 
-    /**
-     * Reads the prices an Item currently carries.
-     *
-     * @param itemName the Item the source publishes its prices to
-     * @param serviceId the persistence service to read from, or {@code null} for the site's default
-     * @param horizon how far ahead to read
-     * @param currency the currency the numbers are in, used only when the stored states are plain numbers
-     * @param energyUnit the unit of energy the prices are per
-     * @param marketZone the market's time zone, which names the delivery day
-     * @param direction whether these prices value an imported or an exported kilowatt-hour
-     * @param now the moment to read forward from
-     * @return the series, or empty when the service cannot be queried or has fewer than two entries
-     */
+    /** Reads the prices an Item carries; empty when the service cannot be queried or has under two entries. */
     public Optional<EnergyPriceSeries> read(String itemName, @Nullable String serviceId, Duration horizon,
             Unit<Currency> currency, Unit<Energy> energyUnit, ZoneId marketZone, PriceDirection direction,
             Instant now) {
         return read(itemName, serviceId, Duration.ZERO, horizon, currency, energyUnit, marketZone, direction, now);
     }
 
-    /**
-     * Reads the prices an Item carries, from some way back to some way ahead of now.
-     *
-     * @param lookback how far back to read, so that a cost over a past span can be priced; zero reads from now on
-     * @see #read(String, String, Duration, Unit, Unit, ZoneId, PriceDirection, Instant)
-     */
     public Optional<EnergyPriceSeries> read(String itemName, @Nullable String serviceId, Duration lookback,
             Duration horizon, Unit<Currency> currency, Unit<Energy> energyUnit, ZoneId marketZone,
             PriceDirection direction, Instant now) {
@@ -151,10 +133,7 @@ public class ItemPriceSeriesReader {
                 marketZone, direction));
     }
 
-    /**
-     * Drops the entry in force before the read window when it is so old that its price cannot be taken to still hold:
-     * its slot would be much wider than the one after it.
-     */
+    /** Drops the entry in force before the window when it is so old that its slot would be much wider than the next. */
     private void dropStaleLead(String itemName, List<HistoricItem> entries) {
         if (entries.size() < 3) {
             return;
@@ -200,14 +179,8 @@ public class ItemPriceSeriesReader {
     }
 
     /**
-     * Reads a number out of a persisted state. A typed state is converted onto the configured energy unit; a plain
-     * number is taken as already in the configured denomination. A different currency is refused, not converted.
-     *
-     * @param itemName the item being read, for the message
-     * @param entry the persisted entry
-     * @param currency the currency the series is to be denominated in
-     * @param energyUnit the unit of energy the series is to be per
-     * @return the number in the configured denomination, or empty when the entry cannot be read as one
+     * A typed state is converted onto the configured energy unit; a plain number is taken as already in the configured
+     * denomination. A different currency is refused, not converted.
      */
     private Optional<Double> number(String itemName, HistoricItem entry, Unit<Currency> currency,
             Unit<Energy> energyUnit) {
