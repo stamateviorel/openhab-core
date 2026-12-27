@@ -34,6 +34,7 @@ import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
+import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.StaleReading;
@@ -180,6 +181,53 @@ public class SafeStatePassTest {
 
         assertThat(result, hasSize(1));
         assertThat(result.get(0), is(already));
+    }
+
+    @Test
+    public void aHoldDoesNotKeepAChargerAboveItsMinimum() {
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        EnergyContext context = stale(true).participant(ParticipantState.of(wallbox).withReportedState("16 A")).build();
+        Decision hold = Decision.of("wallbox", ControlAction.hold(), TEST_ALGORITHM, 1);
+
+        List<ElectricalLimitFloor.Admission> result = safeState.apply(context,
+                List.of(new ElectricalLimitFloor.Admission(hold, null, "")));
+
+        assertThat(result, hasSize(1));
+        assertThat(actionFor(result, "wallbox"), is(ControlAction.amperes(6)));
+        assertThat(result.getFirst().original(), is(hold));
+    }
+
+    @Test
+    public void aHoldDoesNotKeepASimpleLoadOn() {
+        EnergyConsumer heating = simple("heating", 1, 9000);
+        EnergyContext context = stale(true).participant(ParticipantState.of(heating).withReportedState("ON")).build();
+
+        List<ElectricalLimitFloor.Admission> result = safeState.apply(context,
+                List.of(new ElectricalLimitFloor.Admission(
+                        Decision.of("heating", ControlAction.hold(), TEST_ALGORITHM, 1), null, "")));
+
+        assertThat(result, hasSize(1));
+        assertThat(actionFor(result, "heating"), is(ControlAction.off()));
+    }
+
+    @Test
+    public void aHoldOfALoadAtItsFloorStays() {
+        EnergyConsumer wallbox = wallbox("wallbox", 1, 6, 32);
+        EnergyContext context = stale(true).participant(ParticipantState.of(wallbox).withReportedState("6 A")).build();
+        ElectricalLimitFloor.Admission hold = new ElectricalLimitFloor.Admission(
+                Decision.of("wallbox", ControlAction.hold(), TEST_ALGORITHM, 1), null, "");
+
+        assertThat(safeState.apply(context, List.of(hold)), contains(hold));
+    }
+
+    @Test
+    public void aHoldFromADeviceProtectionStays() {
+        EnergyConsumer heating = simple("heating", 1, 9000);
+        EnergyContext context = stale(true).participant(ParticipantState.of(heating).withReportedState("ON")).build();
+        ElectricalLimitFloor.Admission hold = new ElectricalLimitFloor.Admission(new Decision("heating",
+                ControlAction.hold(), TEST_ALGORITHM, 1, DecisionKind.DEVICE_PROTECTION, "minimum runtime"), null, "");
+
+        assertThat(safeState.apply(context, List.of(hold)), contains(hold));
     }
 
     /**

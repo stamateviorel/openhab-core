@@ -55,7 +55,8 @@ import org.slf4j.LoggerFactory;
  * already running is never interrupted, and a consumer marked hands-off is never touched, though its
  * draw still counts against the limits. A decision this cycle that keeps a participant above its
  * floor is replaced by the floor, unless it is an electrical limit or a device protection, the two
- * rungs the electrical floor lets through a stale reading. Decisions made here carry
+ * rungs the electrical floor lets through a stale reading. A hold is such a decision when what the
+ * participant reports is above its floor. Decisions made here carry
  * {@link DecisionKind#ELECTRICAL_LIMIT}, the strongest rung.
  *
  * @author Stamate Viorel - Initial contribution
@@ -125,8 +126,8 @@ public class SafeStatePass {
                 result.add(admission);
                 continue;
             }
-            Optional<ControlAction> floor = floorTarget(state, context)
-                    .filter(target -> isAbove(state, decision.action(), target));
+            Optional<ControlAction> floor = decision.action() instanceof ControlAction.Hold ? floorOf(state, context)
+                    : floorTarget(state, context).filter(target -> isAbove(state, decision.action(), target));
             result.add(floor.isEmpty() ? admission
                     : new ElectricalLimitFloor.Admission(decision(context, state, floor.get(), reason), decision,
                             reason + ", so the floor replaces it"));
@@ -181,8 +182,7 @@ public class SafeStatePass {
 
     /** Tells whether an action keeps a participant above the floor it would be sent to. */
     private boolean isAbove(ParticipantState state, ControlAction action, ControlAction floor) {
-        if (action instanceof ControlAction.Stop || action instanceof ControlAction.Hold
-                || action instanceof ControlAction.Switch onOff && !onOff.on()) {
+        if (action instanceof ControlAction.Stop || action instanceof ControlAction.Switch onOff && !onOff.on()) {
             return false;
         }
         if (action instanceof ControlAction.SetMode mode && floor instanceof ControlAction.SetMode restricted) {
