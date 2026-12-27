@@ -615,13 +615,33 @@ public class BatchWindowAlgorithmTest {
     }
 
     @Test
-    public void aProgramTooLargeForTheImportBudgetStillMeetsItsDeadline() {
+    public void aProgramTooLargeForTheImportBudgetKeepsItsBestWindow() {
         ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 20, 20);
         limitPlannedImportTo(1000);
 
         Map<String, EnergyPlanDTO.PlannedStart> starts = plannedStarts(at(0), off(dishwasher(Deadline.at(DEADLINE))));
 
-        assertThat(planned(starts, "dish").start, is(at(6).toString()));
-        assertThat(planned(starts, "dish").latest, is(true));
+        assertThat(planned(starts, "dish").start, is(at(3).toString()));
+        assertThat(planned(starts, "dish").latest, is(false));
+        assertThat(planned(starts, "dish").reasonParams, not(hasKey("budgetW")));
+    }
+
+    @Test
+    public void aProgramThatFitsIsPlacedAroundOneThatIsTooLargeForTheImportBudget() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 20, 20);
+        limitPlannedImportTo(1900);
+        EnergyConsumer large = EnergyConsumer.of("dish", "Dish_Start", BatchProfile.flat(2500, RUNTIME), 60)
+                .withDemand(Demand.of(new QuantityType<>(1.5, Units.KILOWATT_HOUR), Deadline.at(DEADLINE)));
+        EnergyConsumer small = EnergyConsumer.of("wash", "Wash_Start", BatchProfile.flat(1500, RUNTIME), 70)
+                .withDemand(Demand.of(new QuantityType<>(1.5, Units.KILOWATT_HOUR), Deadline.at(DEADLINE)));
+        algorithm.evaluate(EnergyContext.builder(at(0), EnergyLevel.NORMAL).gridWatts(0).participant(off(large))
+                .participant(off(small)).build());
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(at(0), at(36), plan);
+        Map<String, EnergyPlanDTO.PlannedStart> starts = new HashMap<>();
+        plan.starts.forEach(start -> starts.put(start.participantId, start));
+
+        assertThat(planned(starts, "dish").start, is(at(3).toString()));
+        assertThat(planned(starts, "wash").start, is(at(6).toString()));
     }
 }

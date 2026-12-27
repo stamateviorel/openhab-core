@@ -245,7 +245,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         if (rated.isPresent()) {
             params.put("ratedW", ReasonCodes.round(rated.getAsDouble()));
         }
-        Program program = new Program(consumer, profile, deadline == null ? null : budgetFor(context, consumer));
+        Program program = new Program(consumer, profile,
+                deadline == null ? null : budgetFor(context, consumer, profile));
         return startReason(program, now, deadline, anchor, surplusCovers, params);
     }
 
@@ -368,12 +369,13 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
 
     /**
      * Returns what a shared import budget leaves this program: the budget, and what the programs ranked before it
-     * already hold of it. Null when nothing limits the import.
+     * already hold of it. Null when nothing limits the import, and when the program is over the budget by itself:
+     * no slot has room for it then, so the budget cannot place it and it takes its best window as if there were none.
      */
-    private @Nullable Budget budgetFor(EnergyContext context, EnergyConsumer consumer) {
+    private @Nullable Budget budgetFor(EnergyContext context, EnergyConsumer consumer, BatchProfile profile) {
         ImportAllowance allowance = importAllowanceRef.get();
         OptionalDouble limit = allowance == null ? OptionalDouble.empty() : allowance.plannedImportWatts();
-        if (limit.isEmpty()) {
+        if (limit.isEmpty() || EngineUnits.watts(profile.ratedPower()).orElse(0) > limit.getAsDouble()) {
             return null;
         }
         Instant now = context.timestamp();
