@@ -70,6 +70,8 @@ import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Steers every home battery that declares a control Item. See {@link BatteryPlanner} for what it asks of a battery
@@ -88,10 +90,13 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     static final String STORAGE_NAME = "org.openhab.core.energy.battery";
     static final String LOAD_KEY = "houseLoad";
 
+    private final Logger logger = LoggerFactory.getLogger(BatteryAlgorithm.class);
+
     private final BatteryWriteGuard guard = new BatteryWriteGuard();
     private final AtomicReference<@Nullable Instant> unusableSince = new AtomicReference<>();
     private final Map<String, Instant> readingLostSince = new ConcurrentHashMap<>();
     private final Map<String, Snapshot> plans = new ConcurrentHashMap<>();
+    private final Set<String> notSteerable = ConcurrentHashMap.newKeySet();
 
     private volatile BatterySettings settings;
     private volatile Supplier<Optional<SlotSeries>> prices = Optional::empty;
@@ -234,6 +239,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         guard.retain(ids);
         plans.keySet().retainAll(ids);
         readingLostSince.keySet().retainAll(ids);
+        notSteerable.retainAll(ids);
         if (gridWatts.isEmpty() || context.measurementsStale()) {
             return unusableReadings(context, current);
         }
@@ -250,6 +256,13 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
                 continue;
             }
             EnergyProvider battery = maybeProvider.get();
+            OptionalDouble minimum = limitWatts(battery.minPower());
+            OptionalDouble maximum = limitWatts(battery.maxPower());
+            if (minimum.isEmpty() || maximum.isEmpty()) {
+                leaveAlone(state, battery, context.timestamp(), current);
+                continue;
+            }
+            notSteerable.remove(battery.id());
             if (!state.hasMeasurement()) {
                 withoutReading(state, battery, context, current).ifPresent(decisions::add);
                 continue;
@@ -257,8 +270,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             readingLostSince.remove(battery.id());
             Double reading = context.batteryReservePercent();
             OptionalDouble reserve = reading == null ? OptionalDouble.empty() : OptionalDouble.of(reading);
-            double minWatts = bound(battery.minPower(), Double.NEGATIVE_INFINITY);
-            double maxWatts = bound(battery.maxPower(), Double.POSITIVE_INFINITY);
+            double minWatts = minimum.getAsDouble();
+            double maxWatts = maximum.getAsDouble();
             BatteryFillPlanner.Now price = pricePlan(current, context, state, minWatts, maxWatts);
             BatteryPlanner.Input input = new BatteryPlanner.Input(gridWatts.getAsDouble(), state.measuredWatts(),
                     minWatts, maxWatts, state.stateOfCharge(), battery.hasStateOfCharge(), reserve, price,
@@ -270,6 +283,20 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
                                     battery.priority(), kindOf(admitted), admitted.reason()))));
         }
         return decisions;
+    }
+
+    /**
+     * Leaves a battery alone whose limits are not powers. Its setpoint is written in watts, and a setpoint in watts
+     * cannot be kept inside limits in another unit.
+     */
+    private void leaveAlone(ParticipantState state, EnergyProvider battery, Instant now, BatterySettings current) {
+        String note = "its limits " + battery.minPower() + " and " + battery.maxPower()
+                + " are not powers, so a setpoint in watts cannot be kept inside them and the battery is not steered";
+        plans.put(state.id(),
+                new Snapshot(now, state.stateOfCharge(), current.capacityKwh(), null, null, note, List.of()));
+        if (notSteerable.add(battery.id())) {
+            logger.warn("Battery '{}' is left alone: {}", battery.id(), note);
+        }
     }
 
     /** The site budget, or the capacity tariff's limit when that is lower. */
@@ -575,11 +602,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         }
     }
 
-    private static double bound(@Nullable QuantityType<?> limit, double unbounded) {
-        if (limit == null) {
-            return unbounded;
-        }
-        OptionalDouble watts = EngineUnits.watts(limit);
-        return watts.isPresent() ? watts.getAsDouble() : unbounded;
+    /** Returns a declared limit in watts, empty when it is not a power. */
+    private static OptionalDouble limitWatts(@Nullable QuantityType<?> limit) {
+        OptionalDouble watts = limit == null ? OptionalDouble.empty() : EngineUnits.watts(limit);
+        return watts.isPresent() && Double.isFinite(watts.getAsDouble()) ? watts : OptionalDouble.empty();
     }
 }

@@ -45,6 +45,7 @@ import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrection;
 import org.openhab.core.energy.forecast.internal.SolarForecastCorrector;
 import org.openhab.core.energy.window.SlotSeries;
+import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.test.storage.VolatileStorageService;
 
@@ -190,6 +191,20 @@ public class BatteryAlgorithmTest {
                 .participant(ParticipantState.of(BATTERY)).build());
 
         assertThat(decisions, is(empty()));
+    }
+
+    @Test
+    public void aBatteryWhoseLimitsAreNotPowersIsNotSteered() {
+        EnergyProvider inAmperes = BATTERY.withControl("Battery_Setpoint", new QuantityType<>(-16, Units.AMPERE),
+                new QuantityType<>(16, Units.AMPERE));
+        EnergyContext context = context(EnergyLevel.NORMAL).gridWatts(-9000).batteryWatts(0)
+                .participant(ParticipantState.of(inAmperes).withMeasuredWatts(0).withStateOfCharge(50)).build();
+
+        assertThat(algorithm.evaluate(context), is(empty()));
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(T0, T0.plus(Duration.ofHours(1)), plan);
+        assertThat(plan.batteries, hasSize(1));
+        assertThat(plan.batteries.get(0).note, containsString("not powers"));
     }
 
     @Test
