@@ -93,6 +93,25 @@ public class HeatingDemandDerivationTest {
         }
     }
 
+    @Test
+    public void redistributionNeverTakesMoreFromASlotThanItHolds() {
+        ForecastSeries temperature = ForecastFixtures.hourly(ForecastRole.TEMPERATURE, "cliff", SIUnits.CELSIUS,
+                ForecastFixtures.GENERATED_AT, 0, 0, 0, 0, 0, 0, -20);
+        ForecastSeries plain = HeatingDemandDerivation.derive(temperature, null, BUILDING, "test").series()
+                .orElseThrow();
+
+        ForecastSeries moved = HeatingDemandDerivation
+                .derive(temperature, null,
+                        BUILDING.withPreheat(Duration.ofHours(7), 10, 0.5, PreheatModel.REDISTRIBUTED), "test")
+                .series().orElseThrow();
+
+        assertThat("the day's total is unchanged", total(moved), is(closeTo(total(plain), 1e-9)));
+        assertThat("the cold hour gave all it had and no more", moved.slotAt(6).value(), is(closeTo(0.0, 1e-9)));
+        assertThat(moved.slotAt(0).value(), is(closeTo(13.5, 1e-9)));
+        assertThat("the hour that came too late found nothing left to pull", moved.slotAt(5).value(),
+                is(closeTo(8.5, 1e-9)));
+    }
+
     /**
      * A seam left to the site: pre-heated energy is either added to the day or moved within it. Both are implemented,
      * the site chooses, and the difference is exactly the day's total.

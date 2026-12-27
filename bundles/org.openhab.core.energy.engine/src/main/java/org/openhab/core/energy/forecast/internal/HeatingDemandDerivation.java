@@ -132,6 +132,8 @@ public final class HeatingDemandDerivation {
         PreheatModel model = Objects.requireNonNull(parameters.preheatModel());
 
         double[] pulled = new double[need.length];
+        // what a slot still holds of its own need: a slot several earlier ones pre-heat for cannot give more than that
+        double[] left = need.clone();
         for (int i = 0; i < need.length; i++) {
             Instant limit = temperature.slotAt(i).start().plus(horizon);
             int coldest = -1;
@@ -144,12 +146,16 @@ public final class HeatingDemandDerivation {
                 continue;
             }
             double extra = share * Math.max(0, need[coldest] - need[i]);
+            if (model == PreheatModel.REDISTRIBUTED) {
+                extra = Math.min(extra, left[coldest]);
+            }
             if (extra <= 0) {
                 continue;
             }
             pulled[i] += extra;
             if (model == PreheatModel.REDISTRIBUTED) {
                 pulled[coldest] -= extra;
+                left[coldest] -= extra;
             }
         }
         for (int i = 0; i < need.length; i++) {
