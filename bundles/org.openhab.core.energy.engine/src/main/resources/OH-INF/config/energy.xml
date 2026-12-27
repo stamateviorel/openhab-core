@@ -148,15 +148,11 @@
 		<parameter name="phaseCurrentItems" type="text" groupName="limits">
 			<label>Current Reading per Phase</label>
 			<description>Items reporting the current the site draws from the grid on each phase, in amperes, written as
-				phase:Item and
-				separated by commas, for example 1:Amps_L1,2:Amps_L2,3:Amps_L3. A plain number is read as amperes. A
-				reading
-				that cannot be read, or is older than the maximum age below, puts the site in its safe state. A negative
-				reading
-				counts as no draw, and a reading without a sign counts as a draw even while exporting, which errs on the safe
-				side, unless the grid meter's power reading of that phase shows the export. Leave empty to rely on the grid
-				meter's
-				power readings.</description>
+				phase:Item and separated by commas, for example 1:Amps_L1,2:Amps_L2,3:Amps_L3. A plain number is read as amperes. A
+				reading that cannot be read, or is older than the maximum age below, puts the site in its safe state. A negative
+				reading counts as no draw, and a reading without a sign counts as a draw even while exporting, which errs on the
+				safe side, unless the grid meter's power reading of that phase shows the export. Leave empty to rely on the grid
+				meter's power readings.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="phaseCurrentStaleAfter" type="integer" unit="s" min="0" groupName="safety">
@@ -463,10 +459,8 @@
 		</parameter>
 		<parameter name="derivation" type="text" groupName="bands">
 			<label>How the Price Bands Are Cut</label>
-			<description>How the price bands are cut out of a day of prices: by a number of price periods per band, or
-				by a share
-				of the day. The two only differ when several periods have the same price. When every period
-				has the same price, no
+			<description>How the price bands are cut out of a day of prices: by a number of price periods per band, or by a share
+				of the day. The two only differ when several periods have the same price. When every period has the same price, no
 				band is cut and every period is normal.</description>
 			<default>fixed-counts</default>
 			<options>
