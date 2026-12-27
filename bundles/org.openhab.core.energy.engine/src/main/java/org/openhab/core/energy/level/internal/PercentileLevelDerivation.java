@@ -21,6 +21,7 @@ import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.level.LevelDerivation;
 import org.openhab.core.energy.level.LevelPercentiles;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
+import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSeries;
 
 /**
@@ -49,10 +50,11 @@ public class PercentileLevelDerivation implements LevelDerivation {
     @Override
     public PlannedLevelSchedule derive(SlotSeries series) {
         int slotCount = series.size();
-        List<Integer> ranked = series.rankedIndices();
+        // a cost is the value turned so that lower is better, whatever the sense of the series
+        double sign = series.sense() == SeriesSense.LOWER_IS_BETTER ? 1 : -1;
         List<Double> ascendingPrices = new ArrayList<>(slotCount);
-        for (Integer index : ranked) {
-            ascendingPrices.add(series.slotAt(index).value());
+        for (Integer index : series.rankedIndices()) {
+            ascendingPrices.add(sign * series.slotAt(index).value());
         }
 
         OptionalDouble overcapacityCeiling = lowerThreshold(ascendingPrices, percentiles.overcapacityFraction());
@@ -62,7 +64,7 @@ public class PercentileLevelDerivation implements LevelDerivation {
 
         List<EnergyLevel> levels = new ArrayList<>(slotCount);
         for (int index = 0; index < slotCount; index++) {
-            double price = series.slotAt(index).value();
+            double price = sign * series.slotAt(index).value();
             if (isAtMost(price, overcapacityCeiling)) {
                 levels.add(EnergyLevel.OVERCAPACITY);
             } else if (isAtMost(price, encouragedCeiling)) {
