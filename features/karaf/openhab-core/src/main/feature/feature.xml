@@ -175,6 +175,7 @@
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.engine/${project.version}</bundle>
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.planning/${project.version}</bundle>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.battery/${project.version}</bundle>
 	</feature>
 
 	<feature name="openhab-core-io-bin2json" description="Binary to JSON converter" version="${project.version}">

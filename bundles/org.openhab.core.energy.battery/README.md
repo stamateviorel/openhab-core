@@ -1,0 +1,19 @@
+# Energy battery
+
+Adds the `battery` algorithm to the energy engine.
+It steers every home battery that declares a control Item; a battery without one manages itself and is only read.
+
+What it does, from the least to the most a site can ask for:
+
+- Self consumption, always: the battery takes the solar surplus the site would export and covers the load it would import. It never exports from the battery and never imports to charge it.
+- A reserve: below the configured state of charge it does not discharge, unless the import limit needs the battery, and above the configured maximum it does not charge. The reserve can come from an Item.
+- Prices, when the site turns that on and the battery reports its state of charge, its capacity is configured and a day of house load has been learned: the battery holds its charge through cheap hours and, when grid charging is allowed, charges in the cheapest hours. It only moves energy between two slots when the price difference, after the losses of the battery, is at least the configured spread.
+- The import limit: the battery discharges to hold the grid import under the budget of the site, which is also how it carries a coming peak under a capacity tariff.
+
+To plan ahead it uses the price series, the solar forecast as corrected by what the installation produced so far today, and what the house usually draws in each quarter of an hour, learned separately for working days and weekends from the site's own readings and kept over a restart.
+What it intends is shown in the plan (`/rest/energy/plan`).
+
+When the readings are unusable for too long, and when the engine stops steering, the battery is sent back to neutral instead of being left on its last setpoint.
+
+The settings are part of the engine's settings.
+How to write a module like this one is in the README of `org.openhab.core.energy.engine`.
