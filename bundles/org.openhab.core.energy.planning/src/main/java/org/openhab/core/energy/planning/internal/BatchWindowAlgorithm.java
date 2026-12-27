@@ -79,6 +79,10 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * when that window starts now, when the surplus covers its rated power, or at the latest start that
  * still finishes by the deadline. Without a deadline it starts on surplus or after the maximum
  * wait.
+ * <p>
+ * Where an import allowance gives a planned import, the programs with a deadline are placed so that
+ * their rated power, added up, stays under it. Only the programs are set against it: what the rest
+ * of the site draws in those hours is not known here and is not counted.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -369,7 +373,8 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
 
     /**
      * Returns what a shared import budget leaves this program: the budget, and what the programs ranked before it
-     * already hold of it. Null when nothing limits the import, and when the program is over the budget by itself:
+     * already hold of it at their rated power. The draw of the rest of the site is not part of it. Null when nothing
+     * limits the import, and when the program is over the budget by itself:
      * no slot has room for it then, so the budget cannot place it and it takes its best window as if there were none.
      */
     private @Nullable Budget budgetFor(EnergyContext context, EnergyConsumer consumer, BatchProfile profile) {
@@ -473,7 +478,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     /**
      * A shared import budget as one program sees it.
      *
-     * @param watts the import the planned programs should stay under together
+     * @param watts the import the rated power of the planned programs should stay under together
      * @param held what the programs ranked before this one hold of it, as spans carrying watts
      *
      * @author Stamate Viorel - Initial contribution
