@@ -31,6 +31,7 @@ public final class DynamicReference<T> {
 
     private final AtomicReference<@Nullable T> service = new AtomicReference<>();
 
+    /** Holds the service that was bound. */
     public void set(T bound) {
         service.set(bound);
     }
@@ -40,6 +41,7 @@ public final class DynamicReference<T> {
         return service.compareAndSet(unbound, null);
     }
 
+    /** Returns the service held, null when there is none. */
     @Nullable
     public T get() {
         return service.get();

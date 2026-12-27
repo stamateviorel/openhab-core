@@ -37,21 +37,33 @@ import org.openhab.core.config.core.ConfigParser;
 public record CapacitySettings(Tariff tariff, boolean limit, double minimumDemandW, Duration slotLength, int peakSlots,
         double shedMarginW, boolean limitFast) {
 
+    /** The setting for how the grid operator bills the demand peak. */
     public static final String CONFIG_TARIFF = "capacityTariff";
+    /** The setting for whether the engine acts on a coming peak or only reports it. */
     public static final String CONFIG_ACTION = "capacityAction";
+    /** The setting for the minimum billable demand of the tariff, in watts. */
     public static final String CONFIG_MINIMUM_DEMAND = "capacityMinimumDemand";
+    /** The setting for the metering interval, in minutes. */
     public static final String CONFIG_SLOT_LENGTH = "capacitySlotLength";
+    /** The setting for how many of the highest slots the top-slots tariff averages. */
     public static final String CONFIG_PEAK_SLOTS = "capacityPeakSlots";
+    /** The setting for how far below the billed peak the engine starts to act, in watts. */
     public static final String CONFIG_SHED_MARGIN = "capacityShedMargin";
+    /** The setting for whether loads in fast mode are limited too. */
     public static final String CONFIG_LIMIT_FAST = "capacityLimitFast";
 
+    /** The action value that limits loads on a coming peak, which is the default. */
     public static final String ACTION_LIMIT = "limit";
+    /** The action value that only reports a coming peak. */
     public static final String ACTION_OBSERVE = "observe";
 
+    /** The parameters this record adds to the engine's configuration description. */
     public static final Set<String> CONFIG_KEYS = Set.of(CONFIG_TARIFF, CONFIG_ACTION, CONFIG_MINIMUM_DEMAND,
             CONFIG_SLOT_LENGTH, CONFIG_PEAK_SLOTS, CONFIG_SHED_MARGIN, CONFIG_LIMIT_FAST);
 
+    /** The metering interval used when none is configured. */
     public static final Duration DEFAULT_SLOT_LENGTH = Duration.ofMinutes(15);
+    /** How many of the highest slots are averaged when none is configured. */
     public static final int DEFAULT_PEAK_SLOTS = 3;
 
     /** How far below the billed peak the engine starts to act when none is configured, in watts. */
@@ -59,8 +71,11 @@ public record CapacitySettings(Tariff tariff, boolean limit, double minimumDeman
 
     /** How the grid operator bills the demand peak. */
     public enum Tariff {
+        /** No capacity tariff. */
         NONE("none"),
+        /** The highest metering slot of each month is billed. */
         MONTHLY_PEAK("monthly-peak"),
+        /** The average of the highest metering slots of the month is billed. */
         TOP_SLOTS_AVERAGE("top-slots-average");
 
         private final String value;
@@ -69,10 +84,12 @@ public record CapacitySettings(Tariff tariff, boolean limit, double minimumDeman
             this.value = value;
         }
 
+        /** Returns the value the setting carries for this tariff. */
         public String value() {
             return value;
         }
 
+        /** Returns the tariff a setting value names, none when it names no tariff. */
         public static Tariff of(String value) {
             for (Tariff tariff : values()) {
                 if (tariff.value.equals(value.trim())) {

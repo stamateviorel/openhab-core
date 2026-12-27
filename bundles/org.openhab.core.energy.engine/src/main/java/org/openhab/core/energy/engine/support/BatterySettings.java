@@ -56,6 +56,7 @@ public record BatterySettings(double reserveSoc, @Nullable String reserveItem, d
     static final String CONFIG_MAX_SOC = "batteryMaxSoc";
     static final String CONFIG_STRATEGY = "batteryStrategy";
     static final String CONFIG_GRID_CHARGE = "batteryGridCharge";
+    /** The setting for the usable capacity of the battery, in kWh. */
     public static final String CONFIG_CAPACITY = "batteryCapacity";
     static final String CONFIG_MIN_SPREAD = "batteryMinSpread";
     static final String CONFIG_EFFICIENCY = "batteryEfficiency";

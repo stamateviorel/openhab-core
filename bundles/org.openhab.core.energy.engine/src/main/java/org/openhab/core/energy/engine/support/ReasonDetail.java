@@ -29,12 +29,14 @@ import org.openhab.core.energy.engine.Decision;
 @NonNullByDefault
 public record ReasonDetail(String code, Map<String, Object> params) {
 
+    /** No code and no figures. */
     public static final ReasonDetail NONE = new ReasonDetail("", Map.of());
 
     public ReasonDetail {
         params = Collections.unmodifiableMap(new LinkedHashMap<>(params));
     }
 
+    /** Returns a detail with the code and the figures given as alternating names and values. */
     public static ReasonDetail of(String code, Object... namesAndValues) {
         Map<String, Object> params = new LinkedHashMap<>();
         for (int i = 0; i + 1 < namesAndValues.length; i += 2) {
@@ -43,6 +45,7 @@ public record ReasonDetail(String code, Map<String, Object> params) {
         return new ReasonDetail(code, params);
     }
 
+    /** Returns the decision with this code and figures, or the decision itself when there is no code. */
     public Decision applyTo(Decision decision) {
         return code.isEmpty() ? decision : decision.withReasonCode(code, params);
     }

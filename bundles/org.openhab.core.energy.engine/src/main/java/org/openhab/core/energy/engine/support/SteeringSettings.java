@@ -61,12 +61,16 @@ public record SteeringSettings(double nominalVoltage, double currentStep, double
             CONFIG_SETPOINT_INTERVAL, CONFIG_SETPOINT_STOP_DELAY, CONFIG_SETPOINT_START_DELAY, CONFIG_SWITCH_ON_DELAY,
             CONFIG_SWITCH_OFF_DELAY, CONFIG_MODE_DWELL, CONFIG_BATCH_MAX_WAIT, CONFIG_DEMAND_SATISFIED_AFTER);
 
+    /** The smallest change of a current setpoint when none is configured, in amperes. */
     public static final double DEFAULT_CURRENT_STEP = 1;
+    /** The smallest change of a power setpoint when none is configured, in watts. */
     public static final double DEFAULT_POWER_STEP = 230;
     static final Duration DEFAULT_SETPOINT_INTERVAL = Duration.ofSeconds(60);
     static final Duration DEFAULT_SETPOINT_STOP_DELAY = Duration.ofMinutes(5);
     static final Duration DEFAULT_SETPOINT_START_DELAY = Duration.ofMinutes(2);
+    /** How long the surplus has to cover an on/off consumer before it is switched on, when not configured. */
     public static final Duration DEFAULT_SWITCH_ON_DELAY = Duration.ofMinutes(2);
+    /** How long the surplus has to stay too small before an on/off consumer is switched off, when not configured. */
     public static final Duration DEFAULT_SWITCH_OFF_DELAY = Duration.ofMinutes(5);
     static final Duration DEFAULT_MODE_DWELL = Duration.ofMinutes(15);
     static final Duration DEFAULT_BATCH_MAX_WAIT = Duration.ofHours(12);
