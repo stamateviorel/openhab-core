@@ -458,8 +458,7 @@ public class SitemapResource
         }
 
         if (subscriptionId != null) {
-            SseSinkInfo info = knownSubscriptions.get(subscriptionId);
-            if (info != null && !mayUseSubscription(info, authentication)) {
+            if (!mayUseSubscription(knownSubscriptions.get(subscriptionId), authentication)) {
                 return JSONResponse.createErrorResponse(Response.Status.BAD_REQUEST,
                         "Subscription " + subscriptionId + " does not exist!");
             }
@@ -504,8 +503,7 @@ public class SitemapResource
         }
 
         if (subscriptionId != null) {
-            SseSinkInfo info = knownSubscriptions.get(subscriptionId);
-            if (info != null && !mayUseSubscription(info, authentication)) {
+            if (!mayUseSubscription(knownSubscriptions.get(subscriptionId), authentication)) {
                 return JSONResponse.createErrorResponse(Response.Status.BAD_REQUEST,
                         "Subscription " + subscriptionId + " does not exist!");
             }
@@ -999,11 +997,12 @@ public class SitemapResource
 
     /**
      * Checks whether the caller may use a subscription. Its events are checked with the permissions of the caller that
-     * created it, so it is not for other users, nor for the same user after losing a role.
+     * created it, so it is not for other users, nor for the same user after losing a role. If the creator is not known
+     * (anymore), nobody may use it.
      */
-    private boolean mayUseSubscription(SseSinkInfo info, Authentication authentication) {
+    private boolean mayUseSubscription(@Nullable SseSinkInfo info, Authentication authentication) {
         return !authorizationService.isEnabled()
-                || (info.authentication.getUsername().equals(authentication.getUsername())
+                || (info != null && info.authentication.getUsername().equals(authentication.getUsername())
                         && authentication.getRoles().containsAll(info.authentication.getRoles()));
     }
 

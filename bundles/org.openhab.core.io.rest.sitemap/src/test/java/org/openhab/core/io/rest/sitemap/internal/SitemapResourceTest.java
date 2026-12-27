@@ -28,6 +28,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -427,6 +428,20 @@ public class SitemapResourceTest extends JavaTest {
         verify(response).setStatus(404);
         assertThat(sitemapResource
                 .getPageData(headersMock, securityContextMock, null, null, SITEMAP_NAME, SITEMAP_NAME, id, false)
+                .getStatus(), is(400));
+        assertThat(subscriptions.getPageId(id), is(nullValue()));
+    }
+
+    @Test
+    public void subscriptionsWithoutKnownCreatorAreRefused() {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        when(securityContextMock.getUserPrincipal()).thenReturn(new GenericUser("bob", Set.of("kid")));
+        String id = Objects.requireNonNull(subscriptions.createSubscription(sitemapResource));
+
+        assertThat(sitemapResource
+                .getPageData(headersMock, securityContextMock, null, null, SITEMAP_NAME, SITEMAP_NAME, id, false)
+                .getStatus(), is(400));
+        assertThat(sitemapResource.getSitemapData(headersMock, securityContextMock, null, null, SITEMAP_NAME, id, false)
                 .getStatus(), is(400));
         assertThat(subscriptions.getPageId(id), is(nullValue()));
     }
