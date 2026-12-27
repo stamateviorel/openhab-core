@@ -44,6 +44,9 @@ public enum PlanDerivationCondition {
     /** No refresh interval is configured, so the plan is only re-derived when an observable input changes. */
     REFRESH_INTERVAL_UNCONFIGURED,
 
+    /** The solar forecast is in a unit that carries no energy, so it is not used as a production forecast. */
+    SOLAR_FORECAST_CARRIES_NO_ENERGY,
+
     /** The series has the same value in every slot, so no slot is better than another and every one is normal. */
     SERIES_FLAT
 }

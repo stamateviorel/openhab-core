@@ -31,6 +31,7 @@ import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.engine.internal.EnergyConfigStatus;
 import org.openhab.core.energy.engine.internal.EnergyEngine;
 import org.openhab.core.energy.engine.support.Durations;
+import org.openhab.core.energy.engine.support.ForecastEnergy;
 import org.openhab.core.energy.engine.support.ObjectiveRanking;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
@@ -268,10 +269,17 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         return assembled;
     }
 
-    /** Assembles the surplus forecast from the solar and demand forecasts, without asking whether to use it. */
+    /**
+     * Assembles the surplus forecast from the solar and demand forecasts, without asking whether to use it. A solar
+     * forecast that carries no energy counts as none.
+     */
     public Optional<SlotSeries> surplusForecast(Set<PlanDerivationCondition> found) {
         Optional<ForecastSeries> solar = forecastRegistry.getSeries(ForecastRole.SOLAR_PRODUCTION);
         if (solar.isEmpty()) {
+            return Optional.empty();
+        }
+        if (!ForecastEnergy.carriesEnergy(solar.get())) {
+            found.add(PlanDerivationCondition.SOLAR_FORECAST_CARRIES_NO_ENERGY);
             return Optional.empty();
         }
         SolarForecastCorrector corrector = solarCorrector;
@@ -365,6 +373,9 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
                 "a solar forecast is installed but nothing predicts this house's own demand, so no surplus series was "
                         + "used at all rather than one that is really the roof figure; set the surplus forecast on "
                         + "explicitly to use it anyway";
+            case SOLAR_FORECAST_CARRIES_NO_ENERGY ->
+                "the solar forecast is an irradiance, which does not say how much energy the roof gives, so it is not "
+                        + "used as a production forecast; publish the forecast as a power or an energy";
             case SERIES_FLAT ->
                 "the series the level bands are cut out of has the same value in every slot, so no slot is better "
                         + "than another and every slot is normal";

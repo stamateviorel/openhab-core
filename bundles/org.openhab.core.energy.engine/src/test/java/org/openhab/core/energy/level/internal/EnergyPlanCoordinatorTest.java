@@ -168,6 +168,22 @@ public class EnergyPlanCoordinatorTest {
     }
 
     @Test
+    public void anIrradianceForecastIsNoProductionForecastAndThePlanIsStillDerived() {
+        Harness harness = new Harness(Map.of("surplusForecast", "true"));
+        harness.withSpotPrices(10, 20, 30);
+        harness.forecasts.addForecastSeriesSource(Harness.forecastSource(ForecastRole.SOLAR_PRODUCTION,
+                Units.IRRADIANCE, SlotSeries.uniform(MIDNIGHT, Duration.ofHours(1), 0, 400, 800)));
+
+        Optional<PlannedLevelSchedule> plan = harness.coordinator().derive();
+
+        assertThat(plan.isPresent(), is(true));
+        assertThat(harness.coordinator().getConditions(),
+                hasItem(PlanDerivationCondition.SOLAR_FORECAST_CARRIES_NO_ENERGY));
+        assertThat(harness.coordinator().surplusForecast(EnumSet.noneOf(PlanDerivationCondition.class)),
+                is(Optional.empty()));
+    }
+
+    @Test
     public void aFlatPriceGivesNoBandsAndSaysSo() {
         Harness harness = new Harness();
         double[] flat = new double[24];
