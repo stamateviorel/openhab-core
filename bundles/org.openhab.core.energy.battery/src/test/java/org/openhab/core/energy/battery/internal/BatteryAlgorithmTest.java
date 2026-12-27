@@ -562,6 +562,37 @@ public class BatteryAlgorithmTest {
     }
 
     @Test
+    public void aGridChargeStaysUnderTheImportBudget() {
+        // 1 kW of house load under a 5 kW budget with a 500 W margin leaves 3.5 kW of the 5 kW the price plan asks for
+        Decision decision = priceAware().evaluate(budgeted(5000, -1000, 0, 20).build()).get(0);
+
+        assertThat(setpoint(decision), is(3500.0));
+        assertThat(decision.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(decision.reason(), allOf(containsString("grid charging"), containsString("budget")));
+        assertThat(decision.reasonCode(), is(ReasonCodes.BATTERY_GRID_CHARGE));
+        assertThat(decision.reasonParams(), hasEntry("limitW", (Object) 5000.0));
+        assertThat(decision.reasonParams(), not(hasKey("limitedBySoc")));
+        // the same house load while the battery already charges
+        assertThat(setpoint(priceAware().evaluate(budgeted(5000, -4000, 3000, 20).build()).get(0)), is(3500.0));
+    }
+
+    @Test
+    public void aGridChargeThatFitsTheBudgetIsLeftAsPlanned() {
+        Decision decision = priceAware().evaluate(budgeted(9000, -1000, 0, 20).build()).get(0);
+
+        assertThat(setpoint(decision), is(5000.0));
+        assertThat(decision.kind(), is(DecisionKind.OPTIMIZATION));
+    }
+
+    @Test
+    public void anEmptyBatteryDoesNotChargeOnTopOfAnImportOverTheLine() {
+        Decision decision = priceAware().evaluate(budgeted(5000, -4800, 0, 0).build()).get(0);
+
+        assertThat(setpoint(decision), is(0.0));
+        assertThat(decision.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+    }
+
+    @Test
     public void theHouseLoadKeepsTheMeteredConsumersTheEngineLeavesAlone() {
         EnergyContext context = context(EnergyLevel.NORMAL).uncontrolledWatts(40)
                 .participant(ParticipantState.of(simple("security", 90, 0).withHandsOff()).withMeasuredWatts(700))

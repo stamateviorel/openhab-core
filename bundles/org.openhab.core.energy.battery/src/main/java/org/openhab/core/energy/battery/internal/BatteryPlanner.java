@@ -18,6 +18,7 @@ import java.util.OptionalDouble;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.EngineUnits;
 
 /**
  * Works out what one battery should do this cycle. A setpoint is signed watts with positive meaning charging, so
@@ -46,11 +47,12 @@ final class BatteryPlanner {
      * @param reason why, for the log line
      * @param protective whether a protection changed the plan, which then is not held back by the write protection
      * @param shaving whether the plan discharges to keep the site's import inside its budget
+     * @param chargeCapped whether a charge was cut back to keep the site's import inside its budget
      */
-    record Plan(double watts, String reason, boolean protective, boolean shaving) {
+    record Plan(double watts, String reason, boolean protective, boolean shaving, boolean chargeCapped) {
 
         Plan(double watts, String reason, boolean protective) {
-            this(watts, reason, protective, false);
+            this(watts, reason, protective, false, false);
         }
     }
 
@@ -93,10 +95,11 @@ final class BatteryPlanner {
     }
 
     /**
-     * Lets the battery carry what pushes the site's import past its budget, whatever else it was going to do: a
-     * discharge held back for the price or at the reserve is lifted, because a tripped fuse is the worse outage.
-     * It covers import and never feeds the grid. Only the battery's own limit, an empty battery and a declared state
-     * of charge that cannot be read stop it.
+     * Keeps the battery on the right side of the site's import budget, whatever else it was going to do. A charge is
+     * cut back to what the budget leaves on top of the rest of the site. Import past the budget is carried by the
+     * battery: a discharge held back for the price or at the reserve is lifted, because a tripped fuse is the worse
+     * outage. It covers import and never feeds the grid. Only the battery's own limit, an empty battery and a declared
+     * state of charge that cannot be read stop it.
      */
     private Plan shave(Input input, Plan plan) {
         if (input.importBudgetWatts().isEmpty()) {
@@ -107,14 +110,15 @@ final class BatteryPlanner {
         double importWithoutBattery = -input.gridWatts() - input.batteryWatts();
         // a budget smaller than the margin puts the line at no import, not at an export
         double threshold = Math.max(0, input.importBudgetWatts().getAsDouble() - settings.shaveMargin());
-        if (importWithoutBattery <= threshold) {
-            return plan;
+        double room = threshold - importWithoutBattery;
+        if (room >= 0) {
+            return capCharge(input, plan, room);
         }
         Double soc = input.soc();
         if (soc == null ? input.socDeclared() : soc <= 0) {
-            return plan;
+            return capCharge(input, plan, 0);
         }
-        double target = Math.max(input.minWatts(), -(importWithoutBattery - threshold));
+        double target = Math.max(input.minWatts(), room);
         if (plan.watts() <= target) {
             return plan;
         }
@@ -122,7 +126,17 @@ final class BatteryPlanner {
                 plan.reason() + "; site import would be " + format(importWithoutBattery) + " W, within "
                         + format(settings.shaveMargin()) + " W of the budget of "
                         + format(input.importBudgetWatts().getAsDouble()) + " W, discharging",
-                true, true);
+                true, true, false);
+    }
+
+    private Plan capCharge(Input input, Plan plan, double room) {
+        if (plan.watts() <= room + EngineUnits.EPSILON) {
+            return plan;
+        }
+        return new Plan(room,
+                plan.reason() + "; the budget of " + format(input.importBudgetWatts().getAsDouble()) + " W less "
+                        + format(settings.shaveMargin()) + " W leaves " + format(room) + " W to charge with",
+                true, false, true);
     }
 
     private static String format(double watts) {

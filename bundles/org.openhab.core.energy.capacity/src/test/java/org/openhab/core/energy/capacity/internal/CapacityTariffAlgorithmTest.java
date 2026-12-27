@@ -226,6 +226,19 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
+    public void whatABatteryChargesWithIsNotCountedAsSpare() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        ParticipantState battery = ParticipantState.of(BATTERY).withMeasuredWatts(3000).withStateOfCharge(80);
+
+        // 5300 W over the line, and the battery can discharge 4000 W
+        List<Decision> decisions = algorithm.evaluate(site(15, 10000, charging(16), battery));
+
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(14.0));
+    }
+
+    @Test
     public void aBatteryAtItsReserveDoesNotCount() {
         CapacityTariffAlgorithm algorithm = algorithm(Map.of());
         fiveKilowattPeak(algorithm);

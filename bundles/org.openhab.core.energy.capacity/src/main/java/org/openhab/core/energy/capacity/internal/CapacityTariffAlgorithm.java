@@ -358,7 +358,10 @@ public class CapacityTariffAlgorithm
         return Double.isFinite(threshold) && threshold > 0 ? OptionalDouble.of(threshold) : OptionalDouble.empty();
     }
 
-    /** What the steered batteries can still discharge, which the battery algorithm uses before any load is limited. */
+    /**
+     * What the steered batteries can still discharge on top of what they discharge now, which the battery algorithm
+     * uses before any load is limited. What a battery charges with is not counted as spare.
+     */
     private double spareDischargeWatts(EnergyContext context) {
         double spare = 0;
         BatterySettings current = batteries;
@@ -375,8 +378,8 @@ public class CapacityTariffAlgorithm
             QuantityType<?> minPower = provider.get().minPower();
             OptionalDouble min = minPower == null ? OptionalDouble.empty() : EngineUnits.watts(minPower);
             if (min.isPresent()) {
-                // a battery reads positive while charging, so discharging moves it towards its negative minimum
-                spare += Math.max(0, state.measuredWatts() - min.getAsDouble());
+                // a battery reads positive while charging, and its largest discharge is its negative minimum
+                spare += Math.max(0, -min.getAsDouble() - Math.max(0, -state.measuredWatts()));
             }
         }
         return spare;

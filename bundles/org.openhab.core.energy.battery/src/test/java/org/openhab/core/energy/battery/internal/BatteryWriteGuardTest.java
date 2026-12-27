@@ -45,6 +45,10 @@ public class BatteryWriteGuardTest {
         return new BatteryPlanner.Plan(watts, "test", true);
     }
 
+    private static BatteryPlanner.Plan cappedCharge(double watts) {
+        return new BatteryPlanner.Plan(watts, "test", true, false, true);
+    }
+
     private static Instant after(int seconds) {
         return T0.plus(Duration.ofSeconds(seconds));
     }
@@ -85,6 +89,16 @@ public class BatteryWriteGuardTest {
 
         assertThat(guard.admit("b", protection(0), after(1), settings).isPresent(), is(true));
         assertThat(guard.admit("b", protection(0), after(2), settings).isPresent(), is(false));
+    }
+
+    @Test
+    public void aCappedChargeComesDownAtOnceAndGoesUpLikeAnyOtherChange() {
+        guard.admit("b", plan(3000), T0, settings);
+
+        assertThat(guard.admit("b", cappedCharge(2960), after(1), settings).isPresent(), is(true));
+        assertThat(guard.admit("b", cappedCharge(3000), after(2), settings).isPresent(), is(false));
+        assertThat(guard.admit("b", cappedCharge(3500), after(3), settings).isPresent(), is(false));
+        assertThat(guard.admit("b", cappedCharge(3500), after(31), settings).isPresent(), is(true));
     }
 
     @Test

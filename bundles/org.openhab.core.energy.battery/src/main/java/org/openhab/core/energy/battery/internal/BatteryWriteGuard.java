@@ -26,7 +26,8 @@ import org.openhab.core.energy.engine.support.BatterySettings;
  * Keeps the setpoint written to a battery from changing on every wobble of the grid reading. A change is let through
  * only when it is at least a step away from the last one sent and the minimum interval has passed. What a protection
  * of the battery asks for, such as stopping a discharge at the reserve, is let through at once, but still only when
- * it is a change.
+ * it is a change. A charge that is cut back for the import budget is let through at once when it comes down, and waits
+ * like any other change when it may go up again.
  *
  * <p>
  * Whether a command is repeated while the device has not confirmed it is the business of the actuation sink and the
@@ -63,8 +64,9 @@ final class BatteryWriteGuard {
         if (change < SAME_WATTS) {
             return Optional.empty();
         }
-        if (!plan.protective()
-                && (change < settings.setpointStep() || now.isBefore(last.at().plus(settings.minInterval())))) {
+        // a charge cut back for the import budget is urgent on its way down only
+        boolean urgent = plan.protective() && !(plan.chargeCapped() && plan.watts() > last.watts());
+        if (!urgent && (change < settings.setpointStep() || now.isBefore(last.at().plus(settings.minInterval())))) {
             return Optional.empty();
         }
         return remember(id, plan, now);

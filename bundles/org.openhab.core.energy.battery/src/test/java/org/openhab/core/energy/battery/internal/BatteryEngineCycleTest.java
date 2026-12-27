@@ -74,11 +74,12 @@ public class BatteryEngineCycleTest {
 
     @Test
     public void gridChargingIsTrimmedToTheHeadroomOfTheSiteBudget() {
-        // 4 kW of house load against a 6 kW budget leaves 2 kW of the 5 kW the price plane asked for
+        // 4 kW of house load against a 6 kW budget less the 500 W margin leaves 1.5 kW of the 5 kW the price plane
+        // asked for
         List<Decision> sent = cycle(Map.of("shadow", false, "budget", 6000), -4000);
 
         assertThat(sent, hasSize(1));
-        assertThat(sent.get(0).action(), is(ControlAction.watts(2000)));
+        assertThat(sent.get(0).action(), is(ControlAction.watts(1500)));
     }
 
     @Test

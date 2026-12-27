@@ -297,6 +297,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             putFinite(params, "chargeW", price.chargeWatts());
             putFinite(params, "priceNow", price.priceNow());
             putFinite(params, "priceCovered", price.coveredPrice());
+            if (plan.chargeCapped()) {
+                input.importBudgetWatts().ifPresent(budget -> putFinite(params, "limitW", budget));
+            }
         } else if (Double.isFinite(price.dischargeLimitWatts())) {
             code = ReasonCodes.BATTERY_HOLD;
             putFinite(params, "dischargeLimitW", price.dischargeLimitWatts());
@@ -312,7 +315,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         if (soc != null) {
             putFinite(params, "soc", soc);
         }
-        if (plan.protective() && !plan.shaving()) {
+        if (plan.protective() && !plan.shaving() && !plan.chargeCapped()) {
             params.put("limitedBySoc", Boolean.TRUE);
         }
         return new ReasonDetail(code, params);
@@ -325,7 +328,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     private static DecisionKind kindOf(BatteryPlanner.Plan plan) {
-        if (plan.shaving()) {
+        if (plan.shaving() || plan.chargeCapped()) {
             return DecisionKind.ELECTRICAL_LIMIT;
         }
         return plan.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION;
