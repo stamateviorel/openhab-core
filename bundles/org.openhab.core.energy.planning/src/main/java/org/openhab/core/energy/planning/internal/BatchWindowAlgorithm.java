@@ -448,8 +448,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         SelectionStrategy strategy = SelectionStrategy.bestConsecutiveWindow();
         WindowSelection selection = budget == null ? strategy.select(series, request, weights)
                 : new BudgetScheduler(strategy).place(series, budget.watts(),
-                        new BudgetedLoad(program.consumer().id(), EngineUnits.watts(profile.ratedPower()).orElse(0),
-                                program.consumer().priority(), request, weights, BudgetedLoad.PowerFigure.DECLARED),
+                        new BudgetedLoad(EngineUnits.watts(profile.ratedPower()).orElse(0), request, weights),
                         budget.heldIn(series));
         if (!selection.isComplete() || selection.isEmpty()) {
             return Optional.empty();
@@ -473,11 +472,6 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         return slots.isEmpty() ? Optional.empty() : Optional.of(new SlotSeries(slots, series.sense()));
     }
 
-    /**
-     * The start of the best window and the series it was chosen on.
-     *
-     * @author Stamate Viorel - Initial contribution
-     */
     /**
      * A program to place.
      *
@@ -513,6 +507,11 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         }
     }
 
+    /**
+     * The start of the best window and the series it was chosen on.
+     *
+     * @author Stamate Viorel - Initial contribution
+     */
     private record Window(Instant start, String source) {
     }
 }

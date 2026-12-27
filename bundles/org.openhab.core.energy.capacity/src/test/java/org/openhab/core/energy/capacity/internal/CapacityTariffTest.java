@@ -15,6 +15,7 @@ package org.openhab.core.energy.capacity.internal;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.engine.support.CapacitySettings;
 
 /**
  * {@code grid-constraints} <em>Peak-based fee models</em> and <em>Capacity budget denominated in the billed
@@ -39,8 +41,12 @@ public class CapacityTariffTest {
     private static final ZoneId BRUSSELS = ZoneId.of("Europe/Brussels");
 
     /** Belgium: quarter-hour buckets, 2.5 kW minimum billable demand. */
+    private static MeteringSlots quarterHourly() {
+        return new MeteringSlots(BRUSSELS, Duration.ofMinutes(15));
+    }
+
     private static CapacityTracker belgianTracker(double minimumBillableW) {
-        return new CapacityTracker(MeteringSlots.quarterHourly(BRUSSELS), new BucketPeakFee(minimumBillableW));
+        return new CapacityTracker(quarterHourly(), new BucketPeakFee(minimumBillableW));
     }
 
     /** "Established peak as budget": a peak already paid for is a budget, not a line to creep away from. */
@@ -195,7 +201,7 @@ public class CapacityTariffTest {
                 calls.add("start");
             }
         };
-        CapacityTracker tracker = new CapacityTracker(MeteringSlots.quarterHourly(BRUSSELS), recording);
+        CapacityTracker tracker = new CapacityTracker(quarterHourly(), recording);
 
         // 23:30, 23:45 and midnight of the last day of September in Brussels
         tracker.observe(Instant.parse("2026-09-30T21:30:00Z"), -3000);
@@ -212,8 +218,8 @@ public class CapacityTariffTest {
         BucketPeakFee fee = new BucketPeakFee(2500);
         fee.commit(4200);
 
-        assertThat(CapacityBudget.DEFAULT_SHED_MARGIN_W, is(300.0));
-        assertThat(CapacityBudget.withDefaultMargin(fee).shedThresholdW(), is(3900.0));
+        assertThat(CapacitySettings.DEFAULT_SHED_MARGIN_W, is(300.0));
+        assertThat(new CapacityBudget(fee, CapacitySettings.DEFAULT_SHED_MARGIN_W).shedThresholdW(), is(3900.0));
     }
 
     /** "Shed margin is a stated configuration value." */
@@ -224,10 +230,6 @@ public class CapacityTariffTest {
 
         CapacityBudget budget = new CapacityBudget(fee, 800);
         assertThat(budget.shedThresholdW(), is(3400.0));
-        assertThat(budget.shouldShed(3500), is(true));
-        assertThat(budget.shouldShed(3300), is(false));
-        assertThat(budget.overshootW(3500), closeTo(100, 1e-9));
-        assertThat(budget.overshootW(3300), is(0.0));
     }
 
     /**

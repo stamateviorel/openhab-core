@@ -13,7 +13,6 @@
 package org.openhab.core.energy.planning.internal;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -23,8 +22,8 @@ import org.openhab.core.energy.window.selection.SelectionStrategy;
 import org.openhab.core.energy.window.selection.WindowSelection;
 
 /**
- * Places consumers on the best slots under a shared power budget. Loads are scheduled by priority (lower first), then
- * participant id; a slot is closed to a load when it would push the booked power over the budget.
+ * Places a consumer on the best slots a shared power budget still has room for. A slot is closed to a load when it
+ * would push the booked power over the budget. The caller places the loads in the order of their rank and books each.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -33,44 +32,8 @@ class BudgetScheduler {
 
     private final SelectionStrategy strategy;
 
-    /** Creates a scheduler placing each load on its best consecutive window. */
-    BudgetScheduler() {
-        this(SelectionStrategy.consecutiveWindow());
-    }
-
     BudgetScheduler(SelectionStrategy strategy) {
         this.strategy = strategy;
-    }
-
-    /**
-     * Schedules the loads under one total power budget.
-     *
-     * @param series the ranked series to place them on, cheapest-first by its own sense
-     * @param budgetW the total the slots may carry at once, as an unsigned magnitude in watts
-     * @param loads the loads competing for them, in any order
-     * @return the plan, with one assignment per load offered
-     * @throws IllegalArgumentException if the budget is not a finite magnitude
-     */
-    BudgetPlan schedule(SlotSeries series, double budgetW, List<BudgetedLoad> loads) {
-        requireMagnitude(budgetW);
-        List<BudgetedLoad> ordered = new ArrayList<>(loads);
-        ordered.sort(Comparator.comparingInt(BudgetedLoad::priority).thenComparing(BudgetedLoad::participantId));
-
-        double[] booked = new double[series.size()];
-        List<BudgetPlan.Assignment> assignments = new ArrayList<>();
-        List<String> gaps = new ArrayList<>();
-
-        for (BudgetedLoad load : ordered) {
-            WindowSelection window = place(series, budgetW, load, booked);
-            for (int index : window.indices()) {
-                booked[index] += load.powerW();
-            }
-            assignments.add(new BudgetPlan.Assignment(load, window));
-            if (load.isBorrowed()) {
-                gaps.add(load.participantId());
-            }
-        }
-        return new BudgetPlan(assignments, gaps);
     }
 
     /**

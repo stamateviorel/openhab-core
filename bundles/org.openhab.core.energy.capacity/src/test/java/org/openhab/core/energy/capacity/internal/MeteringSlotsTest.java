@@ -40,12 +40,11 @@ public class MeteringSlotsTest {
     /** The requirement's own scenario: the running average commits at :15 and a fresh quarter starts. */
     @Test
     public void aQuarterBeginsOnTheSuppliersBoundaryAndNotWhereTheReadingStarted() {
-        MeteringSlots slots = MeteringSlots.quarterHourly(BRUSSELS);
+        MeteringSlots slots = new MeteringSlots(BRUSSELS, Duration.ofMinutes(15));
 
         // 07:07:30 local is inside the quarter that began at 07:00, whatever time the first reading arrived
         Instant insideTheQuarter = Instant.parse("2026-09-25T05:07:30Z");
         assertThat(slots.startOf(insideTheQuarter), is(Instant.parse("2026-09-25T05:00:00Z")));
-        assertThat(slots.endOf(insideTheQuarter), is(Instant.parse("2026-09-25T05:15:00Z")));
 
         // and :15 is a different slot, not a window that has slid 15 minutes along
         assertThat(slots.sameSlot(insideTheQuarter, Instant.parse("2026-09-25T05:15:00Z")), is(false));
@@ -59,7 +58,7 @@ public class MeteringSlotsTest {
      */
     @Test
     public void theBoundariesFollowTheWallClockThroughADaylightSavingChange() {
-        MeteringSlots slots = MeteringSlots.quarterHourly(BRUSSELS);
+        MeteringSlots slots = new MeteringSlots(BRUSSELS, Duration.ofMinutes(15));
 
         // 2026-10-25 03:20 local, after Brussels falls back from CEST to CET
         Instant afterTheChange = Instant.parse("2026-10-25T02:20:00Z");

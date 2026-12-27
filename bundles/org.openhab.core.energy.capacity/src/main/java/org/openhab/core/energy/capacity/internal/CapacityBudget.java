@@ -13,7 +13,6 @@
 package org.openhab.core.energy.capacity.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.energy.engine.support.CapacitySettings;
 
 /**
  * What the next metering slot may draw before a planner should start shedding: the fee model's allowance less a
@@ -27,9 +26,6 @@ import org.openhab.core.energy.engine.support.CapacitySettings;
 @NonNullByDefault
 record CapacityBudget(PeakFeeModel fee, double shedMarginW) {
 
-    /** The margin used when a site configures none, in watts. */
-    static final double DEFAULT_SHED_MARGIN_W = CapacitySettings.DEFAULT_SHED_MARGIN_W;
-
     /**
      * Validates the margin.
      *
@@ -41,11 +37,6 @@ record CapacityBudget(PeakFeeModel fee, double shedMarginW) {
         }
     }
 
-    /** Creates a budget with the default margin. */
-    static CapacityBudget withDefaultMargin(PeakFeeModel fee) {
-        return new CapacityBudget(fee, DEFAULT_SHED_MARGIN_W);
-    }
-
     /**
      * Returns the draw above which a planner should shed, in watts. Never negative.
      *
@@ -53,23 +44,5 @@ record CapacityBudget(PeakFeeModel fee, double shedMarginW) {
      */
     double shedThresholdW() {
         return Math.max(fee.allowanceW() - shedMarginW, 0);
-    }
-
-    /**
-     * Returns whether a projected slot average has crossed the threshold.
-     *
-     * @param projectionW the projection from {@link CapacityTracker#projectionW()}
-     * @return {@code true} if it exceeds the threshold
-     */
-    boolean shouldShed(double projectionW) {
-        return Double.isFinite(projectionW) && Math.abs(projectionW) > shedThresholdW();
-    }
-
-    /** Returns how far over the threshold a projection sits, or zero when it is under. */
-    double overshootW(double projectionW) {
-        if (!Double.isFinite(projectionW)) {
-            return 0;
-        }
-        return Math.max(Math.abs(projectionW) - shedThresholdW(), 0);
     }
 }

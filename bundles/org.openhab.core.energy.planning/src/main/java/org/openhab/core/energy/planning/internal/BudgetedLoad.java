@@ -19,29 +19,14 @@ import org.openhab.core.energy.window.selection.WindowRequest;
 /**
  * One consumer asking for time under a shared power budget.
  *
- * @param participantId the participant this load belongs to, which is also the tie-break when priorities are equal
  * @param powerW what it draws while running, as an unsigned magnitude in watts
- * @param priority the scheduling rank, where a lower number is the better one
  * @param request how much time it needs
  * @param weights its shape over that time, {@link CostWeights#flat()} for a rectangular load
- * @param powerFigure where {@code powerW} came from
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-record BudgetedLoad(String participantId, double powerW, int priority, WindowRequest request, CostWeights weights,
-        PowerFigure powerFigure) {
-
-    /** The rank a participant gets when it declares none. */
-    static final int DEFAULT_PRIORITY = 100;
-
-    /** Where a load's power figure came from. */
-    enum PowerFigure {
-        /** The participant declared it. */
-        DECLARED,
-        /** No figure was declared and the on-threshold was used, so the booking is approximate. */
-        BORROWED_FROM_THRESHOLD
-    }
+record BudgetedLoad(double powerW, WindowRequest request, CostWeights weights) {
 
     /**
      * Validates the load.
@@ -52,21 +37,5 @@ record BudgetedLoad(String participantId, double powerW, int priority, WindowReq
         if (!Double.isFinite(powerW) || powerW < 0) {
             throw new IllegalArgumentException("powerW must be a finite magnitude but was " + powerW);
         }
-    }
-
-    /** Creates a rectangular load with a declared power figure. */
-    static BudgetedLoad declared(String participantId, double powerW, int priority, WindowRequest request) {
-        return new BudgetedLoad(participantId, powerW, priority, request, CostWeights.flat(), PowerFigure.DECLARED);
-    }
-
-    /** Creates a rectangular load booked at its on-threshold. */
-    static BudgetedLoad borrowed(String participantId, double thresholdW, int priority, WindowRequest request) {
-        return new BudgetedLoad(participantId, thresholdW, priority, request, CostWeights.flat(),
-                PowerFigure.BORROWED_FROM_THRESHOLD);
-    }
-
-    /** Returns whether the power figure was borrowed rather than declared. */
-    boolean isBorrowed() {
-        return powerFigure == PowerFigure.BORROWED_FROM_THRESHOLD;
     }
 }

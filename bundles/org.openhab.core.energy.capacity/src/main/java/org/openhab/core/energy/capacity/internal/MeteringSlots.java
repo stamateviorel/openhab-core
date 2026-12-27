@@ -54,21 +54,11 @@ record MeteringSlots(ZoneId zone, Duration slotLength) {
         }
     }
 
-    /** Returns 15-minute slots in the given zone. */
-    static MeteringSlots quarterHourly(ZoneId zone) {
-        return new MeteringSlots(zone, Duration.ofMinutes(15));
-    }
-
     /** Returns the inclusive start of the metering interval containing {@code at}. */
     Instant startOf(Instant at) {
         ZonedDateTime local = at.atZone(zone).truncatedTo(ChronoUnit.MINUTES);
         long minutes = slotLength.toMinutes();
         return local.withMinute((int) (local.getMinute() / minutes * minutes)).toInstant();
-    }
-
-    /** Returns the exclusive end of the metering interval containing {@code at}. */
-    Instant endOf(Instant at) {
-        return startOf(at).plus(slotLength);
     }
 
     /** Returns whether two instants fall in the same metering interval. */
