@@ -13,7 +13,6 @@
 
 package org.openhab.core.energy.engine.internal;
 
-import org.openhab.core.energy.level.internal.EnergyPlanCoordinator;
 import static java.util.Objects.requireNonNull;
 import static org.hamcrest.CoreMatchers.*;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -45,6 +44,7 @@ import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.history.EnergyHistoryService;
 import org.openhab.core.energy.level.PlannedLevelPublisher;
 import org.openhab.core.energy.level.PlannedLevelSchedule;
+import org.openhab.core.energy.level.internal.EnergyPlanCoordinator;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
 import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceSource;
@@ -64,6 +64,7 @@ import org.openhab.core.test.java.JavaOSGiTest;
 import org.openhab.core.types.State;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.Constants;
+import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.framework.namespace.PackageNamespace;
 import org.osgi.framework.wiring.BundleWire;
@@ -87,9 +88,12 @@ import org.osgi.service.cm.ConfigurationAdmin;
 public class EnergyOSGiTest extends JavaOSGiTest {
 
     private static final String ITEMS_BUNDLE = "org.openhab.core.energy.items";
+    private static final String AUTOMATION_BUNDLE = "org.openhab.core.energy.automation";
+    private static final String METERING_BUNDLE = "org.openhab.core.energy.metering";
+    private static final String REST_BUNDLE = "org.openhab.core.io.rest.energy";
     private static final String[] ENERGY_BUNDLES = { "org.openhab.core.energy", "org.openhab.core.energy.engine",
             "org.openhab.core.energy.planning", "org.openhab.core.energy.battery", "org.openhab.core.energy.capacity",
-            ITEMS_BUNDLE };
+            ITEMS_BUNDLE, AUTOMATION_BUNDLE, METERING_BUNDLE, REST_BUNDLE };
 
     private static final String PRICE_PID = "org.openhab.core.energy.price";
     private static final String PUBLISH_PROVIDER = "org.openhab.core.energy.publish.internal.EnergyItemProvider";
@@ -153,6 +157,20 @@ public class EnergyOSGiTest extends JavaOSGiTest {
 
         assertThat(ids, hasItems("default-surplus", "controllable-surplus", "mode-level", "batch-window",
                 "demand-window", "battery", "capacity-tariff"));
+    }
+
+    /**
+     * A bundle reaches ACTIVE without any of its components, so each of these three is asked for a service that it
+     * registers itself.
+     */
+    @Test
+    public void theAutomationMeteringAndRestBundlesRegisterTheirServices() {
+        waitForAssert(() -> assertThat("the script extension of " + AUTOMATION_BUNDLE, servicesOf(AUTOMATION_BUNDLE),
+                hasItem("org.openhab.core.automation.module.script.ScriptExtensionProvider")));
+        waitForAssert(() -> assertThat("the usage service of " + METERING_BUNDLE, servicesOf(METERING_BUNDLE),
+                hasItem("org.openhab.core.energy.metering.MeterUsageService")));
+        waitForAssert(() -> assertThat("the REST resource of " + REST_BUNDLE, servicesOf(REST_BUNDLE),
+                hasItem("org.openhab.core.io.rest.RESTResource")));
     }
 
     /**
@@ -316,6 +334,21 @@ public class EnergyOSGiTest extends JavaOSGiTest {
             }
         }
         return false;
+    }
+
+    /** Returns the names of the interfaces the bundle has registered services under. */
+    private List<String> servicesOf(String symbolicName) {
+        Bundle bundle = requireNonNull(findBundle(symbolicName), "bundle missing from the runtime: " + symbolicName);
+        List<String> names = new ArrayList<>();
+        ServiceReference<?>[] references = bundle.getRegisteredServices();
+        if (references != null) {
+            for (ServiceReference<?> reference : references) {
+                if (reference.getProperty(Constants.OBJECTCLASS) instanceof String[] interfaces) {
+                    names.addAll(List.of(interfaces));
+                }
+            }
+        }
+        return names;
     }
 
     private void register(Object service, String interfaceName) {
