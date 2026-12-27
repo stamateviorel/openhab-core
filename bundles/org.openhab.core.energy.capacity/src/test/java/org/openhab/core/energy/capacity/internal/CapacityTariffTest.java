@@ -127,6 +127,35 @@ public class CapacityTariffTest {
         assertThat(tracker.projectionW(), closeTo(1000, 1.0));
     }
 
+    /**
+     * A slot first seen part-way, as after a restart, is projected and never billed: what the site drew before the
+     * first reading is not known, and a high first reading must not become the month's peak.
+     */
+    @Test
+    public void aSlotFirstSeenPartWayIsProjectedButNotCommitted() {
+        CapacityTracker tracker = belgianTracker(0);
+        tracker.observe(Instant.parse("2026-09-25T05:10:00Z"), -12000);
+        assertThat(tracker.projectionW(), closeTo(12000, 0.5));
+
+        tracker.observe(Instant.parse("2026-09-25T05:15:30Z"), -1000);
+        assertThat(tracker.fee().billedPeakW(), is(0.0));
+
+        // the slot after it was seen from its start
+        tracker.observe(Instant.parse("2026-09-25T05:30:10Z"), -1000);
+        assertThat(tracker.fee().billedPeakW(), closeTo(1000, 1.0));
+    }
+
+    /** After readings stopped for whole slots, the slot they resume in is first seen part-way too. */
+    @Test
+    public void aSlotThatReadingsResumeInIsNotCommitted() {
+        CapacityTracker tracker = belgianTracker(0);
+        tracker.observe(Instant.parse("2026-09-25T05:00:00Z"), -1000);
+        tracker.observe(Instant.parse("2026-09-25T06:10:00Z"), -12000);
+        tracker.observe(Instant.parse("2026-09-25T06:15:30Z"), -1000);
+
+        assertThat(tracker.fee().billedPeakW(), closeTo(1000, 1.0));
+    }
+
     /** A new billing month discards the old month's peak rather than carrying it. */
     @Test
     public void aNewMonthStartsItsOwnPeak() {

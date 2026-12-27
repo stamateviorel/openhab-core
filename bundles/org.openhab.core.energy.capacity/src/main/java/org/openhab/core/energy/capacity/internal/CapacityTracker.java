@@ -20,7 +20,9 @@ import org.eclipse.jdt.annotation.Nullable;
 
 /**
  * Integrates the metering slot in progress, projects where it will close, and commits each closed slot's average to
- * the fee model. Only closed slots are committed; the projection is recomputed on every call. Not thread-safe.
+ * the fee model. Only closed slots are committed; the projection is recomputed on every call. A slot whose start was
+ * not seen, as after a restart, is projected with its first reading standing in for the part before it, and is not
+ * committed: what the site drew before that reading is not known. Not thread-safe.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -35,6 +37,7 @@ class CapacityTracker {
     private @Nullable YearMonth period;
     private double lastW;
     private double accumulatedWattSeconds;
+    private boolean startSeen;
 
     CapacityTracker(MeteringSlots slots, PeakFeeModel fee) {
         this.slots = slots;
@@ -53,29 +56,37 @@ class CapacityTracker {
         }
         double magnitude = Math.abs(importW);
         YearMonth nowPeriod = YearMonth.from(at.atZone(slots.zone()));
+        Instant start = slotStart;
+        Instant previous = lastAt;
+        boolean tracking = start != null && previous != null;
         if (!nowPeriod.equals(period)) {
             fee.startPeriod();
             period = nowPeriod;
-            beginSlot(at, magnitude);
+            beginSlot(at, magnitude, tracking && follows(at, start));
             return;
         }
-        Instant start = slotStart;
-        Instant previous = lastAt;
         if (start == null || previous == null) {
-            beginSlot(at, magnitude);
+            beginSlot(at, magnitude, false);
             return;
         }
         if (!slots.sameSlot(at, start)) {
             // slots skipped entirely between readings are not invented
-            Instant end = start.plus(slots.slotLength());
-            accumulatedWattSeconds += lastW * secondsBetween(previous, end);
-            fee.commit(accumulatedWattSeconds / slots.slotLength().toSeconds());
-            beginSlot(at, magnitude);
+            if (startSeen) {
+                Instant end = start.plus(slots.slotLength());
+                accumulatedWattSeconds += lastW * secondsBetween(previous, end);
+                fee.commit(accumulatedWattSeconds / slots.slotLength().toSeconds());
+            }
+            beginSlot(at, magnitude, follows(at, start));
             return;
         }
         accumulatedWattSeconds += lastW * secondsBetween(previous, at);
         lastAt = at;
         lastW = magnitude;
+    }
+
+    /** Tells whether a reading falls in the slot right after the one that began at the given moment. */
+    private boolean follows(Instant at, @Nullable Instant start) {
+        return start != null && slots.startOf(at).equals(start.plus(slots.slotLength()));
     }
 
     /**
@@ -142,12 +153,18 @@ class CapacityTracker {
         return slotStart;
     }
 
-    private void beginSlot(Instant at, double magnitude) {
+    /**
+     * Begins the slot a reading falls in.
+     *
+     * @param continued whether the slot before it was tracked up to its end, so that this one is seen from its start
+     */
+    private void beginSlot(Instant at, double magnitude, boolean continued) {
         Instant start = slots.startOf(at);
         slotStart = start;
         lastAt = at;
         lastW = magnitude;
         accumulatedWattSeconds = magnitude * secondsBetween(start, at);
+        startSeen = continued || !at.isAfter(start);
     }
 
     private static double secondsBetween(Instant from, Instant to) {

@@ -263,6 +263,49 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
+    public void aRestartInTheMiddleOfASlotStoresNoPeakForIt() {
+        VolatileStorageService storage = new VolatileStorageService();
+        CapacityTariffAlgorithm before = algorithm(Map.of("capacityAction", "observe"));
+        before.setStorageService(storage);
+        fiveKilowattPeak(before);
+        before.evaluate(site(15, 1000));
+
+        CapacityTariffAlgorithm after = algorithm(Map.of("capacityAction", "observe"));
+        after.setStorageService(storage);
+        after.evaluate(site(25, 20000));
+        after.evaluate(site(30, 1000));
+
+        assertThat(plan(after).capacity.billedPeakW, is(5000.0));
+    }
+
+    @Test
+    public void aSettingThatDoesNotConcernTheTrackingKeepsTheSlotInProgress() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityAction", "observe"));
+        algorithm.evaluate(site(0, 1000));
+
+        algorithm.modified(Map.of("capacityTariff", "monthly-peak", "capacityShedMargin", 500, "capacityLimitFast",
+                true, "shadowedAlgorithms", "battery"));
+        algorithm.evaluate(site(12, 9000));
+        algorithm.evaluate(site(15, 1000));
+
+        // 1000 W for twelve minutes and 9000 W for three
+        assertThat(plan(algorithm).capacity.billedPeakW, is(closeTo(2600, 1)));
+        assertThat(plan(algorithm).capacity.action, is("limit"));
+    }
+
+    @Test
+    public void aSettingTheTrackingIsBuiltFromStartsItAfresh() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityAction", "observe"));
+        algorithm.evaluate(site(0, 1000));
+
+        algorithm.modified(Map.of("capacityTariff", "monthly-peak", "capacityMinimumDemand", 2500));
+        algorithm.evaluate(site(12, 9000));
+        algorithm.evaluate(site(15, 1000));
+
+        assertThat(plan(algorithm).capacity.billedPeakW, is(2500.0));
+    }
+
+    @Test
     public void aNewMonthStartsFromNothing() {
         VolatileStorageService storage = new VolatileStorageService();
         CapacityTariffAlgorithm before = algorithm(Map.of());

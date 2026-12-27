@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.capacity.internal;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -101,7 +102,7 @@ public class CapacityTariffAlgorithm
 
     // guarded by lock
     private @Nullable CapacityTracker tracker;
-    private @Nullable CapacitySettings trackedWith;
+    private @Nullable Tracking trackedWith;
     private @Nullable Instant observedAt;
     private double importW;
     private List<Double> committed = List.of();
@@ -201,7 +202,7 @@ public class CapacityTariffAlgorithm
         }
         synchronized (lock) {
             CapacityTracker tracked = tracker;
-            if (tracked == null || !current.equals(trackedWith)) {
+            if (tracked == null || !Tracking.of(current).equals(trackedWith)) {
                 return OptionalDouble.empty();
             }
             return limitingThreshold(tracked, current);
@@ -279,10 +280,11 @@ public class CapacityTariffAlgorithm
     /** Feeds this cycle's grid reading to the tracker once, however many callers ask. Returns null without one. */
     private @Nullable CapacityTracker observe(EnergyContext context, CapacitySettings current) {
         CapacityTracker tracked = tracker;
-        if (tracked == null || !current.equals(trackedWith)) {
+        Tracking tracking = Tracking.of(current);
+        if (tracked == null || !tracking.equals(trackedWith)) {
             tracked = restore(current);
             tracker = tracked;
-            trackedWith = current;
+            trackedWith = tracking;
             observedAt = null;
         }
         if (context.timestamp().equals(observedAt)) {
@@ -459,6 +461,15 @@ public class CapacityTariffAlgorithm
 
     private static String format(double watts) {
         return String.format(Locale.ROOT, "%.0f", watts);
+    }
+
+    /** The settings the tracker is built from: a change of any other setting leaves the slot in progress alone. */
+    private record Tracking(CapacitySettings.Tariff tariff, Duration slotLength, int peakSlots, double minimumDemandW) {
+
+        static Tracking of(CapacitySettings settings) {
+            return new Tracking(settings.tariff(), settings.slotLength(), settings.peakSlots(),
+                    settings.minimumDemandW());
+        }
     }
 
     /** The period's committed peaks as they are stored. */
