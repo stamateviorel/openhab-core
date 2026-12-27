@@ -95,7 +95,8 @@ final class BatteryPlanner {
     /**
      * Lets the battery carry what pushes the site's import past its budget, whatever else it was going to do: a
      * discharge held back for the price or at the reserve is lifted, because a tripped fuse is the worse outage.
-     * Only the battery's own limit and an empty battery stop it.
+     * It covers import and never feeds the grid. Only the battery's own limit, an empty battery and a declared state
+     * of charge that cannot be read stop it.
      */
     private Plan shave(Input input, Plan plan) {
         if (input.importBudgetWatts().isEmpty()) {
@@ -104,12 +105,13 @@ final class BatteryPlanner {
         // what the grid would deliver if the battery did nothing: the battery's own charge or discharge is taken
         // out, so the answer does not change with what the battery is told and the plan cannot flap around the line
         double importWithoutBattery = -input.gridWatts() - input.batteryWatts();
-        double threshold = input.importBudgetWatts().getAsDouble() - settings.shaveMargin();
+        // a budget smaller than the margin puts the line at no import, not at an export
+        double threshold = Math.max(0, input.importBudgetWatts().getAsDouble() - settings.shaveMargin());
         if (importWithoutBattery <= threshold) {
             return plan;
         }
         Double soc = input.soc();
-        if (soc != null && soc <= 0) {
+        if (soc == null ? input.socDeclared() : soc <= 0) {
             return plan;
         }
         double target = Math.max(input.minWatts(), -(importWithoutBattery - threshold));

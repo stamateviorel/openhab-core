@@ -543,6 +543,25 @@ public class BatteryAlgorithmTest {
     }
 
     @Test
+    public void aBudgetBelowTheMarginDoesNotMakeTheBatteryFeedTheGrid() {
+        // 500 W margin against a budget of 300 W or less: the battery covers the import and no more
+        assertThat(setpoint(run(budgeted(300, -200, 0, 10)).get(0)), is(-200.0));
+        assertThat(setpoint(run(budgeted(0, 0, -1000, 10)).get(0)), is(-1000.0));
+        assertThat(setpoint(run(budgeted(300, 100, 0, 10)).get(0)), is(100.0));
+    }
+
+    @Test
+    public void shavingLeavesABatteryAloneWhoseStateOfChargeCannotBeRead() {
+        Decision decision = run(context(EnergyLevel.NORMAL).gridWatts(-4800).batteryWatts(0)
+                .participant(ParticipantState.of(BATTERY).withMeasuredWatts(0))
+                .limits(org.openhab.core.energy.ElectricalLimits.ofWatts(5000))).get(0);
+
+        assertThat(setpoint(decision), is(0.0));
+        assertThat(decision.kind(), is(DecisionKind.DEVICE_PROTECTION));
+        assertThat(decision.reason(), containsString("state of charge unknown"));
+    }
+
+    @Test
     public void theHouseLoadKeepsTheMeteredConsumersTheEngineLeavesAlone() {
         EnergyContext context = context(EnergyLevel.NORMAL).uncontrolledWatts(40)
                 .participant(ParticipantState.of(simple("security", 90, 0).withHandsOff()).withMeasuredWatts(700))
