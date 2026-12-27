@@ -111,6 +111,19 @@ public class EnergyParticipantRegistryImplTest {
         }
     }
 
+    /** A source that hands out its id with spaces around it, which the interface does not forbid. */
+    private static final class PaddedIdSource extends AbstractEnergyParticipantSource {
+
+        PaddedIdSource(String sourceId, DeclarationOrigin origin) {
+            super(sourceId, origin);
+        }
+
+        @Override
+        public String getSourceId() {
+            return " " + super.getSourceId() + " ";
+        }
+    }
+
     private static Map<String, @Nullable Object> configuration(String key, Object value) {
         Map<String, @Nullable Object> configuration = new HashMap<>();
         configuration.put(key, value);
@@ -656,6 +669,30 @@ public class EnergyParticipantRegistryImplTest {
         explicitSource.declare(HEATING);
 
         assertThat(registry.getParticipant("heating"), is(HEATING));
+    }
+
+    @Test
+    public void aSecondSourceWhoseIdDiffersOnlyInSurroundingSpacesIsIgnored() {
+        PaddedIdSource second = new PaddedIdSource("metadata", DeclarationOrigin.CONTRIBUTED);
+        second.declare(HEATING_AS_CONTRIBUTED);
+        registry.addProvider(explicitSource);
+
+        registry.addProvider(second);
+
+        assertThat(registry.getAll(), is(empty()));
+    }
+
+    @Test
+    public void theBlockOfAnEnabledSourceCountsWhenTheSourceHandsOutItsIdWithSpaces() {
+        PaddedIdSource padded = new PaddedIdSource("metadata", DeclarationOrigin.EXPLICIT);
+        contributedSource.declare(HEATING_AS_CONTRIBUTED);
+        registry.addProvider(padded);
+        registry.addProvider(contributedSource);
+        registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "metadata,binding"));
+
+        padded.block("heating");
+
+        assertThat(registry.getParticipant("heating"), is(nullValue()));
     }
 
     @Test
