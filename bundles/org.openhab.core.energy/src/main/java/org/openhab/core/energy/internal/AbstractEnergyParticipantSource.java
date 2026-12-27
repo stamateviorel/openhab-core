@@ -131,6 +131,7 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * Returns the participant identities this source blocks, each with the name of the Item that carries the
      * unreadable declaration. The result is a snapshot that does not change afterwards.
      */
+    @Override
     public Map<String, String> getBlockedItems() {
         return Map.copyOf(blocked);
     }
