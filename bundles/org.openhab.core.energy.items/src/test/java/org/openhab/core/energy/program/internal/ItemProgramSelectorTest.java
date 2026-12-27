@@ -78,6 +78,24 @@ public class ItemProgramSelectorTest {
     }
 
     @Test
+    public void anItemIsFollowedUntilToldToStopAndAgainOnceAskedAbout() {
+        selector.addProgramListener((itemName, program) -> heard.add(itemName + "=" + program));
+        selector.selectedProgram("Dishwasher_Program");
+        selector.selectedProgram("Dryer_Program");
+
+        selector.stopFollowing("Dishwasher_Program");
+        selector.receive(changed("Dishwasher_Program", new StringType("eco")));
+        selector.receive(changed("Dryer_Program", new StringType("cotton")));
+
+        assertThat(heard, contains("Dryer_Program=cotton"));
+
+        selector.selectedProgram("Dishwasher_Program");
+        selector.receive(changed("Dishwasher_Program", new StringType("intensive")));
+
+        assertThat(heard, contains("Dryer_Program=cotton", "Dishwasher_Program=intensive"));
+    }
+
+    @Test
     public void aRemovedListenerHearsNothingMore() {
         ProgramListener listener = (itemName, program) -> heard.add(itemName);
         selector.addProgramListener(listener);

@@ -13,6 +13,7 @@
 package org.openhab.core.energy.internal.metadata;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -92,6 +93,12 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
     /** The declarations with named programs, by the item carrying them, so a change of the program Item finds them. */
     private final Map<String, ParsedDeclaration> programmedByItemName = new ConcurrentHashMap<>();
 
+    /**
+     * How many times the selector is being asked about each program Item. It is asked before the declaration is in
+     * place, and the Item must not be let go of in between. Guarded by the lock of this source.
+     */
+    private final Map<String, Integer> readingByProgramItem = new HashMap<>();
+
     /** Creates the source. */
     @Activate
     public MetadataParticipantSource(final @Reference MetadataRegistry metadataRegistry,
@@ -125,9 +132,13 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             itemNames.forEach(itemName -> afterChanges(() -> configStatus.declarationWithdrawn(itemName)));
             participantIdsByItemName.clear();
             blockedIdsByItemName.clear();
+            Set<String> programItems = new TreeSet<>(selectedByProgramItem.keySet());
+            programmedByItemName.values().stream().map(ParsedDeclaration::programItem).filter(Objects::nonNull)
+                    .forEach(programItems::add);
             programmedByItemName.clear();
             parsedByItemName.clear();
             reportedByItemName.clear();
+            programItems.forEach(this::letGo);
             selectedByProgramItem.clear();
         });
     }
@@ -182,13 +193,15 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         programmedByItemName.values().stream().map(ParsedDeclaration::programItem).distinct().toList()
                 .forEach(programItem -> {
                     if (programItem != null) {
-                        Long heard = heardByProgramItem.get(programItem);
-                        String answer = ask(selector, programItem);
-                        atomically(() -> {
-                            if (Objects.equals(selector, programSelector)
-                                    && Objects.equals(heard, heardByProgramItem.get(programItem))) {
-                                selectProgram(programItem, answer);
-                            }
+                        whileReading(programItem, () -> {
+                            Long heard = heardByProgramItem.get(programItem);
+                            String answer = ask(selector, programItem);
+                            atomically(() -> {
+                                if (Objects.equals(selector, programSelector)
+                                        && Objects.equals(heard, heardByProgramItem.get(programItem))) {
+                                    selectProgram(programItem, answer);
+                                }
+                            });
                         });
                     }
                 });
@@ -230,6 +243,43 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             logger.warn("Cannot tell which program item '{}' names, so none is selected: {}", programItem,
                     e.getMessage(), e);
             return null;
+        }
+    }
+
+    /**
+     * Asks the selector about a program Item without the Item being let go of meanwhile, and lets go of it afterwards
+     * if no declaration names it.
+     */
+    private void whileReading(String programItem, Runnable asking) {
+        atomically(() -> readingByProgramItem.merge(programItem, 1, Integer::sum));
+        try {
+            asking.run();
+        } finally {
+            atomically(() -> {
+                readingByProgramItem.computeIfPresent(programItem, (item, reading) -> reading > 1 ? reading - 1 : null);
+                letGo(programItem);
+            });
+        }
+    }
+
+    /**
+     * Stops following a program Item that no declaration names any more, unless the selector is being asked about it.
+     * Called while the lock of this source is held.
+     */
+    private void letGo(@Nullable String programItem) {
+        if (programItem == null || readingByProgramItem.containsKey(programItem) || programmedByItemName.values()
+                .stream().anyMatch(parsed -> programItem.equals(parsed.programItem()))) {
+            return;
+        }
+        selectedByProgramItem.remove(programItem);
+        heardByProgramItem.remove(programItem);
+        ProgramSelector selector = programSelector;
+        if (selector != null) {
+            try {
+                selector.stopFollowing(programItem);
+            } catch (RuntimeException e) {
+                logger.warn("Cannot stop following program item '{}': {}", programItem, e.getMessage(), e);
+            }
         }
     }
 
@@ -277,14 +327,20 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             return;
         }
         ProgramSelector asked = programSelector;
-        if (!parsed.programs().isEmpty()) {
-            follow(parsed.programItem());
-        }
-        atomically(() -> {
+        String programItem = parsed.programs().isEmpty() ? null : parsed.programItem();
+        Runnable accepting = () -> atomically(() -> {
             if (active && isCurrent(metadata)) {
                 accept(itemName, parsed);
             }
         });
+        if (programItem == null) {
+            accepting.run();
+        } else {
+            whileReading(programItem, () -> {
+                follow(programItem);
+                accepting.run();
+            });
+        }
         if (!Objects.equals(asked, programSelector)) {
             selectPrograms();
         }
@@ -295,7 +351,10 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             if (!active || !isCurrent(metadata)) {
                 return;
             }
-            programmedByItemName.remove(itemName);
+            ParsedDeclaration programmed = programmedByItemName.remove(itemName);
+            if (programmed != null) {
+                letGo(programmed.programItem());
+            }
             parsedByItemName.remove(itemName);
             claimsOfRefused(itemName, metadata).forEach(this::settle);
             if (!message.equals(reportedByItemName.put(itemName, message))) {
@@ -324,10 +383,11 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         String participantId = parsed.participant().id();
         String previousId = participantIdsByItemName.put(itemName, participantId);
         parsedByItemName.put(itemName, parsed);
-        if (parsed.programItem() != null && !parsed.programs().isEmpty()) {
-            programmedByItemName.put(itemName, parsed);
-        } else {
-            programmedByItemName.remove(itemName);
+        ParsedDeclaration programmed = parsed.programItem() != null && !parsed.programs().isEmpty()
+                ? programmedByItemName.put(itemName, parsed)
+                : programmedByItemName.remove(itemName);
+        if (programmed != null) {
+            letGo(programmed.programItem());
         }
         Set<String> affected = new TreeSet<>();
         affected.add(participantId);
@@ -438,7 +498,10 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
             }
             afterChanges(() -> configStatus.declarationWithdrawn(itemName));
             reportedByItemName.remove(itemName);
-            programmedByItemName.remove(itemName);
+            ParsedDeclaration programmed = programmedByItemName.remove(itemName);
+            if (programmed != null) {
+                letGo(programmed.programItem());
+            }
             parsedByItemName.remove(itemName);
             Set<String> affected = new TreeSet<>();
             Set<String> refusedBefore = blockedIdsByItemName.remove(itemName);

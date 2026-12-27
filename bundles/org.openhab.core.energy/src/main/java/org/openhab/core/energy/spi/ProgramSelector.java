@@ -26,7 +26,7 @@ import org.eclipse.jdt.annotation.Nullable;
 public interface ProgramSelector {
 
     /**
-     * Returns the program an Item names now, and follows the Item from here on.
+     * Returns the program an Item names now, and follows the Item until {@link #stopFollowing(String)}.
      *
      * @param itemName the program Item of a declaration
      * @return the name the Item carries, or {@code null} when it has no value or does not exist
@@ -35,7 +35,15 @@ public interface ProgramSelector {
     String selectedProgram(String itemName);
 
     /**
-     * Adds a listener that hears of every change of an Item that {@link #selectedProgram(String)} was asked about.
+     * Stops following an Item, for every listener, until {@link #selectedProgram(String)} is asked about it again.
+     * The caller may hold a lock of its own, so this returns without waiting and without calling a listener.
+     *
+     * @param itemName the Item no declaration names as its program Item any more
+     */
+    void stopFollowing(String itemName);
+
+    /**
+     * Adds a listener that hears of every change of an Item that is followed.
      *
      * @param listener the listener to add
      */

@@ -63,11 +63,23 @@ public class MetadataParticipantSourceTest {
     private final Map<String, String> programs = new HashMap<>();
     private final List<ProgramSelector.ProgramListener> programListeners = new ArrayList<>();
     private final List<String> askedProgramItems = new ArrayList<>();
+    private final List<String> stoppedProgramItems = new ArrayList<>();
+    private Runnable whileNextAsked = () -> {
+    };
     private final ProgramSelector programSelector = new ProgramSelector() {
         @Override
         public @Nullable String selectedProgram(String itemName) {
             askedProgramItems.add(itemName);
+            Runnable meanwhile = whileNextAsked;
+            whileNextAsked = () -> {
+            };
+            meanwhile.run();
             return programs.get(itemName);
+        }
+
+        @Override
+        public void stopFollowing(String itemName) {
+            stoppedProgramItems.add(itemName);
         }
 
         @Override
@@ -231,6 +243,114 @@ public class MetadataParticipantSourceTest {
         assertThat(source.getAll(), is(empty()));
     }
 
+    @Test
+    public void theProgramItemOfARemovedDeclarationIsLetGoAndFollowedAgainOnceDeclared() {
+        Metadata dishwasher = energy("Dishwasher_Start", "consumer", DISHWASHER);
+        MetadataParticipantSource source = start(dishwasher);
+        source.setProgramSelector(programSelector);
+
+        assertThat(stoppedProgramItems, is(empty()));
+
+        tellRemoved(source, dishwasher);
+
+        assertThat(stoppedProgramItems, contains("Dishwasher_Program"));
+
+        askedProgramItems.clear();
+        programs.put("Dishwasher_Program", "eco");
+        tellAdded(source, dishwasher);
+
+        assertThat(askedProgramItems, hasItem("Dishwasher_Program"));
+        assertThat(ratedWatts(source), is(900.0));
+        assertThat(stoppedProgramItems, hasSize(1));
+    }
+
+    @Test
+    public void aProgramItemIsLetGoWhenItsDeclarationNamesAnotherOneOrNone() {
+        Metadata dishwasher = energy("Dishwasher_Start", "consumer", DISHWASHER);
+        Map<String, Object> other = new HashMap<>(DISHWASHER);
+        other.put("programItem", "Kitchen_Program");
+        Metadata moved = energy("Dishwasher_Start", "consumer", other);
+        MetadataParticipantSource source = start(dishwasher);
+        source.setProgramSelector(programSelector);
+
+        tellUpdated(source, dishwasher, moved);
+
+        assertThat(stoppedProgramItems, contains("Dishwasher_Program"));
+
+        tellUpdated(source, moved,
+                energy("Dishwasher_Start", "consumer", Map.of("profile", "batch", "ratedPower", "2000 W")));
+
+        assertThat(stoppedProgramItems, contains("Dishwasher_Program", "Kitchen_Program"));
+    }
+
+    @Test
+    public void aProgramItemIsLetGoWhenItsDeclarationCanNoLongerBeRead() {
+        Metadata dishwasher = energy("Dishwasher_Start", "consumer", DISHWASHER);
+        MetadataParticipantSource source = start(dishwasher);
+        source.setProgramSelector(programSelector);
+
+        tellUpdated(source, dishwasher, energy("Dishwasher_Start", "consumer", Map.of("profile", "unicycle")));
+
+        assertThat(stoppedProgramItems, contains("Dishwasher_Program"));
+    }
+
+    @Test
+    public void aProgramItemStaysFollowedWhileAnotherDeclarationNamesIt() {
+        Metadata dishwasher = energy("Dishwasher_Start", "consumer", DISHWASHER);
+        Metadata second = energy("Second_Dishwasher_Start", "consumer", DISHWASHER);
+        MetadataParticipantSource source = start(dishwasher, second);
+        source.setProgramSelector(programSelector);
+
+        tellRemoved(source, dishwasher);
+
+        assertThat(stoppedProgramItems, is(empty()));
+
+        select("eco");
+
+        assertThat(ratedWatts(source), is(900.0));
+
+        tellRemoved(source, second);
+
+        assertThat(stoppedProgramItems, contains("Dishwasher_Program"));
+    }
+
+    @Test
+    public void aProgramItemIsNotLetGoWhileTheSelectorIsAskedAboutItForAnotherDeclaration() {
+        Metadata dishwasher = energy("Dishwasher_Start", "consumer", DISHWASHER);
+        Metadata second = energy("Second_Dishwasher_Start", "consumer", DISHWASHER);
+        MetadataParticipantSource source = start(dishwasher);
+        source.setProgramSelector(programSelector);
+        whileNextAsked = () -> tellRemoved(source, dishwasher);
+
+        tellAdded(source, second);
+
+        assertThat(participantIds(source), contains("Second_Dishwasher_Start"));
+        assertThat(stoppedProgramItems, is(empty()));
+    }
+
+    @Test
+    public void aProgramItemIsLetGoWhenTheDeclarationReadForItIsGoneByThen() {
+        Metadata dishwasher = energy("Dishwasher_Start", "consumer", DISHWASHER);
+        MetadataParticipantSource source = start();
+        source.setProgramSelector(programSelector);
+        whileNextAsked = () -> held.remove(dishwasher.getUID());
+
+        tellAdded(source, dishwasher);
+
+        assertThat(source.getAll(), is(empty()));
+        assertThat(stoppedProgramItems, contains("Dishwasher_Program"));
+    }
+
+    @Test
+    public void aSourceThatStopsLetsGoOfEveryProgramItem() {
+        MetadataParticipantSource source = start(energy("Dishwasher_Start", "consumer", DISHWASHER));
+        source.setProgramSelector(programSelector);
+
+        source.deactivate();
+
+        assertThat(stoppedProgramItems, contains("Dishwasher_Program"));
+    }
+
     /**
      * Scenario: Marking a wallbox consumer - declared on an existing item, discovered without binding-specific code.
      */
@@ -264,6 +384,10 @@ public class MetadataParticipantSourceTest {
             @Override
             public @Nullable String selectedProgram(String itemName) {
                 throw new IllegalStateException("selector is broken");
+            }
+
+            @Override
+            public void stopFollowing(String itemName) {
             }
 
             @Override
@@ -841,6 +965,10 @@ public class MetadataParticipantSourceTest {
                 listeners.forEach(listener -> listener.programSelected(itemName, "eco"));
                 listeners.forEach(listener -> listener.programSelected(itemName, null));
                 return "intensive";
+            }
+
+            @Override
+            public void stopFollowing(String itemName) {
             }
 
             @Override

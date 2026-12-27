@@ -31,7 +31,8 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 
 /**
- * Reads the program a program Item names from its state, and reports every change of an Item it was asked about.
+ * Reads the program a program Item names from its state, and reports every change of an Item it was asked about
+ * until it is told to stop.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -54,6 +55,11 @@ public class ItemProgramSelector implements ProgramSelector, EventSubscriber {
         followed.add(itemName);
         Item item = itemRegistry.get(itemName);
         return item == null ? null : programOf(item.getState());
+    }
+
+    @Override
+    public void stopFollowing(String itemName) {
+        followed.remove(itemName);
     }
 
     @Override
