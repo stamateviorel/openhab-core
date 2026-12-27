@@ -333,6 +333,18 @@ public class ParticipantModelTest {
                 EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID).normalize(-2000), closeTo(-2000, 0.001));
     }
 
+    @Test
+    public void aDeviceThatCountsTheOtherWayRoundIsMarkedInverted() {
+        EnergyProvider battery = EnergyProvider.controllable("battery", "Battery_Power", ProviderRole.BATTERY,
+                "Battery_Setpoint", -3000, 3000, null);
+        EnergyProvider hybrid = battery.inverted();
+
+        assertThat(battery.invert(), is(false));
+        assertThat(hybrid.invert(), is(true));
+        assertThat(hybrid.minPower(), is(battery.minPower()));
+        assertThat(EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID).invert(), is(false));
+    }
+
     /**
      * The requirement's _A controllable provider without a clamp_ scenario: accepting it would mean an unbounded
      * setpoint write to an inverter, so the participant is refused whole rather than half-accepted.
@@ -534,5 +546,38 @@ public class ParticipantModelTest {
         assertThrows(IllegalArgumentException.class,
                 () -> battery.withControl("Battery_Setpoint", new QuantityType<>("-16 A"), new QuantityType<>("3 kW")));
         assertThrows(IllegalArgumentException.class, () -> battery.withStateOfCharge(" "));
+    }
+
+    @Test
+    public void everyCopyMethodSetsItsComponentAndKeepsTheRest() {
+        Demand demand = Demand.of(new QuantityType<>(4, Units.KILOWATT_HOUR), Deadline.daily(LocalTime.of(7, 0)));
+        EnergyConsumer wallbox = EnergyConsumer.of("Wallbox_Current", ControllableProfile.amperes(6, 16))
+                .withDemand(demand).withMeter("Wallbox_Energy").withReadiness("Wallbox_Plugged")
+                .withChargeMode(ChargeMode.SURPLUS, "Wallbox_Mode").withAckWindow(Duration.ofSeconds(30));
+
+        assertThat(wallbox.demand(), is(demand));
+        assertThat(wallbox.meterItemName(), is("Wallbox_Energy"));
+        assertThat(wallbox.readyItemName(), is("Wallbox_Plugged"));
+        assertThat(wallbox.chargeMode(), is(ChargeMode.SURPLUS));
+        assertThat(wallbox.modeItemName(), is("Wallbox_Mode"));
+        assertThat(wallbox.ackWindow(), is(Duration.ofSeconds(30)));
+        assertThat(wallbox.withChargeMode(ChargeMode.FAST, null).modeItemName(), is(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> wallbox.withAckWindow(Duration.ZERO));
+
+        EnergyProvider grid = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID)
+                .withMaxReadingAge(Duration.ofMinutes(2)).withMeters("Grid_Import", "Grid_Export");
+
+        assertThat(grid.maxReadingAge(), is(Duration.ofMinutes(2)));
+        assertThat(grid.meterItemName(), is("Grid_Import"));
+        assertThat(grid.returnMeterItemName(), is("Grid_Export"));
+        assertThat(grid.withMeters(null, null).meterItemName(), is(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> grid.withMaxReadingAge(Duration.ofSeconds(-1)));
+
+        ControllableProfile held = ControllableProfile.amperes(6, 16)
+                .withBelowMinimum(ControllableProfile.BelowMinimum.HOLD);
+
+        assertThat(held.stopsBelowMinimum(), is(false));
+        assertThat(held.min(), is(new QuantityType<>(6, Units.AMPERE)));
+        assertThat(held.withBelowMinimum(ControllableProfile.BelowMinimum.STOP).stopsBelowMinimum(), is(true));
     }
 }

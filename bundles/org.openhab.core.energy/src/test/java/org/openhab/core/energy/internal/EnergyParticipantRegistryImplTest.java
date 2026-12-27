@@ -683,6 +683,18 @@ public class EnergyParticipantRegistryImplTest {
     }
 
     @Test
+    public void theBlockOfASourceCountsWhenTheSourceHandsOutItsIdWithSpaces() {
+        PaddedIdSource padded = new PaddedIdSource("metadata", DeclarationOrigin.EXPLICIT);
+        contributedSource.declare(HEATING_AS_CONTRIBUTED);
+        registry.addProvider(padded);
+        registry.addProvider(contributedSource);
+
+        padded.block("heating");
+
+        assertThat(registry.getParticipant("heating"), is(nullValue()));
+    }
+
+    @Test
     public void theBlockOfAnEnabledSourceCountsWhenTheSourceHandsOutItsIdWithSpaces() {
         PaddedIdSource padded = new PaddedIdSource("metadata", DeclarationOrigin.EXPLICIT);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
