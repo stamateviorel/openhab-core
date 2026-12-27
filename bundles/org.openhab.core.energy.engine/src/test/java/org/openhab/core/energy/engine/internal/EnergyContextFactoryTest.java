@@ -249,11 +249,11 @@ public class EnergyContextFactoryTest {
     public void aLateOrMissingProductionOrBatteryReadingIsLeftOutAndReportedWithoutFreezingTheSite() {
         EnergyProvider pv = EnergyProvider.of("pv", "PV_Power", ProviderRole.PV)
                 .withMaxReadingAge(Duration.ofMinutes(5));
-        EnergyProvider battery = EnergyProvider.of("battery", "Battery_load", ProviderRole.BATTERY);
+        EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY);
         EnergyProvider generator = EnergyProvider.of("genset", "Genset_Power", ProviderRole.GENERATOR);
         Instant last = T0.minus(Duration.ofMinutes(7));
         reader.putWatts("Grid_Power", -1500).putLastUpdate("Grid_Power", T0).putWatts("PV_Power", 4000)
-                .putLastUpdate("PV_Power", last).put("Battery_load", UnDefType.UNDEF).putWatts("Genset_Power", 500)
+                .putLastUpdate("PV_Power", last).put("Battery_Power", UnDefType.UNDEF).putWatts("Genset_Power", 500)
                 .putWatts("EV_Power", 1000);
 
         EnergyContext context = snapshot(PHASES, null, grid, pv, battery, generator, ev);
@@ -270,7 +270,7 @@ public class EnergyContextFactoryTest {
         assertThat(factory.readingGaps().get("pv"),
                 allOf(containsString("PV_Power"), containsString(last.toString()), containsString("5 min")));
         assertThat(factory.readingGaps().get("battery"),
-                allOf(containsString("Battery_load"), containsString("no usable value")));
+                allOf(containsString("Battery_Power"), containsString("no usable value")));
     }
 
     @Test
@@ -293,10 +293,10 @@ public class EnergyContextFactoryTest {
     }
 
     private EnergyContext withLateBattery(BatteryDischarge discharge) {
-        EnergyProvider battery = EnergyProvider.of("battery", "Battery_load", ProviderRole.BATTERY)
+        EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY)
                 .withMaxReadingAge(Duration.ofMinutes(5));
-        reader.putWatts("Grid_Power", 2000).putLastUpdate("Grid_Power", T0).putWatts("Battery_load", -1500)
-                .putLastUpdate("Battery_load", T0.minus(Duration.ofMinutes(7)));
+        reader.putWatts("Grid_Power", 2000).putLastUpdate("Grid_Power", T0).putWatts("Battery_Power", -1500)
+                .putLastUpdate("Battery_Power", T0.minus(Duration.ofMinutes(7)));
         return factory.createSnapshot(List.of(grid, battery), EnergyLevel.NORMAL,
                 new EnergyContextFactory.SnapshotRequest(ElectricalLimits.unlimited(), Set.of(), null, discharge,
                         Map.of(), null, 230));
@@ -320,7 +320,7 @@ public class EnergyContextFactoryTest {
 
             assertThat(discharge.key(), context.measurementsStale(), is(true));
             assertThat(discharge.key(), context.staleReadings().stream().map(StaleReading::itemName).toList(),
-                    contains("Battery_load"));
+                    contains("Battery_Power"));
             assertThat(discharge.key(), factory.readingGaps().get("battery"), is(nullValue()));
         }
     }
