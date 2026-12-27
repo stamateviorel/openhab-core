@@ -1,0 +1,15 @@
+# Energy capacity tariff
+
+Adds the `capacity-tariff` algorithm to the energy engine, for sites that are billed on their highest average grid import.
+
+It adds the grid import up over each metering interval, keeps the peaks of the billing period over a restart and reports the projected average of the interval in progress, the peak billed so far and the import still allowed without raising it. The billed peak follows the configured tariff: the highest interval of the month, or the average of the highest few.
+
+What it does when the interval in progress would end above the peak that is already billed is the site's choice (`capacityAction`):
+
+- `limit`, the default: the battery carries the difference first, then the flexible loads are limited, the least important first, until the interval ends. Programs with a deadline are planned so that together they stay under the peak. Loads the user put in fast mode are left alone unless the site says otherwise.
+- `observe`: it only tracks and reports. Nothing is limited.
+
+It does nothing until a tariff is chosen (`capacityTariff`, `none` by default).
+
+The settings are part of the engine's settings.
+How to write a module like this one is in the README of `org.openhab.core.energy.engine`.

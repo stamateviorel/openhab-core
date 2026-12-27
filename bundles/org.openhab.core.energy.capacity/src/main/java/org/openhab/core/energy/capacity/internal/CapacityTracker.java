@@ -1,0 +1,156 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.capacity.internal;
+
+import java.time.Instant;
+import java.time.YearMonth;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+
+/**
+ * Integrates the metering slot in progress, projects where it will close, and commits each closed slot's average to
+ * the fee model. Only closed slots are committed; the projection is recomputed on every call. Not thread-safe.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+class CapacityTracker {
+
+    private final MeteringSlots slots;
+    private final PeakFeeModel fee;
+
+    private @Nullable Instant slotStart;
+    private @Nullable Instant lastAt;
+    private @Nullable YearMonth period;
+    private double lastW;
+    private double accumulatedWattSeconds;
+
+    CapacityTracker(MeteringSlots slots, PeakFeeModel fee) {
+        this.slots = slots;
+        this.fee = fee;
+    }
+
+    /**
+     * Takes one grid reading.
+     *
+     * @param importW the import at that moment in watts; the sign is discarded
+     */
+    void observe(Instant at, double importW) {
+        if (!Double.isFinite(importW)) {
+            return;
+        }
+        double magnitude = Math.abs(importW);
+        YearMonth nowPeriod = YearMonth.from(at.atZone(slots.zone()));
+        if (!nowPeriod.equals(period)) {
+            fee.startPeriod();
+            period = nowPeriod;
+            beginSlot(at, magnitude);
+            return;
+        }
+        Instant start = slotStart;
+        Instant previous = lastAt;
+        if (start == null || previous == null) {
+            beginSlot(at, magnitude);
+            return;
+        }
+        if (!slots.sameSlot(at, start)) {
+            // slots skipped entirely between readings are not invented
+            Instant end = start.plus(slots.slotLength());
+            accumulatedWattSeconds += lastW * secondsBetween(previous, end);
+            fee.commit(accumulatedWattSeconds / slots.slotLength().toSeconds());
+            beginSlot(at, magnitude);
+            return;
+        }
+        accumulatedWattSeconds += lastW * secondsBetween(previous, at);
+        lastAt = at;
+        lastW = magnitude;
+    }
+
+    /**
+     * Returns where the slot in progress will close if the current draw holds, in watts.
+     *
+     * @return the projection, or the last reading itself when no slot has begun
+     */
+    double projectionW() {
+        Instant start = slotStart;
+        Instant previous = lastAt;
+        if (start == null || previous == null) {
+            return lastW;
+        }
+        Instant end = start.plus(slots.slotLength());
+        double remaining = secondsBetween(previous, end);
+        return (accumulatedWattSeconds + lastW * remaining) / slots.slotLength().toSeconds();
+    }
+
+    /**
+     * Returns the draw that, held until the slot in progress closes, lands the slot on the given average.
+     *
+     * @param targetAverageW the slot average to land on, in watts
+     * @return the draw in watts, never negative; infinite before the first reading or when the slot is closing
+     */
+    double allowedDrawW(double targetAverageW) {
+        Instant start = slotStart;
+        Instant previous = lastAt;
+        if (start == null || previous == null) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double remaining = secondsBetween(previous, start.plus(slots.slotLength()));
+        if (remaining < 1) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return Math.max(0, (targetAverageW * slots.slotLength().toSeconds() - accumulatedWattSeconds) / remaining);
+    }
+
+    /**
+     * Continues a billing period whose closed slots were already committed to the fee model, so the first reading
+     * does not start the period over. Has no effect once a reading was taken.
+     *
+     * @param kept the period the fee model holds
+     */
+    void resumePeriod(YearMonth kept) {
+        if (period == null) {
+            period = kept;
+        }
+    }
+
+    /** Returns the billing period of the last reading, or null before the first reading. */
+    @Nullable
+    YearMonth period() {
+        return period;
+    }
+
+    /** Returns the fee model this tracker commits closed slots to. */
+    PeakFeeModel fee() {
+        return fee;
+    }
+
+    /** Returns the start of the slot being integrated, or null before the first reading. */
+    @Nullable
+    Instant slotStart() {
+        return slotStart;
+    }
+
+    private void beginSlot(Instant at, double magnitude) {
+        Instant start = slots.startOf(at);
+        slotStart = start;
+        lastAt = at;
+        lastW = magnitude;
+        accumulatedWattSeconds = magnitude * secondsBetween(start, at);
+    }
+
+    private static double secondsBetween(Instant from, Instant to) {
+        double seconds = (to.toEpochMilli() - from.toEpochMilli()) / 1000.0;
+        return seconds > 0 ? seconds : 0;
+    }
+}
