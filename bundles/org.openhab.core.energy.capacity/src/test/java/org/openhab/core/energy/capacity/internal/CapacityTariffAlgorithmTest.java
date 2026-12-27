@@ -290,6 +290,18 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
+    public void aSlotLengthThatDoesNotDivideAnHourIsTrackedInQuarters() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacitySlotLength", 7, "capacityAction", "observe"));
+
+        algorithm.evaluate(site(16, 2000));
+
+        EnergyPlanDTO.CapacityStatus status = plan(algorithm).capacity;
+        assertThat(status, is(notNullValue()));
+        assertThat(status.slotStart, is(at(15).toString()));
+        assertThat(status.slotEnd, is(at(30).toString()));
+    }
+
+    @Test
     public void aCarAlreadyAtItsMinimumIsStoppedAsTheLastResort() {
         CapacityTariffAlgorithm algorithm = algorithm(Map.of());
         fiveKilowattPeak(algorithm);
