@@ -18,6 +18,7 @@ import static org.hamcrest.Matchers.*;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -59,7 +60,7 @@ public class EnergyFlowCalculatorTest {
 
     private static EnergyFlowsDTO compute(Map<String, State> states, EnergyParticipant... participants) {
         return new EnergyFlowCalculator(states::get,
-                participant -> new ParticipantLabel(participant.itemName().toUpperCase(), null))
+                participant -> new ParticipantLabel(participant.itemName().toUpperCase(Locale.ROOT), null))
                 .compute(List.of(participants), NOW);
     }
 
@@ -188,7 +189,7 @@ public class EnergyFlowCalculatorTest {
         Map<String, @Nullable State> states = Map.of("car_power", kw(7.4), "heater_power", UnDefType.UNDEF);
 
         EnergyFlowsDTO flows = new EnergyFlowCalculator(states::get,
-                participant -> new ParticipantLabel(participant.itemName().toUpperCase(), null))
+                participant -> new ParticipantLabel(participant.itemName().toUpperCase(Locale.ROOT), null))
                 .compute(List.of(metered), NOW);
         assertThat(flows.participants.get(0).watts, is(7400.0));
         assertThat(flows.participants.get(0).itemName, is("car_power"));
@@ -199,7 +200,7 @@ public class EnergyFlowCalculatorTest {
         assertThat(flows.participants.get(0).itemName, is(nullValue()));
 
         flows = new EnergyFlowCalculator(states::get,
-                participant -> new ParticipantLabel(participant.itemName().toUpperCase(), null))
+                participant -> new ParticipantLabel(participant.itemName().toUpperCase(Locale.ROOT), null))
                 .compute(List.of(dead), NOW);
         assertThat(flows.participants.get(0).stale, is(true));
     }

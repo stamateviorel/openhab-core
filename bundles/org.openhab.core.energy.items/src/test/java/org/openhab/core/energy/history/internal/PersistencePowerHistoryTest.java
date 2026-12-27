@@ -113,7 +113,7 @@ public class PersistencePowerHistoryTest {
     }
 
     @Test
-    public void energyCountersAreInKilowattHoursAndAPlainNumberIsTaken_asIs() {
+    public void energyCountersAreInKilowattHoursAndAPlainNumberIsTakenAsIs() {
         HistoricItem before = historic("2026-12-04T09:30:00Z", new QuantityType<>(12_500, Units.WATT_HOUR));
         HistoricItem plain = historic("2026-12-04T10:00:00Z", new DecimalType(14));
         HistoricItem power = historic("2026-12-04T10:10:00Z", new QuantityType<>(2, Units.WATT));
