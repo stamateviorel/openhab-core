@@ -173,7 +173,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         actuation = new ActuationRouter(clock);
         steering = SteeringSettings.fromProperties(properties);
         batteries = BatterySettings.fromProperties(properties);
-        applyConfiguration(read(properties));
+        // nothing is bound yet: a stop the engine starts with sends its neutral in the first cycle
+        applyConfiguration(read(properties), false);
     }
 
     /** Starts the cycle once the component is fully constructed. */
@@ -190,7 +191,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     public void modified(Map<String, Object> properties) {
         steering = SteeringSettings.fromProperties(properties);
         batteries = BatterySettings.fromProperties(properties);
-        applyConfiguration(read(properties));
+        applyConfiguration(read(properties), true);
         timer.every(configuration.cycleInterval());
     }
 
@@ -452,6 +453,32 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             batteriesNeutralized.set(false);
         }
         actuation.report(gate, configuration.actuationSinkId());
+    }
+
+    /**
+     * Does what engaging the master stop asks for beyond closing the gate: forgets the outstanding commands and sends
+     * the batteries to neutral. A running cycle is waited for up to the stop wait, so that nothing it still sends
+     * comes after the neutral.
+     */
+    private void stopEngaged() {
+        boolean locked = false;
+        try {
+            locked = cycleLock.tryLock(stopWait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (!locked) {
+            logger.warn("Energy engine master stop: the running cycle has not finished within {}, so the batteries are "
+                    + "sent to neutral without waiting for it", Durations.describe(stopWait));
+        }
+        try {
+            pipeline.acknowledgements().reset();
+            neutralizeBatteries("master stop");
+        } finally {
+            if (locked) {
+                cycleLock.unlock();
+            }
+        }
     }
 
     /**
@@ -907,9 +934,18 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         return context.withParticipants(updated);
     }
 
-    /** Installs a configuration, preserving anything an operator engaged at runtime. */
-    private void applyConfiguration(EnergyEngineConfiguration config) {
+    /**
+     * Installs a configuration, preserving anything an operator engaged at runtime.
+     *
+     * @param config the configuration as read
+     * @param running whether the engine is in use, so that a master stop this configuration engages takes effect at
+     *            once and not in the next cycle
+     */
+    private void applyConfiguration(EnergyEngineConfiguration config, boolean running) {
+        boolean wasStopped;
+        boolean isStopped;
         synchronized (configurationLock) {
+            wasStopped = gate.isStopped();
             String sinkBefore = configuration.actuationSinkId();
             if (config.shadow() != configuredShadow) {
                 shadowOverride = null;
@@ -929,7 +965,13 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 effective = effective.withStopped(stopped);
             }
             configuration = effective;
+            isStopped = effective.stopped();
             rebuildDerivedComponents(effective, sinkBefore);
+        }
+        if (running && isStopped && !wasStopped) {
+            stopEngaged();
+        } else if (wasStopped && !isStopped) {
+            batteriesNeutralized.set(false);
         }
         logConfiguration();
     }

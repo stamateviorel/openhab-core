@@ -427,6 +427,41 @@ public class EngineStopNeutralTest {
     }
 
     @Test
+    public void aMasterStopSetInTheConfigurationSendsTheBatteryToNeutralAtOnce() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.runCycleNow();
+
+        engine.modified(live("stopped", true));
+
+        assertThat(sent(), contains(CHARGE, NEUTRAL));
+        engine.runCycleNow();
+        assertThat("and once only", sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void aMasterStopSetInTheConfigurationForgetsTheCommandsThatWereOutstanding() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.runCycleNow();
+
+        engine.modified(live("stopped", true));
+        engine.modified(live("stopped", false));
+        engine.runCycleNow();
+
+        assertThat("the setpoint the stop replaced is sent again, not held back as unacknowledged", sent(),
+                contains(CHARGE, NEUTRAL, CHARGE));
+    }
+
+    @Test
+    public void anEngineThatStartsStoppedSendsTheBatteryToNeutralInItsFirstCycle() {
+        EnergyEngine engine = engine(live("stopped", true));
+        assertThat(sent(), is(empty()));
+
+        engine.runCycleNow();
+
+        assertThat(sent(), contains(NEUTRAL));
+    }
+
+    @Test
     public void listingTheBatteryAsWatchOnlySendsItToNeutral() {
         EnergyEngine engine = engine(Map.of("shadow", false));
 
