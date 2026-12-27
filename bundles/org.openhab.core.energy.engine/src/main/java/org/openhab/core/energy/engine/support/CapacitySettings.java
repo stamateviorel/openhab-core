@@ -15,8 +15,10 @@ package org.openhab.core.energy.engine.support;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigParser;
 
 /**
@@ -107,9 +109,20 @@ public record CapacitySettings(Tariff tariff, boolean limit, double minimumDeman
 
     /** Reads the settings out of the engine's component properties. */
     public static CapacitySettings fromProperties(Map<String, Object> properties) {
+        return fromProperties(properties, (setting, problem) -> {
+        });
+    }
+
+    /**
+     * Reads the settings out of the engine's component properties, reporting a value that is not used as written.
+     *
+     * @param properties the configuration
+     * @param rejected hears the name of the setting and what is wrong with its value
+     * @return the settings
+     */
+    public static CapacitySettings fromProperties(Map<String, Object> properties, BiConsumer<String, String> rejected) {
         Tariff tariff = Tariff.of(ConfigParser.valueAsOrElse(properties.get(CONFIG_TARIFF), String.class, ""));
-        boolean limit = !ACTION_OBSERVE
-                .equals(ConfigParser.valueAsOrElse(properties.get(CONFIG_ACTION), String.class, ACTION_LIMIT).trim());
+        boolean limit = limits(properties.get(CONFIG_ACTION), rejected);
         Double minutes = ConfigParser.valueAs(properties.get(CONFIG_SLOT_LENGTH), Double.class);
         Integer slots = ConfigParser.valueAs(properties.get(CONFIG_PEAK_SLOTS), Integer.class);
         return new CapacitySettings(tariff, limit, ConfigValues.notNegative(properties, CONFIG_MINIMUM_DEMAND, 0),
@@ -118,6 +131,22 @@ public record CapacitySettings(Tariff tariff, boolean limit, double minimumDeman
                 slots == null || slots < 1 ? DEFAULT_PEAK_SLOTS : slots,
                 ConfigValues.notNegative(properties, CONFIG_SHED_MARGIN, DEFAULT_SHED_MARGIN_W),
                 ConfigParser.valueAsOrElse(properties.get(CONFIG_LIMIT_FAST), Boolean.class, false));
+    }
+
+    /**
+     * No action means limit. An action that is neither of the two means observe, so that a mistyped value limits
+     * nothing.
+     */
+    private static boolean limits(@Nullable Object configured, BiConsumer<String, String> rejected) {
+        String action = configured == null ? "" : configured.toString().trim();
+        if (action.isEmpty() || ACTION_LIMIT.equalsIgnoreCase(action)) {
+            return true;
+        }
+        if (!ACTION_OBSERVE.equalsIgnoreCase(action)) {
+            rejected.accept(CONFIG_ACTION, "'" + action + "' is neither '" + ACTION_LIMIT + "' nor '" + ACTION_OBSERVE
+                    + "', so the peak is only tracked and nothing is limited");
+        }
+        return false;
     }
 
     /** Tells whether a tariff is configured at all. */

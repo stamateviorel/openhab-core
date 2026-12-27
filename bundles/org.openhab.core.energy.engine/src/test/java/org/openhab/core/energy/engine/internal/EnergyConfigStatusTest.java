@@ -23,6 +23,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.config.core.status.ConfigStatusCallback;
+import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusSource;
 
 /**
@@ -66,6 +67,15 @@ class EnergyConfigStatusTest {
         status.forecastConditions(Map.of());
 
         verify(callback, never()).configUpdated(any(ConfigStatusSource.class));
+    }
+
+    @Test
+    void aSettingThatIsNotUsedAsWrittenIsAWarningOnThatSetting() {
+        status.settingConditions(Map.of("capacityAction", "is neither of the two"));
+
+        ConfigStatusMessage message = status.getConfigStatus().iterator().next();
+        assertThat(message.parameterName, is("capacityAction"));
+        assertThat(message.type, is(ConfigStatusMessage.Type.WARNING));
     }
 
     @Test

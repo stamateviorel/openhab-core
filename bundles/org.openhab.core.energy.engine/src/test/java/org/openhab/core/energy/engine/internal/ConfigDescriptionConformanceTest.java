@@ -180,6 +180,7 @@ public class ConfigDescriptionConformanceTest {
         Map<String, String> translations = translations();
 
         assertThat(translations, hasKey("service.system.energy.label"));
+        assertThat(translations, hasKey("config-status.warning." + EnergyConfigStatus.KEY_SETTING_CONDITION));
         for (String uri : Set.of(EnergyConstants.CONFIG_URI)) {
             // "system:energy" is rendered as "system.config.energy" in the properties bundle
             String prefix = uri.replace(":", ".config.");

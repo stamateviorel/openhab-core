@@ -29,8 +29,9 @@ import org.openhab.core.energy.EnergyConstants;
 import org.osgi.service.component.annotations.Component;
 
 /**
- * The machine-readable half of the engine's report: what it is managing with a gap in the
- * declaration, and what the planes could not do as the site asked. Declarations that could not be
+ * The machine-readable half of the engine's report: a setting that is not used as written, what it
+ * is managing with a gap in the declaration, and what the planes could not do as the site asked. Declarations that
+ * could not be
  * read at all are reported by the declaration plane itself, in {@code
  * ParticipantDeclarationStatus}.
  *
@@ -39,6 +40,9 @@ import org.osgi.service.component.annotations.Component;
 @NonNullByDefault
 @Component(immediate = true, service = { ConfigStatusProvider.class, EnergyConfigStatus.class })
 public class EnergyConfigStatus implements ConfigStatusProvider {
+
+    /** The message key suffix of a setting whose value is not used as written. */
+    public static final String KEY_SETTING_CONDITION = "setting-condition";
 
     /** The message key suffix of a participant the engine manages with a gap in its declaration. */
     public static final String KEY_PARTICIPANT_GAP = "participant-gap";
@@ -69,6 +73,7 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     /** The message key suffix of something the plan coordinator reports that needs nothing done. */
     public static final String KEY_PLAN_NOTE = "plan-note";
 
+    private static final String SETTING_CONDITIONS = "2:";
     private static final String PARTICIPANT_GAPS = "3:";
     private static final String PARTICIPANT_NOTES = "4:";
     private static final String OBJECTIVE_CONDITIONS = "5:";
@@ -96,6 +101,12 @@ public class EnergyConfigStatus implements ConfigStatusProvider {
     @Override
     public void setConfigStatusCallback(@Nullable ConfigStatusCallback configStatusCallback) {
         callback = configStatusCallback;
+    }
+
+    /** Replaces the set of settings whose value is not used as written, by the name of the setting. */
+    public void settingConditions(Map<String, String> conditions) {
+        replace(SETTING_CONDITIONS, conditions, (name, text) -> ConfigStatusMessage.Builder.warning(name)
+                .withMessageKeySuffix(KEY_SETTING_CONDITION).withArguments(name, text).build());
     }
 
     /** Replaces the set of gaps in the declarations the engine is currently working from. */

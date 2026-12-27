@@ -50,6 +50,7 @@ import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.spi.ParticipantSnapshotSource;
 import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.CapacitySettings;
 import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.DynamicReference;
 import org.openhab.core.energy.engine.support.EngineUnits;
@@ -135,6 +136,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile boolean configuredStopped;
 
     private volatile @Nullable EnergyConfigStatus configStatus;
+    private volatile Map<String, String> settingConditions = Map.of();
     private volatile @Nullable ParticipantSnapshotSource participantSnapshotSource;
     private volatile @Nullable CurrentLevelFunction currentLevelFunction;
     private volatile @Nullable SolarForecastCorrector solarForecastCorrector;
@@ -194,10 +196,24 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /**
      * Reads the configuration and reports whatever it had to reject, with this component's own
-     * logger.
+     * logger. The capacity settings are read only to report them: a module acts on them, and it
+     * cannot reach the configuration status.
      */
     private EnergyEngineConfiguration read(Map<String, Object> properties) {
+        Map<String, String> conditions = new TreeMap<>();
+        CapacitySettings.fromProperties(properties, conditions::put);
+        conditions.forEach(
+                (setting, problem) -> logger.warn("The '{}' setting is not used as written: {}", setting, problem));
+        settingConditions = Map.copyOf(conditions);
+        reportSettingConditions();
         return EnergyEngineConfiguration.fromProperties(properties, rejected -> logger.warn("{}", rejected));
+    }
+
+    private void reportSettingConditions() {
+        EnergyConfigStatus status = configStatus;
+        if (status != null) {
+            status.settingConditions(settingConditions);
+        }
     }
 
     /**
@@ -612,6 +628,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     public void setConfigStatus(EnergyConfigStatus status) {
         configStatus = status;
+        reportSettingConditions();
     }
 
     /** Unbinds it; the engine then reports its gaps to the log alone. */

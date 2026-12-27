@@ -9,6 +9,8 @@ What it does when the interval in progress would end above the peak that is alre
 - `limit`, the default: the battery carries the difference first, then the flexible loads are limited, the least important first, until the interval ends. Programs with a deadline are planned so that together they stay under the peak. Loads the user put in fast mode are left alone unless the site says otherwise.
 - `observe`: it only tracks and reports. Nothing is limited.
 
+A value that is neither of the two limits nothing either. The engine reports it with a warning in the log and in its configuration status.
+
 It does nothing until a tariff is chosen (`capacityTariff`, `none` by default).
 
 The settings are part of the engine's settings.

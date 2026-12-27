@@ -165,6 +165,18 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
+    public void aMistypedActionLimitsNothing() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityAction", "observ"));
+        fiveKilowattPeak(algorithm);
+
+        assertThat(algorithm.evaluate(site(15, 8000, charging(16))), is(empty()));
+        assertThat(algorithm.allowedImportWatts(site(15, 8000)), is(OptionalDouble.empty()));
+        EnergyPlanDTO.CapacityStatus status = plan(algorithm).capacity;
+        assertThat(status, is(notNullValue()));
+        assertThat(status.action, is("observe"));
+    }
+
+    @Test
     public void plannedLoadsGetABudgetOnlyWhereTheSiteLimits() {
         CapacityTariffAlgorithm limits = algorithm(Map.of());
         assertThat(limits.plannedImportWatts(), is(OptionalDouble.empty()));

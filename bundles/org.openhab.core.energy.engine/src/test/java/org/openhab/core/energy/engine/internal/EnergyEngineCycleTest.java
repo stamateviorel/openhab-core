@@ -687,6 +687,23 @@ public class EnergyEngineCycleTest {
     }
 
     @Test
+    public void aMistypedCapacityActionIsReportedAsConfigurationStatus() {
+        EnergyConfigStatus status = new EnergyConfigStatus();
+        EnergyEngine engine = engine(Map.of("capacityAction", "observ"), grid);
+        engine.setConfigStatus(status);
+
+        List<ConfigStatusMessage> reported = List.copyOf(status.getConfigStatus());
+        assertThat(reported, hasSize(1));
+        assertThat(reported.getFirst().parameterName, is("capacityAction"));
+        assertThat(reported.getFirst().type, is(ConfigStatusMessage.Type.WARNING));
+
+        // and it clears when the setting is corrected
+        engine.modified(Map.of("capacityAction", "observe"));
+
+        assertThat(status.getConfigStatus(), is(empty()));
+    }
+
+    @Test
     public void anEngineWithoutAParticipantSourceEvaluatesAnEmptySite() {
         EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, Map.of());
         engine.addAlgorithm(instantSurplus());
