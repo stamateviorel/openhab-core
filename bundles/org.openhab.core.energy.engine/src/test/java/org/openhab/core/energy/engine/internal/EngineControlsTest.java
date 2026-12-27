@@ -427,6 +427,35 @@ public class EngineControlsTest extends JavaTest {
         assertThat(sink.dispatched().get(0).participantId(), is("boiler"));
     }
 
+    @Test
+    public void aParticipantSinkIsNotUsedWhileTheSiteNamesNoCommandTarget() {
+        RecordingSink ocpp = new RecordingSink("ocpp");
+        EnergyConsumer viaOcpp = wallbox("wallbox", 1, 6, 32).withSink("ocpp");
+        EnergyEngine engine = engine(Map.of("shadow", false), viaOcpp);
+        engine.addActuationSink(ocpp);
+        engine.registerAlgorithm("charger", 1, context -> List.of(charge()));
+
+        engine.runCycleNow();
+
+        assertThat(ocpp.dispatched(), is(empty()));
+        assertThat(engine.isActuating(), is(false));
+        assertThat(engine.getActuationNote(), containsString("only logged"));
+    }
+
+    @Test
+    public void aParticipantSinkIsNotUsedWhileTheSiteNamesTheLoggingTarget() {
+        RecordingSink ocpp = new RecordingSink("ocpp");
+        EnergyConsumer viaOcpp = wallbox("wallbox", 1, 6, 32).withSink("ocpp");
+        EnergyEngine engine = engine(Map.of("shadow", false, "actuationSink", LoggingActuationSink.ID), viaOcpp);
+        engine.addActuationSink(ocpp);
+        engine.registerAlgorithm("charger", 1, context -> List.of(charge()));
+
+        engine.runCycleNow();
+
+        assertThat(ocpp.dispatched(), is(empty()));
+        assertThat(engine.isActuating(), is(false));
+    }
+
     /**
      * A sink a participant names but that is not installed logs instead of dispatching. It is deliberately not
      * replaced by the site-wide one: a named sink that is missing means the site is unsteered, which is safer than

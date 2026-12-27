@@ -82,9 +82,16 @@ final class ActuationRouter {
      * @param participant the participant the decision is for, or {@code null} if it is not known
      */
     ActuationSink route(String selected, @Nullable EnergyParticipant participant) {
+        if (namesNoTarget(selected)) {
+            return loggingSink;
+        }
         String declared = participant == null ? null : participant.sinkId();
-        String id = declared != null && !declared.isBlank() ? declared : selected;
-        return id.isBlank() ? loggingSink : sinks.getOrDefault(id, loggingSink);
+        return sinks.getOrDefault(declared != null && !declared.isBlank() ? declared : selected, loggingSink);
+    }
+
+    /** Tells whether the site names no command target, so that every decision is only logged. */
+    private static boolean namesNoTarget(String selected) {
+        return selected.isBlank() || LoggingActuationSink.ID.equals(selected);
     }
 
     /** The ids of the sinks that are installed. */
@@ -93,13 +100,16 @@ final class ActuationRouter {
     }
 
     /**
-     * Returns the sink one decision is dispatched through: the one the participant names, otherwise the one an operator
-     * named site-wide, otherwise the engine's own logging sink.
+     * Returns the sink one decision is dispatched through: the engine's own logging sink while the site names no
+     * command target, otherwise the one the participant names, otherwise the one an operator named site-wide.
      *
      * @param selected the sink id the site configured, blank for none
      * @param participant the participant the decision is for, or {@code null} if it is not known
      */
     ActuationSink select(String selected, @Nullable EnergyParticipant participant) {
+        if (namesNoTarget(selected)) {
+            return loggingSink;
+        }
         String declared = participant == null ? null : participant.sinkId();
         if (participant != null && declared != null && !declared.isBlank()) {
             ActuationSink sink = sinks.get(declared);
@@ -108,9 +118,6 @@ final class ActuationRouter {
             }
             logger.warn("Participant '{}' names actuation sink '{}', which is not available; logging instead of "
                     + "dispatching", participant.id(), declared);
-            return loggingSink;
-        }
-        if (selected.isBlank()) {
             return loggingSink;
         }
         ActuationSink sink = sinks.get(selected);
@@ -130,7 +137,8 @@ final class ActuationRouter {
      */
     Optional<String> deliveryGap(String selected, EnergyParticipant participant) {
         String declared = participant.sinkId();
-        ActuationSink sink = sinks.get(declared != null && !declared.isBlank() ? declared : selected);
+        ActuationSink sink = namesNoTarget(selected) ? null
+                : sinks.get(declared != null && !declared.isBlank() ? declared : selected);
         if (sink == null) {
             return Optional.empty();
         }
@@ -159,7 +167,7 @@ final class ActuationRouter {
         if (gate.isShadow()) {
             return Hold.SHADOW;
         }
-        if (selected.isBlank() || LoggingActuationSink.ID.equals(selected)) {
+        if (namesNoTarget(selected)) {
             return Hold.NO_TARGET;
         }
         return sinks.containsKey(selected) ? Hold.NONE : Hold.MISSING_TARGET;
