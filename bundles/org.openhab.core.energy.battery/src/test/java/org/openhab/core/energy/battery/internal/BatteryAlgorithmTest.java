@@ -389,7 +389,27 @@ public class BatteryAlgorithmTest {
         assertThat(setpoint(neutral.get(0)), is(0.0));
         assertThat(neutral.get(0).kind(), is(DecisionKind.DEVICE_PROTECTION));
         assertThat(neutral.get(0).reason(), containsString("back to neutral"));
-        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(60), "-2000 W")), is(empty()));
+        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(15), "-2000 W")), is(empty()));
+    }
+
+    @Test
+    public void aNeutralTheSetpointItemNeverShowedIsSentAgainOnceTheIntervalIsUp() {
+        algorithm.evaluate(staleAt(T0, "-2000 W"));
+        algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES), "-2000 W"));
+
+        List<Decision> again = algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(30), "-2000 W"));
+
+        assertThat(again, hasSize(1));
+        assertThat(setpoint(again.get(0)), is(0.0));
+        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(45), "-2000 W")), is(empty()));
+    }
+
+    @Test
+    public void aNeutralASetpointItemWithoutAFigureNeverShowsIsSentOnce() {
+        algorithm.evaluate(staleAt(T0, "NULL"));
+        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES), "NULL")), hasSize(1));
+
+        assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(60), "NULL")), is(empty()));
     }
 
     @Test
@@ -423,7 +443,10 @@ public class BatteryAlgorithmTest {
         assertThat(setpoint(neutral.get(0)), is(0.0));
         assertThat(neutral.get(0).kind(), is(DecisionKind.DEVICE_PROTECTION));
         assertThat(neutral.get(0).reason(), allOf(containsString("Battery_Power"), containsString("back to neutral")));
-        assertThat(algorithm.evaluate(withoutBatteryReadingAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(60))), is(empty()));
+        assertThat(algorithm.evaluate(withoutBatteryReadingAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(15))), is(empty()));
+        // its setpoint Item still shows the old setpoint once the interval is up, so the neutral did not arrive
+        assertThat(algorithm.evaluate(withoutBatteryReadingAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(30))), hasSize(1));
+        assertThat(algorithm.evaluate(withoutBatteryReadingAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(45))), is(empty()));
     }
 
     private static EnergyContext siteWithPv(Instant moment, ParticipantState pv) {
@@ -459,6 +482,52 @@ public class BatteryAlgorithmTest {
         assertThat(algorithm.evaluate(siteAt(0, -1500, 50)), hasSize(1));
         assertThat(algorithm.evaluate(siteAt(60, -1550, 50)), is(empty()));
         assertThat(algorithm.evaluate(siteAt(120, -1650, 50)), hasSize(1));
+    }
+
+    private static EnergyContext reporting(int seconds, EnergyProvider battery, String reported, boolean pending) {
+        return EnergyContext.builder(T0.plusSeconds(seconds), EnergyLevel.NORMAL).gridWatts(-1500).batteryWatts(0)
+                .participant(ParticipantState.of(battery).withMeasuredWatts(0).withStateOfCharge(50)
+                        .withReportedState(reported).withCommandPending(pending))
+                .build();
+    }
+
+    @Test
+    public void aSetpointThatNeverReachedTheItemIsSentAgainOnceTheIntervalIsUp() {
+        // as when the battery was only watched: the plan is let through and logged, the Item stays at neutral
+        assertThat(algorithm.evaluate(reporting(0, BATTERY, "0 W", false)), hasSize(1));
+        assertThat(algorithm.evaluate(reporting(15, BATTERY, "0 W", false)), is(empty()));
+
+        List<Decision> again = algorithm.evaluate(reporting(30, BATTERY, "0 W", false));
+
+        assertThat(again, hasSize(1));
+        assertThat(setpoint(again.get(0)), is(-1500.0));
+        assertThat(algorithm.evaluate(reporting(45, BATTERY, "0 W", false)), is(empty()));
+    }
+
+    @Test
+    public void aSetpointTheItemShowsIsNotSentAgain() {
+        assertThat(algorithm.evaluate(reporting(0, BATTERY, "0 W", false)), hasSize(1));
+
+        assertThat(algorithm.evaluate(reporting(30, BATTERY, "-1500 W", false)), is(empty()));
+        assertThat(algorithm.evaluate(reporting(60, BATTERY, "-1.45 kW", false)), is(empty()));
+        assertThat(algorithm.evaluate(reporting(90, BATTERY, "-1500", false)), is(empty()));
+    }
+
+    @Test
+    public void anItemThatCountsTheOtherWayRoundShowsTheSetpointWithTheOtherSign() {
+        EnergyProvider inverted = BATTERY.inverted();
+        assertThat(algorithm.evaluate(reporting(0, inverted, "0 W", false)), hasSize(1));
+
+        assertThat(algorithm.evaluate(reporting(30, inverted, "1500 W", false)), is(empty()));
+        assertThat(algorithm.evaluate(reporting(60, inverted, "-1500 W", false)), hasSize(1));
+    }
+
+    @Test
+    public void aCommandStillOnItsWayOrAnItemWithoutAFigureSaysNothing() {
+        assertThat(algorithm.evaluate(reporting(0, BATTERY, "0 W", false)), hasSize(1));
+
+        assertThat(algorithm.evaluate(reporting(30, BATTERY, "0 W", true)), is(empty()));
+        assertThat(algorithm.evaluate(reporting(45, BATTERY, "UNDEF", false)), is(empty()));
     }
 
     @Test

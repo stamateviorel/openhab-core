@@ -32,7 +32,8 @@ import org.openhab.core.energy.engine.support.BatterySettings;
  * <p>
  * Whether a command is repeated while the device has not confirmed it is the business of the actuation sink and the
  * acknowledgement tracking; this guard only decides what is worth sending at all. It remembers what it let through,
- * not what the device did, so a command that fails is not retried by it.
+ * which is not always what reached the device: a plan may only have been logged, may have lost to another decision or
+ * its write may have been refused. What the steered Item reports corrects that memory, see {@link #observe}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -70,6 +71,26 @@ final class BatteryWriteGuard {
             return Optional.empty();
         }
         return remember(id, plan, now);
+    }
+
+    /**
+     * Corrects what is remembered as sent from what the steered Item reports. Once the minimum interval has passed
+     * and the Item reports a setpoint at least a step away from the remembered one, the reported one is taken as the
+     * last one sent, so that the plan counts as a change again. The time of the last one let through stays, so a
+     * device whose Item never reports what it was sent is written once per interval at most.
+     *
+     * @param id the battery
+     * @param reportedWatts the setpoint its steered Item reports, in the sign convention of the plans
+     * @param now the moment of the cycle
+     * @param settings the step and the interval
+     */
+    void observe(String id, double reportedWatts, Instant now, BatterySettings settings) {
+        Sent last = sent.get(id);
+        if (last == null || now.isBefore(last.at().plus(settings.minInterval()))
+                || Math.abs(reportedWatts - last.watts()) < settings.setpointStep()) {
+            return;
+        }
+        sent.put(id, new Sent(reportedWatts, last.at()));
     }
 
     /** Records that a battery was sent back to neutral. */

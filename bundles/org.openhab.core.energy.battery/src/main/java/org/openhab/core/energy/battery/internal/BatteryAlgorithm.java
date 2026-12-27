@@ -277,6 +277,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
                     minWatts, maxWatts, state.stateOfCharge(), battery.hasStateOfCharge(), reserve, price,
                     importBudget(context));
             BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(input);
+            observeReported(state, context.timestamp(), current);
             guard.admit(battery.id(), plan, context.timestamp(), current)
                     .ifPresent(admitted -> decisions.add(detailOf(admitted, input)
                             .applyTo(new Decision(battery.id(), ControlAction.watts(admitted.watts()), ID,
@@ -375,6 +376,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         String reason = "no usable readings for " + Durations.describe(Duration.between(since, now))
                 + ", back to neutral";
         List<Decision> decisions = new ArrayList<>();
+        context.providers().forEach(state -> observeReported(state, now, current));
         for (Decision decision : neutralDecisions(context, reason)) {
             if (!guard.isNeutral(decision.participantId())) {
                 guard.sentNeutral(decision.participantId(), now);
@@ -393,6 +395,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         Instant now = context.timestamp();
         Instant since = Objects.requireNonNullElse(readingLostSince.computeIfAbsent(battery.id(), id -> now), now);
         Duration lasted = Duration.between(since, now);
+        observeReported(state, now, current);
         if (lasted.compareTo(current.neutralTimeout()) < 0 || guard.isNeutral(battery.id())) {
             return Optional.empty();
         }
@@ -418,6 +421,22 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     @Override
     public void neutralSent(String participantId, Instant at) {
         guard.sentNeutral(participantId, at);
+    }
+
+    /**
+     * Shows the guard what the steered Item of a battery reports, so that a setpoint that never reached the Item is
+     * not kept as sent. A command that is still on its way to the device says nothing yet.
+     */
+    private void observeReported(ParticipantState state, Instant now, BatterySettings current) {
+        EnergyProvider battery = state.provider().orElse(null);
+        String reported = state.reportedState();
+        if (battery == null || reported == null || state.commandPending()) {
+            return;
+        }
+        OptionalDouble watts = EngineUnits.parse(reported, Units.WATT);
+        if (watts.isPresent()) {
+            guard.observe(battery.id(), battery.normalize(watts.getAsDouble()), now, current);
+        }
     }
 
     private List<Decision> neutralDecisions(EnergyContext context, String reason) {

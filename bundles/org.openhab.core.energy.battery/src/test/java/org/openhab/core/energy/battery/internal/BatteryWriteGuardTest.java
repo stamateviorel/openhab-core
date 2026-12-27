@@ -102,6 +102,47 @@ public class BatteryWriteGuardTest {
     }
 
     @Test
+    public void aSetpointTheItemNeverShowedIsSentAgainOnceTheIntervalIsUp() {
+        guard.admit("b", plan(-2000), T0, settings);
+
+        guard.observe("b", 0, after(29), settings);
+        assertThat(guard.admit("b", plan(-2000), after(29), settings).isPresent(), is(false));
+        guard.observe("b", 0, after(30), settings);
+        assertThat(guard.admit("b", plan(-2000), after(30), settings).isPresent(), is(true));
+        // and not in every cycle after that
+        guard.observe("b", 0, after(45), settings);
+        assertThat(guard.admit("b", plan(-2000), after(45), settings).isPresent(), is(false));
+    }
+
+    @Test
+    public void anItemThatShowsTheSetpointWithinAStepChangesNothing() {
+        guard.admit("b", plan(-2000), T0, settings);
+
+        guard.observe("b", -1950, after(60), settings);
+
+        assertThat(guard.admit("b", plan(-2000), after(60), settings).isPresent(), is(false));
+        assertThat(guard.lastWatts("b"), is(-2000.0));
+    }
+
+    @Test
+    public void aNeutralTheItemNeverShowedIsNoLongerTakenAsSent() {
+        guard.admit("b", plan(-2000), T0, settings);
+        guard.sentNeutral("b", after(60));
+
+        guard.observe("b", -2000, after(70), settings);
+        assertThat(guard.isNeutral("b"), is(true));
+        guard.observe("b", -2000, after(90), settings);
+        assertThat(guard.isNeutral("b"), is(false));
+    }
+
+    @Test
+    public void aBatteryNothingWasSentToIsNotGivenAMemoryByItsItem() {
+        guard.observe("b", -2000, T0, settings);
+
+        assertThat(guard.lastWatts("b"), is(nullValue()));
+    }
+
+    @Test
     public void everyBatteryIsTimedOnItsOwn() {
         guard.admit("a", plan(1000), T0, settings);
 
