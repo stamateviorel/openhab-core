@@ -56,7 +56,9 @@ import org.slf4j.LoggerFactory;
  * it, a setpoint consumer is stopped or held at its minimum as it declares, a mode consumer drops to
  * its most restricted mode. A decision that raises the draw or keeps it is then deferred; one that
  * lowers it is never deferred, since refusing it would leave the higher draw in place. A running
- * program and a hands-off consumer are never touched, and their draw is booked first.
+ * program and a hands-off consumer are never touched, and their draw is booked first. An action whose
+ * draw cannot be derived from the declaration is deferred while a limit is declared, unless it can only
+ * lower the draw; with no limit declared it is admitted.
  *
  * <p>
  * Before the first decision the ledger books every load the snapshot subtracted from the
@@ -131,6 +133,12 @@ public class ElectricalLimitFloor {
             }
             OptionalDouble estimate = bookedWatts(state, decision.action());
             if (estimate.isEmpty()) {
+                if (raises && !context.limits().isUnlimited() && !isLowestMode(state, decision.action())) {
+                    pass.rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED,
+                            "demand unknown, so the increase cannot be checked against the declared limits; "
+                                    + "declare the power it draws"));
+                    continue;
+                }
                 logger.debug("Admitting {} without checking it against the budget: its power demand cannot be "
                         + "derived from the declaration", decision.describe());
                 pass.admitted.add(new Admission(decision, null, "demand unknown, not counted against the budget"));
@@ -166,6 +174,13 @@ public class ElectricalLimitFloor {
             }
         }
         return new Result(pass.admitted, pass.rejected);
+    }
+
+    /** Tells whether an action selects the most restricted mode of a mode consumer. */
+    private static boolean isLowestMode(ParticipantState state, ControlAction action) {
+        return action instanceof ControlAction.SetMode mode
+                && state.consumer().filter(consumer -> consumer.profile() instanceof ModeControllableProfile modes
+                        && modes.mostRestricted().equalsIgnoreCase(mode.mode())).isPresent();
     }
 
     /**

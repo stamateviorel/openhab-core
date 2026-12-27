@@ -468,27 +468,77 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted().get(1).decision().participantId(), is("heating"));
     }
 
-    /**
-     * A mode change carries no power figure and is exempt: it is admitted, booked at nothing, and the gap is
-     * reported rather than turned into a refusal.
-     */
+    private static final EnergyConsumer HEAT_PUMP = EnergyConsumer.of("heatpump", "HeatPump_Mode",
+            ModeControllableProfile.of("blocked", "normal", "encouraged", "forced"), 1);
+
     @Test
-    public void aModeChangeIsExemptFromTheBudgetRatherThanDeferredByIt() {
-        EnergyConsumer heatPump = EnergyConsumer.of("heatpump", "HeatPump_Mode",
-                ModeControllableProfile.of("blocked", "normal", "encouraged", "forced"), 1);
+    public void aRaiseOfUnknownDemandIsDeferredWhileALimitIsDeclared() {
         EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(1000))
-                .uncontrolledWatts(1000).participant(ParticipantState.of(heatPump)).build();
+                .uncontrolledWatts(1000).participant(ParticipantState.of(HEAT_PUMP)).build();
 
         ElectricalLimitFloor.Result result = floor().apply(context,
                 List.of(Decision.of("heatpump", ControlAction.mode("forced"), TEST_ALGORITHM, 1)));
 
+        assertThat(result.admitted(), is(empty()));
+        assertThat(result.rejected(), hasSize(1));
+        assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
+        assertThat(result.rejected().get(0).detail(), containsString("demand unknown"));
+    }
+
+    @Test
+    public void aRaiseOfUnknownDemandIsDeferredUnderAPhaseLimitToo() {
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.unlimited().withPhaseWatts(1, 3680))
+                .participant(ParticipantState.of(HEAT_PUMP).withReportedState("normal")).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("heatpump", ControlAction.mode("encouraged"), TEST_ALGORITHM, 1)));
+
+        assertThat(result.admitted(), is(empty()));
+        assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
+    }
+
+    @Test
+    public void aLoweringActionOfUnknownDemandPasses() {
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(1000))
+                .uncontrolledWatts(1000).participant(ParticipantState.of(HEAT_PUMP).withReportedState("forced"))
+                .build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("heatpump", ControlAction.mode("normal"), TEST_ALGORITHM, 1)));
+
+        assertThat(result.rejected(), is(empty()));
         assertThat(result.admitted(), hasSize(1));
         assertThat(result.admitted().get(0).detail(), containsString("demand unknown"));
+    }
+
+    @Test
+    public void theMostRestrictedModePassesWhateverTheDeviceReports() {
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(1000))
+                .uncontrolledWatts(1000).participant(ParticipantState.of(HEAT_PUMP)).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("heatpump", ControlAction.mode("blocked"), TEST_ALGORITHM, 1)));
+
         assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted(), hasSize(1));
+    }
+
+    @Test
+    public void aRaiseOfUnknownDemandIsAdmittedWhileNoLimitIsDeclared() {
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.unlimited())
+                .participant(ParticipantState.of(HEAT_PUMP)).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("heatpump", ControlAction.mode("forced"), TEST_ALGORITHM, 1)));
+
+        assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).detail(), containsString("demand unknown"));
     }
 
     /**
-     * A mode the site declared a draw for books that draw, so a change to it that does not fit is deferred.
+     * A mode the site declared a draw for books that draw, so a change to it that does not fit is deferred for want
+     * of headroom.
      */
     @Test
     public void aModeWithADeclaredDrawIsBookedAgainstTheBudget() {
@@ -499,14 +549,16 @@ public class ElectricalLimitFloorTest {
         EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(3000))
                 .uncontrolledWatts(1000).participant(ParticipantState.of(heatPump)).build();
 
-        ElectricalLimitFloor.Result fits = floor().apply(context,
+        ElectricalLimitFloor.Result undeclared = floor().apply(context,
                 List.of(Decision.of("heatpump", ControlAction.mode("normal"), TEST_ALGORITHM, 1)));
         ElectricalLimitFloor.Result tooMuch = floor().apply(context,
                 List.of(Decision.of("heatpump", ControlAction.mode("forced"), TEST_ALGORITHM, 1)));
 
-        assertThat("a mode without a declared draw stays exempt", fits.admitted(), hasSize(1));
+        assertThat("a figure for one mode says nothing about another", undeclared.rejected().get(0).detail(),
+                containsString("demand unknown"));
         assertThat(tooMuch.admitted(), is(empty()));
         assertThat(tooMuch.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
+        assertThat(tooMuch.rejected().get(0).detail(), containsString("no headroom"));
     }
 
     /**
