@@ -51,6 +51,7 @@
     <module>org.openhab.core</module>
     <module>org.openhab.core.audio</module>
     <module>org.openhab.core.energy</module>
+    <module>org.openhab.core.energy.automation</module>
     <module>org.openhab.core.energy.battery</module>
     <module>org.openhab.core.energy.capacity</module>
     <module>org.openhab.core.energy.engine</module>

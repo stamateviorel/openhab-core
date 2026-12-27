@@ -15,6 +15,8 @@ package org.openhab.core.automation.module.script;
 import java.util.Collection;
 import java.util.Map;
 
+import javax.script.ScriptEngine;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 
@@ -69,6 +71,17 @@ public interface ScriptExtensionProvider {
      * @return the presets, must be non-null (use an empty map instead)
      */
     Map<String, Object> importPreset(String scriptIdentifier, String preset);
+
+    /**
+     * This will be called when a ScriptEngine has been created for a script, before any of its presets are imported.
+     * A provider that has to call back into the script from another thread can keep the engine, and take its lock if
+     * it is a {@link LockableScriptEngine}, for as long as the script is loaded. The default does nothing.
+     *
+     * @param scriptIdentifier the identifier of the script the engine belongs to
+     * @param scriptEngine the engine that runs the script
+     */
+    default void scriptEngineCreated(String scriptIdentifier, ScriptEngine scriptEngine) {
+    }
 
     /**
      * This will be called when the ScriptEngine will be unloaded (e.g. if the Script is deleted or updated).
