@@ -60,6 +60,10 @@ class CapacityTracker {
         Instant previous = lastAt;
         boolean tracking = start != null && previous != null;
         if (!nowPeriod.equals(period)) {
+            // the slot in progress belongs to the period that ends here
+            if (start != null && previous != null) {
+                closeSlot(start, previous);
+            }
             fee.startPeriod();
             period = nowPeriod;
             beginSlot(at, magnitude, tracking && follows(at, start));
@@ -71,17 +75,22 @@ class CapacityTracker {
         }
         if (!slots.sameSlot(at, start)) {
             // slots skipped entirely between readings are not invented
-            if (startSeen) {
-                Instant end = start.plus(slots.slotLength());
-                accumulatedWattSeconds += lastW * secondsBetween(previous, end);
-                fee.commit(accumulatedWattSeconds / slots.slotLength().toSeconds());
-            }
+            closeSlot(start, previous);
             beginSlot(at, magnitude, follows(at, start));
             return;
         }
         accumulatedWattSeconds += lastW * secondsBetween(previous, at);
         lastAt = at;
         lastW = magnitude;
+    }
+
+    /** Commits the slot in progress as it ends, its last reading held until then, unless its start was not seen. */
+    private void closeSlot(Instant start, Instant previous) {
+        if (!startSeen) {
+            return;
+        }
+        accumulatedWattSeconds += lastW * secondsBetween(previous, start.plus(slots.slotLength()));
+        fee.commit(accumulatedWattSeconds / slots.slotLength().toSeconds());
     }
 
     /** Tells whether a reading falls in the slot right after the one that began at the given moment. */

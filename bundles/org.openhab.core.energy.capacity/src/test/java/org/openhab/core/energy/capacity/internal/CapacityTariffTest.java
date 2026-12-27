@@ -17,6 +17,8 @@ import static org.hamcrest.Matchers.*;
 
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
@@ -166,6 +168,42 @@ public class CapacityTariffTest {
 
         tracker.observe(Instant.parse("2026-10-01T05:00:00Z"), -1000);
         assertThat(tracker.fee().billedPeakW(), is(2500.0));
+    }
+
+    /** The slot in progress when a month ends belongs to that month, and is committed before the new one starts. */
+    @Test
+    public void theLastSlotOfAMonthIsCommittedToThatMonth() {
+        List<String> calls = new ArrayList<>();
+        PeakFeeModel recording = new PeakFeeModel() {
+            @Override
+            public double billedPeakW() {
+                return 0;
+            }
+
+            @Override
+            public double allowanceW() {
+                return 0;
+            }
+
+            @Override
+            public void commit(double slotAverageW) {
+                calls.add("commit " + Math.round(slotAverageW));
+            }
+
+            @Override
+            public void startPeriod() {
+                calls.add("start");
+            }
+        };
+        CapacityTracker tracker = new CapacityTracker(MeteringSlots.quarterHourly(BRUSSELS), recording);
+
+        // 23:30, 23:45 and midnight of the last day of September in Brussels
+        tracker.observe(Instant.parse("2026-09-30T21:30:00Z"), -3000);
+        tracker.observe(Instant.parse("2026-09-30T21:45:10Z"), -8000);
+        tracker.observe(Instant.parse("2026-09-30T22:00:05Z"), -1000);
+        tracker.observe(Instant.parse("2026-09-30T22:15:01Z"), -1000);
+
+        assertThat(calls, contains("start", "commit 3000", "commit 8000", "start", "commit 1000"));
     }
 
     /** "A site that configures nothing still has a margin." */
