@@ -15,9 +15,19 @@ package org.openhab.core.ui.internal;
 import java.io.IOException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.auth.Authentication;
 import org.openhab.core.auth.AuthenticationException;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.SitemapAction;
+import org.openhab.core.io.rest.RequestAuthentication;
 import org.openhab.core.io.rest.auth.AuthFilter;
+import org.openhab.core.sitemap.Widget;
+import org.openhab.core.ui.items.ItemUIRegistry;
+import org.openhab.core.ui.items.WidgetAuthorization;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,32 +46,56 @@ public class ServletAuthorization {
     private final Logger logger = LoggerFactory.getLogger(ServletAuthorization.class);
 
     private final AuthFilter authFilter;
+    private final AuthorizationService authorizationService;
 
     /**
      * @param authFilter the filter of the REST API
+     * @param authorizationService the service to check permissions with
      */
-    public ServletAuthorization(AuthFilter authFilter) {
+    public ServletAuthorization(AuthFilter authFilter, AuthorizationService authorizationService) {
         this.authFilter = authFilter;
+        this.authorizationService = authorizationService;
     }
 
     /**
-     * Checks whether a request has the user or the administrator role, from its credentials or from the implicit user
-     * role. Besides the headers accepted by the REST API, the token may be passed in the "accessToken" query
-     * parameter, as for WebSockets, because browsers load these servlets in elements that cannot send headers.
+     * Gets who sent a request, from its credentials or the implicit user role. Besides the headers accepted by the
+     * REST API, the token may be passed in the "accessToken" query parameter, as for WebSockets, because browsers load
+     * these servlets in elements that cannot send headers.
      *
      * @param request the request to check
-     * @return true if the request may read what the user role may read through the REST API
+     * @return the authentication to check permissions with, or null if the request may not use these servlets at all
      */
-    public boolean hasUserRole(HttpServletRequest request) {
+    public @Nullable Authentication authenticate(HttpServletRequest request) {
         try {
             SecurityContext securityContext = authFilter.getSecurityContext(request, true);
-            return securityContext != null
-                    && (securityContext.isUserInRole(Role.USER) || securityContext.isUserInRole(Role.ADMIN));
+            if (securityContext == null) {
+                return null;
+            }
+            Authentication authentication = RequestAuthentication.of(securityContext);
+            boolean allowed = securityContext.isUserInRole(Role.USER) || securityContext.isUserInRole(Role.ADMIN)
+                    || (authorizationService.isEnabled() && authorizationService.hasAnyPermission(authentication));
+            return allowed ? authentication : null;
         } catch (AuthenticationException | IOException | IllegalArgumentException e) {
             // Basic credentials that are not valid Base64 cause an IllegalArgumentException
             logger.debug("Refusing request from {} with invalid credentials: {}", request.getRemoteAddr(),
                     e.getMessage());
-            return false;
+            return null;
         }
+    }
+
+    /**
+     * Checks whether the caller may read an item.
+     */
+    public boolean mayReadItem(Authentication authentication, String itemName) {
+        return authorizationService.hasPermission(authentication, ResourceType.ITEM, itemName, ItemAction.READ);
+    }
+
+    /**
+     * Checks whether the caller may see a widget of a sitemap.
+     */
+    public boolean mayReadWidget(Authentication authentication, String sitemapName, Widget widget,
+            ItemUIRegistry itemUIRegistry) {
+        return authorizationService.hasPermission(authentication, ResourceType.SITEMAP, sitemapName, SitemapAction.READ)
+                && WidgetAuthorization.isReadable(widget, authentication, itemUIRegistry, authorizationService);
     }
 }

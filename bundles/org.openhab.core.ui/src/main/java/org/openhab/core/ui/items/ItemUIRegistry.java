@@ -163,6 +163,17 @@ public interface ItemUIRegistry extends ItemRegistry, ItemUIProvider {
     Parent getParent(Widget w);
 
     /**
+     * Gets the name of the sitemap that a widget shows the content of, if the widget stands for a nested sitemap.
+     *
+     * @param w the widget
+     * @return the name of the nested sitemap or null if the widget is none
+     * @since 5.4.0
+     */
+    default @Nullable String getNestedSitemapName(Widget w) {
+        return null;
+    }
+
+    /**
      * Gets the format pattern for the widget value, retrieved from widget label, item label or item state description.
      * A transformation in an item label is ignored.
      *

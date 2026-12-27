@@ -13,6 +13,7 @@
 package org.openhab.core.io.rest.sitemap.internal;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.auth.Authentication;
 import org.openhab.core.io.rest.sitemap.SitemapSubscriptionService;
 
 /**
@@ -25,9 +26,11 @@ public class SseSinkInfo {
 
     public final String subscriptionId;
     public final SitemapSubscriptionService subscriptions;
+    public final Authentication authentication;
 
-    public SseSinkInfo(String subscriptionId, SitemapSubscriptionService subscriptions) {
+    public SseSinkInfo(String subscriptionId, SitemapSubscriptionService subscriptions, Authentication authentication) {
         this.subscriptionId = subscriptionId;
         this.subscriptions = subscriptions;
+        this.authentication = authentication;
     }
 }

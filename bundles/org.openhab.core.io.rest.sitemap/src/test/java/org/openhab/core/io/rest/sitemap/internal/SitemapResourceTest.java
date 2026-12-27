@@ -14,31 +14,48 @@ package org.openhab.core.io.rest.sitemap.internal;
 
 import static org.hamcrest.CoreMatchers.*;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.collection.IsCollectionWithSize.hasSize;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.GenericUser;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.User;
+import org.openhab.core.auth.UserRegistry;
+import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.LocaleService;
+import org.openhab.core.io.rest.core.item.EnrichedGroupItemDTO;
+import org.openhab.core.io.rest.core.item.EnrichedItemDTO;
 import org.openhab.core.io.rest.sitemap.SitemapSubscriptionService;
+import org.openhab.core.io.rest.sitemap.internal.JerseyResponseBuilderUtils.JerseyResponseBuilderDTO;
 import org.openhab.core.items.GenericItem;
 import org.openhab.core.items.ItemNotFoundException;
+import org.openhab.core.items.dto.GroupItemDTO;
+import org.openhab.core.items.dto.ItemDTO;
 import org.openhab.core.items.events.ItemEvent;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.OpenClosedType;
@@ -61,13 +78,20 @@ import org.openhab.core.types.StateDescriptionFragmentBuilder;
 import org.openhab.core.ui.items.ItemUIRegistry;
 import org.openhab.core.ui.items.ItemUIRegistry.WidgetLabelSource;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceRegistration;
 
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.UriInfo;
+import jakarta.ws.rs.sse.OutboundSseEvent;
+import jakarta.ws.rs.sse.Sse;
+import jakarta.ws.rs.sse.SseEventSink;
 
 /**
  * Test aspects of the {@link SitemapResource}.
@@ -132,6 +156,9 @@ public class SitemapResourceTest extends JavaTest {
     private @Mock ManagedSitemapProvider managedSitemapProviderMock;
     private @Mock UriInfo uriInfoMock;
     private @Mock BundleContext bundleContextMock;
+    private @Mock AuthorizationService authorizationServiceMock;
+    private @Mock UserRegistry userRegistryMock;
+    private @Mock SecurityContext securityContextMock;
 
     private List<Widget> widgets = new ArrayList<>();
 
@@ -141,7 +168,9 @@ public class SitemapResourceTest extends JavaTest {
                 timeZoneProviderMock, bundleContextMock);
 
         sitemapResource = new SitemapResource(itemUIRegistryMock, sitemapFactory, sitemapRegistryMock,
-                managedSitemapProviderMock, localeServiceMock, timeZoneProviderMock, subscriptions);
+                managedSitemapProviderMock, localeServiceMock, timeZoneProviderMock, subscriptions,
+                authorizationServiceMock, userRegistryMock);
+        permitAll();
 
         when(uriInfoMock.getAbsolutePathBuilder()).thenReturn(UriBuilder.fromPath(SITEMAP_PATH));
         when(uriInfoMock.getBaseUriBuilder()).thenReturn(UriBuilder.fromPath(SITEMAP_PATH));
@@ -189,7 +218,8 @@ public class SitemapResourceTest extends JavaTest {
         assertThat(
                 rolesAllowed(SitemapResource.class.getMethod("getSitemapDefinition", HttpHeaders.class, String.class)),
                 is(List.of(Role.ADMIN)));
-        assertThat(rolesAllowed(SitemapResource.class.getMethod("getSitemaps")), hasItem(Role.USER));
+        assertThat(rolesAllowed(SitemapResource.class.getMethod("getSitemaps", SecurityContext.class)),
+                hasItem(Role.USER));
     }
 
     @Test
@@ -275,7 +305,7 @@ public class SitemapResourceTest extends JavaTest {
 
     @Test
     public void whenSitemapsAreProvidedShouldReturnSitemapBeans() {
-        Response sitemaps = sitemapResource.getSitemaps();
+        Response sitemaps = sitemapResource.getSitemaps(securityContextMock);
 
         assertThat((Collection<?>) sitemaps.getEntity(), hasSize(1));
 
@@ -286,6 +316,191 @@ public class SitemapResourceTest extends JavaTest {
     }
 
     @Test
+    public void unreadableSitemapsLookMissing() {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        deny(ResourceType.SITEMAP, SITEMAP_NAME);
+
+        assertThat((Collection<?>) sitemapResource.getSitemaps(securityContextMock).getEntity(), hasSize(0));
+        assertThrows(WebApplicationException.class,
+                () -> sitemapResource.getSitemapData(headersMock, securityContextMock, null, SITEMAP_NAME, false));
+        assertThrows(WebApplicationException.class, () -> sitemapResource.getPageData(headersMock, securityContextMock,
+                null, "long-polling", SITEMAP_NAME, SITEMAP_NAME, null, false));
+    }
+
+    @Test
+    public void longPollingDoesNotTellAboutHiddenPages() {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        Widget page = mock(Group.class);
+        when(page.getItem()).thenReturn("Secret");
+        when(itemUIRegistryMock.getWidget(defaultSitemapMock, "Secret")).thenReturn(page);
+        deny(ResourceType.ITEM, "Secret");
+
+        // a waiting request would only return after the change of an item or 30 seconds
+        assertTimeout(Duration.ofSeconds(5),
+                () -> assertThrows(WebApplicationException.class, () -> sitemapResource.getPageData(headersMock,
+                        securityContextMock, null, "long-polling", SITEMAP_NAME, "Secret", null, false)));
+    }
+
+    @Test
+    public void widgetsOfUnreadableItemsAreLeftOut() {
+        PageDTO page = getPage();
+        int count = page.widgets.size();
+        assertThat(page.widgets.stream().anyMatch(w -> w.item != null && ITEM_NAME.equals(w.item.name)), is(true));
+
+        deny(ResourceType.ITEM, ITEM_NAME);
+
+        page = getPage();
+        assertThat(page.widgets.size(), is(lessThan(count)));
+        assertThat(page.widgets.stream().anyMatch(w -> w.item != null && ITEM_NAME.equals(w.item.name)), is(false));
+    }
+
+    @Test
+    public void eventsOnlyReachClientsThatMayReadTheItem() throws Exception {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        SseEventSink sink = subscribe("alice", Set.of("kid"));
+
+        sitemapResource.onEvent(widgetEvent(ITEM_NAME));
+        verify(sink, times(1)).send(any());
+
+        deny(ResourceType.ITEM, ITEM_NAME);
+        sitemapResource.onEvent(widgetEvent(ITEM_NAME));
+        sitemapResource.onEvent(widgetEvent(VISIBILITY_RULE_ITEM_NAME));
+        verify(sink, times(2)).send(any());
+
+        deny(ResourceType.SITEMAP, SITEMAP_NAME);
+        sitemapResource.onEvent(widgetEvent(VISIBILITY_RULE_ITEM_NAME));
+        verify(sink, times(2)).send(any());
+    }
+
+    @Test
+    public void eventsWithUnreadableMembersAreNotSent() throws Exception {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        SseEventSink sink = subscribe("alice", Set.of("kid"));
+        SitemapWidgetEvent event = widgetEvent(ITEM_NAME);
+        EnrichedItemDTO member = new EnrichedItemDTO(itemDTO("Secret"), "", "NULL", null, null, null, null, null, null,
+                null);
+        GroupItemDTO group = new GroupItemDTO();
+        group.name = ITEM_NAME;
+        event.item = new EnrichedGroupItemDTO(group, new EnrichedItemDTO[] { member }, "", "NULL", null, null, null,
+                null, null, null);
+
+        deny(ResourceType.ITEM, "Secret");
+        sitemapResource.onEvent(event);
+
+        verify(sink, never()).send(any());
+    }
+
+    @Test
+    public void wholeSitemapEventsNeedPermissionForTheWidgetsAbove() throws Exception {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        Group page = mock(Group.class);
+        when(page.getItem()).thenReturn("Secret");
+        Widget widget = mock(Widget.class);
+        when(itemUIRegistryMock.getParent(widget)).thenReturn(page);
+        when(itemUIRegistryMock.getWidget(defaultSitemapMock, WIDGET1_ID)).thenReturn(widget);
+        SseEventSink sink = mock(SseEventSink.class);
+        when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+        subscribe("alice", Set.of("kid"));
+        String id = createSubscription("alice", Set.of("kid"));
+        sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class), id, SITEMAP_NAME);
+        SitemapWidgetEvent event = widgetEvent(ITEM_NAME);
+        event.pageId = null;
+        event.widgetId = WIDGET1_ID;
+
+        sitemapResource.onEvent(event);
+        verify(sink, times(1)).send(any());
+
+        deny(ResourceType.ITEM, "Secret");
+        sitemapResource.onEvent(event);
+        verify(sink, times(1)).send(any());
+    }
+
+    @Test
+    public void subscriptionsBelongToTheirCreator() {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        String id = createSubscription("alice", Set.of("kid"));
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        when(securityContextMock.getUserPrincipal()).thenReturn(new GenericUser("bob", Set.of("kid")));
+
+        sitemapResource.getSitemapEvents(securityContextMock, mock(SseEventSink.class), response, id, SITEMAP_NAME,
+                SITEMAP_NAME);
+        verify(response).setStatus(404);
+        assertThat(sitemapResource
+                .getPageData(headersMock, securityContextMock, null, null, SITEMAP_NAME, SITEMAP_NAME, id, false)
+                .getStatus(), is(400));
+        assertThat(subscriptions.getPageId(id), is(nullValue()));
+    }
+
+    @Test
+    public void streamIsClosedWhenRoleIsTakenAway() throws Exception {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        SseEventSink sink = subscribe("alice", Set.of("kid"));
+        ArgumentCaptor<RegistryChangeListener<User>> listener = ArgumentCaptor.captor();
+        verify(userRegistryMock).addRegistryChangeListener(listener.capture());
+
+        User same = new GenericUser("alice", Set.of("kid", "guard"));
+        listener.getValue().updated(same, same);
+        verify(sink, never()).close();
+        listener.getValue().updated(same, new GenericUser("alice", Set.of("guard")));
+        verify(sink).close();
+    }
+
+    private void permitAll() {
+        lenient().when(authorizationServiceMock.hasPermission(any(), any(), anyString(), any())).thenReturn(true);
+        lenient().when(authorizationServiceMock.filterAuthorized(any(), any(), any(), any(), any()))
+                .thenAnswer(i -> i
+                        .<Collection<Sitemap>> getArgument(1).stream().filter(s -> authorizationServiceMock
+                                .hasPermission(i.getArgument(0), i.getArgument(2), s.getName(), i.getArgument(3)))
+                        .toList());
+    }
+
+    private void deny(ResourceType type, String name) {
+        when(authorizationServiceMock.hasPermission(any(), eq(type), eq(name), any())).thenReturn(false);
+    }
+
+    private PageDTO getPage() {
+        return (PageDTO) sitemapResource
+                .getPageData(headersMock, securityContextMock, null, null, SITEMAP_NAME, SITEMAP_NAME, null, false)
+                .getEntity();
+    }
+
+    private String createSubscription(String user, Set<String> roles) {
+        when(securityContextMock.getUserPrincipal()).thenReturn(new GenericUser(user, roles));
+        when(bundleContextMock.registerService(anyString(), any(), any()))
+                .thenAnswer(i -> mock(ServiceRegistration.class));
+        JerseyResponseBuilderDTO response = (JerseyResponseBuilderDTO) sitemapResource
+                .createEventSubscription(securityContextMock);
+        String location = (String) response.context.headers.get("Location").getFirst();
+        return location.substring(location.lastIndexOf('/') + 1);
+    }
+
+    private SseEventSink subscribe(String user, Set<String> roles) {
+        Sse sse = mock(Sse.class);
+        when(sse.newEventBuilder()).thenAnswer(i -> mock(OutboundSseEvent.Builder.class, RETURNS_SELF));
+        sitemapResource.sse = sse;
+        SseEventSink sink = mock(SseEventSink.class);
+        when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+        String id = createSubscription(user, roles);
+        sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class), id, SITEMAP_NAME,
+                SITEMAP_NAME);
+        return sink;
+    }
+
+    private static SitemapWidgetEvent widgetEvent(String itemName) {
+        SitemapWidgetEvent event = new SitemapWidgetEvent();
+        event.sitemapName = SITEMAP_NAME;
+        event.pageId = SITEMAP_NAME;
+        event.item = new EnrichedItemDTO(itemDTO(itemName), "", "NULL", null, null, null, null, null, null, null);
+        return event;
+    }
+
+    private static ItemDTO itemDTO(String name) {
+        ItemDTO dto = new ItemDTO();
+        dto.name = name;
+        return dto;
+    }
+
+    @Test
     public void whenLongPollingWholeSitemapShouldObserveAllItems() throws ItemNotFoundException {
         configureItemUIRegistryWithSubpages(PercentType.HUNDRED, OnOffType.ON, OpenClosedType.OPEN);
 
@@ -293,8 +508,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(item.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getSitemapData(headersMock, null, "long-polling", SITEMAP_NAME, null,
-                false);
+        Response response = sitemapResource.getSitemapData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, null, false);
 
         SitemapDTO sitemapDTO = (SitemapDTO) response.getEntity();
         // assert that the item state change did trigger the blocking method to return
@@ -311,8 +526,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(item.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getPageData(headersMock, null, "long-polling", SITEMAP_NAME, SITEMAP_NAME,
-                null, false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         // assert that the item state change did trigger the blocking method to return
@@ -325,8 +540,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(item.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getPageData(headersMock, null, "long-polling", SITEMAP_NAME, SITEMAP_NAME,
-                null, false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         // assert that the item state change did trigger the blocking method to return
@@ -339,8 +554,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(visibilityRuleItem.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getPageData(headersMock, null, "long-polling", SITEMAP_NAME, SITEMAP_NAME,
-                null, false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         // assert that the item state change did trigger the blocking method to return
@@ -353,8 +568,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(labelColorItem.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getPageData(headersMock, null, "long-polling", SITEMAP_NAME, SITEMAP_NAME,
-                null, false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         // assert that the item state change did trigger the blocking method to return
@@ -367,8 +582,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(valueColorItem.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getPageData(headersMock, null, "long-polling", SITEMAP_NAME, SITEMAP_NAME,
-                null, false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         assertThat(pageDTO.timeout, is(false)); // assert that the item state change did trigger the blocking method to
@@ -381,8 +596,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(iconColorItem.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getPageData(headersMock, null, "long-polling", SITEMAP_NAME, SITEMAP_NAME,
-                null, false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         assertThat(pageDTO.timeout, is(false)); // assert that the item state change did trigger the blocking method to
@@ -395,8 +610,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(iconItem.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getPageData(headersMock, null, "long-polling", SITEMAP_NAME, SITEMAP_NAME,
-                null, false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         // assert that the item state change did trigger the blocking method to return
@@ -409,8 +624,8 @@ public class SitemapResourceTest extends JavaTest {
         when(itemEvent.getItemName()).thenReturn(commandConfirmItem.getName());
         executeWithDelay(() -> sitemapResource.receive(itemEvent));
 
-        Response response = sitemapResource.getPageData(headersMock, null, "long-polling", SITEMAP_NAME, SITEMAP_NAME,
-                null, false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, "long-polling",
+                SITEMAP_NAME, SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         // assert that the item state change did trigger the blocking method to return
@@ -433,8 +648,8 @@ public class SitemapResourceTest extends JavaTest {
         item.setState(new PercentType(50));
         configureItemUIRegistry(item.getState(), OnOffType.ON);
 
-        Response response = sitemapResource.getPageData(headersMock, null, null, SITEMAP_NAME, SITEMAP_NAME, null,
-                false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, null, SITEMAP_NAME,
+                SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         assertThat(pageDTO.id, is(SITEMAP_NAME));
@@ -499,8 +714,8 @@ public class SitemapResourceTest extends JavaTest {
         // A pattern that ends with a line break still runs as a transformation, so it is cut too.
         when(itemUIRegistryMock.getFormatPattern(mainpageWidgets.get(2))).thenReturn(inlineScriptPattern + "\n");
 
-        Response response = sitemapResource.getPageData(headersMock, null, null, SITEMAP_NAME, SITEMAP_NAME, null,
-                false);
+        Response response = sitemapResource.getPageData(headersMock, securityContextMock, null, null, SITEMAP_NAME,
+                SITEMAP_NAME, null, false);
 
         PageDTO pageDTO = (PageDTO) response.getEntity();
         assertThat((Collection<?>) pageDTO.widgets, hasSize(3));

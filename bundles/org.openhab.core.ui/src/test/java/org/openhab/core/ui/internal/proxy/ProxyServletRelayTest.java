@@ -15,6 +15,7 @@ package org.openhab.core.ui.internal.proxy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 import java.io.BufferedReader;
@@ -58,6 +59,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.Role;
 import org.openhab.core.io.rest.auth.AuthFilter;
 import org.openhab.core.sitemap.Image;
@@ -96,6 +98,7 @@ public class ProxyServletRelayTest {
     private @Mock @NonNullByDefault({}) HttpService httpServiceMock;
     private @Mock @NonNullByDefault({}) SitemapRegistry sitemapRegistryMock;
     private @Mock @NonNullByDefault({}) AuthFilter authFilterMock;
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) SecurityContext userContextMock;
     private @Mock @NonNullByDefault({}) Sitemap sitemapMock;
     private @Mock @NonNullByDefault({}) Image imageWidgetMock;
@@ -270,8 +273,9 @@ public class ProxyServletRelayTest {
         when(userContextMock.isUserInRole(Role.USER)).thenReturn(true);
         when(authFilterMock.getSecurityContext(any(HttpServletRequest.class), anyBoolean()))
                 .thenReturn(userContextMock);
+        when(authorizationServiceMock.hasPermission(any(), any(), anyString(), any())).thenReturn(true);
         ProxyServletService service = new ProxyServletService(httpServiceMock, itemUIRegistryMock, sitemapRegistryMock,
-                authFilterMock, Map.of());
+                authFilterMock, authorizationServiceMock, Map.of());
 
         ServletContextHandler context = new ServletContextHandler();
         ServletHolder asyncHolder = new ServletHolder(new AsyncProxyServlet(service));
