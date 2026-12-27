@@ -39,7 +39,7 @@ import org.openhab.core.library.unit.Units;
 @NonNullByDefault
 public class ForecastRegistryImplTest {
 
-    private static final Instant NOW = Instant.parse("2026-01-15T06:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-01-15T00:30:00Z");
 
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
@@ -244,6 +244,62 @@ public class ForecastRegistryImplTest {
         assertThat("the series is still answered; the site is simply told it is old", read(configured), is(2000.0));
         assertThat(configured.getConditions(ForecastRole.SOLAR_PRODUCTION),
                 contains(ForecastPlaneCondition.SOURCE_STALE));
+    }
+
+    @Test
+    public void aYoungerRunOfALowerRankedSourceIsPreferredToAStaleOne() {
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of("staleAfter", 24));
+        registry.addForecastSeriesSource(
+                ForecastFixtures.source("silent", ForecastRole.SOLAR_PRODUCTION, ForecastFixtures.hourly(
+                        ForecastRole.SOLAR_PRODUCTION, "silent", Units.WATT, NOW.minusSeconds(30 * 3600), 2000), 50));
+        registry.addForecastSeriesSource(ForecastFixtures.source("baseline", ForecastRole.SOLAR_PRODUCTION,
+                ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "baseline", Units.WATT, NOW, 900), 0));
+
+        assertThat(read(registry), is(900.0));
+        assertThat(registry.getAnsweringSourceId(ForecastRole.SOLAR_PRODUCTION), is(Optional.of("baseline")));
+        assertThat(registry.getConditions(ForecastRole.SOLAR_PRODUCTION),
+                not(hasItem(ForecastPlaneCondition.SOURCE_STALE)));
+    }
+
+    @Test
+    public void theBestRankedOfTwoStaleSourcesAnswersAndIsReportedStale() {
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of("staleAfter", 24));
+        registry.addForecastSeriesSource(
+                ForecastFixtures.source("first", ForecastRole.SOLAR_PRODUCTION, ForecastFixtures.hourly(
+                        ForecastRole.SOLAR_PRODUCTION, "first", Units.WATT, NOW.minusSeconds(30 * 3600), 2000), 50));
+        registry.addForecastSeriesSource(
+                ForecastFixtures.source("second", ForecastRole.SOLAR_PRODUCTION, ForecastFixtures.hourly(
+                        ForecastRole.SOLAR_PRODUCTION, "second", Units.WATT, NOW.minusSeconds(40 * 3600), 900), 0));
+
+        assertThat(read(registry), is(2000.0));
+        assertThat(registry.getAnsweringSourceId(ForecastRole.SOLAR_PRODUCTION), is(Optional.of("first")));
+        assertThat(registry.getConditions(ForecastRole.SOLAR_PRODUCTION),
+                contains(ForecastPlaneCondition.SOURCE_STALE));
+    }
+
+    @Test
+    public void aSeriesThatHasEndedIsNotHandedOut() {
+        ForecastRegistryImpl registry = ForecastRegistryImpl
+                .withClock(Clock.fixed(ForecastFixtures.DAY_START.plusSeconds(3600), ZoneOffset.UTC), Map.of());
+        registry.addForecastSeriesSource(ForecastFixtures.source("yesterday", ForecastRole.SOLAR_PRODUCTION,
+                ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "yesterday", Units.WATT, NOW, 2000), 0));
+
+        assertThat(registry.getSeries(ForecastRole.SOLAR_PRODUCTION), is(Optional.empty()));
+        assertThat(registry.getAnsweringSourceId(ForecastRole.SOLAR_PRODUCTION), is(Optional.empty()));
+        assertThat(registry.getConditions(ForecastRole.SOLAR_PRODUCTION),
+                contains(ForecastPlaneCondition.SOURCE_UNAVAILABLE));
+    }
+
+    @Test
+    public void aSourceWhoseSeriesHasEndedGivesWayToTheNext() {
+        ForecastRegistryImpl registry = ForecastRegistryImpl
+                .withClock(Clock.fixed(ForecastFixtures.DAY_START.plusSeconds(3600), ZoneOffset.UTC), Map.of());
+        registry.addForecastSeriesSource(ForecastFixtures.source("yesterday", ForecastRole.SOLAR_PRODUCTION,
+                ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "yesterday", Units.WATT, NOW, 2000), 50));
+        registry.addForecastSeriesSource(ForecastFixtures.source("baseline", ForecastRole.SOLAR_PRODUCTION,
+                ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "baseline", Units.WATT, NOW, 900, 800), 0));
+
+        assertThat(read(registry), is(900.0));
     }
 
     /**

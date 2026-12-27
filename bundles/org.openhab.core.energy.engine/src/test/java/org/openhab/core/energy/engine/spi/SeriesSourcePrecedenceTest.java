@@ -15,10 +15,12 @@ package org.openhab.core.energy.engine.spi;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -154,7 +156,7 @@ public class SeriesSourcePrecedenceTest {
     }
 
     private static String forecastWinner(List<ForecastSeriesSource> sources) {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(Clock.fixed(MIDNIGHT, ZoneOffset.UTC), Map.of());
         sources.forEach(registry::addForecastSeriesSource);
         // resolution is what records which source answered, so ask for the series and then for its origin
         return registry.getSeries(ForecastRole.SOLAR_PRODUCTION)

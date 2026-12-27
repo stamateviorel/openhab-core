@@ -18,10 +18,12 @@ import static org.hamcrest.Matchers.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
@@ -580,7 +582,7 @@ public class EnergyPlanCoordinatorTest {
         private Harness(Map<String, Object> planConfig, Map<String, Object> objectiveConfig,
                 @Nullable EnergyConfigStatus configStatus) {
             prices = new EnergyPriceRegistryImpl(Map.of("components", "spot"));
-            forecasts = new ForecastRegistryImpl(Map.of());
+            forecasts = ForecastRegistryImpl.withClock(Clock.fixed(MIDNIGHT, ZoneOffset.UTC), Map.of());
             objectives = new ObjectivePlane(objectiveConfig);
             objectives.registerObjective(new org.openhab.core.energy.objective.internal.CostObjective());
             objectives.registerObjective(new org.openhab.core.energy.objective.internal.CarbonObjective());

@@ -43,7 +43,7 @@ public class DerivedHeatingDemandSourceTest {
     private static final Instant DAY = ForecastFixtures.DAY_START;
 
     private final ForecastRegistryImpl registry = new ForecastRegistryImpl(
-            Clock.fixed(DAY.plus(Duration.ofHours(6)), ZoneOffset.UTC), Map.of());
+            Clock.fixed(DAY.plus(Duration.ofHours(1)), ZoneOffset.UTC), Map.of());
 
     private DerivedHeatingDemandSource derivation(Map<String, Object> configuration) {
         DerivedHeatingDemandSource derivation = new DerivedHeatingDemandSource(configuration);

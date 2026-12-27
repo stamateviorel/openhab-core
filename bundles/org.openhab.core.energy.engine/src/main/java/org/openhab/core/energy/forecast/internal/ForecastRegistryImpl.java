@@ -16,12 +16,14 @@ import static java.util.stream.Collectors.joining;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,7 +54,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Aggregates the registered {@link ForecastSeriesSource}s and answers one series per role. The site's preferred source
- * wins, then the highest {@code service.ranking}, then the source id. A role's conditions are available through
+ * wins, then the highest {@code service.ranking}, then the source id. A source whose run is older than the configured
+ * maximum age answers only when no other source of the role has a younger run, and the role then reports
+ * {@link ForecastPlaneCondition#SOURCE_STALE}. A series whose last slot has ended is not answered. A role's conditions
+ * are available through
  * {@link #getConditions(ForecastRole)}.
  *
  * @author Stamate Viorel - Initial contribution
@@ -154,7 +159,12 @@ public class ForecastRegistryImpl implements ForecastRegistry {
     public Optional<ForecastSeries> getSeries(ForecastRole role) {
         Set<ForecastPlaneCondition> reported = EnumSet.noneOf(ForecastPlaneCondition.class);
         List<ForecastSeriesSource> candidates = ranked(role, reported);
+        Instant now = clock.instant();
+        @Nullable
+        Duration staleAfter = configuration.staleAfter();
         Optional<ForecastSeries> answer = Optional.empty();
+        @Nullable
+        ForecastSeries stale = null;
         for (ForecastSeriesSource candidate : candidates) {
             Optional<ForecastSeries> series = candidate.getSeries();
             if (series.isEmpty()) {
@@ -167,9 +177,31 @@ public class ForecastRegistryImpl implements ForecastRegistry {
                         candidate.getSourceId(), found.unit(), role.id());
                 continue;
             }
+            if (!found.values().end().isAfter(now)) {
+                logger.debug("Forecast '{}' for role {} ended at {}, so it says nothing about what is to come",
+                        candidate.getSourceId(), role.id(), found.values().end());
+                continue;
+            }
+            if (staleAfter != null && found.isStale(now, staleAfter)) {
+                // kept for when no other source of the role has a run that is young enough
+                if (stale == null) {
+                    stale = found;
+                    answering.put(role, candidate.getSourceId());
+                }
+                continue;
+            }
             answer = series;
             answering.put(role, candidate.getSourceId());
             break;
+        }
+        if (answer.isEmpty() && stale != null) {
+            answer = Optional.of(stale);
+            reported.add(ForecastPlaneCondition.SOURCE_STALE);
+            logger.debug(
+                    "Forecast '{}' for role {} was generated at {}, which is older than the declared {}, and no "
+                            + "other source has a younger run",
+                    stale.sourceId(), role.id(), stale.generatedAt(),
+                    Durations.describe(Objects.requireNonNull(staleAfter)));
         }
         if (answer.isEmpty()) {
             // a role nothing is installed for is a feature the site does not use, not a failing source
@@ -177,8 +209,8 @@ public class ForecastRegistryImpl implements ForecastRegistry {
                 reported.add(ForecastPlaneCondition.SOURCE_UNAVAILABLE);
             }
             answering.remove(role);
-        } else {
-            reportAge(answer.get(), reported);
+        } else if (staleAfter == null) {
+            reported.add(ForecastPlaneCondition.STALENESS_UNCONFIGURED);
         }
         Set<ForecastPlaneCondition> previous = conditions.put(role, Set.copyOf(reported));
         if (!Set.copyOf(reported).equals(previous)) {
@@ -258,20 +290,6 @@ public class ForecastRegistryImpl implements ForecastRegistry {
         ordered.add(named.get());
         candidates.stream().filter(source -> !preferred.equals(source.getSourceId())).forEach(ordered::add);
         return List.copyOf(ordered);
-    }
-
-    private void reportAge(ForecastSeries series, Set<ForecastPlaneCondition> reported) {
-        @Nullable
-        Duration staleAfter = configuration.staleAfter();
-        if (staleAfter == null) {
-            reported.add(ForecastPlaneCondition.STALENESS_UNCONFIGURED);
-            return;
-        }
-        if (series.isStale(clock.instant(), staleAfter)) {
-            reported.add(ForecastPlaneCondition.SOURCE_STALE);
-            logger.debug("Forecast '{}' for role {} was generated at {}, which is older than the declared {}",
-                    series.sourceId(), series.role().id(), series.generatedAt(), Durations.describe(staleAfter));
-        }
     }
 
     /** A derivation as a source of its role: the registry reads the inputs and the derivation works on them. */

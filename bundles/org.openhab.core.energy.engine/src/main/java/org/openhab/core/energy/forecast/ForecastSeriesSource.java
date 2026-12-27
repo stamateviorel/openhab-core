@@ -38,8 +38,10 @@ public interface ForecastSeriesSource extends EnergySeriesSource<ForecastSeries>
     /**
      * Returns the forecast as it stands now.
      * <p>
-     * Empty means the source has nothing yet. A source whose data is stale should still return it; the registry
-     * applies the configured maximum age.
+     * Empty means the source has nothing yet. A source whose data is stale should still return it: the registry
+     * holds it against the configured maximum age, prefers another source of the role whose run is young enough, and
+     * falls back to the stale one, reported as such, when there is none. A series whose last slot has ended is not
+     * handed out.
      *
      * @return the current forecast, or empty when this source has none
      */

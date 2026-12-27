@@ -62,7 +62,7 @@ public class HeatingDemandPublisherTest {
 
     private final RecordingEventPublisher published = new RecordingEventPublisher();
     private final ForecastRegistryImpl registry = ForecastRegistryImpl
-            .withClock(Clock.fixed(DAY.plus(Duration.ofHours(6)), ZoneOffset.UTC), Map.of());
+            .withClock(Clock.fixed(DAY.plus(Duration.ofHours(1)), ZoneOffset.UTC), Map.of());
     private final List<Runnable> deferred = new ArrayList<>();
     private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
 
