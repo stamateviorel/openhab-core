@@ -73,6 +73,16 @@ public record LoadCurve(List<Double> samples) {
         return samples.size();
     }
 
+    /**
+     * Returns one sample.
+     *
+     * @param index the zero-based sample index
+     * @throws IndexOutOfBoundsException if the index is out of range
+     */
+    public double sampleAt(int index) {
+        return samples.get(index);
+    }
+
     /** Returns the mean fraction of rated power over the whole program. */
     public double meanFraction() {
         double sum = samples.stream().mapToDouble(Double::doubleValue).sum();

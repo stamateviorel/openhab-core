@@ -17,6 +17,7 @@ import static org.hamcrest.Matchers.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -47,7 +48,7 @@ public class AbstractEnergyParticipantSourceTest {
     private static final EnergyConsumer HEATING = EnergyConsumer.of("heating", "Heating_Switch", SimpleProfile.plain(),
             1);
 
-    private final EnergyParticipantRegistryImpl registry = new EnergyParticipantRegistryImpl();
+    private final EnergyParticipantRegistryImpl registry = new EnergyParticipantRegistryImpl(Map.of());
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
 
     private static final class TestSource extends AbstractEnergyParticipantSource {

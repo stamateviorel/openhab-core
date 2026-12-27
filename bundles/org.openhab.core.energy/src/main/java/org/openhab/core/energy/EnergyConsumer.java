@@ -259,4 +259,12 @@ public record EnergyConsumer(String id, String itemName, PowerProfile profile, @
     public boolean declaresPhases() {
         return !phases.isEmpty();
     }
+
+    /**
+     * Tests whether this consumer has a {@link SimpleProfile} that declares {@code minOn}, {@code maxOn},
+     * {@code minOff} or {@code maxOff}.
+     */
+    public boolean declaresProtections() {
+        return profile instanceof SimpleProfile simple && simple.declaresProtections();
+    }
 }

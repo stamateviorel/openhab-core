@@ -1,0 +1,151 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.level.internal;
+
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.Set;
+
+import javax.measure.quantity.Power;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.EnergyConstants;
+import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.level.CurrentLevelFunction;
+import org.openhab.core.energy.level.LevelDerivation;
+import org.openhab.core.energy.level.PlannedLevelPublisher;
+import org.openhab.core.energy.level.PlannedLevelSchedule;
+import org.openhab.core.energy.level.SurplusEscalationPolicy;
+import org.openhab.core.energy.window.SlotSeries;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Modified;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The level plane as the engine reaches it: a {@link CurrentLevelFunction} the engine calls,
+ * holding the plan and the escalation policy that function is evaluated against.
+ *
+ * @author Stamate Viorel - Initial contribution
+ */
+@NonNullByDefault
+@Component(service = { CurrentLevelFunction.class,
+        PlannedLevelPublisher.class }, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
+public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPublisher {
+
+    /** The {@code derivation} value selecting the fixed-count derivation, the default. */
+    public static final String DERIVATION_FIXED_COUNTS = "fixed-counts";
+
+    /** The {@code derivation} value selecting the percentile derivation. */
+    public static final String DERIVATION_PERCENTILES = "percentiles";
+
+    /** The level in force wherever the plan does not reach. */
+    public static final EnergyLevel LEVEL_OUTSIDE_PLAN = EnergyLevel.NORMAL;
+
+    private final Logger logger = LoggerFactory.getLogger(EnergyLevelPlane.class);
+
+    private volatile PlannedLevelSchedule plan = PlannedLevelSchedule.empty();
+    private volatile LevelDerivation derivation = EnergyLevelConfiguration.defaults().createDerivation();
+    private volatile SurplusEscalationPolicy escalation = EnergyLevelConfiguration.defaults().createEscalation();
+
+    @Activate
+    public EnergyLevelPlane(Map<String, Object> properties) {
+        applyConfiguration(properties);
+    }
+
+    @Modified
+    public void modified(Map<String, Object> properties) {
+        applyConfiguration(properties);
+    }
+
+    @Override
+    public EnergyLevel levelAt(Instant moment, OptionalDouble surplusWatts) {
+        Optional<EnergyLevel> resolved = resolver().currentAt(moment, watts(surplusWatts));
+        if (resolved.isPresent()) {
+            return resolved.get();
+        }
+        logger.trace("No planned schedule covers {}; the level is {} and the plan is reported absent", moment,
+                LEVEL_OUTSIDE_PLAN);
+        return LEVEL_OUTSIDE_PLAN;
+    }
+
+    public Set<LevelPlaneCondition> conditionsAt(Instant moment) {
+        Set<LevelPlaneCondition> conditions = EnumSet.noneOf(LevelPlaneCondition.class);
+        if (plan.levelAt(moment).isEmpty()) {
+            conditions.add(LevelPlaneCondition.PLAN_ABSENT);
+        }
+        if (!escalation.isConfigured()) {
+            conditions.add(LevelPlaneCondition.ESCALATION_UNCONFIGURED);
+        }
+        return conditions;
+    }
+
+    @Override
+    public PlannedLevelSchedule getPlan() {
+        return plan;
+    }
+
+    @Override
+    public void setPlan(PlannedLevelSchedule schedule) {
+        plan = schedule;
+        logger.debug("A planned level schedule of {} slots is now in force", schedule.size());
+    }
+
+    @Override
+    public PlannedLevelSchedule derivePlan(SlotSeries series) {
+        PlannedLevelSchedule derived = derivation.derive(series);
+        setPlan(derived);
+        return derived;
+    }
+
+    @Override
+    public void setDerivation(LevelDerivation levelDerivation) {
+        derivation = levelDerivation;
+    }
+
+    @Override
+    public void setEscalation(SurplusEscalationPolicy policy) {
+        escalation = policy;
+    }
+
+    private CurrentLevelResolver resolver() {
+        return new CurrentLevelResolver(plan, escalation);
+    }
+
+    private static @Nullable QuantityType<Power> watts(OptionalDouble surplusWatts) {
+        return surplusWatts.isPresent() ? new QuantityType<>(surplusWatts.getAsDouble(), Units.WATT) : null;
+    }
+
+    private void applyConfiguration(Map<String, Object> properties) {
+        EnergyLevelConfiguration config = EnergyLevelConfiguration.fromProperties(properties,
+                rejected -> logger.warn("{}", rejected));
+        derivation = config.createDerivation();
+        escalation = config.createEscalation();
+        if (escalation.isConfigured()) {
+            logger.debug("Energy level plane configured: derivation '{}', escalation {}", config.derivationId(),
+                    escalation);
+        } else {
+            logger.info("Energy level plane configured: derivation '{}'. Surplus escalation is unconfigured - set '{}' "
+                    + "in watts to let a photovoltaic surplus raise the current level; there is no shipped default",
+                    config.derivationId(), EnergyLevelConfiguration.CONFIG_ENCOURAGED_FROM);
+        }
+    }
+}

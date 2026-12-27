@@ -1,0 +1,41 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.LevelGate;
+import org.openhab.core.energy.SimpleProfile;
+
+/**
+ * Why a {@link Decision} was proposed. On collision the engine ranks electrical limits, device protections, level
+ * gates, optimization, in that order; the declaration order carries no meaning.
+ *
+ * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
+ */
+@NonNullByDefault
+public enum DecisionKind {
+
+    /** Keeps the site within its declared electrical limits, e.g. a peak-shaving throttle. */
+    ELECTRICAL_LIMIT,
+
+    /** Honors a declared device protection: minimum runtime, cooldown or {@link SimpleProfile#maxOff()}. */
+    DEVICE_PROTECTION,
+
+    /** Honors a {@link LevelGate} against the current site {@link EnergyLevel}. */
+    LEVEL_GATE,
+
+    /** Optimizes cost, self-consumption or comfort. The default kind. */
+    OPTIMIZATION
+}

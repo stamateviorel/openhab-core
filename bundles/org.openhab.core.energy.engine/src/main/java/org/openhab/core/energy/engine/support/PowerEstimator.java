@@ -1,0 +1,306 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.core.energy.engine.support;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.TreeMap;
+
+import javax.measure.quantity.Power;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.EnergyConsumer;
+import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.ModeControllableProfile;
+import org.openhab.core.energy.PowerProfile;
+import org.openhab.core.energy.SignConvention;
+import org.openhab.core.energy.SimpleProfile;
+import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
+
+/**
+ * Answers the question the electrical-limit floor needs: how much site load, in watts, would this
+ * action cause. Load is positive under the site sign convention of {@link SignConvention}: a consumer's power and
+ * a charging battery are load, PV and grid supply are negative load. A current is converted as amperes times
+ * nominal voltage times phase count. A current-steered consumer that declares no phases is taken to draw on three,
+ * the worst case for every limit; anything else that declares none counts as one. A mode books the draw the site
+ * declared for it and has no estimate when none was declared.
+ *
+ * @author Stamate Viorel - Initial contribution
+ * @since 5.4.0
+ */
+@NonNullByDefault
+public class PowerEstimator {
+
+    private final double nominalVoltage;
+
+    public PowerEstimator(double nominalVoltage) {
+        this.nominalVoltage = nominalVoltage;
+    }
+
+    /** The phase count assumed for a current-steered consumer that declares none. */
+    static final int UNDECLARED_CURRENT_PHASES = 3;
+
+    /**
+     * Returns the number of phases the participant draws on: the declared ones, three for a
+     * current-steered consumer that declares none, one otherwise.
+     */
+    public int phaseCount(ParticipantState state) {
+        int declared = state.phases().size();
+        if (declared > 0) {
+            return declared;
+        }
+        return isCurrentSteered(state) ? UNDECLARED_CURRENT_PHASES : 1;
+    }
+
+    /** Tells whether this participant is a consumer steered by a current. */
+    public static boolean isCurrentSteered(ParticipantState state) {
+        return state.consumer().filter(
+                consumer -> consumer.profile() instanceof ControllableProfile profile && profile.isCurrentBased())
+                .isPresent();
+    }
+
+    /**
+     * Returns how much of a load lands on each phase. Declared phases share it evenly. A participant that declares
+     * none may sit on any phase, so a load is booked on every one of the given phases at the share
+     * {@link #phaseCount} gives, and a supply is credited to none.
+     */
+    public Map<Integer, Double> phaseShares(double watts, ParticipantState state, Set<Integer> undeclaredPhases) {
+        Map<Integer, Double> shares = new TreeMap<>();
+        Set<Integer> phases = state.phases();
+        if (phases.isEmpty()) {
+            if (watts > 0) {
+                undeclaredPhases.forEach(phase -> shares.put(phase, watts / phaseCount(state)));
+            }
+            return shares;
+        }
+        phases.forEach(phase -> shares.put(phase, watts / phases.size()));
+        return shares;
+    }
+
+    /** A participant runs when it draws power, reports being on, reports a setpoint above zero or a drawing mode. */
+    public boolean isRunning(ParticipantState state) {
+        if (state.hasMeasurement() && currentLoadWatts(state) > EngineUnits.EPSILON) {
+            return true;
+        }
+        Optional<EnergyConsumer> consumer = state.consumer();
+        if (consumer.isEmpty()) {
+            return false;
+        }
+        return switch (consumer.get().profile()) {
+            case ControllableProfile controllable ->
+                EngineProhibitions.reportedSetpoint(state, controllable).orElse(0) > EngineUnits.EPSILON
+                        || state.isReportedOn();
+            case ModeControllableProfile modes ->
+                reportedMode(state, modes).filter(mode -> !mode.equalsIgnoreCase(modes.mostRestricted()))
+                        .flatMap(modes::drawOf).map(EngineUnits::watts).filter(OptionalDouble::isPresent)
+                        .filter(draw -> draw.getAsDouble() > EngineUnits.EPSILON).isPresent();
+            default -> state.isReportedOn();
+        };
+    }
+
+    /** Returns the larger of its measured draw, its reported setpoint or mode, and its rating while reported on. */
+    public double currentDrawWatts(ParticipantState state) {
+        double draw = Math.max(0, currentLoadWatts(state));
+        Optional<EnergyConsumer> consumer = state.consumer();
+        if (consumer.isEmpty()) {
+            return draw;
+        }
+        double reported = switch (consumer.get().profile()) {
+            case ControllableProfile controllable -> EngineProhibitions.reportedSetpoint(state, controllable).orElse(0)
+                    * (controllable.isCurrentBased() ? nominalVoltage * phaseCount(state) : 1);
+            case ModeControllableProfile modes -> reportedModeWatts(state, modes);
+            default -> state.isReportedOn() ? ratedLoadWatts(state).orElse(0) : 0;
+        };
+        return Math.max(draw, reported);
+    }
+
+    public boolean doesNotRaise(ParticipantState state, ControlAction action) {
+        if (action instanceof ControlAction.Stop || action instanceof ControlAction.Hold
+                || action instanceof ControlAction.Switch onOff && !onOff.on()) {
+            return true;
+        }
+        OptionalInt byPosition = comparedToReportedMode(state, action);
+        if (byPosition.isPresent()) {
+            return byPosition.getAsInt() <= 0;
+        }
+        OptionalDouble estimate = loadWatts(state, action);
+        return estimate.isPresent() && estimate.getAsDouble() <= currentDrawWatts(state) + EngineUnits.EPSILON;
+    }
+
+    public boolean lowers(ParticipantState state, ControlAction action) {
+        if (!isRunning(state)) {
+            return false;
+        }
+        if (action instanceof ControlAction.Stop || action instanceof ControlAction.Switch onOff && !onOff.on()) {
+            return true;
+        }
+        OptionalInt byPosition = comparedToReportedMode(state, action);
+        if (byPosition.isPresent()) {
+            return byPosition.getAsInt() < 0;
+        }
+        OptionalDouble estimate = loadWatts(state, action);
+        return estimate.isPresent() && estimate.getAsDouble() < currentDrawWatts(state) - EngineUnits.EPSILON;
+    }
+
+    // compares the action's mode with the reported one by position: negative when the action's is more restricted
+    private static OptionalInt comparedToReportedMode(ParticipantState state, ControlAction action) {
+        if (!(action instanceof ControlAction.SetMode mode) || !(state.participant() instanceof EnergyConsumer consumer)
+                || !(consumer.profile() instanceof ModeControllableProfile modes)) {
+            return OptionalInt.empty();
+        }
+        Optional<String> reported = reportedMode(state, modes);
+        if (reported.isEmpty()) {
+            return OptionalInt.empty();
+        }
+        OptionalInt target = modes.indexOf(mode.mode());
+        OptionalInt current = modes.indexOf(reported.get());
+        return target.isPresent() && current.isPresent()
+                ? OptionalInt.of(Integer.compare(target.getAsInt(), current.getAsInt()))
+                : OptionalInt.empty();
+    }
+
+    private double reportedModeWatts(ParticipantState state, ModeControllableProfile modes) {
+        Optional<String> reported = reportedMode(state, modes);
+        return reported.isEmpty() ? 0 : loadWatts(state, ControlAction.mode(reported.get())).orElse(0);
+    }
+
+    /** Returns the mode a mode consumer reports, spelled as declared. */
+    static Optional<String> reportedMode(ParticipantState state, ModeControllableProfile modes) {
+        String reported = state.reportedState();
+        if (reported == null) {
+            return Optional.empty();
+        }
+        String trimmed = reported.trim();
+        return modes.modes().stream().filter(mode -> mode.equalsIgnoreCase(trimmed)).findFirst();
+    }
+
+    public OptionalDouble loadWatts(ParticipantState state, ControlAction action) {
+        double sign = sign(state.participant());
+        return switch (action) {
+            case ControlAction.Hold hold -> OptionalDouble.of(currentLoadWatts(state));
+            case ControlAction.Switch onOff -> onOff.on() ? ratedLoadWatts(state) : OptionalDouble.of(0);
+            case ControlAction.SetPower power -> scale(EngineUnits.watts(power.power()), sign);
+            case ControlAction.SetCurrent current -> state.participant() instanceof EnergyConsumer
+                    ? scale(EngineUnits.amperes(current.current()), nominalVoltage * phaseCount(state))
+                    : OptionalDouble.empty();
+            case ControlAction.SetMode mode -> state.participant() instanceof EnergyConsumer consumer
+                    && consumer.profile() instanceof ModeControllableProfile modes
+                            ? modes.drawOf(mode.mode()).map(EngineUnits::watts).orElse(OptionalDouble.empty())
+                            : OptionalDouble.empty();
+            case ControlAction.Stop stop -> OptionalDouble.of(0);
+        };
+    }
+
+    public double currentLoadWatts(ParticipantState state) {
+        return state.hasMeasurement() ? sign(state.participant()) * state.measuredWatts() : 0;
+    }
+
+    /** Returns the hard floor of a {@link ControllableProfile}; below it the device is stopped, not throttled. */
+    public OptionalDouble minimumLoadWatts(ParticipantState state) {
+        if (!(state.participant() instanceof EnergyConsumer consumer)) {
+            return OptionalDouble.empty();
+        }
+        if (!(consumer.profile() instanceof ControllableProfile controllable)) {
+            return OptionalDouble.empty();
+        }
+        if (controllable.isPowerBased()) {
+            return EngineUnits.watts(controllable.min());
+        }
+        return scale(EngineUnits.amperes(controllable.min()), nominalVoltage * phaseCount(state));
+    }
+
+    public OptionalDouble ratedLoadWatts(ParticipantState state) {
+        if (!(state.participant() instanceof EnergyConsumer consumer)) {
+            return OptionalDouble.empty();
+        }
+        PowerProfile profile = consumer.profile();
+        return switch (profile) {
+            case SimpleProfile simple -> {
+                QuantityType<Power> figure = simple.powerFigure().orElse(null);
+                yield figure == null ? OptionalDouble.empty() : EngineUnits.watts(figure);
+            }
+            case BatchProfile batch -> EngineUnits.watts(batch.admissionPower());
+            case ControllableProfile controllable -> controllable.isPowerBased() ? EngineUnits.watts(controllable.max())
+                    : scale(EngineUnits.amperes(controllable.max()), nominalVoltage * phaseCount(state));
+            case ModeControllableProfile modes ->
+                modes.modes().stream().map(modes::drawOf).flatMap(Optional::stream).map(EngineUnits::watts)
+                        .filter(OptionalDouble::isPresent).mapToDouble(OptionalDouble::getAsDouble).max();
+        };
+    }
+
+    public double nominalVoltage() {
+        return nominalVoltage;
+    }
+
+    private static double sign(EnergyParticipant participant) {
+        return SignConvention.loadWatts(participant, 1);
+    }
+
+    private static OptionalDouble scale(OptionalDouble value, double factor) {
+        return value.isPresent() ? OptionalDouble.of(value.getAsDouble() * factor) : OptionalDouble.empty();
+    }
+
+    /**
+     * A lower setpoint for a load and the draw it aims at.
+     *
+     * @param action the setpoint to command
+     * @param targetWatts the draw that was asked for, before it was put on the step grid
+     */
+    public record Lowered(ControlAction action, double targetWatts) {
+    }
+
+    /**
+     * Returns the setpoint that takes the given power off a setpoint load: on the step grid, never below the load's
+     * minimum. Empty when the load takes no setpoint, its minimum is unknown, or nothing can be taken off.
+     *
+     * @param state the load
+     * @param draw what the load draws now, in watts
+     * @param reduction how much is to come off, in watts
+     * @param steering the step sizes
+     * @return the lower setpoint
+     */
+    public Optional<Lowered> lower(ParticipantState state, double draw, double reduction, SteeringSettings steering) {
+        EnergyConsumer consumer = state.consumer().orElseThrow();
+        if (!(consumer.profile() instanceof ControllableProfile profile)) {
+            return Optional.empty();
+        }
+        OptionalDouble minimum = minimumLoadWatts(state);
+        if (minimum.isEmpty()) {
+            return Optional.empty();
+        }
+        double wanted = Math.max(minimum.getAsDouble(), draw - reduction);
+        if (wanted >= draw - EngineUnits.EPSILON) {
+            return Optional.empty();
+        }
+        if (profile.isCurrentBased()) {
+            double wattsPerAmpere = nominalVoltage() * phaseCount(state);
+            double step = steering.currentStep();
+            double amperes = Math.floor(wanted / wattsPerAmpere / step + EngineUnits.EPSILON) * step;
+            double min = EngineUnits.convert(profile.min(), Units.AMPERE).orElse(0);
+            return Optional.of(new Lowered(ControlAction.amperes(Math.max(min, amperes)), wanted));
+        }
+        double step = steering.powerStep();
+        return Optional.of(new Lowered(
+                ControlAction
+                        .watts(Math.max(minimum.getAsDouble(), Math.floor(wanted / step + EngineUnits.EPSILON) * step)),
+                wanted));
+    }
+}

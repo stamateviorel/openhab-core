@@ -246,6 +246,16 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
                 invert, phaseItemNames, sinkId, ackWindow, ackTolerance, maxReadingAge, meter, returnMeter);
     }
 
+    /**
+     * Normalizes a raw reading or setpoint of this device onto the site sign convention.
+     *
+     * @param rawWatts the value as the device reports or accepts it
+     * @return the value in the site convention
+     */
+    public double normalize(double rawWatts) {
+        return SignConvention.normalize(rawWatts, invert);
+    }
+
     /** Tests whether this provider accepts a setpoint, which it does when it declares a control Item. */
     public boolean isControllable() {
         return controlItemName != null;

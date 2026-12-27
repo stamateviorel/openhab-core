@@ -104,6 +104,11 @@ public record SimpleProfile(@Nullable QuantityType<Power> onThreshold, @Nullable
         return ratedPower == null && onThreshold != null;
     }
 
+    /** Tests whether this profile declares {@code minOn}, {@code maxOn}, {@code minOff} or {@code maxOff}. */
+    public boolean declaresProtections() {
+        return minOn != null || maxOn != null || minOff != null || maxOff != null;
+    }
+
     @Override
     public Kind kind() {
         return Kind.SIMPLE;

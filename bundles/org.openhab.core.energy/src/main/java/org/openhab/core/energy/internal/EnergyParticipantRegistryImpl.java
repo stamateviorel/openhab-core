@@ -27,6 +27,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.AbstractRegistry;
 import org.openhab.core.common.registry.Provider;
+import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyParticipantRegistry;
@@ -36,7 +37,9 @@ import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Modified;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,9 +49,11 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = EnergyParticipantRegistry.class)
+@Component(immediate = true, service = EnergyParticipantRegistry.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
 public class EnergyParticipantRegistryImpl extends
         AbstractRegistry<ParticipantDeclaration, String, EnergyParticipantSource> implements EnergyParticipantRegistry {
+
+    public static final String CONFIG_SOURCES = "declarationSources";
 
     private final Logger logger = LoggerFactory.getLogger(EnergyParticipantRegistryImpl.class);
 
@@ -68,7 +73,9 @@ public class EnergyParticipantRegistryImpl extends
      */
     private final Set<EnergyParticipantSource> sources = ConcurrentHashMap.newKeySet();
 
-    /** Bumped on every change to the declarations, which is what invalidates the resolution. */
+    private volatile List<String> enabledSources = List.of();
+
+    /** Bumped on every change to the declarations or the enabled sources, which is what invalidates the resolution. */
     private final AtomicLong generation = new AtomicLong();
 
     private volatile @Nullable Resolution resolution;
@@ -81,8 +88,10 @@ public class EnergyParticipantRegistryImpl extends
             Map<String, ParticipantDeclaration> effective) {
     }
 
-    public EnergyParticipantRegistryImpl() {
+    @Activate
+    public EnergyParticipantRegistryImpl(Map<String, @Nullable Object> configuration) {
         super(EnergyParticipantSource.class);
+        applyConfiguration(configuration);
     }
 
     @Activate
@@ -96,10 +105,42 @@ public class EnergyParticipantRegistryImpl extends
         super.deactivate();
     }
 
-    /** Returns the declarations of every source, by their id. */
+    /**
+     * Applies a changed configuration. Listeners are told about every declaration that the changed list of enabled
+     * sources makes visible or hides.
+     */
+    @Modified
+    protected void modified(Map<String, @Nullable Object> configuration) {
+        List<String> before = enabledSources;
+        Collection<ParticipantDeclaration> visibleBefore = getAll();
+        applyConfiguration(configuration);
+        if (before.equals(enabledSources)) {
+            return;
+        }
+        Map<String, ParticipantDeclaration> visibleAfter = new TreeMap<>();
+        getAll().forEach(declaration -> visibleAfter.put(declaration.getUID(), declaration));
+        for (ParticipantDeclaration declaration : visibleBefore) {
+            if (visibleAfter.remove(declaration.getUID()) == null) {
+                super.notifyListenersAboutRemovedElement(declaration);
+            }
+        }
+        visibleAfter.values().forEach(super::notifyListenersAboutAddedElement);
+    }
+
+    /**
+     * Returns the declarations of the enabled sources. A source the site turned off in the configuration is not part of
+     * the registry, so its declarations are neither listed nor resolved.
+     */
     @Override
     public Collection<ParticipantDeclaration> getAll() {
-        return super.getAll().stream().sorted(Comparator.comparing(ParticipantDeclaration::getUID)).toList();
+        return super.getAll().stream().filter(declaration -> isEnabled(declaration.sourceId()))
+                .sorted(Comparator.comparing(ParticipantDeclaration::getUID)).toList();
+    }
+
+    @Override
+    public @Nullable ParticipantDeclaration get(String key) {
+        ParticipantDeclaration declaration = super.get(key);
+        return declaration != null && isEnabled(declaration.sourceId()) ? declaration : null;
     }
 
     @Override
@@ -110,20 +151,26 @@ public class EnergyParticipantRegistryImpl extends
     @Override
     protected void notifyListenersAboutAddedElement(ParticipantDeclaration element) {
         generation.incrementAndGet();
-        super.notifyListenersAboutAddedElement(element);
+        if (isEnabled(element.sourceId())) {
+            super.notifyListenersAboutAddedElement(element);
+        }
     }
 
     @Override
     protected void notifyListenersAboutRemovedElement(ParticipantDeclaration element) {
         generation.incrementAndGet();
-        super.notifyListenersAboutRemovedElement(element);
+        if (isEnabled(element.sourceId())) {
+            super.notifyListenersAboutRemovedElement(element);
+        }
     }
 
     @Override
     protected void notifyListenersAboutUpdatedElement(ParticipantDeclaration oldElement,
             ParticipantDeclaration element) {
         generation.incrementAndGet();
-        super.notifyListenersAboutUpdatedElement(oldElement, element);
+        if (isEnabled(element.sourceId())) {
+            super.notifyListenersAboutUpdatedElement(oldElement, element);
+        }
     }
 
     @Override
@@ -206,7 +253,7 @@ public class EnergyParticipantRegistryImpl extends
         for (EnergyParticipantSource source : sources) {
             Set<String> blocked = source.getBlockedParticipants();
             String sourceId = idOf(source);
-            if (!blocked.isEmpty()) {
+            if (isEnabled(sourceId) && !blocked.isEmpty()) {
                 // Copied: a source that hands out its live set would otherwise never differ from the cached blocks.
                 blocks.put(sourceId, Set.copyOf(blocked));
             }
@@ -262,5 +309,15 @@ public class EnergyParticipantRegistryImpl extends
     /** The id of a source as its declarations carry it, which is without surrounding whitespace. */
     private static String idOf(EnergyParticipantSource source) {
         return source.getSourceId().trim();
+    }
+
+    private boolean isEnabled(String sourceId) {
+        return enabledSources.isEmpty() || enabledSources.contains(sourceId);
+    }
+
+    private void applyConfiguration(Map<String, @Nullable Object> configuration) {
+        enabledSources = ConfigLists.toList(configuration.get(CONFIG_SOURCES));
+        generation.incrementAndGet();
+        logger.debug("Energy declaration sources: {}", enabledSources.isEmpty() ? "all" : enabledSources);
     }
 }
