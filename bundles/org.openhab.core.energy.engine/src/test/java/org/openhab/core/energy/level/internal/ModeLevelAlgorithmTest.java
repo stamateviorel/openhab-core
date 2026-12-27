@@ -24,6 +24,7 @@ import java.util.concurrent.ScheduledExecutorService;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
@@ -35,6 +36,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.internal.CycleOutcome;
 import org.openhab.core.energy.engine.internal.EnergyEngine;
+import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
 import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 import org.openhab.core.library.types.QuantityType;
@@ -93,6 +95,31 @@ public class ModeLevelAlgorithmTest {
         assertThat(decisions, hasSize(1));
         assertThat(decisions.get(0).action(), is(ControlAction.mode("forced")));
         assertThat(decisions.get(0).algorithmId(), is(ModeLevelAlgorithm.ID));
+    }
+
+    @Test
+    public void aConsumerInOffIsHeldAtItsMostRestrictedModeWhateverTheLevel() {
+        for (EnergyLevel level : EnergyLevel.values()) {
+            List<Decision> decisions = evaluate(level, settled(heatPump, "normal").withChargeMode(ChargeMode.OFF));
+
+            assertThat(decisions, hasSize(1));
+            assertThat(decisions.get(0).action(), is(ControlAction.mode("blocked")));
+            assertThat(decisions.get(0).reasonCode(), is(ReasonCodes.MODE_OFF));
+        }
+    }
+
+    @Test
+    public void aConsumerInOffThatIsAlreadyRestrictedGetsNoDecision() {
+        assertThat(evaluate(EnergyLevel.OVERCAPACITY, settled(heatPump, "blocked").withChargeMode(ChargeMode.OFF)),
+                is(empty()));
+    }
+
+    @Test
+    public void offDoesNotWaitForTheReadinessInterlock() {
+        List<Decision> decisions = evaluate(EnergyLevel.OVERCAPACITY,
+                settled(heatPump, "forced").withChargeMode(ChargeMode.OFF).withReady(false));
+
+        assertThat(decisions.get(0).action(), is(ControlAction.mode("blocked")));
     }
 
     @Test

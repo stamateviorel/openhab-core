@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
@@ -31,6 +32,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.support.EngineProhibitions;
 import org.openhab.core.energy.engine.support.EngineUnits;
+import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.energy.engine.support.SteeringSettings;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -39,7 +41,8 @@ import org.osgi.service.component.annotations.Modified;
 
 /**
  * Drives mode consumers - an SG-ready heat pump being the archetype - from the site energy level.
- * The level selects a position in the consumer's ordered mode list, most restricted first.
+ * The level selects a position in the consumer's ordered mode list, most restricted first. A consumer
+ * its user put in {@link ChargeMode#OFF} is held at its most restricted mode whatever the level.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -84,11 +87,17 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
         for (ParticipantState state : context.consumers()) {
             Optional<EnergyConsumer> maybeConsumer = state.consumer();
             if (maybeConsumer.isEmpty() || !(maybeConsumer.get().profile() instanceof ModeControllableProfile profile)
-                    || EngineProhibitions.isHandsOff(state) || !state.ready() || state.commandPending()) {
+                    || EngineProhibitions.isHandsOff(state) || state.commandPending()) {
+                continue;
+            }
+            // the user's off holds the most restricted mode, which starts nothing, so it does not wait for readiness
+            boolean off = state.chargeMode() == ChargeMode.OFF;
+            if (!off && !state.ready()) {
                 continue;
             }
             EnergyConsumer consumer = maybeConsumer.get();
-            ControlAction target = ControlAction.mode(modeFor(profile, context.level()));
+            ControlAction target = ControlAction
+                    .mode(off ? profile.mostRestricted() : modeFor(profile, context.level()));
             String reported = state.reportedState();
             if (reported != null) {
                 if (EngineUnits.reportsExactly(target, reported)) {
@@ -99,8 +108,9 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
                     continue;
                 }
             }
-            decisions.add(new Decision(consumer.id(), target, ID, consumer.priority(), DecisionKind.OPTIMIZATION,
-                    "the site level is " + context.level()));
+            Decision decision = new Decision(consumer.id(), target, ID, consumer.priority(), DecisionKind.OPTIMIZATION,
+                    off ? "its mode is off" : "the site level is " + context.level());
+            decisions.add(off ? decision.withReasonCode(ReasonCodes.MODE_OFF, Map.of()) : decision);
         }
         return decisions;
     }
