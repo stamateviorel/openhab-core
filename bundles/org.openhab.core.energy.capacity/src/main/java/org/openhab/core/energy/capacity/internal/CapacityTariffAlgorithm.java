@@ -89,6 +89,9 @@ public class CapacityTariffAlgorithm
     /** Ranks after the electrical limits, which protect the fuse, and before every optimization. */
     static final int PRIORITY = 10;
 
+    /** The id of the algorithm that steers the batteries, which another bundle brings. */
+    private static final String BATTERY_ALGORITHM = "battery";
+
     static final String STORAGE_NAME = "org.openhab.core.energy.capacity";
     static final String STATE_KEY = "period";
 
@@ -386,9 +389,13 @@ public class CapacityTariffAlgorithm
 
     /**
      * What the steered batteries can still discharge on top of what they discharge now, which the battery algorithm
-     * uses before any load is limited. What a battery charges with is not counted as spare.
+     * uses before any load is limited. What a battery charges with is not counted as spare, and nothing is while the
+     * battery algorithm is only watched: what it decides is not sent then.
      */
     private double spareDischargeWatts(EnergyContext context) {
+        if (steering.keepsInShadow(BATTERY_ALGORITHM)) {
+            return 0;
+        }
         double spare = 0;
         BatterySettings current = batteries;
         Double reading = context.batteryReservePercent();

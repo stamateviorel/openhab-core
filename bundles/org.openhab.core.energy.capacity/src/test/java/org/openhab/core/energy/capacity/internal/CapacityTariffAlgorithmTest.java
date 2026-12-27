@@ -298,6 +298,19 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
+    public void aBatteryWhoseAlgorithmIsOnlyWatchedDoesNotCount() {
+        CapacityTariffAlgorithm algorithm = new CapacityTariffAlgorithm(
+                CapacitySettings.fromProperties(Map.of("capacityTariff", "monthly-peak")),
+                SteeringSettings.fromProperties(Map.of("shadowedAlgorithms", "capacity-test,battery")),
+                BatterySettings.defaults());
+        algorithm.setZone(ZoneOffset.UTC);
+        fiveKilowattPeak(algorithm);
+        ParticipantState battery = ParticipantState.of(BATTERY).withMeasuredWatts(0).withStateOfCharge(80);
+
+        assertThat(algorithm.evaluate(site(15, 8000, charging(16), battery)), hasSize(1));
+    }
+
+    @Test
     public void aBatteryAtItsReserveDoesNotCount() {
         CapacityTariffAlgorithm algorithm = algorithm(Map.of());
         fiveKilowattPeak(algorithm);
