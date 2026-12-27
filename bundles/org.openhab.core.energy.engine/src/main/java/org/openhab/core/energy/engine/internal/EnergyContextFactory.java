@@ -374,8 +374,9 @@ public class EnergyContextFactory {
             if (found != null) {
                 addStale(staleReadings, found);
                 stale = true;
-            } else {
-                // the larger of the two readings: whichever sees more load is the one a limit is judged on
+            } else if (!read || imported >= 0) {
+                // the larger of the two readings: whichever sees more load is the one a limit is judged on; a
+                // signed reading that shows an export stays, since a current has no sign and would count it as load
                 imported = read ? Math.max(imported, amperes.getAsDouble() * request.nominalVoltage())
                         : amperes.getAsDouble() * request.nominalVoltage();
                 read = true;

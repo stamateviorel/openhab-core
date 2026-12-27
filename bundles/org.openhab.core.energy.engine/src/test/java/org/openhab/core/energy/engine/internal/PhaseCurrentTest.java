@@ -122,6 +122,20 @@ public class PhaseCurrentTest {
     }
 
     @Test
+    public void anExportShownByTheSignedReadingIsNotCountedAsLoadByTheCurrent() {
+        EnergyProvider phased = grid.withPhaseItems(Map.of(1, "Grid_L1", 2, "Grid_L2", 3, "Grid_L3"));
+        reader.putWatts("Grid_Power", 5000).putWatts("Grid_L1", 6000).putWatts("Grid_L2", -500).putWatts("Grid_L3",
+                -500);
+        currents(26, 2, 2);
+
+        EnergyContext context = snapshot(Duration.ofSeconds(30), phased);
+
+        assertThat(context.uncontrolledPhaseWatts(1), is(0.0));
+        assertThat(context.uncontrolledPhaseWatts(2), is(500.0));
+        assertThat(context.measuredPhases(), is(Set.of(1, 2, 3)));
+    }
+
+    @Test
     public void aCurrentThatHoldsASteadyValueIsFreshForAsLongAsItKeepsBeingUpdated() {
         reader.putWatts("Grid_Power", -3000).putLastUpdate("Grid_Power", T0);
         currents(10, 10, 10);

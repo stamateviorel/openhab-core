@@ -148,11 +148,15 @@
 		<parameter name="phaseCurrentItems" type="text" groupName="limits">
 			<label>Current Reading per Phase</label>
 			<description>Items reporting the current the site draws from the grid on each phase, in amperes, written as
-				phase:Item and separated by commas, for example 1:Amps_L1,2:Amps_L2,3:Amps_L3. A plain number is read as amperes.
-				A
-				reading that cannot be read, or is older than the maximum age below, puts the site in its safe state. A negative
-				reading counts as no draw, and a reading without a sign counts as a draw even while exporting, which errs on the
-				safe side. Leave empty to rely on the grid meter's power readings.</description>
+				phase:Item and
+				separated by commas, for example 1:Amps_L1,2:Amps_L2,3:Amps_L3. A plain number is read as amperes. A
+				reading
+				that cannot be read, or is older than the maximum age below, puts the site in its safe state. A negative
+				reading
+				counts as no draw, and a reading without a sign counts as a draw even while exporting, which errs on the safe
+				side, unless the grid meter's power reading of that phase shows the export. Leave empty to rely on the grid
+				meter's
+				power readings.</description>
 			<advanced>true</advanced>
 		</parameter>
 		<parameter name="phaseCurrentStaleAfter" type="integer" unit="s" min="0" groupName="safety">
