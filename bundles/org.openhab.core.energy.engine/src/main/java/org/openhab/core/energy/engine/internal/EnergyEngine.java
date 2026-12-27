@@ -442,13 +442,10 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             }
             gate.setStopped(stopped);
             configuration = configuration.withStopped(stopped);
-            if (stopped) {
-                pipeline.acknowledgements().reset();
-            }
         }
         logger.info("Energy engine master stop {}", stopped ? "engaged" : "released");
         if (stopped) {
-            neutralizeBatteries("master stop");
+            stopEngaged();
         } else {
             batteriesNeutralized.set(false);
         }
@@ -509,7 +506,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     }
 
     /**
-     * Sends the devices some algorithms steer to rest.
+     * Sends the devices some algorithms steer to rest. A neutral that reached a command target is an outstanding
+     * command like any other.
      *
      * @param why what is shown in the log as the cause
      * @param neutralizers the algorithms whose devices are sent to rest
@@ -543,6 +541,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                                 + "only logged", why, decision.participantId());
                     } else {
                         logger.info("Energy engine {}: sent {} to neutral", why, decision.participantId());
+                        pipeline.acknowledgements().recordDispatch(decision, context.timestamp());
                         tellNeutralSent(battery, decision.participantId(), context);
                     }
                 }

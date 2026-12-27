@@ -23,6 +23,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -116,13 +117,43 @@ public class EngineStopNeutralTest {
     private final SteeringBattery steering = new SteeringBattery();
 
     private EnergyEngine engine(Map<String, Object> configuration) {
+        return engine(configuration, sink);
+    }
+
+    private EnergyEngine engine(Map<String, Object> configuration, ActuationSink target) {
         reader.putWatts("Grid_Power", 0).putWatts("Battery_Power", 0).put("Battery_SoC", new DecimalType(50));
         EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(configuration));
         engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
-        engine.addActuationSink(sink);
+        engine.addActuationSink(target);
         engine.addAlgorithm(steering);
         engine.activate();
         return engine;
+    }
+
+    /** A command target that holds the charge setpoint it is handed until released, as a slow device does. */
+    private static final class SlowSink implements ActuationSink {
+
+        private final List<ControlAction> written = Collections.synchronizedList(new ArrayList<>());
+        private final CountDownLatch writing = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+
+        @Override
+        public String getId() {
+            return "recording";
+        }
+
+        @Override
+        public void dispatch(Decision decision, EnergyContext context) {
+            if (CHARGE.equals(decision.action())) {
+                writing.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            written.add(decision.action());
+        }
     }
 
     private Runnable scheduledCycle() {
@@ -161,6 +192,56 @@ public class EngineStopNeutralTest {
         stop.join(10_000);
 
         assertThat(sent(), contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void theMasterStopWaitsForTheRunningCycleAndHasTheLastWord() throws InterruptedException {
+        SlowSink slow = new SlowSink();
+        EnergyEngine engine = engine(Map.of("shadow", false), slow);
+        Thread cycle = new Thread(scheduledCycle());
+        cycle.start();
+        assertThat(slow.writing.await(10, TimeUnit.SECONDS), is(true));
+
+        Thread stop = new Thread(() -> engine.setStopped(true));
+        stop.start();
+        for (int tries = 0; tries < 500 && stop.getState() != Thread.State.TIMED_WAITING
+                && stop.getState() != Thread.State.TERMINATED; tries++) {
+            Thread.sleep(10);
+        }
+        slow.release.countDown();
+        cycle.join(10_000);
+        stop.join(10_000);
+
+        assertThat(slow.written, contains(CHARGE, NEUTRAL));
+    }
+
+    @Test
+    public void theMasterStopWaitsForARunningCycleOnlyUpToItsLimit() throws InterruptedException {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.setStopWait(Duration.ofMillis(100));
+        Thread cycle = hungCycle();
+
+        boolean returned = returnsSoon(() -> engine.setStopped(true));
+        List<ControlAction> whileHung = sent();
+        steering.release.countDown();
+        cycle.join(10_000);
+
+        assertThat(returned, is(true));
+        assertThat(whileHung, contains(NEUTRAL));
+        assertThat("the cycle that was running sends nothing after the stop", sent(), contains(NEUTRAL));
+    }
+
+    @Test
+    public void theNeutralOfAMasterStopCountsAsAnOutstandingCommand() {
+        EnergyEngine engine = engine(Map.of("shadow", false));
+        engine.runCycleNow();
+
+        engine.setStopped(true);
+        engine.setStopped(false);
+        CycleOutcome next = engine.runCycleNow();
+
+        assertThat(next.context().participant("battery").orElseThrow().pendingCommand(), is(NEUTRAL));
+        assertThat(sent(), contains(CHARGE, NEUTRAL, CHARGE));
     }
 
     @Test
