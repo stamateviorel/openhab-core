@@ -221,6 +221,9 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
             return Optional.empty();
         }
 
+        if (EnergyLevelPlane.isFlat(series.get())) {
+            found.add(PlanDerivationCondition.SERIES_FLAT);
+        }
         PlannedLevelSchedule schedule = levelPlane.derivePlan(series.get());
         logger.debug("Derived a level plan of {} slots from the {} objective", schedule.size(),
                 resolution.effectiveId().orElse("unresolved"));
@@ -329,8 +332,9 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         Map<String, String> reported = new LinkedHashMap<>();
         Map<String, String> notes = new LinkedHashMap<>();
         for (PlanDerivationCondition condition : conditions) {
-            (condition == PlanDerivationCondition.SURPLUS_FORECAST_WITHHELD ? notes : reported).put(condition.name(),
-                    describe(condition));
+            boolean note = condition == PlanDerivationCondition.SURPLUS_FORECAST_WITHHELD
+                    || condition == PlanDerivationCondition.SERIES_FLAT;
+            (note ? notes : reported).put(condition.name(), describe(condition));
         }
         status.planConditions(reported);
         status.planNotes(notes);
@@ -361,6 +365,9 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
                 "a solar forecast is installed but nothing predicts this house's own demand, so no surplus series was "
                         + "used at all rather than one that is really the roof figure; set the surplus forecast on "
                         + "explicitly to use it anyway";
+            case SERIES_FLAT ->
+                "the series the level bands are cut out of has the same value in every slot, so no slot is better "
+                        + "than another and every slot is normal";
             case REFRESH_INTERVAL_UNCONFIGURED ->
                 "the plan refresh interval is set to 0 or to something that is not a number, so new prices published "
                         + "by an already-installed source are not picked up until the configuration changes - remove "

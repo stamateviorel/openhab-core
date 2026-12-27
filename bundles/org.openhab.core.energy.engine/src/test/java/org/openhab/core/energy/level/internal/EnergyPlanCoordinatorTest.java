@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -162,6 +163,29 @@ public class EnergyPlanCoordinatorTest {
         EnergyLevel cheapest = plan.levelAt(MIDNIGHT).orElseThrow();
         EnergyLevel dearest = plan.levelAt(MIDNIGHT.plus(Duration.ofHours(23))).orElseThrow();
         assertThat(cheapest.code(), is(greaterThan(dearest.code())));
+    }
+
+    @Test
+    public void aFlatPriceGivesNoBandsAndSaysSo() {
+        Harness harness = new Harness();
+        double[] flat = new double[24];
+        Arrays.fill(flat, 25);
+        harness.withSpotPrices(flat);
+
+        PlannedLevelSchedule plan = harness.coordinator().derive().orElseThrow();
+
+        assertThat(plan.codes().stream().distinct().toList(), is(List.of(EnergyLevel.NORMAL.code())));
+        assertThat(harness.coordinator().getConditions(), hasItem(PlanDerivationCondition.SERIES_FLAT));
+    }
+
+    @Test
+    public void aPriceThatMovesIsNotReportedAsFlat() {
+        Harness harness = new Harness();
+        harness.withSpotPrices(rising());
+
+        harness.coordinator().derive();
+
+        assertThat(harness.coordinator().getConditions(), not(hasItem(PlanDerivationCondition.SERIES_FLAT)));
     }
 
     @Test

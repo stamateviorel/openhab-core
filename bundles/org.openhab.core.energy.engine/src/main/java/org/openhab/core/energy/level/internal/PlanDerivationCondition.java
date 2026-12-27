@@ -42,5 +42,8 @@ public enum PlanDerivationCondition {
     SURPLUS_FORECAST_WITHHELD,
 
     /** No refresh interval is configured, so the plan is only re-derived when an observable input changes. */
-    REFRESH_INTERVAL_UNCONFIGURED
+    REFRESH_INTERVAL_UNCONFIGURED,
+
+    /** The series has the same value in every slot, so no slot is better than another and every one is normal. */
+    SERIES_FLAT
 }

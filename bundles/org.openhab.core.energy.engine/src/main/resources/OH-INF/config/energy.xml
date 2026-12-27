@@ -463,8 +463,11 @@
 		</parameter>
 		<parameter name="derivation" type="text" groupName="bands">
 			<label>How the Price Bands Are Cut</label>
-			<description>How the price bands are cut out of a day of prices: by a number of price periods per band, or by a share
-				of the day. The two only differ when several periods have the same price.</description>
+			<description>How the price bands are cut out of a day of prices: by a number of price periods per band, or
+				by a share
+				of the day. The two only differ when several periods have the same price. When every period
+				has the same price, no
+				band is cut and every period is normal.</description>
 			<default>fixed-counts</default>
 			<options>
 				<option value="fixed-counts">Fixed number of slots per band</option>

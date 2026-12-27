@@ -13,6 +13,7 @@
 package org.openhab.core.energy.level.internal;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Optional;
@@ -61,6 +62,8 @@ public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPubli
 
     /** The level in force wherever the plan does not reach. */
     public static final EnergyLevel LEVEL_OUTSIDE_PLAN = EnergyLevel.NORMAL;
+
+    private static final double FLAT_TOLERANCE = 1e-6;
 
     private final Logger logger = LoggerFactory.getLogger(EnergyLevelPlane.class);
 
@@ -120,10 +123,15 @@ public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPubli
         logger.debug("A planned level schedule of {} slots is now in force", schedule.size());
     }
 
-    /** Derives and installs a plan from a price series with the configured derivation. */
+    /**
+     * Derives and installs a plan from a price series with the configured derivation. A series that is flat has no
+     * better or worse slot, so every slot of it is {@link EnergyLevel#NORMAL}.
+     */
     @Override
     public PlannedLevelSchedule derivePlan(SlotSeries series) {
-        PlannedLevelSchedule derived = derivation.derive(series);
+        PlannedLevelSchedule derived = isFlat(series)
+                ? LevelSchedules.build(series, Collections.nCopies(series.size(), EnergyLevel.NORMAL))
+                : derivation.derive(series);
         setPlan(derived);
         return derived;
     }
@@ -142,6 +150,18 @@ public class EnergyLevelPlane implements CurrentLevelFunction, PlannedLevelPubli
     @Override
     public void setEscalation(SurplusEscalationPolicy policy) {
         escalation = policy;
+    }
+
+    /** Tells whether every slot of a series has the same value, within a millionth of the largest one. */
+    static boolean isFlat(SlotSeries series) {
+        double min = Double.POSITIVE_INFINITY;
+        double max = Double.NEGATIVE_INFINITY;
+        for (int index = 0; index < series.size(); index++) {
+            double value = series.valueAt(index);
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+        }
+        return max - min <= FLAT_TOLERANCE * Math.max(Math.abs(min), Math.abs(max));
     }
 
     private CurrentLevelResolver resolver() {
