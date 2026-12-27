@@ -203,7 +203,7 @@ public class SetpointCheckTest {
                     List<Decision> decisions = new ArrayList<>(controllable.evaluate(context));
                     decisions.addAll(onOff.evaluate(context));
                     for (Decision decision : decisions) {
-                        ParticipantState state = context.participants().get(decision.participantId());
+                        ParticipantState state = context.participant(decision.participantId()).orElseThrow();
                         SetpointCheck.Outcome outcome = check.check(decision, state);
                         assertThat(decision.describe(), outcome.refusal(), is(nullValue()));
                         assertThat(decision.describe(), outcome.decision(), is(sameInstance(decision)));
