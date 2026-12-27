@@ -124,13 +124,72 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
-    public void theLimitHoldsForTheRestOfTheSlotAndEndsWithIt() {
+    public void theLimitHoldsForTheRestOfTheSlot() {
         CapacityTariffAlgorithm algorithm = algorithm(Map.of());
         fiveKilowattPeak(algorithm);
         algorithm.evaluate(site(15, 8000, charging(16)));
 
         assertThat(algorithm.evaluate(site(20, 4000, charging(11))), hasSize(1));
-        assertThat(algorithm.evaluate(site(30, 3000, charging(11))), is(empty()));
+        assertThat(algorithm.evaluate(site(29, 500, charging(11))), hasSize(1));
+    }
+
+    @Test
+    public void theLimitIsCarriedIntoASlotThatHasNoRoomForTheLoad() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        algorithm.evaluate(site(15, 8000, charging(16)));
+        algorithm.evaluate(site(16, 4000, charging(11)));
+
+        // the limit took 3450 W off the car, and 3000 W of import leaves 1700 W under the line of 4700 W
+        List<Decision> carried = algorithm.evaluate(site(30, 3000, charging(11)));
+
+        assertThat(carried, hasSize(1));
+        assertThat(amperes(carried.get(0)), is(11.0));
+        assertThat(plan(algorithm).capacity.limited, contains("car"));
+    }
+
+    @Test
+    public void theLimitIsLiftedAtTheStartOfASlotThatHasRoomForTheLoad() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        algorithm.evaluate(site(15, 8000, charging(16)));
+        algorithm.evaluate(site(16, 4000, charging(11)));
+        algorithm.evaluate(site(30, 3000, charging(11)));
+
+        assertThat(algorithm.evaluate(site(40, 1000, charging(11))), hasSize(1));
+        assertThat(algorithm.evaluate(site(45, 1000, charging(11))), is(empty()));
+    }
+
+    @Test
+    public void theMostImportantLoadIsReleasedFirstAndTheRestWaits() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        EnergyConsumer important = wallbox("important", 10, 6, 32).withPhases(ALL).withMeasurement("i_Power");
+        EnergyConsumer spare = wallbox("spare", 40, 6, 32).withPhases(ALL).withMeasurement("s_Power");
+        ParticipantState first = ParticipantState.of(important).withReportedState("16.0 A").withPhases(ALL)
+                .withMeasuredWatts(16 * 230 * 3);
+        ParticipantState second = ParticipantState.of(spare).withReportedState("16.0 A").withPhases(ALL)
+                .withMeasuredWatts(16 * 230 * 3);
+        // 8300 W over the line: the spare car goes down to 6 A, which takes 6900 W off, and the important one to 13 A
+        assertThat(algorithm.evaluate(site(15, 13000, first, second)), hasSize(2));
+        algorithm.evaluate(site(16, 4000, first, second));
+
+        // 2700 W of room brings the important car's 2070 W back, and then not the spare car's 6900 W
+        List<Decision> left = algorithm.evaluate(site(30, 2000, first, second));
+
+        assertThat(left, hasSize(1));
+        assertThat(left.get(0).participantId(), is("spare"));
+    }
+
+    @Test
+    public void aLimitedLoadThatNothingWouldStartIsNoLongerLimited() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        algorithm.evaluate(site(15, 8000, charging(16)));
+
+        ParticipantState unplugged = ParticipantState.of(CAR).withReportedState("0.0 A").withPhases(ALL)
+                .withMeasuredWatts(0).withReady(false);
+        assertThat(algorithm.evaluate(site(20, 8000, unplugged)), is(empty()));
     }
 
     @Test

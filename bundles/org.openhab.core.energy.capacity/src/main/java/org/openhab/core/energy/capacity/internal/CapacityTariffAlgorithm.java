@@ -18,6 +18,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -70,8 +71,9 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 /**
  * Keeps the site from setting a new demand peak under a capacity tariff. It integrates the grid import over each
  * metering slot, and when the slot in progress would close above the period's billed peak it lets the battery carry
- * the difference first and then limits flexible loads, lowest priority first, for the rest of the slot. With the
- * action set to observe it only tracks and reports.
+ * the difference first and then limits flexible loads, lowest priority first, for the rest of the slot. A limit is
+ * carried into the next slot, and is lifted at the start of a slot whose budget has room for what the load was
+ * limited by. With the action set to observe it only tracks and reports.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -107,7 +109,7 @@ public class CapacityTariffAlgorithm
     private double importW;
     private List<Double> committed = List.of();
     private @Nullable Instant capsSlot;
-    private final Map<String, Decision> caps = new LinkedHashMap<>();
+    private final Map<String, Cap> caps = new LinkedHashMap<>();
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -225,12 +227,6 @@ public class CapacityTariffAlgorithm
                 caps.clear();
                 return List.of();
             }
-            Instant slot = tracked.slotStart();
-            if (slot == null || !slot.equals(capsSlot)) {
-                // a new slot has its own budget, so what was limited in the last one may run again
-                caps.clear();
-                capsSlot = slot;
-            }
             OptionalDouble threshold = limitingThreshold(tracked, current);
             if (threshold.isEmpty()) {
                 caps.clear();
@@ -238,11 +234,39 @@ public class CapacityTariffAlgorithm
             }
             double allowed = tracked.allowedDrawW(threshold.getAsDouble());
             double excess = importW - allowed - spareDischargeWatts(context);
-            caps.keySet().removeIf(id -> context.participant(id).filter(state -> mayLimit(state, current)).isEmpty());
+            // a load that may not be limited any more, or that nothing would start, needs no limit
+            caps.keySet().removeIf(
+                    id -> context.participant(id).filter(state -> mayLimit(state, current) && state.ready()).isEmpty());
+            Instant slot = tracked.slotStart();
+            if (slot == null || !slot.equals(capsSlot)) {
+                capsSlot = slot;
+                release(context, -excess);
+            }
             if (excess > EngineUnits.EPSILON) {
                 limit(context, current, excess, tracked);
             }
-            return List.copyOf(caps.values());
+            return caps.values().stream().map(Cap::decision).toList();
+        }
+    }
+
+    /**
+     * Lifts limits at the start of a slot, the most important load first, as far as the new slot's budget has room for
+     * what each load was limited by. A load that does not fit stays limited, and so does every load after it: lifting
+     * them all would only have them limited again a moment later.
+     */
+    private void release(EnergyContext context, double room) {
+        List<String> ranked = new ArrayList<>(caps.keySet());
+        ranked.sort(Comparator.<String> comparingInt(
+                id -> context.participant(id).map(state -> state.participant().priority()).orElse(Integer.MAX_VALUE))
+                .thenComparing(Comparator.naturalOrder()));
+        double left = room;
+        for (String id : ranked) {
+            Cap cap = caps.get(id);
+            if (cap == null || cap.shedWatts() > left + EngineUnits.EPSILON) {
+                return;
+            }
+            left -= cap.shedWatts();
+            caps.remove(id);
         }
     }
 
@@ -407,6 +431,8 @@ public class CapacityTariffAlgorithm
         // the least important load first, and of equal ones the largest
         candidates.sort(Comparator.<ParticipantState> comparingInt(state -> -state.participant().priority())
                 .thenComparingDouble(state -> -estimator.currentDrawWatts(state)).thenComparing(ParticipantState::id));
+        Map<String, Double> shedBefore = new HashMap<>();
+        caps.forEach((id, cap) -> shedBefore.put(id, cap.shedWatts()));
         double remaining = excess;
         for (int stage = 1; stage <= 2 && remaining > EngineUnits.EPSILON; stage++) {
             for (ParticipantState state : candidates) {
@@ -425,7 +451,8 @@ public class CapacityTariffAlgorithm
                     continue;
                 }
                 remaining -= draw - after;
-                caps.put(state.id(), decision(state, action.get(), excess, tracked, current));
+                caps.put(state.id(), new Cap(decision(state, action.get(), excess, tracked, current),
+                        shedBefore.getOrDefault(state.id(), 0.0) + draw - after));
             }
         }
     }
@@ -452,7 +479,7 @@ public class CapacityTariffAlgorithm
         double billed = tracked.fee().billedPeakW();
         return new Decision(state.id(), action, ID, PRIORITY, DecisionKind.ELECTRICAL_LIMIT,
                 "this metering slot would set a new demand peak above " + format(billed)
-                        + " W, so the least important load is limited until it ends")
+                        + " W, so the least important load is limited until a slot has room for it again")
                 .withReasonCode(ReasonCodes.CAPACITY_LIMIT,
                         Map.of("excessW", ReasonCodes.round(excess), "billedPeakW", ReasonCodes.round(billed),
                                 "projectionW", ReasonCodes.round(tracked.projectionW()), "thresholdW",
@@ -461,6 +488,15 @@ public class CapacityTariffAlgorithm
 
     private static String format(double watts) {
         return String.format(Locale.ROOT, "%.0f", watts);
+    }
+
+    /**
+     * A limit in force.
+     *
+     * @param decision what the load is held to
+     * @param shedWatts what the limit took off the load's draw, which is what lifting it is expected to bring back
+     */
+    private record Cap(Decision decision, double shedWatts) {
     }
 
     /** The settings the tracker is built from: a change of any other setting leaves the slot in progress alone. */
