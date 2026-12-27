@@ -23,6 +23,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.support.EngineOwnedAlgorithm;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +37,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>
  * An algorithm that throws loses its proposals for that cycle only; the others are still evaluated.
- * A proposal naming a participant the cycle does not know is rejected with a reason.
+ * A proposal naming a participant the cycle does not know is rejected with a reason, and so is a
+ * setpoint its participant cannot take; a setpoint outside the declared range is clamped to it (see
+ * {@link SetpointCheck}).
  *
  * <p>
  * A contributed algorithm cannot claim a rung above the level gate by labeling its decision. The
@@ -63,6 +66,14 @@ public class EvaluationPass {
 
     /** Evaluates all algorithms against one snapshot and resolves the conflicts. */
     public Result run(EnergyContext context, List<EnergyAlgorithm> algorithms) {
+        return run(context, algorithms, new SetpointCheck());
+    }
+
+    /**
+     * Evaluates all algorithms against one snapshot and resolves the conflicts. Every setpoint is first held against
+     * what its participant declares, so that one that is refused supersedes nothing.
+     */
+    Result run(EnergyContext context, List<EnergyAlgorithm> algorithms, SetpointCheck setpoints) {
         List<DecisionOutcome> discarded = new ArrayList<>();
         Map<String, List<Decision>> byParticipant = new TreeMap<>();
 
@@ -82,13 +93,22 @@ public class EvaluationPass {
             }
             for (Decision claimed : proposals) {
                 Decision proposal = admissibleKind(algorithm, claimed, context);
-                if (!context.participants().containsKey(proposal.participantId())) {
+                ParticipantState state = context.participants().get(proposal.participantId());
+                if (state == null) {
                     logger.debug("Algorithm '{}' addressed '{}', which is not a participant of this cycle",
                             algorithm.getId(), proposal.participantId());
                     discarded.add(DecisionOutcome.of(proposal, DecisionStatus.REJECTED,
                             "participant '" + proposal.participantId() + "' is not part of this cycle"));
                     continue;
                 }
+                SetpointCheck.Outcome checked = setpoints.check(proposal, state);
+                String refusal = checked.refusal();
+                if (refusal != null) {
+                    logger.debug("Algorithm '{}' proposed {}: {}", algorithm.getId(), proposal.describe(), refusal);
+                    discarded.add(DecisionOutcome.of(proposal, DecisionStatus.REJECTED, refusal));
+                    continue;
+                }
+                proposal = checked.decision();
                 List<Decision> group = byParticipant.get(proposal.participantId());
                 if (group == null) {
                     group = new ArrayList<>();

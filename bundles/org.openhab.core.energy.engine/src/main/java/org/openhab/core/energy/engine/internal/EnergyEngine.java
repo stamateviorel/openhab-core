@@ -121,7 +121,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     private volatile CyclePipeline pipeline = new CyclePipeline(
             new ElectricalLimitFloor(new PowerEstimator(EnergyEngineConfiguration.DEFAULT_NOMINAL_VOLTAGE)),
             new EngineEnforcedParticipantGuard(), new SafeStatePass(),
-            new EngineAcknowledgementTracker(EnergyEngineConfiguration.DEFAULT_ACK_WINDOW, false));
+            new EngineAcknowledgementTracker(EnergyEngineConfiguration.DEFAULT_ACK_WINDOW, false), new SetpointCheck());
     private volatile Instant lastCycleAt = Instant.EPOCH;
     private volatile @Nullable Remembered remembered;
     private volatile boolean nonEnforcementReported;
@@ -280,7 +280,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             SolarForecastDTO solarForecast = observeSolar(context);
 
             List<DecisionOutcome> outcomes = new ArrayList<>();
-            EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms());
+            EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms(), active.setpoints());
             outcomes.addAll(evaluated.discarded());
             EngineEnforcedParticipantGuard guard = active.participantGuard();
             // what is withheld, shadowed or suppressed is decided before anything is booked, so a
@@ -962,7 +962,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         try {
             tracker.adopt(pipeline.acknowledgements());
             pipeline = new CyclePipeline(new ElectricalLimitFloor(estimator, steps.currentStep(), steps.powerStep()),
-                    new EngineEnforcedParticipantGuard(estimator), new SafeStatePass(estimator), tracker);
+                    new EngineEnforcedParticipantGuard(estimator), new SafeStatePass(estimator), tracker,
+                    new SetpointCheck(estimator, steps.currentStep(), steps.powerStep()));
         } finally {
             cycleLock.unlock();
         }
@@ -1006,7 +1007,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
 
     /** What a cycle runs its decisions through, built together from one configuration. */
     private record CyclePipeline(ElectricalLimitFloor limitFloor, EngineEnforcedParticipantGuard participantGuard,
-            SafeStatePass safeState, AcknowledgementTracker acknowledgements) {
+            SafeStatePass safeState, AcknowledgementTracker acknowledgements, SetpointCheck setpoints) {
     }
 
     private void logConfiguration() {

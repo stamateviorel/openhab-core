@@ -179,6 +179,54 @@ public class OverrideAlgorithmTest {
     }
 
     @Test
+    public void anOverrideAboveTheDeclaredMaximumIsClampedToIt() {
+        EnergyEngine engine = engine(Map.of("shadow", false), wallbox("wallbox", 1, 6, 32));
+        overrides.override("wallbox", ControlAction.amperes(63), Duration.ofHours(2), "full power");
+
+        CycleOutcome outcome = engine.runCycleNow();
+
+        assertThat(outcome.applied(), hasSize(1));
+        Decision applied = outcome.applied().get(0);
+        assertThat(applied.algorithmId(), is(OverrideAlgorithm.ID));
+        assertThat(applied.action(), is(ControlAction.amperes(32)));
+        assertThat(applied.reason(), containsString("above the declared maximum"));
+    }
+
+    @Test
+    public void anOverrideGivenAsAPowerReachesACurrentSteeredDeviceInAmperes() {
+        EnergyEngine engine = engine(Map.of("shadow", false), wallbox("wallbox", 1, 6, 32).withPhases(Set.of(1)));
+        overrides.override("wallbox", ControlAction.watts(3680), Duration.ofHours(2), "");
+
+        assertThat(engine.runCycleNow().applied().get(0).action(), is(ControlAction.amperes(16)));
+    }
+
+    @Test
+    public void aNegativeOverrideIsRejectedAndTheDeviceStaysWithTheOtherAlgorithms() {
+        EnergyEngine engine = engine(Map.of("shadow", false), wallbox("wallbox", 1, 6, 32));
+        engine.registerAlgorithm("optimizer", 5, context -> List.of(optimizer("wallbox", ControlAction.amperes(10))));
+        overrides.override("wallbox", ControlAction.amperes(-16), Duration.ofHours(2), "");
+
+        CycleOutcome outcome = engine.runCycleNow();
+
+        assertThat(outcome.withStatus(DecisionStatus.REJECTED), hasSize(1));
+        assertThat(outcome.withStatus(DecisionStatus.SUPERSEDED), is(empty()));
+        assertThat(outcome.applied(), hasSize(1));
+        assertThat(outcome.applied().get(0).algorithmId(), is("optimizer"));
+        assertThat(outcome.applied().get(0).action(), is(ControlAction.amperes(10)));
+    }
+
+    @Test
+    public void aSetpointOverrideOfASwitchedLoadIsRejected() {
+        EnergyEngine engine = engine(Map.of("shadow", false), simple("boiler", 1, 2000));
+        overrides.override("boiler", ControlAction.watts(1500), Duration.ofHours(2), "");
+
+        CycleOutcome outcome = engine.runCycleNow();
+
+        assertThat(outcome.applied(), is(empty()));
+        assertThat(outcome.withStatus(DecisionStatus.REJECTED), hasSize(1));
+    }
+
+    @Test
     public void anOverrideIsNotStoppedByAClosedLevelGate() {
         EnergyConsumer heater = gated("heater", 1, 2000, LevelGate.atLeast(EnergyLevel.OVERCAPACITY));
         reader.put("heater_Switch", OnOffType.OFF);
