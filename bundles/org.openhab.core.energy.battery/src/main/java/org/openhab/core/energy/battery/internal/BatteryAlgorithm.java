@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
@@ -360,7 +361,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private Optional<Decision> withoutReading(ParticipantState state, EnergyProvider battery, EnergyContext context,
             BatterySettings current) {
         Instant now = context.timestamp();
-        Instant since = readingLostSince.computeIfAbsent(battery.id(), id -> now);
+        Instant since = Objects.requireNonNullElse(readingLostSince.computeIfAbsent(battery.id(), id -> now), now);
         Duration lasted = Duration.between(since, now);
         if (lasted.compareTo(current.neutralTimeout()) < 0 || guard.isNeutral(battery.id())) {
             return Optional.empty();

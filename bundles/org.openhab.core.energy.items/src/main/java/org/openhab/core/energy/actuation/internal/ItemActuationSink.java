@@ -131,7 +131,7 @@ public class ItemActuationSink implements ActuationSink, EventSubscriber {
     @Override
     public Optional<String> deliveryGap(EnergyParticipant participant) {
         String itemName = controlItemName(participant);
-        if (itemName == null || !setByAutoupdate.computeIfAbsent(itemName, name -> false)) {
+        if (itemName == null || !Boolean.TRUE.equals(setByAutoupdate.computeIfAbsent(itemName, name -> false))) {
             return Optional.empty();
         }
         return Optional.of("commands to " + itemName + " are confirmed by autoupdate, not by the device, so a command "
