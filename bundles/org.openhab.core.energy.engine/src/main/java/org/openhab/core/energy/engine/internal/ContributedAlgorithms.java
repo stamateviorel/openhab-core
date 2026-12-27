@@ -45,17 +45,15 @@ final class ContributedAlgorithms {
     }
 
     /** Removes this very object; returns false when it is not held, for instance because it was replaced. */
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     boolean remove(EnergyAlgorithm algorithm) {
         synchronized (byId) {
-            return byId.values().removeIf(held -> held == algorithm);
+            return byId.values().removeIf(held -> held == algorithm); // NOPMD
         }
     }
 
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     boolean holds(EnergyAlgorithm algorithm) {
         synchronized (byId) {
-            return byId.values().stream().anyMatch(held -> held == algorithm);
+            return byId.values().stream().anyMatch(held -> held == algorithm); // NOPMD
         }
     }
 

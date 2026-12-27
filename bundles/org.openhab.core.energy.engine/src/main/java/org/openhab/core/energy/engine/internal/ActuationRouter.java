@@ -70,9 +70,8 @@ final class ActuationRouter {
     }
 
     /** Tells whether a sink is the one installed under its id. */
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     boolean holds(ActuationSink sink) {
-        return sinks.get(sink.getId()) == sink;
+        return sinks.get(sink.getId()) == sink; // NOPMD
     }
 
     /**
