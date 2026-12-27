@@ -180,6 +180,11 @@
 		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.capacity/${project.version}</bundle>
 	</feature>
 
+	<feature name="openhab-core-energy-metering" version="${project.version}">
+		<feature>openhab-core-base</feature>
+		<bundle>mvn:org.openhab.core.bundles/org.openhab.core.energy.metering/${project.version}</bundle>
+	</feature>
+
 	<feature name="openhab-core-energy-automation" version="${project.version}">
 		<feature>openhab-core-energy</feature>
 		<feature dependency="true">openhab-core-automation-module-script</feature>
