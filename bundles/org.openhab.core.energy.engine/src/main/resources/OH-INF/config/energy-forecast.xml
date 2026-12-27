@@ -40,10 +40,9 @@
 		<parameter name="staleAfter" type="integer" unit="h" min="1" groupName="sources">
 			<label>Forecast Maximum Age (hours)</label>
 			<description>How old the newest run of a forecast may be, in hours (not seconds, unlike the measurement setting of
-				the same name), before the system reports that it is planning on
-				outdated data. Planning continues on what is
-				available either way. There is no default, because how old a forecast
-				may be depends on your site.</description>
+				the same name), before the system reports that it is planning on outdated data. Where several sources answer, one
+				whose run is young enough is preferred to an outdated one. Planning continues on what is available either way. There
+				is no default, because how old a forecast may be depends on your site.</description>
 		</parameter>
 		<parameter name="persistenceService" type="text" groupName="storage">
 			<label>Persistence Service</label>
