@@ -70,7 +70,7 @@ public class EnergyPlanServiceImpl implements EnergyPlanService {
         this(Clock.systemUTC());
     }
 
-    public EnergyPlanServiceImpl(Clock clock) {
+    EnergyPlanServiceImpl(Clock clock) {
         this.clock = clock;
     }
 

@@ -61,7 +61,16 @@ public class SurplusAllocation implements SharedAllocation {
         this(SteeringSettings.fromProperties(properties));
     }
 
-    public SurplusAllocation(SteeringSettings settings) {
+    /**
+     * Creates the allocation with the given settings.
+     * Not a public constructor: the component runtime tries every public constructor with as many
+     * arguments as the activating one.
+     */
+    public static SurplusAllocation withSettings(SteeringSettings settings) {
+        return new SurplusAllocation(settings);
+    }
+
+    SurplusAllocation(SteeringSettings settings) {
         this.settings = settings;
     }
 

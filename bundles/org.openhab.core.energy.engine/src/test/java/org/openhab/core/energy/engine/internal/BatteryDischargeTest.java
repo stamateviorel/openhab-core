@@ -46,7 +46,7 @@ public class BatteryDischargeTest {
     private static final Set<Integer> THREE_PHASES = Set.of(1, 2, 3);
 
     private static List<Decision> walk(EnergyContext context) {
-        SurplusAllocation allocation = new SurplusAllocation(instantSwitching());
+        SurplusAllocation allocation = SurplusAllocation.withSettings(instantSwitching());
         new ControllableSurplusAlgorithm(allocation);
         return allocation.allocate(context);
     }

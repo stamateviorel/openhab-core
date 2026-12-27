@@ -83,11 +83,18 @@ public class ForecastRegistryImpl implements ForecastRegistry {
 
     /**
      * Creates the registry with the given clock for measuring run age.
+     * Not a public constructor: the component runtime tries every public constructor with as many
+     * arguments as the activating one.
      *
      * @param clock the clock
      * @param properties the component properties
+     * @return the registry
      */
-    public ForecastRegistryImpl(Clock clock, Map<String, Object> properties) {
+    public static ForecastRegistryImpl withClock(Clock clock, Map<String, Object> properties) {
+        return new ForecastRegistryImpl(clock, properties);
+    }
+
+    ForecastRegistryImpl(Clock clock, Map<String, Object> properties) {
         this.clock = clock;
         modified(properties);
     }

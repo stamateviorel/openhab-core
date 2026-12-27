@@ -49,7 +49,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void swappingOneForecastServiceForAnotherChangesNothingAboveTheRegistry() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         ForecastSeriesSource first = ForecastFixtures.source("solarforecast", ForecastRole.SOLAR_PRODUCTION,
                 ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "solarforecast", Units.WATT,
                         ForecastFixtures.GENERATED_AT, 1000, 2000),
@@ -73,7 +73,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void theHigherRankedSourceAnswersWhenTheSiteNamesNoPreference() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastSeriesSource(ForecastFixtures.source("core-default", ForecastRole.SOLAR_PRODUCTION,
                 ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "core-default", Units.WATT,
                         ForecastFixtures.GENERATED_AT, 100),
@@ -93,7 +93,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void namingASourceForARoleOverridesTheRanking() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock,
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock,
                 Map.of("sources", List.of("solar-production=core-default")));
         registry.addForecastSeriesSource(ForecastFixtures.source("core-default", ForecastRole.SOLAR_PRODUCTION,
                 ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "core-default", Units.WATT,
@@ -115,7 +115,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void aNamedSourceThatIsNotInstalledFallsThroughAndIsReported() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock,
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock,
                 Map.of("sources", List.of("solar-production=typo")));
         registry.addForecastSeriesSource(ForecastFixtures.source("contributed", ForecastRole.SOLAR_PRODUCTION,
                 ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "contributed", Units.WATT,
@@ -133,7 +133,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void aDarkForecastServiceDegradesToTheBaselineRatherThanToNothing() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         ForecastSeriesSource live = ForecastFixtures.source("solarforecast", ForecastRole.SOLAR_PRODUCTION,
                 ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "solarforecast", Units.WATT,
                         ForecastFixtures.GENERATED_AT, 4000),
@@ -158,7 +158,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void aSourceWithNothingToSayIsSkipped() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastSeriesSource(
                 ForecastFixtures.source("just-started", ForecastRole.SOLAR_PRODUCTION, null, 10));
         registry.addForecastSeriesSource(ForecastFixtures.source("stored-baseline", ForecastRole.SOLAR_PRODUCTION,
@@ -175,7 +175,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void aRoleNothingIsInstalledForIsAFeatureNotUsedRatherThanAFailure() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
 
         assertThat(registry.getSeries(ForecastRole.WIND), is(Optional.empty()));
         assertThat(registry.getConditions(ForecastRole.WIND), is(empty()));
@@ -183,7 +183,7 @@ public class ForecastRegistryImplTest {
 
     @Test
     public void anInstalledSourceWithNothingToSayIsReported() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastSeriesSource(ForecastFixtures.source("dark", ForecastRole.WIND, null, 0));
 
         assertThat(registry.getSeries(ForecastRole.WIND), is(Optional.empty()));
@@ -193,7 +193,7 @@ public class ForecastRegistryImplTest {
 
     @Test
     public void aSourceThatCannotForecastHereCountsAsNotInstalled() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         ForecastSeriesSource empty = ForecastFixtures.source("derived", ForecastRole.WIND, null, 0);
         registry.addForecastSeriesSource(new ForecastSeriesSource() {
             @Override
@@ -233,13 +233,13 @@ public class ForecastRegistryImplTest {
                         NOW.minusSeconds(30 * 3600), 2000),
                 0);
 
-        ForecastRegistryImpl unconfigured = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl unconfigured = ForecastRegistryImpl.withClock(clock, Map.of());
         unconfigured.addForecastSeriesSource(yesterday);
         assertThat(read(unconfigured), is(2000.0));
         assertThat(unconfigured.getConditions(ForecastRole.SOLAR_PRODUCTION),
                 contains(ForecastPlaneCondition.STALENESS_UNCONFIGURED));
 
-        ForecastRegistryImpl configured = new ForecastRegistryImpl(clock, Map.of("staleAfter", 24));
+        ForecastRegistryImpl configured = ForecastRegistryImpl.withClock(clock, Map.of("staleAfter", 24));
         configured.addForecastSeriesSource(yesterday);
         assertThat("the series is still answered; the site is simply told it is old", read(configured), is(2000.0));
         assertThat(configured.getConditions(ForecastRole.SOLAR_PRODUCTION),
@@ -252,7 +252,7 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void aSourcePublishingTheWrongQuantityIsSkippedAndReported() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastSeriesSource(ForecastFixtures.source("confused", ForecastRole.SOLAR_PRODUCTION,
                 ForecastFixtures.hourly(ForecastRole.SOLAR_PRODUCTION, "confused", SIUnits.CELSIUS,
                         ForecastFixtures.GENERATED_AT, 20),
@@ -271,11 +271,11 @@ public class ForecastRegistryImplTest {
      */
     @Test
     public void anEqualRankingIsBrokenDeterministically() {
-        ForecastRegistryImpl one = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl one = ForecastRegistryImpl.withClock(clock, Map.of());
         one.addForecastSeriesSource(sourceNamed("aaa", 100));
         one.addForecastSeriesSource(sourceNamed("bbb", 200));
 
-        ForecastRegistryImpl other = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl other = ForecastRegistryImpl.withClock(clock, Map.of());
         other.addForecastSeriesSource(sourceNamed("bbb", 200));
         other.addForecastSeriesSource(sourceNamed("aaa", 100));
 
@@ -296,7 +296,7 @@ public class ForecastRegistryImplTest {
     @Test
     public void whatThePlaneSettledForReachesTheReportAUserReads() {
         org.openhab.core.energy.engine.internal.EnergyConfigStatus status = new org.openhab.core.energy.engine.internal.EnergyConfigStatus();
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.setEnergyConfigStatus(status);
 
         assertThat("nothing has been asked for yet, so there is nothing to say", status.getConfigStatus(), is(empty()));
@@ -357,7 +357,7 @@ public class ForecastRegistryImplTest {
 
     @Test
     public void aDerivationIsHandedTheInputsThatHaveASeries() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         List<Set<ForecastRole>> seen = new ArrayList<>();
         registry.addForecastSeriesSource(
                 ForecastFixtures.source("weather", ForecastRole.TEMPERATURE, ForecastFixtures.coldSnapDay(), 0));
@@ -371,7 +371,7 @@ public class ForecastRegistryImplTest {
 
     @Test
     public void aDerivationWhoseInputNobodyForecastsCountsAsNotInstalled() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastDerivation(derivation("derived", ForecastRole.SOLAR_PRODUCTION,
                 Set.of(ForecastRole.TEMPERATURE), Set.of(), new ArrayList<>()));
 
@@ -381,7 +381,7 @@ public class ForecastRegistryImplTest {
 
     @Test
     public void aDeclaredSourceOutranksADerivation() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastSeriesSource(
                 ForecastFixtures.source("weather", ForecastRole.TEMPERATURE, ForecastFixtures.coldSnapDay(), 0));
         registry.addForecastDerivation(derivation("derived", ForecastRole.SOLAR_PRODUCTION,
@@ -400,7 +400,7 @@ public class ForecastRegistryImplTest {
 
     @Test
     public void aDerivationThatReadsItsOwnRoleIsNotUsed() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastDerivation(
                 derivation("loop", ForecastRole.WIND, Set.of(ForecastRole.WIND), Set.of(), new ArrayList<>()));
 
@@ -409,7 +409,7 @@ public class ForecastRegistryImplTest {
 
     @Test
     public void twoDerivationsThatReadEachOtherAnswerNothing() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastDerivation(
                 derivation("a", ForecastRole.WIND, Set.of(ForecastRole.CLOUD_COVER), Set.of(), new ArrayList<>()));
         registry.addForecastDerivation(
@@ -421,7 +421,7 @@ public class ForecastRegistryImplTest {
 
     @Test
     public void aDerivationThatWentAwayNoLongerAnswers() {
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastSeriesSource(
                 ForecastFixtures.source("weather", ForecastRole.TEMPERATURE, ForecastFixtures.coldSnapDay(), 0));
         ForecastDerivation derived = derivation("derived", ForecastRole.SOLAR_PRODUCTION,

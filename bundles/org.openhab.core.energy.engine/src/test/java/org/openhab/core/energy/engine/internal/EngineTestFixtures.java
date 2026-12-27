@@ -151,7 +151,7 @@ public final class EngineTestFixtures {
      * @return the algorithm
      */
     public static DefaultSurplusAlgorithm instantSurplus() {
-        return new DefaultSurplusAlgorithm(new SurplusAllocation(instantSwitching()));
+        return new DefaultSurplusAlgorithm(SurplusAllocation.withSettings(instantSwitching()));
     }
 
     /**

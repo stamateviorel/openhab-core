@@ -94,7 +94,7 @@ public class PersistenceLayeredStore implements LayeredPredictionStore {
         this(itemRegistry, persistenceServiceRegistry, Clock.systemUTC(), properties);
     }
 
-    public PersistenceLayeredStore(ItemRegistry itemRegistry, PersistenceServiceRegistry persistenceServiceRegistry,
+    PersistenceLayeredStore(ItemRegistry itemRegistry, PersistenceServiceRegistry persistenceServiceRegistry,
             Clock clock, Map<String, Object> properties) {
         this.itemRegistry = itemRegistry;
         this.persistenceServiceRegistry = persistenceServiceRegistry;

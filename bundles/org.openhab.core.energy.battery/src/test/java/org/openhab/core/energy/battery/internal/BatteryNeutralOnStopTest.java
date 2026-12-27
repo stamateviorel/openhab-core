@@ -55,7 +55,7 @@ public class BatteryNeutralOnStopTest {
         if (!reportedSetpoint.isEmpty()) {
             reader.put("Battery_Setpoint", new org.openhab.core.library.types.StringType(reportedSetpoint));
         }
-        EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(configuration));
+        EnergyEngine engine = EnergyEngine.create(scheduler, clock, reader, withRecordingSink(configuration));
         engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
         engine.addActuationSink(sink);
         engine.registerAlgorithm(new BatteryAlgorithm(BatterySettings.defaults()));

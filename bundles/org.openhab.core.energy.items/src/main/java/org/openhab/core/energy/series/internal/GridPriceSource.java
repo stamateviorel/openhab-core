@@ -142,7 +142,7 @@ public class GridPriceSource implements EnergyPriceSource {
         this(new ItemPriceSeriesReader(persistenceServices), timeZoneProvider, Clock.systemUTC(), properties);
     }
 
-    public GridPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
+    GridPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
             Map<String, Object> properties) {
         this(reader, timeZoneProvider, clock, properties, false);
     }

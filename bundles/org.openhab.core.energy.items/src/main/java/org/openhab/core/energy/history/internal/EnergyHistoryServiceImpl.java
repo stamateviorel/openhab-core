@@ -67,14 +67,24 @@ public class EnergyHistoryServiceImpl implements EnergyHistoryService {
     private final @Nullable RollupStore rollups;
     private final @Nullable RollupWarmer warmer;
 
+    /**
+     * Creates a service that integrates every request from the persisted values, and keeps nothing.
+     * Not a public constructor: the component runtime tries every public constructor with as many
+     * arguments as the activating one.
+     */
+    public static EnergyHistoryServiceImpl withoutRollups(final EnergyParticipantRegistry registry,
+            final PersistenceServiceRegistry persistenceServiceRegistry, final TimeZoneProvider timeZoneProvider) {
+        return new EnergyHistoryServiceImpl(registry, persistenceServiceRegistry, timeZoneProvider);
+    }
+
     /** Creates a service that integrates every request from the persisted values, and keeps nothing. */
-    public EnergyHistoryServiceImpl(final EnergyParticipantRegistry registry,
+    EnergyHistoryServiceImpl(final EnergyParticipantRegistry registry,
             final PersistenceServiceRegistry persistenceServiceRegistry, final TimeZoneProvider timeZoneProvider) {
         this(registry, persistenceServiceRegistry, timeZoneProvider, Clock.systemUTC());
     }
 
     /** Creates a service that keeps nothing and reads the time from the given clock. */
-    public EnergyHistoryServiceImpl(final EnergyParticipantRegistry registry,
+    EnergyHistoryServiceImpl(final EnergyParticipantRegistry registry,
             final PersistenceServiceRegistry persistenceServiceRegistry, final TimeZoneProvider timeZoneProvider,
             final Clock clock) {
         this.clock = clock;

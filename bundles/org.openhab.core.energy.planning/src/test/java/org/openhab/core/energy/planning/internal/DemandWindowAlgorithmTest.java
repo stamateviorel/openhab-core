@@ -55,7 +55,7 @@ import org.openhab.core.test.storage.VolatileStorageService;
 @NonNullByDefault
 public class DemandWindowAlgorithmTest {
 
-    private final SurplusAllocation allocation = new SurplusAllocation(instantSwitching());
+    private final SurplusAllocation allocation = SurplusAllocation.withSettings(instantSwitching());
     private final DemandWindowAlgorithm algorithm = new DemandWindowAlgorithm(allocation, () -> ZoneOffset.UTC);
     private @Nullable SlotSeries ranking;
 
@@ -347,7 +347,7 @@ public class DemandWindowAlgorithmTest {
         cycles(algorithm, at(19), 25, on(boiler));
         cycles(algorithm, at(19).plus(Duration.ofMinutes(30)), 20, idle(boiler));
 
-        DemandWindowAlgorithm restarted = new DemandWindowAlgorithm(new SurplusAllocation(instantSwitching()),
+        DemandWindowAlgorithm restarted = new DemandWindowAlgorithm(SurplusAllocation.withSettings(instantSwitching()),
                 () -> ZoneOffset.UTC);
         restarted.setStorageService(storage);
 
@@ -365,7 +365,7 @@ public class DemandWindowAlgorithmTest {
         // 03:00 to 04:00 at 2 kW is 2 kWh of the 4 kWh
         cycles(algorithm, at(17), 60, on(boiler));
 
-        DemandWindowAlgorithm restarted = new DemandWindowAlgorithm(new SurplusAllocation(instantSwitching()),
+        DemandWindowAlgorithm restarted = new DemandWindowAlgorithm(SurplusAllocation.withSettings(instantSwitching()),
                 () -> ZoneOffset.UTC);
         restarted.setStorageService(storage);
 
@@ -413,7 +413,7 @@ public class DemandWindowAlgorithmTest {
     @Test
     public void theTimeCanBeConfiguredAndZeroTurnsTheDetectionOff() {
         EnergyConsumer boiler = boiler();
-        SurplusAllocation own = new SurplusAllocation(instantSwitching());
+        SurplusAllocation own = SurplusAllocation.withSettings(instantSwitching());
         DemandWindowAlgorithm slow = new DemandWindowAlgorithm(
                 SteeringSettings.fromProperties(java.util.Map.of("demandSatisfiedAfter", 40)), () -> ZoneOffset.UTC,
                 own);
@@ -421,7 +421,7 @@ public class DemandWindowAlgorithmTest {
         assertThat(switchesOff(cycles(slow, at(19).plus(Duration.ofMinutes(30)), 30, idle(boiler))), is(false));
         assertThat(switchesOff(cycles(slow, at(19).plus(Duration.ofMinutes(65)), 10, idle(boiler))), is(true));
 
-        SurplusAllocation none = new SurplusAllocation(instantSwitching());
+        SurplusAllocation none = SurplusAllocation.withSettings(instantSwitching());
         DemandWindowAlgorithm never = new DemandWindowAlgorithm(
                 SteeringSettings.fromProperties(java.util.Map.of("demandSatisfiedAfter", 0)), () -> ZoneOffset.UTC,
                 none);

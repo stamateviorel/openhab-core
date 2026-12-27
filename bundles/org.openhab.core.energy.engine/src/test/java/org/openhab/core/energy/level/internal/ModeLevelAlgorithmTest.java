@@ -158,7 +158,7 @@ public class ModeLevelAlgorithmTest {
         reader.putWatts("Grid_Power", 0);
         reader.put("HeatPump_Mode", new StringType("normal"));
         reader.putLastChange("HeatPump_Mode", T0.minus(Duration.ofHours(1)));
-        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
+        EnergyEngine engine = EnergyEngine.create(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
                 withRecordingSink(Map.of("shadow", false, "shadowedAlgorithms", ModeLevelAlgorithm.ID)));
         engine.setParticipantSnapshotSource(
                 new FixedParticipants(EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID), heatPump));
@@ -180,7 +180,7 @@ public class ModeLevelAlgorithmTest {
         reader.putWatts("Grid_Power", 0);
         reader.put("HeatPump_Mode", new StringType("normal"));
         reader.putLastChange("HeatPump_Mode", T0.minus(Duration.ofHours(1)));
-        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
+        EnergyEngine engine = EnergyEngine.create(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
                 withRecordingSink(Map.of("shadow", false)));
         engine.setParticipantSnapshotSource(
                 new FixedParticipants(EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID), heatPump));
@@ -199,7 +199,7 @@ public class ModeLevelAlgorithmTest {
         EnergyConsumer boiler = simple("boiler", 30, 1500);
         EnergyConsumer declared = EnergyConsumer.of("hp", "HeatPump_Mode",
                 SG_READY.withModeDraws(Map.of("forced", new QuantityType<>(2400, Units.WATT))), 20);
-        SurplusAllocation shared = new SurplusAllocation(instantSwitching());
+        SurplusAllocation shared = SurplusAllocation.withSettings(instantSwitching());
         shared.join(DefaultSurplusAlgorithm.ID);
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
 
@@ -217,7 +217,7 @@ public class ModeLevelAlgorithmTest {
         EnergyConsumer boiler = simple("boiler", 30, 1500);
         EnergyConsumer declared = EnergyConsumer.of("hp", "HeatPump_Mode",
                 SG_READY.withModeDraws(Map.of("forced", new QuantityType<>(2400, Units.WATT))), 20);
-        SurplusAllocation shared = new SurplusAllocation(instantSwitching());
+        SurplusAllocation shared = SurplusAllocation.withSettings(instantSwitching());
         shared.join(DefaultSurplusAlgorithm.ID);
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
 

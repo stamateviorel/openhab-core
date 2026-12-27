@@ -326,7 +326,7 @@ public class ControllableSurplusAlgorithmTest {
         reader.putWatts("Grid_Power", 14000);
         reader.put("ev_Current", new QuantityType<>(0, Units.AMPERE));
         reader.put("boiler_Switch", OnOffType.OFF);
-        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
+        EnergyEngine engine = EnergyEngine.create(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
                 withRecordingSink(Map.of("shadow", false, "shadowedAlgorithms", ControllableSurplusAlgorithm.ID)));
         engine.setParticipantSnapshotSource(new FixedParticipants(grid, ev, boiler));
         engine.addActuationSink(sink);
@@ -350,7 +350,7 @@ public class ControllableSurplusAlgorithmTest {
         EnergyConsumer ev = threePhaseWallbox(10);
         reader.putWatts("Grid_Power", 14000);
         reader.put("ev_Current", new QuantityType<>(0, Units.AMPERE));
-        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
+        EnergyEngine engine = EnergyEngine.create(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
                 withRecordingSink(Map.of("shadow", false, "budget", 6000)));
         engine.setParticipantSnapshotSource(new FixedParticipants(grid, ev));
         engine.addActuationSink(sink);
@@ -490,7 +490,7 @@ public class ControllableSurplusAlgorithmTest {
         reader.putWatts("Grid_Power", -11000);
         reader.put("ev_Current", new QuantityType<>(6, Units.AMPERE));
         reader.put("ev_Plugged", OnOffType.OFF);
-        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), clock, reader,
+        EnergyEngine engine = EnergyEngine.create(mock(ScheduledExecutorService.class), clock, reader,
                 withRecordingSink(Map.of("shadow", false)));
         engine.setParticipantSnapshotSource(new FixedParticipants(grid, ev));
         engine.addActuationSink(sink);

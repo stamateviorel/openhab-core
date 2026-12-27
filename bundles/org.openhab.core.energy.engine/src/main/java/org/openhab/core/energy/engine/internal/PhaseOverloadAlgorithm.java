@@ -74,7 +74,16 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         this.settings = SteeringSettings.fromProperties(properties);
     }
 
-    public PhaseOverloadAlgorithm(SteeringSettings settings) {
+    /**
+     * Creates the algorithm with the given settings.
+     * Not a public constructor: the component runtime tries every public constructor with as many
+     * arguments as the activating one.
+     */
+    public static PhaseOverloadAlgorithm withSettings(SteeringSettings settings) {
+        return new PhaseOverloadAlgorithm(settings);
+    }
+
+    PhaseOverloadAlgorithm(SteeringSettings settings) {
         this.settings = settings;
     }
 

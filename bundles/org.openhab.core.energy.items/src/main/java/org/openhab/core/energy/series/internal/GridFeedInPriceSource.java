@@ -50,7 +50,7 @@ public class GridFeedInPriceSource implements EnergyPriceSource {
         this(new ItemPriceSeriesReader(persistenceServices), timeZoneProvider, Clock.systemUTC(), properties);
     }
 
-    public GridFeedInPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
+    GridFeedInPriceSource(ItemPriceSeriesReader reader, TimeZoneProvider timeZoneProvider, Clock clock,
             Map<String, Object> properties) {
         delegate = new GridPriceSource(reader, timeZoneProvider, clock, properties, true);
     }

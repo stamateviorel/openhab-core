@@ -63,7 +63,7 @@ public class ModeLevelAlgorithm implements EnergyAlgorithm {
         this(SteeringSettings.fromProperties(properties));
     }
 
-    public ModeLevelAlgorithm(SteeringSettings settings) {
+    ModeLevelAlgorithm(SteeringSettings settings) {
         this.settings = settings;
     }
 

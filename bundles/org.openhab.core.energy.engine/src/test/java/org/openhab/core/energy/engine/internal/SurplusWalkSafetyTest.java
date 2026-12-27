@@ -65,7 +65,7 @@ public class SurplusWalkSafetyTest {
     }
 
     private static List<Decision> walk(SteeringSettings settings, EnergyContext context) {
-        SurplusAllocation allocation = new SurplusAllocation(settings);
+        SurplusAllocation allocation = SurplusAllocation.withSettings(settings);
         new ControllableSurplusAlgorithm(allocation);
         new DefaultSurplusAlgorithm(allocation);
         return allocation.allocate(context);
@@ -110,7 +110,7 @@ public class SurplusWalkSafetyTest {
 
     @Test
     public void aLoadIsSwitchedOnOnlyOnceTheSurplusHasLastedTheSwitchOnDelay() {
-        SurplusAllocation allocation = new SurplusAllocation(SteeringSettings.defaults());
+        SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
         ParticipantState off = ParticipantState.of(ratedBoiler("boiler", 1)).withReportedState("OFF")
                 .withMeasuredWatts(0);
@@ -124,7 +124,7 @@ public class SurplusWalkSafetyTest {
 
     @Test
     public void aLoadIsSwitchedOffOnlyOnceTheShortfallHasLastedTheSwitchOffDelay() {
-        SurplusAllocation allocation = new SurplusAllocation(SteeringSettings.defaults());
+        SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
         ParticipantState running = ParticipantState.of(ratedBoiler("boiler", 1)).withReportedState("ON")
                 .withMeasuredWatts(3000).withLastChangedAt(T0.minus(Duration.ofHours(1)));
@@ -139,7 +139,7 @@ public class SurplusWalkSafetyTest {
 
     @Test
     public void aDemandRunStartsTheSwitchOffDelayAfresh() {
-        SurplusAllocation allocation = new SurplusAllocation(SteeringSettings.defaults());
+        SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
         DemandRun demand = new DemandRun();
         allocation.joinDemands(demand);
@@ -161,7 +161,7 @@ public class SurplusWalkSafetyTest {
 
     @Test
     public void aGapInTheGridReadingStartsTheSwitchOnDelayAfresh() {
-        SurplusAllocation allocation = new SurplusAllocation(SteeringSettings.defaults());
+        SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
         ParticipantState off = ParticipantState.of(ratedBoiler("boiler", 1)).withReportedState("OFF")
                 .withMeasuredWatts(0);
@@ -178,7 +178,7 @@ public class SurplusWalkSafetyTest {
 
     @Test
     public void aGridReadingTooOldToTrustStartsTheSwitchOnDelayAfresh() {
-        SurplusAllocation allocation = new SurplusAllocation(SteeringSettings.defaults());
+        SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
         ParticipantState off = ParticipantState.of(ratedBoiler("boiler", 1)).withReportedState("OFF")
                 .withMeasuredWatts(0);

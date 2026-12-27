@@ -159,8 +159,8 @@ public class ObjectiveExtensibilityTest {
         ObjectivePlane plane = ObjectiveFixtures.planeWithBuiltIns(Map.of());
         assertThat("objectives: first registration wins", plane.registerObjective(new CostObjective()), is(false));
 
-        EnergyAlgorithmRegistry algorithms = new EnergyEngine(mock(ScheduledExecutorService.class), Clock.systemUTC(),
-                itemName -> null, Map.of());
+        EnergyAlgorithmRegistry algorithms = EnergyEngine.create(mock(ScheduledExecutorService.class),
+                Clock.systemUTC(), itemName -> null, Map.of());
         algorithms.registerAlgorithm("shared-id", 1, context -> List.of());
         algorithms.registerAlgorithm("shared-id", 1, context -> List.of());
 

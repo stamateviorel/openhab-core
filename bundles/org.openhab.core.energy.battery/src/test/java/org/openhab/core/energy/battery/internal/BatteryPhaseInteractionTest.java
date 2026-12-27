@@ -64,7 +64,8 @@ public class BatteryPhaseInteractionTest {
     }
 
     private static List<Decision> bothAlgorithms(EnergyContext context) {
-        List<Decision> all = new ArrayList<>(new PhaseOverloadAlgorithm(SteeringSettings.defaults()).evaluate(context));
+        List<Decision> all = new ArrayList<>(
+                PhaseOverloadAlgorithm.withSettings(SteeringSettings.defaults()).evaluate(context));
         all.addAll(new BatteryAlgorithm(BatterySettings.defaults()).evaluate(context));
         return all;
     }

@@ -101,7 +101,7 @@ public class EnergyResourceTest {
 
     private EnergyResource resource() {
         EnergyResource created = withoutHistory();
-        created.setHistoryService(new EnergyHistoryServiceImpl(registry, persistence, timeZoneProvider));
+        created.setHistoryService(EnergyHistoryServiceImpl.withoutRollups(registry, persistence, timeZoneProvider));
         return created;
     }
 
@@ -483,7 +483,8 @@ public class EnergyResourceTest {
         assertThat(bare.getParticipants(null).getStatus(), is(200));
 
         queryableDefault();
-        EnergyHistoryServiceImpl service = new EnergyHistoryServiceImpl(registry, persistence, timeZoneProvider);
+        EnergyHistoryServiceImpl service = EnergyHistoryServiceImpl.withoutRollups(registry, persistence,
+                timeZoneProvider);
         bare.setHistoryService(service);
         assertThat(bare.getHistory("2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", null, null).getStatus(), is(200));
 

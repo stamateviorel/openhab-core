@@ -65,7 +65,7 @@ public class CarbonObjective implements OptimizationObjective {
      *
      * @param credit the rule
      */
-    public CarbonObjective(ExportCarbonCredit credit) {
+    CarbonObjective(ExportCarbonCredit credit) {
         exportCredit = credit;
     }
 

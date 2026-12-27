@@ -52,7 +52,7 @@ public class ChargeModeTest {
 
     private static final Set<Integer> THREE_PHASES = Set.of(1, 2, 3);
 
-    private final SurplusAllocation shared = new SurplusAllocation(instantSwitching());
+    private final SurplusAllocation shared = SurplusAllocation.withSettings(instantSwitching());
     private final ControllableSurplusAlgorithm controllable = new ControllableSurplusAlgorithm(shared);
     private final DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
 
@@ -105,7 +105,8 @@ public class ChargeModeTest {
     @Test
     public void surplusStopsBelowTheMinimumEvenWhenTheProfileHolds() {
         EnergyConsumer consumer = car(ChargeMode.SURPLUS, BelowMinimum.HOLD);
-        SurplusAllocation slow = new SurplusAllocation(SteeringSettings.fromProperties(Map.of("setpointStopDelay", 0)));
+        SurplusAllocation slow = SurplusAllocation
+                .withSettings(SteeringSettings.fromProperties(Map.of("setpointStopDelay", 0)));
         List<Decision> decisions = new ControllableSurplusAlgorithm(slow)
                 .evaluate(context(EnergyLevel.NORMAL).gridWatts(-3000).participant(charging(consumer, 8)).build());
 

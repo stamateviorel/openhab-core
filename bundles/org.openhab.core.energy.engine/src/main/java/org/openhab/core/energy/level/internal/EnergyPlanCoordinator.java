@@ -110,7 +110,7 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
     }
 
     /** Creates the coordinator with an explicit scheduler, which is what a test drives it with. */
-    public EnergyPlanCoordinator(EnergyPriceRegistry priceRegistry, ForecastRegistry forecastRegistry,
+    EnergyPlanCoordinator(EnergyPriceRegistry priceRegistry, ForecastRegistry forecastRegistry,
             ObjectivePlane objectivePlane, PlannedLevelPublisher levelPlane, @Nullable EnergyConfigStatus configStatus,
             ScheduledExecutorService scheduler, Map<String, Object> properties) {
         this.priceRegistry = priceRegistry;

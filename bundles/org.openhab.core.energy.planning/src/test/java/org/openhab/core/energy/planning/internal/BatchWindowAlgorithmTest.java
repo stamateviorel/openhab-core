@@ -75,7 +75,7 @@ public class BatchWindowAlgorithmTest {
     private static final Instant DEADLINE = T0.plus(Duration.ofHours(8));
 
     private final BatchWindowAlgorithm algorithm = new BatchWindowAlgorithm(SteeringSettings.defaults(),
-            () -> ZoneOffset.UTC, new SurplusAllocation(instantSwitching()));
+            () -> ZoneOffset.UTC, SurplusAllocation.withSettings(instantSwitching()));
     private @Nullable SlotSeries ranking;
     private @Nullable SlotSeries solar;
 
@@ -195,7 +195,7 @@ public class BatchWindowAlgorithmTest {
 
     @Test
     public void theProgramIsOfferedOnlyWhatTheBetterPrioritySurplusConsumersLeave() {
-        SurplusAllocation shared = new SurplusAllocation(instantSwitching());
+        SurplusAllocation shared = SurplusAllocation.withSettings(instantSwitching());
         new ControllableSurplusAlgorithm(shared);
         BatchWindowAlgorithm sharing = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
                 shared);
@@ -243,7 +243,7 @@ public class BatchWindowAlgorithmTest {
     public void theLongestWaitIsConfigurable() {
         BatchWindowAlgorithm impatient = new BatchWindowAlgorithm(
                 SteeringSettings.fromProperties(Map.<String, Object> of("batchMaxWait", 1)), () -> ZoneOffset.UTC,
-                new SurplusAllocation(instantSwitching()));
+                SurplusAllocation.withSettings(instantSwitching()));
         ParticipantState state = ParticipantState.of(dishwasher(null)).withReportedState("OFF")
                 .withLastChangedAt(T0.minus(Duration.ofMinutes(90)));
 
@@ -310,7 +310,7 @@ public class BatchWindowAlgorithmTest {
         reader.putWatts("Grid_Power", 3000);
         reader.put("Dish_Start", OnOffType.OFF);
         reader.putLastChange("Dish_Start", T0.minus(Duration.ofHours(1)));
-        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
+        EnergyEngine engine = EnergyEngine.create(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
                 withRecordingSink(Map.of("shadow", false, "shadowedAlgorithms", BatchWindowAlgorithm.ID)));
         engine.setParticipantSnapshotSource(new FixedParticipants(
                 EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID), dishwasher(Deadline.at(DEADLINE))));
@@ -326,7 +326,7 @@ public class BatchWindowAlgorithmTest {
 
     @Test
     public void aProgramThatStartsIsBookedSoAWorsePriorityConsumerIsNotOfferedTheSameWatts() {
-        SurplusAllocation shared = new SurplusAllocation(instantSwitching());
+        SurplusAllocation shared = SurplusAllocation.withSettings(instantSwitching());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
         BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
                 shared);
@@ -342,7 +342,7 @@ public class BatchWindowAlgorithmTest {
 
     @Test
     public void aStartingProgramIsBookedAtTheFirstSampleOfItsLoadCurve() {
-        SurplusAllocation shared = new SurplusAllocation(instantSwitching());
+        SurplusAllocation shared = SurplusAllocation.withSettings(instantSwitching());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(shared);
         BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
                 shared);
@@ -387,7 +387,7 @@ public class BatchWindowAlgorithmTest {
 
     private static BatchWindowAlgorithm restarted() {
         return new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
-                new SurplusAllocation(instantSwitching()));
+                SurplusAllocation.withSettings(instantSwitching()));
     }
 
     @Test
@@ -442,7 +442,7 @@ public class BatchWindowAlgorithmTest {
         reader.putLastChange("Dish_Start", T0.minus(Duration.ofHours(1)));
         reader.put("Dish_Ready", OnOffType.ON);
         reader.putLastChange("Dish_Ready", T0.minus(Duration.ofHours(3)));
-        EnergyEngine engine = new EnergyEngine(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
+        EnergyEngine engine = EnergyEngine.create(mock(ScheduledExecutorService.class), new MutableClock(T0), reader,
                 withRecordingSink(Map.of("shadow", false)));
         engine.setParticipantSnapshotSource(
                 new FixedParticipants(EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID),

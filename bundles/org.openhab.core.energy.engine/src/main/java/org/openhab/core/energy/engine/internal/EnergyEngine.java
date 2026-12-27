@@ -153,8 +153,16 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /**
      * Creates the engine with everything injected, which is how a test drives it: a scheduler that
      * never fires, a fixed clock and a map-backed Item reader make a cycle a pure function call.
+     * Not a public constructor: the component runtime tries every public constructor with as many
+     * arguments as the activating one.
      */
-    public EnergyEngine(ScheduledExecutorService scheduler, Clock clock, ItemStateReader reader,
+    public static EnergyEngine create(ScheduledExecutorService scheduler, Clock clock, ItemStateReader reader,
+            Map<String, Object> properties) {
+        return new EnergyEngine(scheduler, clock, reader, properties);
+    }
+
+    /** Creates the engine with everything injected; see {@link #create}. */
+    EnergyEngine(ScheduledExecutorService scheduler, Clock clock, ItemStateReader reader,
             Map<String, Object> properties) {
         this.timer = new CycleTimer(scheduler, clock, this::runCycleSafely);
         this.clock = clock;

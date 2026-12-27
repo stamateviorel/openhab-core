@@ -156,7 +156,7 @@ public class EnergyPlanServiceImplTest {
     @Test
     public void thePlanningAlgorithmsAddTheirPlans() {
         BatchWindowAlgorithm programs = new BatchWindowAlgorithm(SteeringSettings.defaults(), () -> ZoneOffset.UTC,
-                new SurplusAllocation(EngineTestFixtures.instantSwitching()));
+                SurplusAllocation.withSettings(EngineTestFixtures.instantSwitching()));
         programs.setSeriesSources(() -> Optional.of(SlotSeries.hourly(at(0), 30, 30, 5, 5, 30, 30)), Optional::empty);
         EnergyConsumer dishwasher = EnergyConsumer
                 .of("dish", "Dish_Start", BatchProfile.flat(1800, HOUR.multipliedBy(2)), 60)
@@ -165,7 +165,8 @@ public class EnergyPlanServiceImplTest {
                 .participant(ParticipantState.of(dishwasher).withReportedState("OFF").withLastChangedAt(at(-1)))
                 .build());
         service.addAlgorithm(programs);
-        service.addAlgorithm(new DefaultSurplusAlgorithm(new SurplusAllocation(EngineTestFixtures.instantSwitching())));
+        service.addAlgorithm(
+                new DefaultSurplusAlgorithm(SurplusAllocation.withSettings(EngineTestFixtures.instantSwitching())));
 
         EnergyPlanDTO plan = service.plan(at(0), Duration.ofHours(36));
 

@@ -56,7 +56,7 @@ public class BatteryEngineCycleTest {
     private List<Decision> cycle(Map<String, Object> configuration, double gridWatts) {
         reader.putWatts("Grid_Power", gridWatts).putWatts("Battery_Power", 0).put("Battery_SoC", new DecimalType(20))
                 .put("Battery_Setpoint", new QuantityType<>(0, Units.WATT));
-        EnergyEngine engine = new EnergyEngine(scheduler, clock, reader, withRecordingSink(configuration));
+        EnergyEngine engine = EnergyEngine.create(scheduler, clock, reader, withRecordingSink(configuration));
         engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
         engine.addActuationSink(sink);
         BatteryAlgorithm algorithm = new BatteryAlgorithm(

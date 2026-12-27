@@ -85,7 +85,7 @@ public class ItemForecastSourceTest {
     public void theStoredSeriesIsOutrankedByAnyContributedSourceUntilItGoesAway() {
         store.apply(ITEM, SeriesLayer.BASELINE,
                 StoreFixtures.hourlyFrom(ForecastRole.SOLAR_PRODUCTION, Units.WATT, 5, 100, 900, 2000, 2500));
-        ForecastRegistryImpl registry = new ForecastRegistryImpl(clock, Map.of());
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
         registry.addForecastSeriesSource(source());
         org.openhab.core.energy.forecast.ForecastSeriesSource live = liveSource();
         registry.addForecastSeriesSource(live);
