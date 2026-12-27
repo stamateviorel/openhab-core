@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.Deadline;
 import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConstants;
@@ -72,6 +73,9 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * Starts program consumers - a dishwasher, a washing machine - once, at the start that suits the
  * site best. A program is switched on only, never off, so a running program is never interrupted,
  * and it is started once per readiness or deadline; one switched by hand counts as having run. A
+ * program that declares neither a readiness Item nor a deadline gives no sign that it was loaded
+ * again, so it is started once, and again only after its mode went to off and back; this planner
+ * does not remember the run over a restart. A program whose mode is off is not started. A
  * program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared
  * window calculation: the best uninterrupted window for its runtime, weighed by its load curve,
  * between now and the deadline, over the ranking of the optimization objective in force (cheapest,
@@ -96,6 +100,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     private final Supplier<ZoneId> zone;
     private final SharedAllocation allocation;
     private final Map<String, Instant> readySince = new ConcurrentHashMap<>();
+    /** The programs that ran since they became ready or, without a readiness Item, since their mode was last off. */
     private final Set<String> ranThisReadiness = ConcurrentHashMap.newKeySet();
     private final Map<String, Instant> servedDeadline = new ConcurrentHashMap<>();
     private final Map<String, Instant> runDeadline = new ConcurrentHashMap<>();
@@ -212,6 +217,13 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
             return Optional.empty();
         }
         runDeadline.remove(consumer.id());
+        if (state.chargeMode() == ChargeMode.OFF) {
+            if (!consumer.hasReadinessInterlock()) {
+                ranThisReadiness.remove(consumer.id());
+            }
+            starts.forget(consumer.id());
+            return Optional.empty();
+        }
         Instant anchor;
         if (consumer.hasReadinessInterlock()) {
             if (!state.ready()) {
@@ -228,8 +240,9 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
             Instant readyChanged = state.readyChangedAt();
             anchor = readyChanged != null ? readyChanged : since == null ? now : since;
         } else {
-            if (deadline != null && (deadline.equals(servedDeadline.get(consumer.id()))
-                    || ranForDeadline(state, demand, profile, deadline, now))) {
+            if (deadline == null ? ranThisReadiness.contains(consumer.id())
+                    : deadline.equals(servedDeadline.get(consumer.id()))
+                            || ranForDeadline(state, demand, profile, deadline, now)) {
                 starts.forget(consumer.id());
                 return Optional.empty();
             }

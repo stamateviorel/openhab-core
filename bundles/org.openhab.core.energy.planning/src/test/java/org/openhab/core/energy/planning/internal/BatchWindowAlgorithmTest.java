@@ -35,6 +35,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.Deadline;
 import org.openhab.core.energy.Demand;
@@ -282,6 +283,59 @@ public class BatchWindowAlgorithmTest {
 
         // after 18:00 the next deadline is tomorrow's
         assertThat(evaluate(at(9), 2000, off(consumer)), hasSize(1));
+    }
+
+    @Test
+    public void aProgramWithoutAReadinessItemOrADeadlineIsStartedOnce() {
+        EnergyConsumer consumer = dishwasher(null);
+        assertThat(evaluate(at(0), 2000, off(consumer)), hasSize(1));
+        evaluate(at(1), 2000, ParticipantState.of(consumer).withReportedState("ON"));
+
+        // it has finished: neither surplus nor the longest wait starts it again
+        ParticipantState finished = ParticipantState.of(consumer).withReportedState("OFF").withLastChangedAt(at(3));
+        assertThat(evaluate(at(3), 2000, finished), is(empty()));
+        assertThat(evaluate(at(20), 0, finished), is(empty()));
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(at(20), at(56), plan);
+        assertThat(plan.starts, is(empty()));
+    }
+
+    @Test
+    public void suchAProgramSwitchedOnByHandCountsAsHavingRun() {
+        EnergyConsumer consumer = dishwasher(null);
+        evaluate(at(0), 0, ParticipantState.of(consumer).withReportedState("ON"));
+
+        assertThat(evaluate(at(3), 2000, off(consumer)), is(empty()));
+    }
+
+    @Test
+    public void itsModeGoingToOffAndBackArmsSuchAProgramAgain() {
+        EnergyConsumer consumer = dishwasher(null);
+        evaluate(at(1), 2000, ParticipantState.of(consumer).withReportedState("ON"));
+        assertThat(evaluate(at(3), 2000, off(consumer)), is(empty()));
+
+        assertThat(evaluate(at(4), 2000, off(consumer).withChargeMode(ChargeMode.OFF)), is(empty()));
+
+        assertThat(evaluate(at(5), 2000, off(consumer)), hasSize(1));
+    }
+
+    @Test
+    public void aProgramWhoseModeIsOffIsNotStarted() {
+        ranking = SlotSeries.hourly(T0, 5, 5, 30, 30, 30, 30, 30, 30);
+        EnergyConsumer plain = dishwasher(null);
+        EnergyConsumer withDeadline = dishwasher(Deadline.at(DEADLINE));
+        EnergyConsumer withReadiness = dishwasher(Deadline.at(DEADLINE)).withReadiness("Dish_Ready");
+        ParticipantState longOff = ParticipantState.of(plain).withReportedState("OFF")
+                .withLastChangedAt(T0.minus(Duration.ofHours(13))).withChargeMode(ChargeMode.OFF);
+
+        assertThat(evaluate(at(0), 2000, off(plain).withChargeMode(ChargeMode.OFF)), is(empty()));
+        assertThat(evaluate(at(0), 0, longOff), is(empty()));
+        assertThat(evaluate(at(0), 2000, off(withDeadline).withChargeMode(ChargeMode.OFF)), is(empty()));
+        assertThat(evaluate(at(7), 0, off(withDeadline).withChargeMode(ChargeMode.OFF)), is(empty()));
+        assertThat(evaluate(at(0), 2000, off(withReadiness).withChargeMode(ChargeMode.OFF)), is(empty()));
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(at(7), at(36), plan);
+        assertThat(plan.starts, is(empty()));
     }
 
     @Test
