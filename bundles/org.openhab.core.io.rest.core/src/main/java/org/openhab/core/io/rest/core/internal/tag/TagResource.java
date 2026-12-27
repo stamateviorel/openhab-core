@@ -25,6 +25,7 @@ import org.openhab.core.auth.Role;
 import org.openhab.core.common.registry.RegistryChangedRunnableListener;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.LocaleService;
+import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
 import org.openhab.core.io.rest.Stream2JSONInputStream;
@@ -112,7 +113,9 @@ public class TagResource implements RESTResource {
         this.semanticTagRegistry.removeRegistryChangeListener(resetLastModifiedChangeListener);
     }
 
+    // UIs need the vocabulary of the semantic model, which does not tell anything about items
     @GET
+    @PermissionChecked
     @RolesAllowed({ Role.USER, Role.ADMIN })
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getSemanticTags", summary = "Get all available semantic tags.", responses = {
