@@ -24,6 +24,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.spi.ProgramSelector.ProgramListener;
 import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.items.events.GroupItemStateChangedEvent;
 import org.openhab.core.items.events.ItemEventFactory;
 import org.openhab.core.items.events.ItemStateChangedEvent;
 import org.openhab.core.library.items.StringItem;
@@ -63,7 +64,8 @@ public class ItemProgramSelectorTest {
     @Test
     public void onlyAChangeOfAnItemThatWasAskedAboutIsReported() {
         selector.addProgramListener((itemName, program) -> heard.add(itemName + "=" + program));
-        assertThat(selector.getSubscribedEventTypes(), contains(ItemStateChangedEvent.TYPE));
+        assertThat(selector.getSubscribedEventTypes(),
+                containsInAnyOrder(ItemStateChangedEvent.TYPE, GroupItemStateChangedEvent.TYPE));
 
         selector.receive(changed("Dishwasher_Program", new StringType("eco")));
 
@@ -93,6 +95,17 @@ public class ItemProgramSelectorTest {
         selector.receive(changed("Dishwasher_Program", new StringType("intensive")));
 
         assertThat(heard, contains("Dryer_Program=cotton", "Dishwasher_Program=intensive"));
+    }
+
+    @Test
+    public void aChangeOfAGroupThatIsTheProgramItemIsReported() {
+        selector.addProgramListener((itemName, program) -> heard.add(itemName + "=" + program));
+        selector.selectedProgram("Dishwasher_Programs");
+
+        selector.receive(ItemEventFactory.createGroupStateChangedEvent("Dishwasher_Programs", "Dishwasher_Program",
+                new StringType("eco"), UnDefType.NULL, null, null));
+
+        assertThat(heard, contains("Dishwasher_Programs=eco"));
     }
 
     @Test

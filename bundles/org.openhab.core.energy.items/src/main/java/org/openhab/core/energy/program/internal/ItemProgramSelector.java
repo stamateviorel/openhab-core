@@ -23,6 +23,7 @@ import org.openhab.core.events.Event;
 import org.openhab.core.events.EventSubscriber;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.items.events.GroupItemStateChangedEvent;
 import org.openhab.core.items.events.ItemStateChangedEvent;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
@@ -74,7 +75,7 @@ public class ItemProgramSelector implements ProgramSelector, EventSubscriber {
 
     @Override
     public Set<String> getSubscribedEventTypes() {
-        return Set.of(ItemStateChangedEvent.TYPE);
+        return Set.of(ItemStateChangedEvent.TYPE, GroupItemStateChangedEvent.TYPE);
     }
 
     @Override
