@@ -14,6 +14,7 @@ package org.openhab.core.energy.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 
@@ -28,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.DeclarationProblem;
 
 /**
  * Tests that the declaration status announces a change only when something changed, and that its messages name the
@@ -44,17 +46,30 @@ public class ParticipantDeclarationStatusTest {
         AtomicInteger announcements = new AtomicInteger();
         status.setConfigStatusCallback(source -> announcements.incrementAndGet());
 
-        status.declarationRejected("Boiler_Switch", "profile must be simple");
-        status.declarationRejected("Boiler_Switch", "profile must be simple");
+        status.report(List.of(new DeclarationProblem("Boiler_Switch", true, "profile must be simple")));
+        status.report(List.of(new DeclarationProblem("Boiler_Switch", true, "profile must be simple")));
         assertThat(announcements.get(), is(1));
 
-        status.declarationRejected("Boiler_Switch", "profile must be batch");
+        status.report(List.of(new DeclarationProblem("Boiler_Switch", true, "profile must be batch")));
         assertThat(announcements.get(), is(2));
 
-        status.declarationAccepted("Boiler_Switch", List.of());
+        status.report(List.of());
         assertThat(announcements.get(), is(3));
-        status.declarationAccepted("Boiler_Switch", List.of());
+        status.report(List.of());
         assertThat(announcements.get(), is(3));
+    }
+
+    @Test
+    public void refusalsComeBeforeWarningsEachInTheOrderOfTheItemNames() {
+        ParticipantDeclarationStatus status = new ParticipantDeclarationStatus();
+
+        status.report(List.of(new DeclarationProblem("A_Item", false, "z"),
+                new DeclarationProblem("A_Item", false, "b"), new DeclarationProblem("B_Item", true, "x"),
+                new DeclarationProblem("C_Item", false, "a"), new DeclarationProblem("D_Item", true, "x")));
+
+        assertThat(
+                status.getConfigStatus().stream().map(message -> message.type + " " + message.parameterName).toList(),
+                contains("ERROR B_Item", "ERROR D_Item", "WARNING A_Item", "WARNING A_Item", "WARNING C_Item"));
     }
 
     @Test

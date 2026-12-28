@@ -13,28 +13,28 @@
 package org.openhab.core.energy.internal.metadata;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.RegistryChangeListener;
-import org.openhab.core.energy.internal.AbstractEnergyParticipantSource;
+import org.openhab.core.energy.DeclarationProblem;
+import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.internal.DeclarationStatusReporter;
 import org.openhab.core.energy.internal.metadata.EnergyMetadataParser.ParsedDeclaration;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.DeclarationSnapshot;
 import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ProgramSelector;
 import org.openhab.core.items.Metadata;
 import org.openhab.core.items.MetadataKey;
-import org.openhab.core.items.MetadataPredicates;
 import org.openhab.core.items.MetadataRegistry;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -52,95 +52,64 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(immediate = true, service = EnergyParticipantSource.class)
-public class MetadataParticipantSource extends AbstractEnergyParticipantSource
-        implements RegistryChangeListener<Metadata> {
+public class MetadataParticipantSource implements EnergyParticipantSource, RegistryChangeListener<Metadata> {
 
     private final Logger logger = LoggerFactory.getLogger(MetadataParticipantSource.class);
 
     private final MetadataRegistry metadataRegistry;
     private final DeclarationStatusReporter configStatus;
-    private final ProgramSelector.ProgramListener programListener = this::programHeard;
+    private final SelectedPrograms selectedPrograms = new SelectedPrograms(this::publish);
 
-    /** How many changes each program Item was heard to make, which tells a current answer from an overtaken one. */
-    private final Map<String, Long> heardByProgramItem = new ConcurrentHashMap<>();
-    private volatile boolean active;
-    private volatile @Nullable ProgramSelector programSelector;
+    /** What each Item declares, in the order of the Item names. Guarded by this. */
+    private final Map<String, Declaration> declarations = new TreeMap<>();
 
-    /** The program each program Item was last known to name, so that no selector is asked while changes are made. */
-    private final Map<String, Optional<String>> selectedByProgramItem = new ConcurrentHashMap<>();
+    /** Guarded by this. */
+    private boolean active;
 
-    /**
-     * Maps an item name to the participant id its declaration produced, so that a declaration whose {@code id} key
-     * changed, or which was deleted, withdraws the right participant.
-     */
-    private final Map<String, String> participantIdsByItemName = new ConcurrentHashMap<>();
+    private volatile DeclarationSnapshot snapshot = DeclarationSnapshot.EMPTY;
 
-    /**
-     * Every readable declaration by the item carrying it. Two items may claim one id; the first by name declares it
-     * and the other takes over when the first lets go, whatever order the changes arrive in.
-     */
-    private final Map<String, ParsedDeclaration> parsedByItemName = new ConcurrentHashMap<>();
+    /** What the declaration on one Item comes to. */
+    private sealed interface Declaration {
+    }
 
-    /** What was last said about each item's declaration, so an unchanged one is not said again. */
-    private final Map<String, String> reportedByItemName = new ConcurrentHashMap<>();
+    /** A declaration that can be read. */
+    private record Accepted(ParsedDeclaration parsed) implements Declaration {
+    }
 
-    /**
-     * Maps an item name to the identities its unreadable declaration is blocking, so that correcting the declaration -
-     * or deleting it - lifts exactly those blocks and no others.
-     */
-    private final Map<String, Set<String>> blockedIdsByItemName = new ConcurrentHashMap<>();
-
-    /** The declarations with named programs, by the item carrying them, so a change of the program Item finds them. */
-    private final Map<String, ParsedDeclaration> programmedByItemName = new ConcurrentHashMap<>();
-
-    /**
-     * How many times the selector is being asked about each program Item. It is asked before the declaration is in
-     * place, and the Item must not be let go of in between. Guarded by the lock of this source.
-     */
-    private final Map<String, Integer> readingByProgramItem = new HashMap<>();
+    /** A declaration that cannot be read, with the ids it claims. */
+    private record Refused(String reason, Set<String> claimedIds) implements Declaration {
+    }
 
     /** Creates the source. */
     @Activate
     public MetadataParticipantSource(final @Reference MetadataRegistry metadataRegistry,
             final @Reference DeclarationStatusReporter configStatus) {
-        super(EnergyDeclarations.METADATA_SOURCE_ID, DeclarationOrigin.EXPLICIT);
         this.metadataRegistry = metadataRegistry;
         this.configStatus = configStatus;
     }
 
     /**
      * Starts following changes, then reads every declaration that already exists, so one made in between is not
-     * missed. Applying a declaration twice is harmless, and one that changed or went while it was read is dropped.
+     * missed. Reading a declaration twice is harmless.
      */
     @Activate
     protected void activate() {
-        active = true;
+        synchronized (this) {
+            active = true;
+        }
         metadataRegistry.addRegistryChangeListener(this);
-        metadataRegistry.stream().filter(MetadataPredicates.hasNamespace(EnergyMetadataParser.NAMESPACE))
-                .forEach(this::apply);
+        metadataRegistry.stream().map(Metadata::getUID).forEach(this::read);
     }
 
     /** Stops following changes and withdraws every declaration of this source. */
     @Deactivate
     protected void deactivate() {
         metadataRegistry.removeRegistryChangeListener(this);
-        atomically(() -> {
+        synchronized (this) {
             active = false;
-            withdrawAll();
-            Set<String> itemNames = new TreeSet<>(participantIdsByItemName.keySet());
-            itemNames.addAll(blockedIdsByItemName.keySet());
-            itemNames.forEach(itemName -> afterChanges(() -> configStatus.declarationWithdrawn(itemName)));
-            participantIdsByItemName.clear();
-            blockedIdsByItemName.clear();
-            Set<String> programItems = new TreeSet<>(selectedByProgramItem.keySet());
-            programmedByItemName.values().stream().map(ParsedDeclaration::programItem).filter(Objects::nonNull)
-                    .forEach(programItems::add);
-            programmedByItemName.clear();
-            parsedByItemName.clear();
-            reportedByItemName.clear();
-            programItems.forEach(this::letGo);
-            selectedByProgramItem.clear();
-        });
+            declarations.clear();
+            publish();
+        }
     }
 
     /**
@@ -149,336 +118,71 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
      */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setProgramSelector(ProgramSelector selector) {
-        programSelector = selector;
-        selector.addProgramListener(programListener);
-        selectPrograms();
+        selectedPrograms.setSelector(selector);
     }
 
     protected void unsetProgramSelector(ProgramSelector selector) {
-        selector.removeProgramListener(programListener);
-        if (selector.equals(programSelector)) {
-            programSelector = null;
-            selectPrograms();
-        }
+        selectedPrograms.unsetSelector(selector);
     }
 
-    private void programHeard(String programItem, @Nullable String program) {
-        atomically(() -> {
-            heardByProgramItem.put(programItem, heardByProgramItem.getOrDefault(programItem, 0L) + 1);
-            selectProgram(programItem, program);
-        });
+    @Override
+    public String getSourceId() {
+        return EnergyDeclarations.METADATA_SOURCE_ID;
     }
 
-    /** Declares every participant whose program Item changed with the values of the program it now names. */
-    private void selectProgram(String programItem, @Nullable String program) {
-        atomically(() -> {
-            if (!active) {
-                return;
-            }
-            selectedByProgramItem.put(programItem, Optional.ofNullable(program));
-            programmedByItemName.forEach((itemName, parsed) -> {
-                if (programItem.equals(parsed.programItem())
-                        && itemName.equals(ownerOf(parsed.participant().id()).orElse(null))) {
-                    declare(parsed.participantFor(program));
-                    logger.debug("Item '{}' selects program '{}' of energy participant '{}'", programItem, program,
-                            parsed.participant().id());
-                }
-            });
-        });
+    @Override
+    public DeclarationOrigin getOrigin() {
+        return DeclarationOrigin.EXPLICIT;
     }
 
-    /** Asks again which program every program Item names. A change heard of while asking is newer than the answer. */
-    private void selectPrograms() {
-        ProgramSelector selector = programSelector;
-        programmedByItemName.values().stream().map(ParsedDeclaration::programItem).distinct().toList()
-                .forEach(programItem -> {
-                    if (programItem != null) {
-                        whileReading(programItem, () -> {
-                            Long heard = heardByProgramItem.get(programItem);
-                            String answer = ask(selector, programItem);
-                            atomically(() -> {
-                                if (Objects.equals(selector, programSelector)
-                                        && Objects.equals(heard, heardByProgramItem.get(programItem))) {
-                                    selectProgram(programItem, answer);
-                                }
-                            });
-                        });
-                    }
-                });
-    }
-
-    /**
-     * Asks which program an Item names, which also makes the selector follow the Item. What is remembered of an Item
-     * no declaration follows can be out of date, so the answer replaces it; for an Item that is followed, or one a
-     * change was heard of in the meantime, the answer only fills a gap.
-     */
-    private void follow(@Nullable String programItem) {
-        ProgramSelector selector = programSelector;
-        if (programItem != null) {
-            Long heard = heardByProgramItem.get(programItem);
-            Optional<String> answer = Optional.ofNullable(ask(selector, programItem));
-            atomically(() -> {
-                if (!active || !Objects.equals(selector, programSelector)) {
-                    return;
-                }
-                boolean followed = programmedByItemName.values().stream()
-                        .anyMatch(parsed -> programItem.equals(parsed.programItem()));
-                if (!followed && Objects.equals(heard, heardByProgramItem.get(programItem))) {
-                    selectedByProgramItem.put(programItem, answer);
-                } else {
-                    selectedByProgramItem.putIfAbsent(programItem, answer);
-                }
-            });
-        }
-    }
-
-    /** Asks a selector which program an Item names; a selector that fails counts as naming none. */
-    private @Nullable String ask(@Nullable ProgramSelector selector, String programItem) {
-        if (selector == null) {
-            return null;
-        }
-        try {
-            return selector.selectedProgram(programItem);
-        } catch (RuntimeException e) {
-            logger.warn("Cannot tell which program item '{}' names, so none is selected: {}", programItem,
-                    e.getMessage(), e);
-            return null;
-        }
-    }
-
-    /**
-     * Asks the selector about a program Item without the Item being let go of meanwhile, and lets go of it afterwards
-     * if no declaration names it.
-     */
-    private void whileReading(String programItem, Runnable asking) {
-        atomically(() -> readingByProgramItem.merge(programItem, 1, Integer::sum));
-        try {
-            asking.run();
-        } finally {
-            atomically(() -> {
-                readingByProgramItem.computeIfPresent(programItem, (item, reading) -> reading > 1 ? reading - 1 : null);
-                letGo(programItem);
-            });
-        }
-    }
-
-    /**
-     * Stops following a program Item that no declaration names any more, unless the selector is being asked about it.
-     * Called while the lock of this source is held.
-     */
-    private void letGo(@Nullable String programItem) {
-        if (programItem == null || readingByProgramItem.containsKey(programItem) || programmedByItemName.values()
-                .stream().anyMatch(parsed -> programItem.equals(parsed.programItem()))) {
-            return;
-        }
-        selectedByProgramItem.remove(programItem);
-        heardByProgramItem.remove(programItem);
-        ProgramSelector selector = programSelector;
-        if (selector != null) {
-            try {
-                selector.stopFollowing(programItem);
-            } catch (RuntimeException e) {
-                logger.warn("Cannot stop following program item '{}': {}", programItem, e.getMessage(), e);
-            }
-        }
-    }
-
-    private @Nullable String programOf(@Nullable String programItem) {
-        return programItem == null ? null
-                : selectedByProgramItem.getOrDefault(programItem, Optional.empty()).orElse(null);
+    @Override
+    public DeclarationSnapshot getSnapshot() {
+        return snapshot;
     }
 
     @Override
     public void added(Metadata element) {
-        apply(element);
+        read(element.getUID());
     }
 
     @Override
     public void updated(Metadata oldElement, Metadata element) {
-        apply(element);
+        read(element.getUID());
     }
 
     @Override
     public void removed(Metadata element) {
-        if (EnergyMetadataParser.NAMESPACE.equals(element.getUID().getNamespace())) {
-            withdrawItem(element.getUID());
-        }
+        read(element.getUID());
     }
 
     /**
-     * Reads one declaration and declares or blocks what it is about, unless the registry holds another one by now.
-     * Events can arrive late and out of order; the event of the newer state brings that state.
+     * Reads what the registry holds for a key now, whatever the event said: events can arrive late and out of order.
      */
-    private void apply(Metadata metadata) {
-        if (!EnergyMetadataParser.NAMESPACE.equals(metadata.getUID().getNamespace())) {
+    private void read(MetadataKey key) {
+        if (!EnergyMetadataParser.NAMESPACE.equals(key.getNamespace())) {
             return;
         }
-        String itemName = metadata.getUID().getItemName();
-        ParsedDeclaration parsed;
+        Metadata metadata = metadataRegistry.get(key);
+        Declaration declaration = metadata == null ? null : parse(key.getItemName(), metadata);
+        String programItem = programItemOf(declaration);
+        if (programItem == null) {
+            accept(key, metadata, declaration);
+        } else {
+            selectedPrograms.whileFollowing(programItem, () -> accept(key, metadata, declaration));
+        }
+    }
+
+    private Declaration parse(String itemName, Metadata metadata) {
         try {
-            parsed = EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration());
+            return new Accepted(EnergyMetadataParser.parse(itemName, metadata.getValue(), metadata.getConfiguration()));
         } catch (EnergyMetadataParseException e) {
-            refuse(itemName, metadata, String.valueOf(e.getMessage()));
-            return;
+            return new Refused(String.valueOf(e.getMessage()), Set.of(claimedId(itemName, metadata)));
         } catch (RuntimeException e) {
             // Anything else the parser throws is a defect, but it refuses this one declaration only.
             logger.debug("Reading the energy declaration on item '{}' failed", itemName, e);
-            refuse(itemName, metadata, "an unexpected error occurred, the debug log has the details");
-            return;
+            return new Refused("an unexpected error occurred, the debug log has the details",
+                    Set.of(claimedId(itemName, metadata)));
         }
-        ProgramSelector asked = programSelector;
-        String programItem = parsed.programs().isEmpty() ? null : parsed.programItem();
-        Runnable accepting = () -> atomically(() -> {
-            if (active && isCurrent(metadata)) {
-                accept(itemName, parsed);
-            }
-        });
-        if (programItem == null) {
-            accepting.run();
-        } else {
-            whileReading(programItem, () -> {
-                follow(programItem);
-                accepting.run();
-            });
-        }
-        if (!Objects.equals(asked, programSelector)) {
-            selectPrograms();
-        }
-    }
-
-    private void refuse(String itemName, Metadata metadata, String message) {
-        atomically(() -> {
-            if (!active || !isCurrent(metadata)) {
-                return;
-            }
-            ParsedDeclaration programmed = programmedByItemName.remove(itemName);
-            if (programmed != null) {
-                letGo(programmed.programItem());
-            }
-            parsedByItemName.remove(itemName);
-            claimsOfRefused(itemName, metadata).forEach(this::settle);
-            if (!message.equals(reportedByItemName.put(itemName, message))) {
-                logger.warn("Energy declaration on item '{}' skipped: {}", itemName, message);
-            }
-            afterChanges(() -> {
-                if (active) {
-                    configStatus.declarationRejected(itemName, message);
-                }
-            });
-        });
-    }
-
-    /**
-     * Whether the registry still holds a declaration that says what this one says. Called while this source's lock is
-     * held, it takes the registry's read lock; the registry calls its listeners only after releasing its own lock, so
-     * the two are never taken in the other order.
-     */
-    private boolean isCurrent(Metadata metadata) {
-        Metadata current = metadataRegistry.get(metadata.getUID());
-        return current != null && current.getValue().equals(metadata.getValue())
-                && current.getConfiguration().equals(metadata.getConfiguration());
-    }
-
-    private void accept(String itemName, ParsedDeclaration parsed) {
-        String participantId = parsed.participant().id();
-        String previousId = participantIdsByItemName.put(itemName, participantId);
-        parsedByItemName.put(itemName, parsed);
-        ParsedDeclaration programmed = parsed.programItem() != null && !parsed.programs().isEmpty()
-                ? programmedByItemName.put(itemName, parsed)
-                : programmedByItemName.remove(itemName);
-        if (programmed != null) {
-            letGo(programmed.programItem());
-        }
-        Set<String> affected = new TreeSet<>();
-        affected.add(participantId);
-        if (previousId != null) {
-            affected.add(previousId);
-        }
-        Set<String> refusedBefore = blockedIdsByItemName.remove(itemName);
-        if (refusedBefore != null) {
-            affected.addAll(refusedBefore);
-        }
-        affected.forEach(this::settle);
-        logger.debug("Item '{}' declares energy participant '{}'", itemName, participantId);
-    }
-
-    /**
-     * Brings an id in line with the Items that claim it. The first claimant by name decides: its readable declaration
-     * is the one declared, its unreadable declaration blocks the id. Each claimant is told where it stands.
-     */
-    private void settle(String participantId) {
-        Optional<String> owner = ownerOf(participantId);
-        Optional<String> refused = blockedIdsByItemName.entrySet().stream()
-                .filter(entry -> entry.getValue().contains(participantId)).map(Map.Entry::getKey).sorted().findFirst();
-        boolean blocks = refused.isPresent() && (owner.isEmpty() || refused.get().compareTo(owner.get()) < 0);
-        if (blocks && isBlocked(participantId)) {
-            blockedBy(participantId, refused.get());
-        } else if (blocks) {
-            block(participantId, refused.get());
-        }
-        if (owner.isEmpty()) {
-            withdraw(participantId);
-        } else {
-            ParsedDeclaration owning = parsedByItemName.get(owner.get());
-            if (owning != null) {
-                declare(owning.participantFor(programOf(owning.programItem())));
-            }
-            String blocker = blocks ? refused.get() : null;
-            participantIdsByItemName.forEach((itemName, id) -> {
-                ParsedDeclaration parsed = parsedByItemName.get(itemName);
-                if (id.equals(participantId) && parsed != null) {
-                    report(itemName, parsed, owner.get(), blocker);
-                }
-            });
-        }
-        // Declare before lifting the block: lifting first would let a lower-ranked statement win in between.
-        if (!blocks) {
-            unblock(participantId);
-        }
-    }
-
-    /** The first item by name among those whose readable declaration claims the id. */
-    private Optional<String> ownerOf(String participantId) {
-        return participantIdsByItemName.entrySet().stream().filter(entry -> entry.getValue().equals(participantId))
-                .map(Map.Entry::getKey).sorted().findFirst();
-    }
-
-    private void report(String itemName, ParsedDeclaration parsed, String owner, @Nullable String blocker) {
-        List<String> warnings = new ArrayList<>(parsed.warnings());
-        if (blocker != null) {
-            warnings.add("id '" + parsed.participant().id() + "' is claimed by item '" + blocker
-                    + "' too, whose declaration cannot be read and goes first; this declaration is not used");
-        }
-        if (!owner.equals(itemName)) {
-            warnings.add("id '" + parsed.participant().id() + "' is declared by item '" + owner
-                    + "' too, which keeps it; this declaration is not used");
-        }
-        String said = String.join("\n", warnings);
-        if (!said.equals(reportedByItemName.put(itemName, said))) {
-            warnings.forEach(warning -> logger.warn("Energy declaration on item '{}': {}", itemName, warning));
-        }
-        afterChanges(() -> {
-            if (active) {
-                configStatus.declarationAccepted(itemName, warnings);
-            }
-        });
-    }
-
-    /** Notes the identities a refused declaration is about, and returns every identity this changes something for. */
-    private Set<String> claimsOfRefused(String itemName, Metadata metadata) {
-        Set<String> identities = new TreeSet<>();
-        identities.add(claimedId(itemName, metadata));
-        // The id the Item had while it could be read stays claimed for this one edit only, as after a restart.
-        String previousId = participantIdsByItemName.remove(itemName);
-        if (previousId != null) {
-            identities.add(previousId);
-        }
-        Set<String> affected = new TreeSet<>(identities);
-        Set<String> refusedBefore = blockedIdsByItemName.put(itemName, identities);
-        if (refusedBefore != null) {
-            affected.addAll(refusedBefore);
-        }
-        return affected;
     }
 
     /** The id a refused declaration claims, or the Item name when even the id cannot be read. */
@@ -490,29 +194,98 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         }
     }
 
-    private void withdrawItem(MetadataKey key) {
+    private static @Nullable String programItemOf(@Nullable Declaration declaration) {
+        return declaration instanceof Accepted accepted && !accepted.parsed().programs().isEmpty()
+                ? accepted.parsed().programItem()
+                : null;
+    }
+
+    /**
+     * Puts what was read in place, unless the registry holds something else by now, whose event brings that. The
+     * registry calls its listeners only after releasing its own lock, so asking it with this lock held is safe.
+     */
+    private synchronized void accept(MetadataKey key, @Nullable Metadata metadata, @Nullable Declaration declaration) {
+        if (!active || !isCurrent(key, metadata)) {
+            return;
+        }
         String itemName = key.getItemName();
-        atomically(() -> {
-            if (metadataRegistry.get(key) != null) {
-                return;
+        if (declaration == null) {
+            declarations.remove(itemName);
+        } else if (declaration instanceof Refused refused
+                && declarations.get(itemName) instanceof Accepted(ParsedDeclaration before)) {
+            // The id the Item had while it could be read stays claimed for this one edit only, as after a restart.
+            Set<String> claimedIds = new HashSet<>(refused.claimedIds());
+            claimedIds.add(before.participant().id());
+            declarations.put(itemName, new Refused(refused.reason(), claimedIds));
+        } else {
+            declarations.put(itemName, declaration);
+        }
+        publish();
+    }
+
+    private boolean isCurrent(MetadataKey key, @Nullable Metadata metadata) {
+        Metadata current = metadataRegistry.get(key);
+        if (current == null || metadata == null) {
+            return current == metadata;
+        }
+        return current.getValue().equals(metadata.getValue())
+                && current.getConfiguration().equals(metadata.getConfiguration());
+    }
+
+    /**
+     * Makes the snapshot of the declarations. When several Items claim one id, the first by name decides: its readable
+     * declaration is the one declared, its unreadable declaration blocks the id.
+     */
+    private synchronized void publish() {
+        Map<String, EnergyParticipant> participants = new TreeMap<>();
+        Map<String, String> owners = new TreeMap<>();
+        Map<String, String> blocked = new TreeMap<>();
+        List<DeclarationProblem> problems = new ArrayList<>();
+        declarations.forEach((itemName, declaration) -> {
+            if (declaration instanceof Refused refused) {
+                refused.claimedIds().stream().filter(id -> !owners.containsKey(id))
+                        .forEach(id -> blocked.putIfAbsent(id, itemName));
+                problems.add(new DeclarationProblem(itemName, true, refused.reason()));
+            } else if (declaration instanceof Accepted(ParsedDeclaration parsed)) {
+                String id = parsed.participant().id();
+                parsed.warnings().forEach(warning -> problems.add(new DeclarationProblem(itemName, false, warning)));
+                String blocker = blocked.get(id);
+                if (blocker != null) {
+                    problems.add(new DeclarationProblem(itemName, false, "id '" + id + "' is claimed by item '"
+                            + blocker
+                            + "' too, whose declaration cannot be read and goes first; this declaration is not used"));
+                }
+                String owner = owners.putIfAbsent(id, itemName);
+                if (owner == null) {
+                    participants.put(id, parsed.participantFor(selectedPrograms.programOf(programItemOf(declaration))));
+                } else {
+                    problems.add(new DeclarationProblem(itemName, false, "id '" + id + "' is declared by item '" + owner
+                            + "' too, which keeps it; this declaration is not used"));
+                }
             }
-            afterChanges(() -> configStatus.declarationWithdrawn(itemName));
-            reportedByItemName.remove(itemName);
-            ParsedDeclaration programmed = programmedByItemName.remove(itemName);
-            if (programmed != null) {
-                letGo(programmed.programItem());
-            }
-            parsedByItemName.remove(itemName);
-            Set<String> affected = new TreeSet<>();
-            Set<String> refusedBefore = blockedIdsByItemName.remove(itemName);
-            if (refusedBefore != null) {
-                affected.addAll(refusedBefore);
-            }
-            String participantId = participantIdsByItemName.remove(itemName);
-            if (participantId != null) {
-                affected.add(participantId);
-            }
-            affected.forEach(this::settle);
         });
+        List<DeclarationProblem> before = snapshot.problems();
+        DeclarationSnapshot current = new DeclarationSnapshot(participants.values(), blocked, problems);
+        if (!snapshot.equals(current)) {
+            snapshot = current;
+        }
+        selectedPrograms.useOnly(declarations.values().stream().map(MetadataParticipantSource::programItemOf)
+                .filter(Objects::nonNull).collect(Collectors.toSet()));
+        log(before, problems);
+        // Reported with the lock held, so that a later report is not overtaken.
+        configStatus.report(problems);
+    }
+
+    /** Logs the problems of every Item that has others than before. */
+    private void log(List<DeclarationProblem> before, List<DeclarationProblem> now) {
+        Map<String, List<DeclarationProblem>> known = before.stream()
+                .collect(Collectors.groupingBy(DeclarationProblem::itemName));
+        now.stream().collect(Collectors.groupingBy(DeclarationProblem::itemName, TreeMap::new, Collectors.toList()))
+                .forEach((itemName, problems) -> {
+                    if (!problems.equals(known.get(itemName))) {
+                        problems.forEach(problem -> logger.warn("Energy declaration on item '{}'{}: {}", itemName,
+                                problem.refused() ? " skipped" : "", problem.message()));
+                    }
+                });
     }
 }

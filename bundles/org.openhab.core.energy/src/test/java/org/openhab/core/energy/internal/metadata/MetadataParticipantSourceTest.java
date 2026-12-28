@@ -41,6 +41,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyParticipantRegistry;
@@ -542,6 +543,21 @@ public class MetadataParticipantSourceTest {
         assertThat(status.getFirst().parameterName, is("Boiler_Switch"));
     }
 
+    @Test
+    public void theSnapshotCarriesTheProblemsInTheOrderOfTheItemNames() {
+        MetadataParticipantSource source = start(
+                energy("Pool_Pump", "consumer", Map.of("profile", "simple", "typo", 1)),
+                energy("Boiler_Switch", "consumer", Map.of("profile", "unicycle")));
+
+        List<DeclarationProblem> problems = source.getSnapshot().problems();
+
+        assertThat(problems.stream().map(DeclarationProblem::itemName).toList(),
+                contains("Boiler_Switch", "Pool_Pump"));
+        assertThat(problems.stream().map(DeclarationProblem::refused).toList(), contains(true, false));
+        assertThat(problems.getFirst().message(), containsString("unicycle"));
+        assertThat(problems.getLast().message(), containsString("typo"));
+    }
+
     /**
      * And it clears when the declaration is fixed or deleted, so the report says what is wrong now rather than what
      * was ever wrong.
@@ -804,7 +820,7 @@ public class MetadataParticipantSourceTest {
         DeclarationSnapshot before = source.getSnapshot();
         CountDownLatch underWay = new CountDownLatch(1);
         CountDownLatch read = new CountDownLatch(1);
-        when(metadataRegistryMock.get(changed.getUID())).thenAnswer(invocation -> {
+        when(metadataRegistryMock.get(changed.getUID())).thenReturn(changed).thenAnswer(invocation -> {
             underWay.countDown();
             read.await(10, TimeUnit.SECONDS);
             return changed;

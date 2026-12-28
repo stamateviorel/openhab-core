@@ -16,23 +16,18 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.DeclarationProblem;
 
 /**
- * Where a declaration source reports what it made of an Item's declaration.
+ * Where a declaration source reports what is wrong with the declarations on Items.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 public interface DeclarationStatusReporter {
 
-    /** Records that a declaration was refused whole, replacing anything previously reported about that item. */
-    void declarationRejected(String itemName, String reason);
-
-    /** Records that a declaration was accepted, with whatever was redundant in it. */
-    void declarationAccepted(String itemName, List<String> warnings);
-
-    /** Forgets what was reported about an Item whose declaration is gone. */
-    void declarationWithdrawn(String itemName);
+    /** Takes every problem there is now, in place of those reported before. */
+    void report(List<DeclarationProblem> problems);
 
     /** Returns the reason of every declaration that is refused right now, by Item name. */
     Map<String, String> getRejections();
