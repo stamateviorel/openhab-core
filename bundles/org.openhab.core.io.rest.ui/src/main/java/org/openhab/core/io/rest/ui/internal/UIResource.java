@@ -15,6 +15,7 @@ package org.openhab.core.io.rest.ui.internal;
 import java.security.InvalidParameterException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
@@ -24,11 +25,16 @@ import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.PageAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.io.rest.JSONResponse;
+import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
+import org.openhab.core.io.rest.RequestAuthentication;
 import org.openhab.core.io.rest.Stream2JSONInputStream;
 import org.openhab.core.io.rest.ui.EnrichedRootUIComponent;
 import org.openhab.core.io.rest.ui.TileDTO;
@@ -65,6 +71,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.CacheControl;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Request;
@@ -93,8 +100,12 @@ public class UIResource implements RESTResource {
     /** The URI path to this resource */
     public static final String PATH_UI = "ui";
 
+    private static final String NAMESPACE_PAGES = "ui:page";
+    private static final String NAMESPACE_WIDGETS = "ui:widget";
+
     private final UIComponentRegistryFactory componentRegistryFactory;
     private final TileProvider tileProvider;
+    private final AuthorizationService authorizationService;
 
     private Map<String, Date> lastModifiedDates = new HashMap<>();
     private Map<String, RegistryChangeListener<RootUIComponent>> registryChangeListeners = new HashMap<>();
@@ -102,9 +113,11 @@ public class UIResource implements RESTResource {
     @Activate
     public UIResource( //
             final @Reference UIComponentRegistryFactory componentRegistryFactory,
-            final @Reference TileProvider tileProvider) {
+            final @Reference TileProvider tileProvider, //
+            final @Reference AuthorizationService authorizationService) {
         this.componentRegistryFactory = componentRegistryFactory;
         this.tileProvider = tileProvider;
+        this.authorizationService = authorizationService;
     }
 
     @Deactivate
@@ -116,17 +129,20 @@ public class UIResource implements RESTResource {
     }
 
     @GET
+    @PermissionChecked
     @RolesAllowed({ Role.USER, Role.ADMIN })
     @Path("/tiles")
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(operationId = "getUITiles", summary = "Get all registered UI tiles.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = TileDTO.class)))) })
     public Response getAll() {
+        // tiles only link to the installed UIs, so there is nothing to check
         Stream<TileDTO> tiles = tileProvider.getTiles().map(this::toTileDTO);
         return Response.ok(new Stream2JSONInputStream(tiles)).build();
     }
 
     @GET
+    @PermissionChecked
     @RolesAllowed({ Role.USER, Role.ADMIN })
     @Path("/components/{namespace}")
     @Produces({ MediaType.APPLICATION_JSON })
@@ -135,12 +151,16 @@ public class UIResource implements RESTResource {
     public Response getAllComponents(@Context Request request, @Context SecurityContext securityContext,
             @PathParam("namespace") String namespace,
             @QueryParam("summary") @Parameter(description = "summary fields only") @Nullable Boolean summary) {
-        Response denied = denyIfAdminOnly(securityContext, namespace);
+        Response denied = denyIfNotAllowed(securityContext, namespace);
         if (denied != null) {
             return denied;
         }
         UIComponentRegistry registry = componentRegistryFactory.getRegistry(namespace);
-        Stream<EnrichedRootUIComponent> components = registry.getAll().stream()
+        Collection<RootUIComponent> readable = NAMESPACE_PAGES.equals(namespace)
+                ? authorizationService.filterAuthorized(RequestAuthentication.of(securityContext), registry.getAll(),
+                        ResourceType.PAGE, PageAction.READ, RootUIComponent::getUID)
+                : registry.getAll();
+        Stream<EnrichedRootUIComponent> components = readable.stream()
                 .map(c -> new EnrichedRootUIComponent(c, registry.isEditable(c.getUID())));
         if (summary != null && summary) {
             components = components.map(c -> {
@@ -159,6 +179,11 @@ public class UIResource implements RESTResource {
                 return component;
             });
             return Response.ok(new Stream2JSONInputStream(components)).build();
+        } else if (NAMESPACE_PAGES.equals(namespace) && authorizationService.isEnabled()) {
+            // the pages differ between users and change with their roles, so they must not be cached
+            CacheControl noStore = new CacheControl();
+            noStore.setNoStore(true);
+            return Response.ok(new Stream2JSONInputStream(components)).cacheControl(noStore).build();
         } else {
             if (!registryChangeListeners.containsKey(namespace)) {
                 RegistryChangeListener<RootUIComponent> changeListener = new ResetLastModifiedChangeListener(namespace);
@@ -185,6 +210,7 @@ public class UIResource implements RESTResource {
     }
 
     @GET
+    @PermissionChecked
     @RolesAllowed({ Role.USER, Role.ADMIN })
     @Path("/components/{namespace}/{componentUID}")
     @Produces({ MediaType.APPLICATION_JSON })
@@ -193,29 +219,47 @@ public class UIResource implements RESTResource {
             @ApiResponse(responseCode = "404", description = "Component not found") })
     public Response getComponentByUID(@Context SecurityContext securityContext,
             @PathParam("namespace") String namespace, @PathParam("componentUID") String componentUID) {
-        Response denied = denyIfAdminOnly(securityContext, namespace);
+        Response denied = denyIfNotAllowed(securityContext, namespace);
         if (denied != null) {
             return denied;
         }
         UIComponentRegistry registry = componentRegistryFactory.getRegistry(namespace);
         RootUIComponent component = registry.get(componentUID);
-        if (component == null) {
+        if (component == null || (NAMESPACE_PAGES.equals(namespace)
+                && !authorizationService.hasPermission(RequestAuthentication.of(securityContext), ResourceType.PAGE,
+                        componentUID, PageAction.READ))) {
             return Response.status(Status.NOT_FOUND).build();
         }
         return Response.ok(new EnrichedRootUIComponent(component, registry.isEditable(componentUID))).build();
     }
 
     /**
-     * Refuses the system namespaces to users who are not administrators. Sitemaps made in the UI are stored in the
+     * Refuses the system namespaces to users who are not administrators, and others to custom roles. Sitemaps made in
+     * the UI are stored in the
      * "system:sitemap" namespace, and their Image and Video URLs can contain a camera login. Namespaces are compared
      * the way their storage file is named, since other spellings such as "system_sitemap" open the same file, and
      * only plain ASCII names are accepted, since case-insensitive file systems also match letters such as "ſ" to "s".
      */
-    private static @Nullable Response denyIfAdminOnly(SecurityContext securityContext, String namespace) {
+    private @Nullable Response denyIfNotAllowed(SecurityContext securityContext, String namespace) {
         if (securityContext.isUserInRole(Role.ADMIN) || (namespace.matches("[A-Za-z0-9_.:-]+")
                 && !namespace.replace(':', '_').toLowerCase(Locale.ROOT).startsWith("system_"))) {
-            return null;
+            return mayReadNamespace(securityContext, namespace) ? null : accessDenied(securityContext);
         }
+        return accessDenied(securityContext);
+    }
+
+    /**
+     * Checks whether the caller may read a namespace that is not reserved to administrators. Custom roles only reach
+     * pages, which are checked one by one, and the widgets to show them with. These names are compared literally, so
+     * other spellings that open the same file are refused.
+     */
+    private boolean mayReadNamespace(SecurityContext securityContext, String namespace) {
+        return !authorizationService.isEnabled() || securityContext.isUserInRole(Role.USER)
+                || securityContext.isUserInRole(Role.ADMIN) || NAMESPACE_PAGES.equals(namespace)
+                || NAMESPACE_WIDGETS.equals(namespace);
+    }
+
+    private static Response accessDenied(SecurityContext securityContext) {
         return securityContext.getUserPrincipal() == null
                 ? JSONResponse.createErrorResponse(Status.UNAUTHORIZED, "Authentication required")
                 : JSONResponse.createErrorResponse(Status.FORBIDDEN, "Access denied");
