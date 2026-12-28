@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import javax.measure.quantity.Power;
 
@@ -46,6 +47,8 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyOverrides;
+import org.openhab.core.energy.engine.OverrideInfo;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.support.BatterySettings;
@@ -79,6 +82,10 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * slot, as soon as what is left of the budget carries it until the slot ends. With the action set to observe it only
  * tracks and reports.
  *
+ * <p>
+ * A new peak costs money and trips no fuse, so a limit is sent on the rung of the level gates: a device protection and
+ * an override outrank it. What an override holds is out of reach then, so the next load is limited in its place.
+ *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
@@ -90,11 +97,14 @@ public class CapacityTariffAlgorithm
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "capacity-tariff";
 
-    /** Ranks after the electrical limits, which protect the fuse, and before every optimization. */
+    /** Ranks before the gate of a load and after the overrides. */
     static final int PRIORITY = 10;
 
     /** The id of the algorithm that steers the batteries, which another bundle brings. */
     private static final String BATTERY_ALGORITHM = "battery";
+
+    /** The id of the algorithm that sends the overrides. */
+    private static final String OVERRIDE_ALGORITHM = "override";
 
     static final String STORAGE_NAME = "org.openhab.core.energy.capacity";
     static final String STATE_KEY = "period";
@@ -108,6 +118,7 @@ public class CapacityTariffAlgorithm
     private volatile @Nullable Storage<Object> storage;
     private volatile @Nullable TimeZoneProvider timeZoneProvider;
     private volatile @Nullable StorageService storageService;
+    private volatile @Nullable EnergyOverrides overrides;
 
     // guarded by lock
     private @Nullable CapacityTracker tracker;
@@ -168,6 +179,18 @@ public class CapacityTariffAlgorithm
         if (service.equals(storageService)) {
             storageService = null;
             storage = null;
+        }
+    }
+
+    /** Binds the overrides, since what a rule holds is out of reach of a limit for the fee. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setEnergyOverrides(EnergyOverrides service) {
+        overrides = service;
+    }
+
+    protected void unsetEnergyOverrides(EnergyOverrides service) {
+        if (service.equals(overrides)) {
+            overrides = null;
         }
     }
 
@@ -243,10 +266,11 @@ public class CapacityTariffAlgorithm
                 return List.of();
             }
             double allowed = tracked.allowedDrawW(threshold.getAsDouble());
-            double excess = importW - allowed - spareDischargeWatts(context);
+            Set<String> overridden = overridden();
+            double excess = importW - allowed - spareDischargeWatts(context, overridden);
             // a load that may not be limited any more, or that nothing would start, needs no limit
-            caps.keySet().removeIf(
-                    id -> context.participant(id).filter(state -> mayLimit(state, current) && state.ready()).isEmpty());
+            caps.keySet().removeIf(id -> context.participant(id)
+                    .filter(state -> mayLimit(state, current, overridden) && state.ready()).isEmpty());
             Instant slot = tracked.slotStart();
             boolean newSlot = slot == null || !slot.equals(capsSlot);
             if (newSlot) {
@@ -257,7 +281,7 @@ public class CapacityTariffAlgorithm
                     : Duration.between(context.timestamp(), slot.plus(current.slotLength()));
             release(context, exportW - excess, threshold.getAsDouble(), newSlot, left);
             if (excess > EngineUnits.EPSILON) {
-                limit(context, current, excess, tracked);
+                limit(context, current, excess, tracked, overridden);
             }
             return caps.values().stream().map(Cap::decision).toList();
         }
@@ -447,9 +471,9 @@ public class CapacityTariffAlgorithm
     /**
      * What the steered batteries can still discharge on top of what they discharge now, which the battery algorithm
      * uses before any load is limited. What a battery charges with is not counted as spare, and nothing is while the
-     * battery algorithm is only watched: what it decides is not sent then.
+     * battery algorithm is only watched: what it decides is not sent then. A battery an override holds has none either.
      */
-    private double spareDischargeWatts(EnergyContext context) {
+    private double spareDischargeWatts(EnergyContext context, Set<String> overridden) {
         if (steering.keepsInShadow(BATTERY_ALGORITHM)) {
             return 0;
         }
@@ -462,7 +486,7 @@ public class CapacityTariffAlgorithm
             Optional<EnergyProvider> provider = state.provider();
             Double soc = state.stateOfCharge();
             if (provider.isEmpty() || provider.get().role() != ProviderRole.BATTERY || !provider.get().isControllable()
-                    || !state.hasMeasurement() || soc == null || soc <= reserve) {
+                    || !state.hasMeasurement() || soc == null || soc <= reserve || overridden.contains(state.id())) {
                 continue;
             }
             QuantityType<?> minPower = provider.get().minPower();
@@ -475,19 +499,28 @@ public class CapacityTariffAlgorithm
         return spare;
     }
 
-    private boolean mayLimit(ParticipantState state, CapacitySettings current) {
-        if (state.consumer().isEmpty() || EngineProhibitions.isExemptFromShedding(state)) {
+    /** Returns the participants an override holds, none while the overrides are only watched. */
+    private Set<String> overridden() {
+        EnergyOverrides service = overrides;
+        return service == null || steering.keepsInShadow(OVERRIDE_ALGORITHM) ? Set.of()
+                : service.overrides().stream().map(OverrideInfo::participantId).collect(Collectors.toSet());
+    }
+
+    private boolean mayLimit(ParticipantState state, CapacitySettings current, Set<String> overridden) {
+        if (state.consumer().isEmpty() || overridden.contains(state.id())
+                || EngineProhibitions.isExemptFromShedding(state)) {
             return false;
         }
         ChargeMode mode = state.chargeMode();
         return mode != ChargeMode.OFF && (current.limitFast() || mode != ChargeMode.FAST);
     }
 
-    private void limit(EnergyContext context, CapacitySettings current, double excess, CapacityTracker tracked) {
+    private void limit(EnergyContext context, CapacitySettings current, double excess, CapacityTracker tracked,
+            Set<String> overridden) {
         PowerEstimator estimator = new PowerEstimator(steering.nominalVoltage());
         List<ParticipantState> candidates = new ArrayList<>();
         for (ParticipantState state : context.consumers()) {
-            if (mayLimit(state, current) && !state.commandPending()
+            if (mayLimit(state, current, overridden) && !state.commandPending()
                     && estimator.currentDrawWatts(state) > EngineUnits.EPSILON) {
                 candidates.add(state);
             }
@@ -495,8 +528,7 @@ public class CapacityTariffAlgorithm
         // the least important load first, and of equal ones the largest
         candidates.sort(Comparator.<ParticipantState> comparingInt(state -> -state.participant().priority())
                 .thenComparingDouble(state -> -estimator.currentDrawWatts(state)).thenComparing(ParticipantState::id));
-        Map<String, Double> shedBefore = new HashMap<>();
-        caps.forEach((id, cap) -> shedBefore.put(id, cap.shedWatts()));
+        Map<String, Cap> before = new HashMap<>(caps);
         double remaining = excess;
         for (int stage = 1; stage <= 2 && remaining > EngineUnits.EPSILON; stage++) {
             for (ParticipantState state : candidates) {
@@ -515,8 +547,12 @@ public class CapacityTariffAlgorithm
                     continue;
                 }
                 remaining -= draw - after;
-                caps.put(state.id(), new Cap(decision(state, action.get(), excess, tracked, current),
-                        shedBefore.getOrDefault(state.id(), 0.0) + draw - after));
+                Cap cap = before.get(state.id());
+                // a load that draws more than it is held to does not follow the limit, so its draw is not added to what is off
+                double unlimited = cap == null ? draw
+                        : Math.max(draw, cap.shedWatts() + Math.min(draw, cap.heldWatts()));
+                caps.put(state.id(),
+                        new Cap(decision(state, action.get(), excess, tracked, current), after, unlimited - after));
             }
         }
     }
@@ -541,7 +577,7 @@ public class CapacityTariffAlgorithm
     private Decision decision(ParticipantState state, ControlAction action, double excess, CapacityTracker tracked,
             CapacitySettings current) {
         double billed = tracked.fee().billedPeakW();
-        return new Decision(state.id(), action, ID, PRIORITY, DecisionKind.ELECTRICAL_LIMIT,
+        return new Decision(state.id(), action, ID, PRIORITY, DecisionKind.LEVEL_GATE,
                 "this metering slot would set a new demand peak above " + format(billed)
                         + " W, so the least important load is limited until a slot has room for it again")
                 .withReasonCode(ReasonCodes.CAPACITY_LIMIT,
@@ -558,9 +594,10 @@ public class CapacityTariffAlgorithm
      * A limit in force.
      *
      * @param decision what the load is held to
+     * @param heldWatts what the load draws when it follows the limit
      * @param shedWatts what the limit took off the load's draw, which is what lifting it is expected to bring back
      */
-    private record Cap(Decision decision, double shedWatts) {
+    private record Cap(Decision decision, double heldWatts, double shedWatts) {
     }
 
     /** The settings the tracker is built from: a change of any other setting leaves the slot in progress alone. */

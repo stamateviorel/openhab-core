@@ -21,8 +21,8 @@ import org.openhab.core.energy.ControlAction;
 /**
  * Lets a rule or an add-on say what should happen to one participant for a while, for the cases the engine's own
  * algorithms cannot know about. An override is a decision like any other: it takes the place of the engine's own
- * optimization and level-gate decisions for that participant, but an electrical limit and a device protection still
- * outrank it, and shadow mode and the master stop still apply.
+ * optimization and level-gate decisions for that participant, the limit of a capacity tariff included, but an
+ * electrical limit and a device protection still outrank it, and shadow mode and the master stop still apply.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0

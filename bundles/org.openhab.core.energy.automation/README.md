@@ -14,7 +14,7 @@ Other languages use `scriptExtension.importPreset("energy")` and get a global `e
 
 `energy.override(participantId, action, durationSeconds, reason)` makes the engine do that instead of what it would have decided, until it expires (at most 24 hours) or you call `energy.release(participantId)`.
 
-An electrical limit and a device protection (minimum on or off time) still win over an override, the engine still trims what does not fit the fuse, and shadow mode and the master stop still apply.
+An electrical limit and a device protection (minimum on or off time) still win over an override, the limit of a capacity tariff does not, the engine still trims what does not fit the fuse, and shadow mode and the master stop still apply.
 A closed level gate does not stop an override.
 The override shows up in `/rest/energy/status` under `overrides`, and the decision reason reads `override by rule: <reason>`.
 

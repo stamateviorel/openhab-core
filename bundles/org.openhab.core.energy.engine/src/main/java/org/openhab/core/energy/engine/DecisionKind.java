@@ -27,13 +27,16 @@ import org.openhab.core.energy.SimpleProfile;
 @NonNullByDefault
 public enum DecisionKind {
 
-    /** Keeps the site within its declared electrical limits, e.g. a peak-shaving throttle. */
+    /** Keeps the site within its declared electrical limits, e.g. a throttle that protects the fuse. */
     ELECTRICAL_LIMIT,
 
     /** Honors a declared device protection: minimum runtime, cooldown or {@link SimpleProfile#maxOff()}. */
     DEVICE_PROTECTION,
 
-    /** Honors a {@link LevelGate} against the current site {@link EnergyLevel}. */
+    /**
+     * Honors a {@link LevelGate} against the current site {@link EnergyLevel}. An override and a limit for the fee of a
+     * capacity tariff are on this rung as well.
+     */
     LEVEL_GATE,
 
     /** Optimizes cost, self-consumption or comfort. The default kind. */

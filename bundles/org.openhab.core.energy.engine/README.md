@@ -44,7 +44,7 @@ Everything else is done for it, the same for every algorithm:
 
 1. A power or current setpoint is held against what the device declares: it is brought to the unit of the declared range, a value outside the range is clamped to it, one below the minimum of a device that stops there stops it, and a setpoint for a device that takes none, or a negative one for a consumer, is rejected.
    The reason of the decision says what was changed.
-1. When two algorithms speak about the same device, the stronger one wins: first by the kind of decision (an electrical limit beats a device protection, which beats a level gate, which beats an optimization), then by the priority number, lower first.
+1. When two algorithms speak about the same device, the stronger one wins: first by the kind of decision (an electrical limit beats a device protection, which beats a level gate, which beats an optimization; an override and a limit for the fee of a capacity tariff rank as level gates, the override first), then by the priority number, lower first.
 1. A decision for a device marked hands-off is dropped.
 1. A decision that would start a device is dropped while its level gate is closed or its readiness interlock is open.
 1. An on/off device that declares a minimum on or off time is kept in its state until that time has passed, by a protection decision that outranks every optimization.

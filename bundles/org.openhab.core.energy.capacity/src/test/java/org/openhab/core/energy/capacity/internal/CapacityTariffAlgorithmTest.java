@@ -38,8 +38,10 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
+import org.openhab.core.energy.engine.internal.OverrideAlgorithm;
 import org.openhab.core.energy.engine.support.BatterySettings;
 import org.openhab.core.energy.engine.support.CapacitySettings;
 import org.openhab.core.energy.engine.support.SteeringSettings;
@@ -123,7 +125,7 @@ public class CapacityTariffAlgorithmTest {
         // the threshold is 5000 W less the 300 W margin; 3300 W off the car's 11040 W leaves 7740 W, 11 A
         assertThat(decisions, hasSize(1));
         assertThat(amperes(decisions.get(0)), is(11.0));
-        assertThat(decisions.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(decisions.get(0).kind(), is(DecisionKind.LEVEL_GATE));
         assertThat(decisions.get(0).algorithmId(), is(CapacityTariffAlgorithm.ID));
     }
 
@@ -202,6 +204,80 @@ public class CapacityTariffAlgorithmTest {
         List<Decision> lowered = algorithm.evaluate(site(46, 7400, charging(10)));
         assertThat(lowered, hasSize(1));
         assertThat(amperes(lowered.get(0)), is(6.0));
+    }
+
+    private static ParticipantState smallHeater(boolean on) {
+        return ParticipantState.of(simple("heater", 20, 1500)).withReportedState(on ? "ON" : "OFF");
+    }
+
+    @Test
+    public void aLimitAProtectionOverrulesDoesNotGrow() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        // something stronger keeps the heater on for a while, although it is limited
+        for (int minute = 15; minute < 25; minute++) {
+            assertThat(algorithm.evaluate(site(minute, 8000, smallHeater(true))), hasSize(1));
+        }
+        assertThat(algorithm.evaluate(site(25, 3000, smallHeater(false))), hasSize(1));
+
+        // 2000 W of room under the line of 4700 W carries the 1500 W
+        assertThat(algorithm.evaluate(site(30, 2700, smallHeater(false))), is(empty()));
+    }
+
+    /** The overrides of a rule, for the given participants. */
+    private static EnergyOverrides overriding(String... participantIds) {
+        OverrideAlgorithm overrides = new OverrideAlgorithm();
+        for (String id : participantIds) {
+            overrides.override(id, ControlAction.amperes(16), Duration.ofHours(1), "test");
+        }
+        return overrides;
+    }
+
+    @Test
+    public void aLoadARuleHoldsIsNotLimitedAndTheNextOneIs() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        algorithm.setEnergyOverrides(overriding("car"));
+        fiveKilowattPeak(algorithm);
+
+        List<Decision> decisions = algorithm.evaluate(site(15, 8000, charging(16), smallHeater(true)));
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("heater"));
+        assertThat(decisions.get(0).action(), is(ControlAction.off()));
+    }
+
+    @Test
+    public void aLimitEndsWhenARuleTakesTheLoadOver() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        assertThat(algorithm.evaluate(site(15, 8000, charging(16))), hasSize(1));
+
+        algorithm.setEnergyOverrides(overriding("car"));
+
+        assertThat(algorithm.evaluate(site(16, 8000, charging(16))), is(empty()));
+        assertThat(plan(algorithm).capacity.limited, is(empty()));
+    }
+
+    @Test
+    public void aBatteryARuleHoldsDoesNotCount() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        algorithm.setEnergyOverrides(overriding("battery"));
+        fiveKilowattPeak(algorithm);
+        ParticipantState battery = ParticipantState.of(BATTERY).withMeasuredWatts(0).withStateOfCharge(80);
+
+        assertThat(algorithm.evaluate(site(15, 8000, charging(16), battery)), hasSize(1));
+    }
+
+    @Test
+    public void overridesThatAreOnlyWatchedHoldNothing() {
+        CapacityTariffAlgorithm algorithm = new CapacityTariffAlgorithm(
+                CapacitySettings.fromProperties(Map.of("capacityTariff", "monthly-peak")),
+                SteeringSettings.fromProperties(Map.of("shadowedAlgorithms", "override")), BatterySettings.defaults());
+        algorithm.setZone(ZoneOffset.UTC);
+        algorithm.setEnergyOverrides(overriding("car"));
+        fiveKilowattPeak(algorithm);
+
+        assertThat(algorithm.evaluate(site(15, 8000, charging(16))), hasSize(1));
     }
 
     private static ParticipantState boiler(boolean on) {

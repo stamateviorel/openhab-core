@@ -36,8 +36,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Turns the overrides a rule asked for into decisions. They sit on the level-gate rung of the constraint ladder at the
- * strongest priority, so they replace what the optimizing algorithms and a closed level gate would have done, while an
- * electrical limit and a device protection (minimum on or off time) still outrank them and the electrical-limit floor
+ * strongest priority, so they replace what the optimizing algorithms, a closed level gate and the limit of a capacity
+ * tariff would have done, while an electrical limit and a device protection (minimum on or off time) still outrank them
+ * and the electrical-limit floor
  * still trims what does not fit.
  *
  * @author Stamate Viorel - Initial contribution
