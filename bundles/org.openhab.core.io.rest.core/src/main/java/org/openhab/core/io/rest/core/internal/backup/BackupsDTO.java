@@ -28,6 +28,8 @@ public class BackupsDTO {
     public String folder;
     public List<BackupDTO> backups;
     public BackupJobDTO job;
+    public boolean restoreSupported;
+    public BackupRestoreDTO restore;
 
     @Schema(name = "Backup")
     public static class BackupDTO {
@@ -40,6 +42,13 @@ public class BackupsDTO {
     @Schema(name = "BackupDownload")
     public static class BackupDownloadDTO {
         public String token;
+    }
+
+    @Schema(name = "BackupRestore")
+    public static class BackupRestoreDTO {
+        public RestorePreparation.State state;
+        public String name;
+        public String error;
     }
 
     @Schema(name = "BackupJob")

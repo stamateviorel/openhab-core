@@ -33,6 +33,8 @@ import org.openhab.core.io.rest.core.internal.backup.BackupService.Job;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDTO;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDownloadDTO;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupJobDTO;
+import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupRestoreDTO;
+import org.openhab.core.io.rest.core.internal.backup.RestorePreparation.Restore;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -112,6 +114,8 @@ public class BackupResource implements RESTResource {
         BackupsDTO dto = new BackupsDTO();
         // The job is read first, so that a backup reported as completed is always in the list.
         dto.job = map(backupService.getJob());
+        dto.restoreSupported = backupService.getRestorePreparation().isSupported();
+        dto.restore = map(backupService.getRestorePreparation().getRestore());
         dto.folder = backupService.getBackupsFolder().toString();
         dto.backups = backupService.getBackups().stream().map(BackupResource::map).toList();
         return JSONResponse.createResponse(Status.OK, dto, null);
@@ -201,6 +205,40 @@ public class BackupResource implements RESTResource {
         return Response.ok(null, MediaType.TEXT_PLAIN).build();
     }
 
+    @POST
+    @Path("/{name}/restore")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "restoreBackup", summary = "Prepares restoring a backup, which replaces the configuration and user data at the next start.", responses = {
+            @ApiResponse(responseCode = "202", description = "Accepted, the backup is checked and the current state is backed up in the background."),
+            @ApiResponse(responseCode = "404", description = "Backup not found"),
+            @ApiResponse(responseCode = "409", description = "Another job is running or the installation does not support restoring backups.") })
+    public Response restoreBackup(@PathParam("name") @Parameter(description = "backup name") String name)
+            throws IOException {
+        if (!backupService.getRestorePreparation().isSupported()) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT,
+                    "This installation does not support restoring backups");
+        }
+        if (backupService.getBackupFile(name).isEmpty()) {
+            return backupNotFound(name);
+        }
+        if (!backupService.startRestore(name)) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT, "A backup is already being created or restored");
+        }
+        return JSONResponse.createResponse(Status.ACCEPTED, null, null);
+    }
+
+    @DELETE
+    @Path("/restore")
+    @Operation(operationId = "cancelBackupRestore", summary = "Cancels a restore that waits for the next start.", responses = {
+            @ApiResponse(responseCode = "200", description = "OK"),
+            @ApiResponse(responseCode = "404", description = "No restore is waiting") })
+    public Response cancelRestore() throws IOException {
+        if (!backupService.cancelRestore()) {
+            return JSONResponse.createErrorResponse(Status.NOT_FOUND, "No restore is waiting for the next start");
+        }
+        return Response.ok(null, MediaType.TEXT_PLAIN).build();
+    }
+
     private static Response backupNotFound(String name) {
         return JSONResponse.createErrorResponse(Status.NOT_FOUND, "Backup '" + name + "' does not exist");
     }
@@ -211,6 +249,17 @@ public class BackupResource implements RESTResource {
         dto.created = backup.created();
         dto.size = backup.size();
         dto.version = backup.version();
+        return dto;
+    }
+
+    private static @Nullable BackupRestoreDTO map(@Nullable Restore restore) {
+        if (restore == null) {
+            return null;
+        }
+        BackupRestoreDTO dto = new BackupRestoreDTO();
+        dto.state = restore.state();
+        dto.name = restore.name();
+        dto.error = restore.error();
         return dto;
     }
 

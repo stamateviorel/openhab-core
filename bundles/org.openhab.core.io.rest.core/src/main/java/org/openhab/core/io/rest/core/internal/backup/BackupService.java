@@ -47,6 +47,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.SequencedMap;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.zip.ZipEntry;
@@ -99,6 +100,10 @@ public class BackupService {
     private static final Set<String> EXCLUDED_USERDATA = Set.of("tmp", "cache", DEFAULT_BACKUPS_FOLDER, "piper", "vosk",
             "whisper");
 
+    /** The logs of the running installation are kept when a backup is restored. */
+    private static final Set<String> EXCLUDED_FROM_RESTORE = Set.of("tmp", "cache", DEFAULT_BACKUPS_FOLDER, "logs",
+            "piper", "vosk", "whisper");
+
     private final Logger logger = LoggerFactory.getLogger(BackupService.class);
 
     private final Path confFolder;
@@ -107,6 +112,7 @@ public class BackupService {
     private final @Nullable String configuredBackupsFolder;
     private final String version;
     private final ExecutorService executor;
+    private final RestorePreparation restorePreparation;
 
     private @Nullable Job job;
     private @Nullable Future<?> future;
@@ -116,6 +122,13 @@ public class BackupService {
         this(Path.of(OpenHAB.getConfigFolder()), Path.of(OpenHAB.getUserDataFolder()),
                 Path.of(OpenHAB.getRuntimeFolder()), System.getenv(BACKUPS_DIR_ENV), OpenHAB.getVersion(),
                 ThreadPoolManager.getPool("backup"));
+        executor.execute(() -> {
+            try {
+                restorePreparation.cleanUp();
+            } catch (IOException e) {
+                logger.warn("Failed to delete the files that were replaced by a restore: {}", e.toString());
+            }
+        });
     }
 
     BackupService(Path confFolder, Path userdataFolder, Path runtimeFolder, @Nullable String configuredBackupsFolder,
@@ -126,6 +139,7 @@ public class BackupService {
         this.configuredBackupsFolder = configuredBackupsFolder;
         this.version = version;
         this.executor = executor;
+        this.restorePreparation = new RestorePreparation(confFolder, userdataFolder, version);
     }
 
     @Deactivate
@@ -139,14 +153,61 @@ public class BackupService {
     /**
      * Starts creating a backup in the background.
      *
-     * @return {@code false} if a backup is already being created
+     * @return {@code false} if another job is running
      */
-    synchronized boolean start() {
+    boolean start() {
+        return start(this::create);
+    }
+
+    /**
+     * Starts preparing to restore a backup in the background. The current state is backed up as well. The files are
+     * replaced at the next start.
+     *
+     * @return {@code false} if another job is running
+     */
+    boolean startRestore(String name) {
+        return start(() -> prepareRestore(name));
+    }
+
+    private Job prepareRestore(String name) throws IOException {
+        Path file = getBackupFile(name).orElseThrow(() -> new NoSuchFileException(name));
+        Backup backup = readBackup(file);
+        if (backup == null) {
+            throw new NoSuchFileException(name);
+        }
+        Job job;
+        try {
+            restorePreparation.unpack(file, backup.version(), readSystemFiles(), EXCLUDED_FROM_RESTORE);
+            job = create();
+            restorePreparation.setPending(name);
+        } catch (IOException | RuntimeException e) {
+            restorePreparation.discard();
+            throw e;
+        }
+        logger.info("Backup '{}' will be restored at the next start", name);
+        return job;
+    }
+
+    RestorePreparation getRestorePreparation() {
+        return restorePreparation;
+    }
+
+    /**
+     * Cancels a restore that is waiting for the next start.
+     *
+     * @return {@code false} if there is none
+     */
+    synchronized boolean cancelRestore() throws IOException {
+        Job job = this.job;
+        return (job == null || job.state() != State.RUNNING) && restorePreparation.cancel();
+    }
+
+    private synchronized boolean start(Callable<Job> task) {
         Job job = this.job;
         if (job != null && job.state() == State.RUNNING) {
             return false;
         }
-        future = executor.submit(this::run);
+        future = executor.submit(() -> run(task));
         this.job = new Job(State.RUNNING, null, null, List.of());
         return true;
     }
@@ -155,10 +216,10 @@ public class BackupService {
         return job;
     }
 
-    private void run() {
+    private void run(Callable<Job> task) {
         Job result = null;
         try {
-            result = create();
+            result = task.call();
             logger.info("Created backup '{}'", result.name());
             if (!result.skippedFiles().isEmpty()) {
                 logger.warn("Backup '{}' does not contain these unreadable files: {}", result.name(),
@@ -166,7 +227,7 @@ public class BackupService {
             }
         } catch (NoSuchFileException e) {
             result = failed("File not found: " + e.getMessage());
-        } catch (IOException | RuntimeException e) {
+        } catch (Exception e) {
             logger.debug("Backup failed", e);
             result = failed(Objects.requireNonNullElse(e.getMessage(), e.toString()));
         } finally {
@@ -179,7 +240,7 @@ public class BackupService {
     }
 
     private Job failed(String error) {
-        logger.warn("Failed to create a backup: {}", error);
+        logger.warn("Failed to create or restore a backup: {}", error);
         return new Job(State.FAILED, null, error, List.of());
     }
 

@@ -1,0 +1,2 @@
+Bundle-SymbolicName: ${project.artifactId}
+Karaf-Activator: org.openhab.core.boot.internal.RestoreActivator
