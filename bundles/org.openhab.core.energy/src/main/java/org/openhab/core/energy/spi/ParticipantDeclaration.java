@@ -17,8 +17,8 @@ import org.openhab.core.common.registry.Identifiable;
 import org.openhab.core.energy.EnergyParticipant;
 
 /**
- * One statement, by one source, that a given {@link EnergyParticipant} exists. The source id, origin and ranking must
- * be those of the declaring source: the registry ranks the declarations about one participant by these values.
+ * One statement, by one source, that a given {@link EnergyParticipant} exists. The registry makes it from what the
+ * source hands out and ranks the declarations about one participant by the origin, the ranking and the source id.
  *
  * @param sourceId the id of the {@link EnergyParticipantSource} that made this statement
  * @param participant the declared participant
