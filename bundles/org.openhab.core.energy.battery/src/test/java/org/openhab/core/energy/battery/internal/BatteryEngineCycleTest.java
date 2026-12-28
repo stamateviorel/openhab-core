@@ -14,7 +14,8 @@ package org.openhab.core.energy.battery.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
-import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
@@ -23,6 +24,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.IntToDoubleFunction;
 
@@ -35,6 +37,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.internal.EnergyEngine;
 import org.openhab.core.energy.engine.internal.OverrideAlgorithm;
 import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.ImportAllowance;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;
@@ -82,6 +85,7 @@ public class BatteryEngineCycleTest {
         private final MutableClock time = new MutableClock(T0);
         private final EnergyEngine engine;
         private final OverrideAlgorithm overrides = new OverrideAlgorithm();
+        private final BatteryAlgorithm algorithm;
         private final double soc;
         private double setpoint;
 
@@ -90,7 +94,7 @@ public class BatteryEngineCycleTest {
             engine = EnergyEngine.create(scheduler, time, reader, withRecordingSink(configuration));
             engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
             engine.addActuationSink(sink);
-            BatteryAlgorithm algorithm = new BatteryAlgorithm(BatterySettings.fromProperties(batterySettings));
+            algorithm = new BatteryAlgorithm(BatterySettings.fromProperties(batterySettings));
             double[] values = new double[24];
             Arrays.fill(values, 0.2);
             values[0] = 0.05;
@@ -167,6 +171,21 @@ public class BatteryEngineCycleTest {
 
             // the house load falls by 600 W every six minutes, so there is ever more room to charge with
             assertThat(site.run(30, cycle -> 4000 - 600 * (cycle / 24)), contains(forced));
+        }
+    }
+
+    @Test
+    public void aCapacityAllowanceDoesNotBreakAnOverride() {
+        ImportAllowance allowance = mock(ImportAllowance.class);
+        when(allowance.allowedImportWatts(any())).thenReturn(OptionalDouble.of(3000));
+        for (double forced : new double[] { 0, 2000 }) {
+            Site site = new Site(Map.of("shadow", false), GRID_CHARGE, 20);
+            site.algorithm.setImportAllowance(allowance);
+            assertThat(site.run(10, cycle -> 4000), contains(-1000.0));
+            site.force(forced);
+
+            // the import keeps growing, so there is ever more to carry
+            assertThat(site.run(30, cycle -> 4000 + 200 * (cycle / 24)), contains(forced));
         }
     }
 

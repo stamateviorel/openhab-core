@@ -275,7 +275,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             BatteryFillPlanner.Now price = pricePlan(current, context, state, minWatts, maxWatts);
             BatteryPlanner.Input input = new BatteryPlanner.Input(gridWatts.getAsDouble(), state.measuredWatts(),
                     minWatts, maxWatts, state.stateOfCharge(), battery.hasStateOfCharge(), reserve, price,
-                    importBudget(context));
+                    context.limits().totalBudgetWatts(), capacityAllowance(context));
             BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(input);
             observeReported(state, context.timestamp(), current);
             double running = setpointInForce(state, battery);
@@ -301,15 +301,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         }
     }
 
-    /** The site budget, or the capacity tariff's limit when that is lower. */
-    private OptionalDouble importBudget(EnergyContext context) {
-        OptionalDouble site = context.limits().totalBudgetWatts();
+    private OptionalDouble capacityAllowance(EnergyContext context) {
         ImportAllowance allowance = importAllowance;
-        OptionalDouble capacity = allowance == null ? OptionalDouble.empty() : allowance.allowedImportWatts(context);
-        if (capacity.isEmpty()) {
-            return site;
-        }
-        return site.isPresent() && site.getAsDouble() < capacity.getAsDouble() ? site : capacity;
+        return allowance == null ? OptionalDouble.empty() : allowance.allowedImportWatts(context);
     }
 
     /** Names the reason of a plan and the figures behind it. */
@@ -320,15 +314,13 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         if (plan.shaving()) {
             code = ReasonCodes.BATTERY_PEAK_SHAVE;
             putFinite(params, "importW", -input.gridWatts() - input.batteryWatts());
-            input.importBudgetWatts().ifPresent(budget -> putFinite(params, "limitW", budget));
+            putFinite(params, "limitW", plan.limitWatts());
         } else if (price.chargeWatts() > 0) {
             code = ReasonCodes.BATTERY_GRID_CHARGE;
             putFinite(params, "chargeW", price.chargeWatts());
             putFinite(params, "priceNow", price.priceNow());
             putFinite(params, "priceCovered", price.coveredPrice());
-            if (plan.chargeCapped()) {
-                input.importBudgetWatts().ifPresent(budget -> putFinite(params, "limitW", budget));
-            }
+            putFinite(params, "limitW", plan.limitWatts());
         } else if (Double.isFinite(price.dischargeLimitWatts())) {
             code = ReasonCodes.BATTERY_HOLD;
             putFinite(params, "dischargeLimitW", price.dischargeLimitWatts());
@@ -360,8 +352,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
      * Returns the rung a plan is sent on. A repetition is on the lowest: its Item may show what an override put there,
      * and a protection that was overruled once would otherwise break the override again after every interval. A capped
      * charge keeps the budget only where it lowers the charge in force. Elsewhere the cap bounds a charge the price
-     * plan
-     * wants, which must not outrank an override that asks for less.
+     * plan wants, which must not outrank an override that asks for less. What only the capacity tariff asks for costs
+     * money and trips no fuse, so it is on the rung of the level gates, where an override outranks it.
      *
      * @param admitted the plan
      * @param running the setpoint in force in watts, positive charging
@@ -371,12 +363,11 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             return DecisionKind.OPTIMIZATION;
         }
         BatteryPlanner.Plan plan = admitted.plan();
-        if (plan.shaving()) {
-            return DecisionKind.ELECTRICAL_LIMIT;
+        if (plan.chargeCapped() && plan.watts() > running + EngineUnits.EPSILON) {
+            return DecisionKind.OPTIMIZATION;
         }
-        if (plan.chargeCapped()) {
-            return plan.watts() > running + EngineUnits.EPSILON ? DecisionKind.OPTIMIZATION
-                    : DecisionKind.ELECTRICAL_LIMIT;
+        if (plan.shaving() || plan.chargeCapped()) {
+            return plan.protectsFuse(running) ? DecisionKind.ELECTRICAL_LIMIT : DecisionKind.LEVEL_GATE;
         }
         return plan.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION;
     }

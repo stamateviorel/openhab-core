@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,7 @@ import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.internal.EngineTestFixtures;
 import org.openhab.core.energy.engine.support.BatterySettings;
+import org.openhab.core.energy.engine.support.ImportAllowance;
 import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
@@ -681,6 +683,85 @@ public class BatteryAlgorithmTest {
 
         assertThat(setpoint(decision), is(0.0));
         assertThat(decision.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+    }
+
+    /** What a capacity tariff leaves for this moment. */
+    private static ImportAllowance allowing(double watts) {
+        return new ImportAllowance() {
+            @Override
+            public OptionalDouble allowedImportWatts(EnergyContext context) {
+                return OptionalDouble.of(watts);
+            }
+
+            @Override
+            public OptionalDouble plannedImportWatts() {
+                return OptionalDouble.of(watts);
+            }
+        };
+    }
+
+    private static Decision under(double allowance, BatteryAlgorithm algorithm, EnergyContext.Builder site) {
+        algorithm.setImportAllowance(allowing(allowance));
+        return algorithm.evaluate(site.build()).get(0);
+    }
+
+    @Test
+    public void theCapacityAllowanceDoesNotLiftTheReserve() {
+        Decision decision = under(3000, new BatteryAlgorithm(settings), site(-4800, 0, 10));
+
+        assertThat(setpoint(decision), is(0.0));
+        assertThat(decision.reason(), containsString("reserve"));
+    }
+
+    @Test
+    public void theCapacityAllowanceDoesNotDischargeABatteryWhoseStateOfChargeCannotBeRead() {
+        Decision decision = under(3000, new BatteryAlgorithm(settings), context(EnergyLevel.NORMAL).gridWatts(-4800)
+                .batteryWatts(0).participant(ParticipantState.of(BATTERY).withMeasuredWatts(0)));
+
+        assertThat(setpoint(decision), is(0.0));
+    }
+
+    @Test
+    public void theCapacityAllowanceLiftsAPriceHoldAndHasItsMarginAlready() {
+        Decision decision = under(3000, holding(), site(-4800, 0, 50));
+
+        assertThat(setpoint(decision), is(-1800.0));
+        assertThat(decision.kind(), is(DecisionKind.LEVEL_GATE));
+        assertThat(decision.reason(), containsString("capacity tariff"));
+        assertThat(decision.reasonCode(), is(ReasonCodes.BATTERY_PEAK_SHAVE));
+        assertThat(decision.reasonParams(), hasEntry("limitW", (Object) 3000.0));
+    }
+
+    @Test
+    public void theFuseStillLiftsTheReserveUnderACapacityAllowance() {
+        // the fuse line is 4500 W and the allowance 3000 W
+        Decision atReserve = under(3000, new BatteryAlgorithm(settings), budgeted(5000, -4800, 0, 10));
+        assertThat(setpoint(atReserve), is(-300.0));
+        assertThat(atReserve.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(atReserve.reasonParams(), hasEntry("limitW", (Object) 5000.0));
+
+        Decision above = under(3000, holding(), budgeted(5000, -4800, 0, 50));
+        assertThat(setpoint(above), is(-1800.0));
+        assertThat("the fuse needs a part of it", above.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat("the battery already does what the fuse needs",
+                under(3000, holding(), budgeted(5000, -3800, -1000, 50)).kind(), is(DecisionKind.LEVEL_GATE));
+    }
+
+    @Test
+    public void aGridChargeStaysUnderTheCapacityAllowance() {
+        // 1 kW of house load leaves 2 kW of the 3 kW
+        Decision raised = under(3000, priceAware(), budgeted(9000, -1000, 0, 20));
+        assertThat(setpoint(raised), is(2000.0));
+        assertThat(raised.kind(), is(DecisionKind.OPTIMIZATION));
+        assertThat(raised.reasonParams(), hasEntry("limitW", (Object) 3000.0));
+
+        Decision lowered = under(3000, priceAware(), budgeted(9000, -5000, 4000, 20));
+        assertThat(setpoint(lowered), is(2000.0));
+        assertThat(lowered.kind(), is(DecisionKind.LEVEL_GATE));
+
+        // 4 kW of charge is more than the 3.5 kW the fuse leaves
+        assertThat(under(3000, priceAware(), budgeted(5000, -5000, 4000, 20)).kind(),
+                is(DecisionKind.ELECTRICAL_LIMIT));
     }
 
     @Test

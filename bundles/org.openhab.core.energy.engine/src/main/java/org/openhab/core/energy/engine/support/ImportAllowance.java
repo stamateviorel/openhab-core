@@ -26,7 +26,10 @@ import org.openhab.core.energy.engine.EnergyContext;
 @NonNullByDefault
 public interface ImportAllowance {
 
-    /** Returns the most the site should import right now in watts, empty when nothing limits it. */
+    /**
+     * Returns the most the site should import right now in watts, empty when nothing limits it. Every margin is taken
+     * off already.
+     */
     OptionalDouble allowedImportWatts(EnergyContext context);
 
     /**

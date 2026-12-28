@@ -548,7 +548,8 @@ public class CapacityTariffAlgorithm
                 }
                 remaining -= draw - after;
                 Cap cap = before.get(state.id());
-                // a load that draws more than it is held to does not follow the limit, so its draw is not added to what is off
+                // a load that draws more than it is held to does not follow the limit, so its draw is not added to what
+                // is off
                 double unlimited = cap == null ? draw
                         : Math.max(draw, cap.shedWatts() + Math.min(draw, cap.heldWatts()));
                 caps.put(state.id(),
