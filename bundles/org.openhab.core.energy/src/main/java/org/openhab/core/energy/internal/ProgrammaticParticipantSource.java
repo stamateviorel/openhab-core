@@ -12,10 +12,12 @@
  */
 package org.openhab.core.energy.internal;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.TreeMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -71,8 +73,8 @@ public class ProgrammaticParticipantSource implements EnergyParticipantSource, E
     @Override
     public synchronized boolean declare(String contributorId, EnergyParticipant participant) {
         String contributor = requireContributorId(contributorId);
-        NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.computeIfAbsent(participant.id(),
-                id -> new TreeMap<>());
+        NavigableMap<String, EnergyParticipant> statements = Objects
+                .requireNonNull(statementsByParticipantId.computeIfAbsent(participant.id(), id -> new TreeMap<>()));
         statements.put(contributor, participant);
         publish();
         logger.debug("Contributor '{}' declares energy participant '{}'", contributor, participant.id());
@@ -103,8 +105,14 @@ public class ProgrammaticParticipantSource implements EnergyParticipantSource, E
     @Override
     public synchronized Collection<EnergyParticipant> getContributions(String contributorId) {
         String contributor = requireContributorId(contributorId);
-        return statementsByParticipantId.values().stream().filter(statements -> statements.containsKey(contributor))
-                .map(statements -> statements.get(contributor)).toList();
+        Collection<EnergyParticipant> contributions = new ArrayList<>();
+        for (NavigableMap<String, EnergyParticipant> statements : statementsByParticipantId.values()) {
+            EnergyParticipant contributed = statements.get(contributor);
+            if (contributed != null) {
+                contributions.add(contributed);
+            }
+        }
+        return contributions;
     }
 
     /** Returns the contributor whose statement about a participant is the effective one. */

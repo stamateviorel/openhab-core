@@ -202,31 +202,30 @@ public class ProgrammaticParticipantSourceTest {
         assertThat(registry.getParticipant("pool"), is(nullValue()));
     }
 
-    /** A reader that asks before and after gets all participants of the contributor or none. */
+    /** The grid is declared first and would be withdrawn first, so a pool alone is half of a withdrawal. */
     @Test
     public void everythingAContributorDeclaredGoesInOneChange() throws Exception {
-        source.declare(SCRIPT, POOL_PUMP);
         source.declare(SCRIPT, GRID);
+        source.declare(SCRIPT, POOL_PUMP);
         AtomicBoolean changing = new AtomicBoolean(true);
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
-            Future<Boolean> poolOnlyWithGrid = pool.submit(() -> {
+            Future<Boolean> neverThePoolAlone = pool.submit(() -> {
                 while (changing.get()) {
-                    // declared pool first, so a pool alone is a declaration under way, a grid alone half a withdrawal
-                    if (participantIds(source).equals(List.of("grid"))) {
+                    if (participantIds(source).equals(List.of("pool"))) {
                         return false;
                     }
                 }
                 return true;
             });
-            for (int round = 0; round < 2_000 && !poolOnlyWithGrid.isDone(); round++) {
+            for (int round = 0; round < 2_000 && !neverThePoolAlone.isDone(); round++) {
                 source.withdrawAll(SCRIPT);
-                source.declare(SCRIPT, POOL_PUMP);
                 source.declare(SCRIPT, GRID);
+                source.declare(SCRIPT, POOL_PUMP);
             }
             changing.set(false);
 
-            assertThat(poolOnlyWithGrid.get(10, TimeUnit.SECONDS), is(true));
+            assertThat(neverThePoolAlone.get(10, TimeUnit.SECONDS), is(true));
         } finally {
             changing.set(false);
             pool.shutdownNow();
