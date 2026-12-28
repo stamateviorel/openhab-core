@@ -34,6 +34,10 @@ import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.auth.Authentication;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.common.registry.RegistryChangedRunnableListener;
 import org.openhab.core.events.AbstractEvent;
@@ -42,8 +46,10 @@ import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.DTOMapper;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.LocaleService;
+import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
+import org.openhab.core.io.rest.RequestAuthentication;
 import org.openhab.core.io.rest.Stream2JSONInputStream;
 import org.openhab.core.io.rest.core.item.EnrichedGroupItemDTO;
 import org.openhab.core.io.rest.core.item.EnrichedItemDTO;
@@ -114,6 +120,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.CacheControl;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
@@ -199,6 +206,7 @@ public class ItemResource implements RESTResource {
     private final SemanticTagRegistry semanticTagRegistry;
     private final SemanticsService semanticsService;
     private final TimeZoneProvider timeZoneProvider;
+    private final AuthorizationService authorizationService;
 
     private final RegistryChangedRunnableListener<Item> resetLastModifiedItemChangeListener = new RegistryChangedRunnableListener<>(
             () -> lastModified = null);
@@ -219,7 +227,8 @@ public class ItemResource implements RESTResource {
             final @Reference ManagedMetadataProvider managedMetadataProvider,
             final @Reference MetadataSelectorMatcher metadataSelectorMatcher,
             final @Reference SemanticTagRegistry semanticTagRegistry,
-            final @Reference SemanticsService semanticsService, final @Reference TimeZoneProvider timeZoneProvider) {
+            final @Reference SemanticsService semanticsService, final @Reference TimeZoneProvider timeZoneProvider,
+            final @Reference AuthorizationService authorizationService) {
         this.dtoMapper = dtoMapper;
         this.eventPublisher = eventPublisher;
         this.itemBuilderFactory = itemBuilderFactory;
@@ -232,6 +241,7 @@ public class ItemResource implements RESTResource {
         this.semanticTagRegistry = semanticTagRegistry;
         this.semanticsService = semanticsService;
         this.timeZoneProvider = timeZoneProvider;
+        this.authorizationService = authorizationService;
 
         this.itemRegistry.addRegistryChangeListener(resetLastModifiedItemChangeListener);
         this.metadataRegistry.addRegistryChangeListener(resetLastModifiedMetadataChangeListener);
@@ -251,6 +261,7 @@ public class ItemResource implements RESTResource {
 
     @GET
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getItems", summary = "Get all available items.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(oneOf = {
@@ -273,11 +284,16 @@ public class ItemResource implements RESTResource {
         final boolean isAdmin = securityContext.isUserInRole(Role.ADMIN);
 
         final UriBuilder uriBuilder = uriBuilder(uriInfo, httpHeaders);
+        final Predicate<Item> readable = readableBy(securityContext);
 
         if (staticDataOnly) {
             // This list is cached with one Last-Modified for every user, so it leaves out transformation scripts for
             // administrators too.
-            if (lastModified != null) {
+            // With permissions, the list differs between users and changes with their roles, so it must not be cached.
+            final boolean cacheable = !authorizationService.isEnabled();
+            if (!cacheable) {
+                // always send the list
+            } else if (lastModified != null) {
                 Response.ResponseBuilder responseBuilder = request.evaluatePreconditions(lastModified);
                 if (responseBuilder != null) {
                     // send 304 Not Modified
@@ -287,22 +303,27 @@ public class ItemResource implements RESTResource {
                 lastModified = Date.from(Instant.now().truncatedTo(ChronoUnit.SECONDS));
             }
 
-            Stream<EnrichedItemDTO> itemStream = getItems(type, tags).stream() //
+            Stream<EnrichedItemDTO> itemStream = getItems(type, tags).stream().filter(readable) //
                     .map(item -> EnrichedItemDTOMapper.map(item, false, null, uriBuilder, locale, zoneId, false)) //
                     .peek(dto -> addMetadata(dto, namespaces, null, false)) //
                     .peek(dto -> dto.editable = isEditable(dto));
             itemStream = dtoMapper.limitToFields(itemStream,
                     "name,label,type,groupType,function,category,editable,groupNames,link,tags,metadata,commandDescription,stateDescription");
 
+            if (!cacheable) {
+                CacheControl noStore = new CacheControl();
+                noStore.setNoStore(true);
+                return Response.ok(new Stream2JSONInputStream(itemStream)).cacheControl(noStore).build();
+            }
             return Response.ok(new Stream2JSONInputStream(itemStream)).lastModified(lastModified)
                     .cacheControl(RESTConstants.CACHE_CONTROL).build();
         }
 
-        Stream<EnrichedItemDTO> itemStream = getItems(type, tags).stream() //
-                .map(item -> EnrichedItemDTOMapper.map(item, recursive, null, uriBuilder, locale, zoneId, isAdmin)) //
+        Stream<EnrichedItemDTO> itemStream = getItems(type, tags).stream().filter(readable) //
+                .map(item -> EnrichedItemDTOMapper.map(item, recursive, readable, uriBuilder, locale, zoneId, isAdmin)) //
                 .peek(dto -> {
                     if (parents) {
-                        addParents(dto, uriInfo, httpHeaders, locale, zoneId, isAdmin);
+                        addParents(dto, uriInfo, httpHeaders, locale, zoneId, isAdmin, readable);
                     }
                 }).peek(dto -> addMetadata(dto, namespaces, null, isAdmin)) //
                 .peek(dto -> dto.editable = isEditable(dto)) //
@@ -330,14 +351,16 @@ public class ItemResource implements RESTResource {
      */
     @GET
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: [a-zA-Z_0-9]+}/metadata/namespaces")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getItemNamespaces", summary = "Gets the namespace of an item.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = String.class))),
             @ApiResponse(responseCode = "404", description = "Item not found") })
     public Response getItemNamespaces(@PathParam("itemName") @Parameter(description = "item name") String itemName,
-            @HeaderParam(HttpHeaders.ACCEPT_LANGUAGE) @Parameter(description = "language") @Nullable String language) {
-        final Item item = getItem(itemName);
+            @HeaderParam(HttpHeaders.ACCEPT_LANGUAGE) @Parameter(description = "language") @Nullable String language,
+            @Context SecurityContext securityContext) {
+        final Item item = getReadableItem(itemName, securityContext);
 
         if (item != null) {
             final Collection<String> namespaces = metadataRegistry.getAllNamespaces(itemName);
@@ -349,6 +372,7 @@ public class ItemResource implements RESTResource {
 
     @GET
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: [a-zA-Z_0-9]+}")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getItemByName", summary = "Gets a single item.", responses = {
@@ -368,15 +392,17 @@ public class ItemResource implements RESTResource {
         final Set<String> namespaces = splitAndFilterNamespaces(namespaceSelector, locale);
         final boolean isAdmin = securityContext.isUserInRole(Role.ADMIN);
 
+        final Predicate<Item> readable = readableBy(securityContext);
+
         // get item
-        Item item = getItem(itemName);
+        Item item = getReadableItem(itemName, securityContext);
 
         // if it exists
         if (item != null) {
-            EnrichedItemDTO dto = EnrichedItemDTOMapper.map(item, recursive, null, uriBuilder(uriInfo, httpHeaders),
+            EnrichedItemDTO dto = EnrichedItemDTOMapper.map(item, recursive, readable, uriBuilder(uriInfo, httpHeaders),
                     locale, zoneId, isAdmin);
             if (parents) {
-                addParents(dto, uriInfo, httpHeaders, locale, zoneId, isAdmin);
+                addParents(dto, uriInfo, httpHeaders, locale, zoneId, isAdmin, readable);
             }
             addMetadata(dto, namespaces, null, isAdmin);
             dto.editable = isEditable(dto);
@@ -407,14 +433,16 @@ public class ItemResource implements RESTResource {
      */
     @GET
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: [a-zA-Z_0-9]+}/state")
     @Produces(MediaType.TEXT_PLAIN)
     @Operation(operationId = "getItemState", summary = "Gets the state of an item.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = String.class))),
             @ApiResponse(responseCode = "404", description = "Item not found") })
-    public Response getPlainItemState(@PathParam("itemName") @Parameter(description = "item name") String itemName) {
+    public Response getPlainItemState(@PathParam("itemName") @Parameter(description = "item name") String itemName,
+            @Context SecurityContext securityContext) {
         // get item
-        Item item = getItem(itemName);
+        Item item = getReadableItem(itemName, securityContext);
 
         // if it exists
         if (item != null) {
@@ -441,6 +469,7 @@ public class ItemResource implements RESTResource {
      */
     @GET
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: [a-zA-Z_0-9]+}/state")
     @Operation(operationId = "getItemState", summary = "Gets the state of an item.", responses = {
             @ApiResponse(responseCode = "200", description = "OK"),
@@ -448,11 +477,12 @@ public class ItemResource implements RESTResource {
             @ApiResponse(responseCode = "404", description = "Item not found"),
             @ApiResponse(responseCode = "415", description = "MediaType not supported by item state") })
     public Response getBinaryItemState(@HeaderParam("Accept") @Nullable String mediaType,
-            @PathParam("itemName") @Parameter(description = "item name") String itemName) {
+            @PathParam("itemName") @Parameter(description = "item name") String itemName,
+            @Context SecurityContext securityContext) {
         List<String> acceptedMediaTypes = Arrays.stream(Objects.requireNonNullElse(mediaType, "").split(","))
                 .map(String::trim).toList();
 
-        Item item = getItem(itemName);
+        Item item = getReadableItem(itemName, securityContext);
 
         // if it exists
         if (item != null) {
@@ -486,6 +516,7 @@ public class ItemResource implements RESTResource {
 
     @PUT
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: [a-zA-Z_0-9]+}/state")
     @Consumes(MediaType.TEXT_PLAIN)
     @Operation(operationId = "updateItemState", summary = "Updates the state of an item.", requestBody = @RequestBody(description = "Valid item state (e.g., ON, OFF) either as plain text or JSON", required = true, content = {
@@ -493,6 +524,7 @@ public class ItemResource implements RESTResource {
             @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(type = "string", example = "{ \"value\": \"ON\", \"source\": null }")) }), responses = {
                     @ApiResponse(responseCode = "202", description = "Accepted"),
                     @ApiResponse(responseCode = "404", description = "Item not found"),
+                    @ApiResponse(responseCode = "403", description = "No permission to command the item"),
                     @ApiResponse(responseCode = "400", description = "State cannot be parsed") })
     public Response putItemStatePlain(
             @HeaderParam(HttpHeaders.ACCEPT_LANGUAGE) @Parameter(description = "language") @Nullable String language,
@@ -507,6 +539,7 @@ public class ItemResource implements RESTResource {
 
     @PUT
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: [a-zA-Z_0-9]+}/state")
     @Consumes(MediaType.APPLICATION_JSON)
     public Response putItemStateJson(@HeaderParam(HttpHeaders.ACCEPT_LANGUAGE) @Nullable String language,
@@ -532,10 +565,14 @@ public class ItemResource implements RESTResource {
         String eventSource = buildSource(source, securityContext);
 
         // get Item
-        Item item = getItem(itemName);
+        Item item = getReadableItem(itemName, securityContext);
 
         // if Item exists
         if (item != null) {
+            if (!isCommandable(item, securityContext)) {
+                return getAccessDeniedResponse();
+            }
+
             // try to parse a State from the input
             State state = TypeParser.parseState(item.getAcceptedDataTypes(), value);
 
@@ -555,6 +592,7 @@ public class ItemResource implements RESTResource {
 
     @POST
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: [a-zA-Z_0-9]+}")
     @Consumes(MediaType.TEXT_PLAIN)
     @Operation(operationId = "sendItemCommand", summary = "Sends a command to an item.", requestBody = @RequestBody(description = "Valid item command (e.g., ON, OFF) either as plain text or JSON", required = true, content = {
@@ -562,6 +600,7 @@ public class ItemResource implements RESTResource {
             @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(type = "string", example = "{ \"value\": \"ON\", \"source\": \"org.openhab.ios\" }")) }), responses = {
                     @ApiResponse(responseCode = "200", description = "OK"),
                     @ApiResponse(responseCode = "404", description = "Item not found"),
+                    @ApiResponse(responseCode = "403", description = "No permission to command the item"),
                     @ApiResponse(responseCode = "400", description = "Command cannot be parsed") })
     public Response postItemCommandPlain(
             @HeaderParam("X-OpenHAB-Source") @Parameter(description = "the source of the command; takes priority over the query parameter or JSON body if multiple are set") @Nullable String headerSource,
@@ -575,6 +614,7 @@ public class ItemResource implements RESTResource {
 
     @POST
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: [a-zA-Z_0-9]+}")
     @Consumes(MediaType.APPLICATION_JSON)
     public Response postItemCommandJson(@HeaderParam("X-OpenHAB-Source") @Nullable String headerSource,
@@ -593,10 +633,13 @@ public class ItemResource implements RESTResource {
 
     private Response sendItemCommandInternal(String itemName, String value, @Nullable String source,
             SecurityContext securityContext) {
-        Item item = getItem(itemName);
+        Item item = getReadableItem(itemName, securityContext);
         Command command = null;
         String eventSource = buildSource(source, securityContext);
         if (item != null) {
+            if (!isCommandable(item, securityContext)) {
+                return getAccessDeniedResponse();
+            }
             if ("toggle".equalsIgnoreCase(value) && (item instanceof SwitchItem || item instanceof RollershutterItem)) {
                 if (OnOffType.ON.equals(item.getStateAs(OnOffType.class))) {
                     command = OnOffType.OFF;
@@ -1045,6 +1088,7 @@ public class ItemResource implements RESTResource {
 
     @GET
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/{itemName: \\w+}/semantic/{semanticClass: \\w+}")
     @Operation(operationId = "getSemanticItem", summary = "Gets the item which defines the requested semantics of an item.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = EnrichedItemDTO.class))),
@@ -1063,8 +1107,9 @@ public class ItemResource implements RESTResource {
             return Response.status(Status.NOT_FOUND).build();
         }
 
-        Item foundItem = findParentByTag(getItem(itemName), SemanticsPredicates.isA(semanticClass));
-        if (foundItem == null) {
+        Item foundItem = findParentByTag(getReadableItem(itemName, securityContext),
+                SemanticsPredicates.isA(semanticClass));
+        if (foundItem == null || !isReadable(foundItem, securityContext)) {
             return Response.status(Status.NOT_FOUND).build();
         }
 
@@ -1151,6 +1196,49 @@ public class ItemResource implements RESTResource {
         return itemRegistry.get(itemName);
     }
 
+    /**
+     * Gets an item if the caller may read it. Callers must treat both cases of {@code null} the same, so that the
+     * response does not tell whether an item without permission exists.
+     *
+     * @param itemName the name of the item
+     * @param securityContext the security context of the request
+     * @return the item, or {@code null} if it does not exist or the caller may not read it
+     */
+    private @Nullable Item getReadableItem(String itemName, SecurityContext securityContext) {
+        Item item = getItem(itemName);
+        return item != null && isReadable(item, securityContext) ? item : null;
+    }
+
+    private boolean isReadable(Item item, SecurityContext securityContext) {
+        return hasPermission(item, ItemAction.READ, securityContext);
+    }
+
+    /**
+     * Gets a filter for the items the caller may read, which stays usable while the response is streamed.
+     */
+    private Predicate<Item> readableBy(SecurityContext securityContext) {
+        Authentication authentication = RequestAuthentication.of(securityContext);
+        return item -> authorizationService.hasPermission(authentication, ResourceType.ITEM, item.getName(),
+                ItemAction.READ);
+    }
+
+    /**
+     * Checks whether the caller may send commands and state updates. Rules react to both, so they need the same
+     * permission.
+     */
+    private boolean isCommandable(Item item, SecurityContext securityContext) {
+        return hasPermission(item, ItemAction.COMMAND, securityContext);
+    }
+
+    private boolean hasPermission(Item item, ItemAction action, SecurityContext securityContext) {
+        return authorizationService.hasPermission(RequestAuthentication.of(securityContext), ResourceType.ITEM,
+                item.getName(), action);
+    }
+
+    private static Response getAccessDeniedResponse() {
+        return JSONResponse.createErrorResponse(Status.FORBIDDEN, "Access denied");
+    }
+
     private Collection<Item> getItems(@Nullable String type, @Nullable String tags) {
         Collection<Item> items;
         if (tags == null) {
@@ -1211,13 +1299,13 @@ public class ItemResource implements RESTResource {
     }
 
     private void addParents(EnrichedItemDTO dto, UriInfo uriInfo, HttpHeaders httpHeaders, Locale locale, ZoneId zoneId,
-            boolean isAdmin) {
+            boolean isAdmin, Predicate<Item> readable) {
         dto.parents = dto.groupNames.stream() //
-                .map(groupName -> getItem(groupName)).filter(Objects::nonNull) //
+                .map(groupName -> getItem(groupName)).filter(Objects::nonNull).filter(readable) //
                 .map(parentItem -> EnrichedItemDTOMapper.map(parentItem, false, null, uriBuilder(uriInfo, httpHeaders),
                         locale, zoneId, isAdmin)) //
                 .peek(parentEnrichedItemDto -> addParents(parentEnrichedItemDto, uriInfo, httpHeaders, locale, zoneId,
-                        isAdmin)) //
+                        isAdmin, readable)) //
                 .toArray(size -> new EnrichedItemDTO[size]);
     }
 

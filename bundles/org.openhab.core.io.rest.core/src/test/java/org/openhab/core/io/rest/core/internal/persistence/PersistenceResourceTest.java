@@ -41,6 +41,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.LocaleService;
 import org.openhab.core.io.rest.core.config.ConfigurationService;
@@ -83,6 +86,7 @@ import com.google.gson.Gson;
 
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.StreamingOutput;
 
 /**
@@ -104,6 +108,7 @@ public class PersistenceResourceTest {
     private @NonNullByDefault({}) PersistenceResource pResource;
     private @NonNullByDefault({}) List<HistoricItem> items;
 
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) ItemRegistry itemRegistryMock;
     private @Mock @NonNullByDefault({}) LocaleService localeServiceMock;
     private @Mock @NonNullByDefault({}) PersistenceServiceRegistry persistenceServiceRegistryMock;
@@ -125,7 +130,8 @@ public class PersistenceResourceTest {
     public void beforeEach() throws ItemNotFoundException {
         pResource = new PersistenceResource(itemRegistryMock, localeServiceMock, persistenceServiceRegistryMock,
                 persistenceManagerMock, persistenceServiceConfigurationRegistryMock,
-                managedPersistenceServiceConfigurationProviderMock, timeZoneProviderMock, configurationServiceMock);
+                managedPersistenceServiceConfigurationProviderMock, timeZoneProviderMock, configurationServiceMock,
+                authorizationServiceMock);
 
         items = new ArrayList<>(VALUE_COUNT);
         for (int i = START_VALUE; i <= END_VALUE; i++) {
@@ -705,5 +711,13 @@ public class PersistenceResourceTest {
             bytes = ((InputStream) entity).readAllBytes();
         }
         return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    @Test
+    public void historyOfUnreadableItemIsNotFound() {
+        Response response = pResource.httpGetPersistenceItemData(null, PERSISTENCE_SERVICE_ID, "Hidden", null, null, 0,
+                0, false, false, false, mock(SecurityContext.class));
+        assertEquals(404, response.getStatus());
+        verify(authorizationServiceMock).hasPermission(any(), eq(ResourceType.ITEM), eq("Hidden"), eq(ItemAction.READ));
     }
 }

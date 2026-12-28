@@ -18,15 +18,22 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -41,11 +48,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.DTOMapper;
 import org.openhab.core.io.rest.LocaleService;
+import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.items.GroupItem;
 import org.openhab.core.items.ItemBuilderFactory;
 import org.openhab.core.items.ItemRegistry;
@@ -63,6 +74,7 @@ import org.openhab.core.semantics.SemanticsService;
 import org.openhab.core.service.StateDescriptionService;
 import org.openhab.core.types.StateDescriptionFragmentBuilder;
 
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Request;
 import jakarta.ws.rs.core.Response;
@@ -99,6 +111,7 @@ public class ItemResourceTest {
     // A pattern that ends with a line break still runs as a transformation.
     private static final String METADATA_PATTERN = "JS(|input * 'md-secret'.length):%.1f kg\n";
 
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) DTOMapper dtoMapperMock;
     private @Mock @NonNullByDefault({}) EventPublisher eventPublisherMock;
     private @Mock @NonNullByDefault({}) ItemBuilderFactory itemBuilderFactoryMock;
@@ -120,9 +133,11 @@ public class ItemResourceTest {
 
     @BeforeEach
     public void setup() {
+        when(authorizationServiceMock.hasPermission(any(), any(), any(), any())).thenReturn(true);
         itemResource = new ItemResource(dtoMapperMock, eventPublisherMock, itemBuilderFactoryMock, itemRegistryMock,
                 localeServiceMock, managedItemProviderMock, metadataRegistryMock, managedMetadataProviderMock,
-                metadataSelectorMatcherMock, semanticTagRegistryMock, semanticsServiceMock, timeZoneProviderMock);
+                metadataSelectorMatcherMock, semanticTagRegistryMock, semanticsServiceMock, timeZoneProviderMock,
+                authorizationServiceMock);
     }
 
     private static Stream<Arguments> binaryStates() {
@@ -150,7 +165,7 @@ public class ItemResourceTest {
         item.setState(new RawType(DATA, mimeType));
         when(itemRegistryMock.get(ITEM_NAME)).thenReturn(item);
 
-        Response response = itemResource.getBinaryItemState(accept, ITEM_NAME);
+        Response response = itemResource.getBinaryItemState(accept, ITEM_NAME, securityContextMock);
 
         if (expectedType == null) {
             assertEquals(415, response.getStatus());
@@ -256,6 +271,94 @@ public class ItemResourceTest {
         assertEquals(200, response.getStatus());
         try (InputStream entity = (InputStream) response.getEntity()) {
             return new String(entity.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    // --- Role-based access control ---
+
+    private void permitOnly(ItemAction action, String... itemNames) {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        when(authorizationServiceMock.hasPermission(any(), any(), any(), any()))
+                .thenAnswer(i -> i.getArgument(1) == ResourceType.ITEM && action.implies(i.getArgument(3))
+                        && Set.of(itemNames).contains(i.<String> getArgument(2)));
+    }
+
+    @Test
+    public void unreadableItemLooksLikeMissingItem() {
+        setUpItemWithInlineScript();
+        permitOnly(ItemAction.COMMAND);
+
+        List<Function<String, Response>> requests = List.of( //
+                name -> itemResource.getPlainItemState(name, securityContextMock),
+                name -> itemResource.getBinaryItemState(CHROME_IMAGE, name, securityContextMock),
+                name -> itemResource.getItemNamespaces(name, null, securityContextMock),
+                name -> itemResource.postItemCommandPlain(null, name, "x", null, securityContextMock),
+                name -> itemResource.putItemStatePlain(null, null, name, "x", null, securityContextMock));
+        for (Function<String, Response> request : requests) {
+            Response hidden = request.apply(PARCEL_ITEM_NAME);
+            Response missing = request.apply("Missing");
+            assertEquals(404, hidden.getStatus());
+            assertEquals(404, missing.getStatus());
+            assertEquals(hidden.hasEntity(), missing.hasEntity());
+        }
+        verify(eventPublisherMock, never()).post(any());
+    }
+
+    @Test
+    public void readPermissionDoesNotAllowCommandsAndUpdates() {
+        setUpItemWithInlineScript();
+        permitOnly(ItemAction.READ, PARCEL_ITEM_NAME);
+
+        assertEquals(200, itemResource.getPlainItemState(PARCEL_ITEM_NAME, securityContextMock).getStatus());
+        assertEquals(403,
+                itemResource.postItemCommandPlain(null, PARCEL_ITEM_NAME, "x", null, securityContextMock).getStatus());
+        assertEquals(403, itemResource.putItemStatePlain(null, null, PARCEL_ITEM_NAME, "x", null, securityContextMock)
+                .getStatus());
+        verify(eventPublisherMock, never()).post(any());
+    }
+
+    @Test
+    public void commandPermissionAllowsCommandsAndUpdates() {
+        setUpItemWithInlineScript();
+        permitOnly(ItemAction.COMMAND, PARCEL_ITEM_NAME);
+
+        assertEquals(200,
+                itemResource.postItemCommandPlain(null, PARCEL_ITEM_NAME, "x", null, securityContextMock).getStatus());
+        assertEquals(202, itemResource.putItemStatePlain(null, null, PARCEL_ITEM_NAME, "x", null, securityContextMock)
+                .getStatus());
+        verify(eventPublisherMock, times(2)).post(any());
+    }
+
+    @Test
+    public void membersAndParentsWithoutPermissionAreLeftOut() throws IOException {
+        setUpItemWithInlineScript();
+
+        permitOnly(ItemAction.READ, PARCELS_GROUP_NAME);
+        assertThat(getItemByName(PARCELS_GROUP_NAME, false), containsString("\"members\":[]"));
+        assertThat(getItems(false, false, false), is("[]"));
+
+        permitOnly(ItemAction.READ, PARCEL_ITEM_NAME);
+        assertThat(getItemByName(PARCEL_ITEM_NAME, false), containsString("\"parents\":[]"));
+    }
+
+    @Test
+    public void staticListIsFilteredAndNotCached() throws IOException {
+        setUpItemWithInlineScript();
+        // a client may still have the full list from before permissions were enabled
+        getItems(false, true, false);
+        when(requestMock.evaluatePreconditions(any(Date.class))).thenReturn(Response.notModified());
+
+        permitOnly(ItemAction.READ);
+        assertThat(getItems(false, true, false), is("[]"));
+    }
+
+    @Test
+    public void everyMethodForUsersChecksPermissions() {
+        for (Method method : ItemResource.class.getMethods()) {
+            RolesAllowed roles = method.getAnnotation(RolesAllowed.class);
+            if (roles != null && List.of(roles.value()).contains(Role.USER)) {
+                assertNotNull(method.getAnnotation(PermissionChecked.class), method.getName());
+            }
         }
     }
 }

@@ -168,7 +168,7 @@ public class ItemResourceOSGiTest extends JavaOSGiTest {
         assertEquals(Status.ACCEPTED.getStatusCode(),
                 itemResource.putItemStatePlain(null, null, ITEM_NAME1, "ON", null, securityContext).getStatus());
         waitForAssert(() -> {
-            try (Response response = itemResource.getPlainItemState(ITEM_NAME1)) {
+            try (Response response = itemResource.getPlainItemState(ITEM_NAME1, securityContext)) {
                 assertEquals(Status.OK.getStatusCode(), response.getStatus());
                 assertEquals("ON", response.getEntity());
             }
@@ -190,7 +190,7 @@ public class ItemResourceOSGiTest extends JavaOSGiTest {
         assertEquals(Status.ACCEPTED.getStatusCode(),
                 itemResource.putItemStatePlain(null, null, "Number", "1.5E3", null, securityContext).getStatus());
         waitForAssert(() -> {
-            try (Response response = itemResource.getPlainItemState("Number")) {
+            try (Response response = itemResource.getPlainItemState("Number", securityContext)) {
                 assertEquals(Status.OK.getStatusCode(), response.getStatus());
                 assertEquals("1500", response.getEntity());
             }
