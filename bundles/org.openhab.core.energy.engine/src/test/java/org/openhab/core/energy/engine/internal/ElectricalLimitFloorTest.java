@@ -497,6 +497,75 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
     }
 
+    private ElectricalLimitFloor.Result raised(double uncontrolled, String reported, String wanted) {
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(5000))
+                .uncontrolledWatts(uncontrolled).participant(ParticipantState.of(HEAT_PUMP).withReportedState(reported))
+                .build();
+        return floor().apply(context, List.of(Decision.of("heatpump", ControlAction.mode(wanted), TEST_ALGORITHM, 1)));
+    }
+
+    @Test
+    public void aDeviceInItsLowestModeMayGoOneModeUpWithoutADeclaredDraw() {
+        ElectricalLimitFloor.Result result = raised(1000, "blocked", "normal");
+
+        assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.mode("normal")));
+        assertThat(result.admitted().get(0).detail(), containsString("not counted against the budget"));
+    }
+
+    @Test
+    public void aDeviceInItsLowestModeGetsTheNextModeInPlaceOfAHigherOneWithoutADeclaredDraw() {
+        ElectricalLimitFloor.Result result = raised(1000, "blocked", "forced");
+
+        assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.mode("normal")));
+        assertThat(result.admitted().get(0).original(), is(notNullValue()));
+    }
+
+    @Test
+    public void aDeviceInItsLowestModeStaysThereWhileTheSiteHasNoHeadroom() {
+        ElectricalLimitFloor.Result result = raised(5000, "blocked", "normal");
+
+        assertThat(result.admitted(), is(empty()));
+        assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
+    }
+
+    @Test
+    public void theNextModeIsHeldAgainstTheHeadroomWhereItsDrawIsDeclared() {
+        EnergyConsumer heatPump = EnergyConsumer.of("heatpump", "HeatPump_Mode",
+                ModeControllableProfile.of("blocked", "normal", "encouraged", "forced")
+                        .withModeDraws(Map.of("normal", new QuantityType<>(2000, Units.WATT))),
+                1);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(5000))
+                .uncontrolledWatts(4000).participant(ParticipantState.of(heatPump).withReportedState("blocked"))
+                .build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("heatpump", ControlAction.mode("forced"), TEST_ALGORITHM, 1)));
+
+        assertThat(result.admitted(), is(empty()));
+        assertThat(result.rejected(), hasSize(1));
+    }
+
+    @Test
+    public void aDeviceProtectionStartsALoadOfUnknownDemand() {
+        EnergyConsumer freezer = EnergyConsumer.of("freezer", "Freezer_Switch",
+                new SimpleProfile(null, null, null, null, null, null, LevelGate.always()), 1);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(5000))
+                .uncontrolledWatts(1000).participant(ParticipantState.of(freezer).withReportedState("OFF")).build();
+        Decision start = new Decision("freezer", ControlAction.on(), TEST_ALGORITHM, 1, DecisionKind.DEVICE_PROTECTION,
+                "off for too long");
+
+        ElectricalLimitFloor.Result result = floor().apply(context, List.of(start));
+
+        assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(floor().apply(context, List.of(Decision.of("freezer", ControlAction.on(), TEST_ALGORITHM, 1)))
+                .rejected(), hasSize(1));
+    }
+
     @Test
     public void aLoweringActionOfUnknownDemandPasses() {
         EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(1000))
@@ -547,10 +616,10 @@ public class ElectricalLimitFloorTest {
                         .withModeDraws(Map.of("forced", new QuantityType<>(2400, Units.WATT))),
                 1);
         EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(3000))
-                .uncontrolledWatts(1000).participant(ParticipantState.of(heatPump)).build();
+                .uncontrolledWatts(1000).participant(ParticipantState.of(heatPump).withReportedState("normal")).build();
 
         ElectricalLimitFloor.Result undeclared = floor().apply(context,
-                List.of(Decision.of("heatpump", ControlAction.mode("normal"), TEST_ALGORITHM, 1)));
+                List.of(Decision.of("heatpump", ControlAction.mode("encouraged"), TEST_ALGORITHM, 1)));
         ElectricalLimitFloor.Result tooMuch = floor().apply(context,
                 List.of(Decision.of("heatpump", ControlAction.mode("forced"), TEST_ALGORITHM, 1)));
 

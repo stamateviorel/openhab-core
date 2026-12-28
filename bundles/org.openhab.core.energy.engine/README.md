@@ -49,7 +49,9 @@ Everything else is done for it, the same for every algorithm:
 1. A decision that would start a device is dropped while its level gate is closed or its readiness interlock is open.
 1. An on/off device that declares a minimum on or off time is kept in its state until that time has passed, by a protection decision that outranks every optimization.
 1. What does not fit the fuse, a phase or a limit set from outside is trimmed or dropped.
-   An increase whose power cannot be derived from the declaration, such as a mode without a declared draw, is dropped while such a limit is declared.
+   An increase whose power cannot be derived from the declaration, such as a mode without a declared draw, is dropped while such a limit is declared, unless a device protection asks for it.
+   A device in its lowest mode may still go one mode up while there is headroom, so that it is not stuck there.
+   The device is named under the declaration gaps with what to declare.
 1. In shadow mode, for a device that is not handed over, and for an algorithm named in `shadowedAlgorithms`, the decision is shown and not sent.
 
 So a module proposes what would be good and leaves safety to the engine.

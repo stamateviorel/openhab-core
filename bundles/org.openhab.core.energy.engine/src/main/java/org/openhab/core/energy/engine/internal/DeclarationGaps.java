@@ -29,6 +29,7 @@ import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.EnergyContext;
@@ -111,6 +112,9 @@ final class DeclarationGaps {
                 onThresholdGap(consumer).ifPresent(found::add);
                 if (!handsOff) {
                     maximumAboveFuseGap(state, consumer, context.limits()).ifPresent(found::add);
+                    if (!context.limits().isUnlimited()) {
+                        unknownDrawGap(consumer).ifPresent(found::add);
+                    }
                 }
                 if (degradedProtection(state, consumer) && state.protectionHistory().isFixable()) {
                     found.add(protectionHistoryReport(state));
@@ -161,6 +165,24 @@ final class DeclarationGaps {
                 + " W is more than one and a half times its ratedPower of " + Math.round(ratedWatts.getAsDouble())
                 + " W, so it is hardly ever seen as running: set onThreshold below the power it really draws, or "
                 + "correct ratedPower");
+    }
+
+    /** What a declared limit cannot be checked against, because the draw it would add is not declared. */
+    private static Optional<String> unknownDrawGap(EnergyConsumer consumer) {
+        return switch (consumer.profile()) {
+            case SimpleProfile simple when simple.powerFigure().isEmpty() ->
+                Optional.of("a limit is set and it declares no power, so it is only switched on to protect the device: "
+                        + "declare ratedPower");
+            case ModeControllableProfile modes -> {
+                List<String> undeclared = modes.modes().stream().skip(1).filter(mode -> modes.drawOf(mode).isEmpty())
+                        .toList();
+                yield undeclared.isEmpty() ? Optional.empty()
+                        : Optional.of("a limit is set and it declares no draw for " + String.join(", ", undeclared)
+                                + ", so it is not raised to such a mode, except to the one right above its lowest: "
+                                + "declare modeDraws");
+            }
+            default -> Optional.empty();
+        };
     }
 
     private Optional<String> maximumAboveFuseGap(ParticipantState state, EnergyConsumer consumer,

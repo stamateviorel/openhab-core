@@ -33,6 +33,7 @@ import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.LevelGate;
+import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.ActuationSink;
@@ -41,6 +42,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.events.EnergyCycleEvent;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.types.StringType;
 import org.openhab.core.library.unit.Units;
 
 /**
@@ -111,6 +113,40 @@ public class ParticipantGapTest {
         assertThat(gaps, hasEntry(is("pump"), allOf(containsString("onThreshold of 2000 W"),
                 containsString("set onThreshold below the power it really draws"))));
         assertThat(gaps, not(hasKey("boiler")));
+    }
+
+    @Test
+    public void aDeviceWithoutAPowerFigureIsReportedWhileALimitIsDeclared() {
+        reader.put("Freezer_Switch", OnOffType.OFF).put("Boiler_Switch", OnOffType.OFF);
+        EnergyConsumer freezer = EnergyConsumer.of("freezer", "Freezer_Switch", simple(null, null), 2);
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "Boiler_Switch", simple(null, 2000.0), 2);
+
+        Map<String, String> gaps = gaps(Map.of("phaseCurrentLimit", 25), freezer, boiler);
+
+        assertThat(gaps, hasEntry(is("freezer"), containsString("declare ratedPower")));
+        assertThat(gaps.getOrDefault("boiler", ""), not(containsString("declare ratedPower")));
+        assertThat(gaps(Map.of(), freezer), not(hasKey("freezer")));
+        assertThat(gaps(Map.of("budget", 5000), freezer.withHandsOff()), not(hasKey("freezer")));
+    }
+
+    @Test
+    public void modesWithoutADeclaredDrawAreReportedWhileALimitIsDeclared() {
+        reader.put("HeatPump_Mode", new StringType("normal"));
+        ModeControllableProfile modes = ModeControllableProfile.of("blocked", "normal", "encouraged", "forced");
+        QuantityType<Power> draw = new QuantityType<>(2000, Units.WATT);
+        EnergyConsumer bare = EnergyConsumer.of("heatpump", "HeatPump_Mode", modes, 1);
+        EnergyConsumer partly = EnergyConsumer.of("heatpump", "HeatPump_Mode",
+                modes.withModeDraws(Map.of("normal", draw, "encouraged", draw)), 1);
+        EnergyConsumer declared = EnergyConsumer.of("heatpump", "HeatPump_Mode",
+                modes.withModeDraws(Map.of("normal", draw, "encouraged", draw, "forced", draw)), 1);
+        Map<String, Object> limited = Map.of("budget", 5000);
+
+        assertThat(gaps(limited, bare), hasEntry(is("heatpump"),
+                allOf(containsString("normal, encouraged, forced"), containsString("modeDraws"))));
+        assertThat(gaps(limited, partly),
+                hasEntry(is("heatpump"), allOf(containsString("forced"), not(containsString("encouraged")))));
+        assertThat(gaps(limited, declared), not(hasKey("heatpump")));
+        assertThat(gaps(Map.of(), bare), not(hasKey("heatpump")));
     }
 
     @Test

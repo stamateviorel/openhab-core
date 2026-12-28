@@ -28,6 +28,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
+import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.ProviderRole;
@@ -56,9 +57,14 @@ import org.slf4j.LoggerFactory;
  * it, a setpoint consumer is stopped or held at its minimum as it declares, a mode consumer drops to
  * its most restricted mode. A decision that raises the draw or keeps it is then deferred; one that
  * lowers it is never deferred, since refusing it would leave the higher draw in place. A running
- * program and a hands-off consumer are never touched, and their draw is booked first. An action whose
- * draw cannot be derived from the declaration is deferred while a limit is declared, unless it can only
- * lower the draw; with no limit declared it is admitted.
+ * program and a hands-off consumer are never touched, and their draw is booked first.
+ *
+ * <p>
+ * An action whose draw cannot be derived from the declaration is deferred while a limit is declared. It
+ * is admitted when it can only lower the draw, when a device protection asks for it, and when no limit
+ * is declared. A mode consumer in its most restricted mode still gets the mode after that, in place of
+ * a higher one if need be, as long as the site has headroom left: it would otherwise never leave the
+ * mode a stale reading or its user once put it in.
  *
  * <p>
  * Before the first decision the ledger books every load the snapshot subtracted from the
@@ -133,7 +139,13 @@ public class ElectricalLimitFloor {
             }
             OptionalDouble estimate = bookedWatts(state, decision.action());
             if (estimate.isEmpty()) {
-                if (raises && !context.limits().isUnlimited() && !isLowestMode(state, decision.action())) {
+                if (raises && decision.kind() != DecisionKind.DEVICE_PROTECTION && !context.limits().isUnlimited()
+                        && !isLowestMode(state, decision.action())) {
+                    Optional<ControlAction> next = nextMode(state, decision.action(), ledger.headroomFor(state));
+                    if (next.isPresent()) {
+                        admitNextMode(pass, decision, state, next.get());
+                        continue;
+                    }
                     pass.rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED,
                             "demand unknown, so the increase cannot be checked against the declared limits; "
                                     + "declare the power it draws"));
@@ -181,6 +193,38 @@ public class ElectricalLimitFloor {
         return action instanceof ControlAction.SetMode mode
                 && state.consumer().filter(consumer -> consumer.profile() instanceof ModeControllableProfile modes
                         && modes.mostRestricted().equalsIgnoreCase(mode.mode())).isPresent();
+    }
+
+    /**
+     * Returns the mode after the most restricted one for a consumer that reports the most restricted one or none it
+     * knows, empty when the action selects no mode, the consumer is elsewhere or there is no headroom for it.
+     */
+    private Optional<ControlAction> nextMode(ParticipantState state, ControlAction action, double allowed) {
+        if (!(action instanceof ControlAction.SetMode) || allowed <= 0
+                || !(state.participant() instanceof EnergyConsumer consumer)
+                || !(consumer.profile() instanceof ModeControllableProfile modes)) {
+            return Optional.empty();
+        }
+        String reported = state.reportedState();
+        if (reported != null
+                && modes.modes().stream().skip(1).anyMatch(mode -> mode.equalsIgnoreCase(reported.trim()))) {
+            return Optional.empty();
+        }
+        ControlAction next = ControlAction.mode(modes.modes().get(1));
+        return bookedWatts(state, next).orElse(0) <= allowed ? Optional.of(next) : Optional.empty();
+    }
+
+    private void admitNextMode(Pass pass, Decision decision, ParticipantState state, ControlAction next) {
+        Decision sent = decision.action().equals(next) ? decision : decision.withAction(next);
+        Decision original = decision.action().equals(next) ? null : decision;
+        String detail = original == null ? "" : "one mode up only, the draw of the wanted mode is not declared";
+        OptionalDouble watts = bookedWatts(state, next);
+        if (watts.isPresent()) {
+            pass.admit(sent, original, detail, watts.getAsDouble(), state);
+        } else {
+            pass.admitted.add(new Admission(sent, original,
+                    (detail.isEmpty() ? "" : detail + "; ") + "demand unknown, not counted against the budget"));
+        }
     }
 
     /**
