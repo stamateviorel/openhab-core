@@ -23,7 +23,7 @@ An action the participant is not declared to take is refused at once, with the p
 So is a power or current outside the range the participant declares, or a negative one for a consumer: the call fails with an error that names the bound.
 Zero is always taken; it stops a consumer and brings a battery to rest.
 
-Two cases are left to the engine, which clamps to the declared range and says so in the decision reason: a power for a device whose range is in amperes, or the other way round, which it converts first, and an override whose participant is declared differently while it runs.
+Two cases are left to the engine, which clamps to the declared range, or stops a device that does not run below its minimum, and says so in the decision reason: a power for a device whose range is in amperes, or the other way round, which it converts first, and an override whose participant is declared differently while it runs.
 A battery takes only the kind its range is declared in, a power or a current.
 
 Force the car to charge at 16 A for two hours when the calendar says an early departure:

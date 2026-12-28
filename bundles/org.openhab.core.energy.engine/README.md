@@ -42,7 +42,7 @@ An algorithm is a function from the snapshot of one cycle to the decisions it pr
 
 Everything else is done for it, the same for every algorithm:
 
-1. A power or current setpoint is held against what the device declares: it is brought to the unit of the declared range, a value outside the range is clamped to it, and a setpoint for a device that takes none, or a negative one for a consumer, is rejected.
+1. A power or current setpoint is held against what the device declares: it is brought to the unit of the declared range, a value outside the range is clamped to it, one below the minimum of a device that stops there stops it, and a setpoint for a device that takes none, or a negative one for a consumer, is rejected.
    The reason of the decision says what was changed.
 1. When two algorithms speak about the same device, the stronger one wins: first by the kind of decision (an electrical limit beats a device protection, which beats a level gate, which beats an optimization), then by the priority number, lower first.
 1. A decision for a device marked hands-off is dropped.

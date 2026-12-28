@@ -88,11 +88,28 @@ public class SetpointCheckTest {
     }
 
     @Test
-    public void aSetpointBelowTheDeclaredMinimumIsClampedToIt() {
+    public void aSetpointBelowTheMinimumStopsAConsumerThatStopsThere() {
         SetpointCheck.Outcome outcome = checked(wallbox, ControlAction.amperes(3));
+
+        assertThat(outcome.refusal(), is(nullValue()));
+        assertThat(outcome.decision().action(), is(ControlAction.stop()));
+        assertThat(outcome.decision().reason(), containsString("below the declared minimum"));
+        assertThat(checked(heater, ControlAction.watts(200)).decision().action(), is(ControlAction.stop()));
+    }
+
+    @Test
+    public void aSetpointBelowTheMinimumIsRaisedToItForAConsumerThatIsHeldThere() {
+        ParticipantState holding = ParticipantState.of(holdingWallbox("wallbox", 1, 6, 32)).withPhases(Set.of(1));
+
+        SetpointCheck.Outcome outcome = checked(holding, ControlAction.amperes(3));
 
         assertThat(outcome.decision().action(), is(ControlAction.amperes(6)));
         assertThat(outcome.decision().reason(), containsString("below the declared minimum"));
+        // the mode the user chose decides before the declaration does
+        assertThat(checked(wallbox.withChargeMode(ChargeMode.MINSURPLUS), ControlAction.amperes(3)).decision().action(),
+                is(ControlAction.amperes(6)));
+        assertThat(checked(holding.withChargeMode(ChargeMode.SURPLUS), ControlAction.amperes(3)).decision().action(),
+                is(ControlAction.stop()));
     }
 
     @Test
@@ -121,7 +138,7 @@ public class SetpointCheckTest {
     @Test
     public void aConvertedSetpointIsClampedAsWell() {
         assertThat(checked(wallbox, ControlAction.watts(20000)).decision().action(), is(ControlAction.amperes(32)));
-        assertThat(checked(wallbox, ControlAction.watts(100)).decision().action(), is(ControlAction.amperes(6)));
+        assertThat(checked(wallbox, ControlAction.watts(100)).decision().action(), is(ControlAction.stop()));
     }
 
     @Test

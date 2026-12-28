@@ -27,6 +27,7 @@ import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.support.EngineProhibitions;
 import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.energy.engine.support.SteeringSettings;
@@ -36,12 +37,12 @@ import org.openhab.core.library.unit.Units;
 /**
  * Checks a power or current setpoint against what its participant declares, whoever proposed it. A
  * setpoint for a consumer is brought to the unit the consumer declares its range in, at the nominal
- * voltage and the number of phases it draws on, and is then clamped to that range. A setpoint for a
- * provider is clamped to its declared range when both are powers or both are currents. Zero passes
- * whatever its unit, since it stops a consumer and is the neutral of a provider. A setpoint is
- * refused when the participant takes none, when it is negative for a consumer, and when it cannot
- * be compared with the range of a provider. A decision inside the declared range is returned as it
- * came.
+ * voltage and the number of phases it draws on, and is then clamped to that range. One below the
+ * minimum of a consumer that stops there is a stop. A setpoint for a provider is clamped to its
+ * declared range when both are powers or both are currents. Zero passes whatever its unit, since it
+ * stops a consumer and is the neutral of a provider. A setpoint is refused when the participant
+ * takes none, when it is negative for a consumer, and when it cannot be compared with the range of
+ * a provider. A decision inside the declared range is returned as it came.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -123,6 +124,11 @@ final class SetpointCheck {
         }
         OptionalDouble min = EngineUnits.convert(profile.min(), unit);
         OptionalDouble max = EngineUnits.convert(profile.max(), unit);
+        if (min.isPresent() && value < min.getAsDouble() - EngineUnits.EPSILON
+                && EngineProhibitions.stopsBelowMinimum(state, profile)) {
+            return changed(decision, ControlAction.stop(), join(note, describe(value, unit)
+                    + " is below the declared minimum of " + describe(min.getAsDouble(), unit) + ", so it is stopped"));
+        }
         Clamped clamped = clamp(value, min, max, unit);
         if (sameDimension && clamped.note().isEmpty()) {
             return new Outcome(decision, null);
