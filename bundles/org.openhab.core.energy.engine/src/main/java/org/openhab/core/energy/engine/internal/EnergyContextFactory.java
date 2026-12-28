@@ -77,6 +77,14 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 public class EnergyContextFactory {
 
+    /** The lowest power factor an exporting phase is taken to have, below which its current is not all export. */
+    private static final double LOWEST_POWER_FACTOR = 0.8;
+
+    /**
+     * What a current may read above the export on top of that, for the loads that shift it and the meter's own error.
+     */
+    private static final double EXPORT_OFFSET_AMPERES = 2;
+
     private final Logger logger = LoggerFactory.getLogger(EnergyContextFactory.class);
 
     private final ItemStateReader reader;
@@ -374,11 +382,15 @@ public class EnergyContextFactory {
             if (found != null) {
                 addStale(staleReadings, found);
                 stale = true;
-            } else if (!read || imported >= 0) {
-                // the larger of the two readings: whichever sees more load is the one a limit is judged on; a
-                // signed reading that shows an export stays, since a current has no sign and would count it as load
-                imported = read ? Math.max(imported, amperes.getAsDouble() * request.nominalVoltage())
-                        : amperes.getAsDouble() * request.nominalVoltage();
+            } else {
+                double voltage = request.nominalVoltage();
+                double drawn = amperes.getAsDouble() * voltage;
+                if (!read) {
+                    imported = drawn;
+                } else if (!isExport(drawn, -imported, voltage)) {
+                    // the larger of the two readings: whichever sees more load is the one a limit is judged on
+                    imported = Math.max(imported, drawn);
+                }
                 read = true;
             }
         }
@@ -389,6 +401,15 @@ public class EnergyContextFactory {
                             + "assumed on it");
         }
         return new PhaseReading(read ? OptionalDouble.of(Math.max(0, imported)) : OptionalDouble.empty(), stale);
+    }
+
+    /**
+     * Tells whether a current is the export the signed reading of the same phase shows. A current has no sign, so it
+     * would count that export as load. One that is larger than the export explains is load the signed reading, which
+     * may be minutes older, does not show yet.
+     */
+    private static boolean isExport(double drawnWatts, double exportedWatts, double voltage) {
+        return exportedWatts > 0 && drawnWatts <= exportedWatts / LOWEST_POWER_FACTOR + EXPORT_OFFSET_AMPERES * voltage;
     }
 
     /**

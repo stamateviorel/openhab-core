@@ -136,6 +136,21 @@ public class PhaseCurrentTest {
     }
 
     @Test
+    public void aCurrentThatDoesNotFitTheExportOfTheSignedReadingCountsAsLoad() {
+        EnergyProvider phased = grid.withPhaseItems(Map.of(1, "Grid_L1", 2, "Grid_L2", 3, "Grid_L3"));
+        // the signed readings may be minutes old while the currents are seconds old
+        reader.putWatts("Grid_Power", 2205).putWatts("Grid_L1", 200).putWatts("Grid_L2", 5).putWatts("Grid_L3", 2000);
+        currents(45, 1, 11);
+
+        EnergyContext context = snapshot(Duration.ofSeconds(30), phased);
+
+        assertThat(context.uncontrolledPhaseWatts(1), is(10350.0));
+        // within what a poor power factor and a small offset explain
+        assertThat(context.uncontrolledPhaseWatts(2), is(0.0));
+        assertThat(context.uncontrolledPhaseWatts(3), is(0.0));
+    }
+
+    @Test
     public void aCurrentThatHoldsASteadyValueIsFreshForAsLongAsItKeepsBeingUpdated() {
         reader.putWatts("Grid_Power", -3000).putLastUpdate("Grid_Power", T0);
         currents(10, 10, 10);
