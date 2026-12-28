@@ -24,6 +24,7 @@ import java.util.function.Function;
 import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.BatchProfile;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
@@ -112,6 +113,7 @@ final class DeclarationGaps {
                 onThresholdGap(consumer).ifPresent(found::add);
                 if (!handsOff) {
                     maximumAboveFuseGap(state, consumer, context.limits()).ifPresent(found::add);
+                    singleRunGap(consumer).ifPresent(found::add);
                     if (!context.limits().isUnlimited()) {
                         unknownDrawGap(consumer).ifPresent(found::add);
                     }
@@ -165,6 +167,16 @@ final class DeclarationGaps {
                 + " W is more than one and a half times its ratedPower of " + Math.round(ratedWatts.getAsDouble())
                 + " W, so it is hardly ever seen as running: set onThreshold below the power it really draws, or "
                 + "correct ratedPower");
+    }
+
+    /** A program that gives no sign that it was loaded again, and whose user cannot give one either. */
+    private static Optional<String> singleRunGap(EnergyConsumer consumer) {
+        if (!(consumer.profile() instanceof BatchProfile) || consumer.hasReadinessInterlock()
+                || consumer.demand() != null || consumer.modeItemName() != null) {
+            return Optional.empty();
+        }
+        return Optional.of("nothing tells when it is loaded again, so it is started once and not again: declare a "
+                + "ready Item, a deadline, or a mode Item to switch off and on for the next run");
     }
 
     /** What a declared limit cannot be checked against, because the draw it would add is not declared. */

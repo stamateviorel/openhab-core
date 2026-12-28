@@ -74,9 +74,9 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * site best. A program is switched on only, never off, so a running program is never interrupted,
  * and it is started once per readiness or deadline; one switched by hand counts as having run. A
  * program that declares neither a readiness Item nor a deadline gives no sign that it was loaded
- * again, so it is started once, and again only after its mode went to off and back; this planner
- * does not remember the run over a restart. A program whose mode is off is not started. A
- * program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared
+ * again, so it is started once, and again only after its mode went to off and back, which takes a
+ * mode Item; this planner does not remember the run over a restart. A program whose mode is off is
+ * not started. A program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared
  * window calculation: the best uninterrupted window for its runtime, weighed by its load curve,
  * between now and the deadline, over the ranking of the optimization objective in force (cheapest,
  * most self-consumed or least carbon) or, without one, over the solar production forecast. It starts

@@ -28,7 +28,11 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.Deadline;
+import org.openhab.core.energy.Demand;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
@@ -127,6 +131,23 @@ public class ParticipantGapTest {
         assertThat(gaps.getOrDefault("boiler", ""), not(containsString("declare ratedPower")));
         assertThat(gaps(Map.of(), freezer), not(hasKey("freezer")));
         assertThat(gaps(Map.of("budget", 5000), freezer.withHandsOff()), not(hasKey("freezer")));
+    }
+
+    @Test
+    public void aProgramThatNothingStartsASecondTimeIsReported() {
+        reader.put("Washer_Switch", OnOffType.OFF).put("Washer_Ready", OnOffType.OFF).put("Washer_Mode",
+                new StringType("auto"));
+        EnergyConsumer washer = EnergyConsumer.of("washer", "Washer_Switch",
+                BatchProfile.flat(2000, Duration.ofHours(2)), 2);
+
+        assertThat(gaps(Map.of(), washer), hasEntry(is("washer"),
+                allOf(containsString("started once"), containsString("ready"), containsString("mode"))));
+        assertThat(gaps(Map.of(), washer.withReadiness("Washer_Ready")), not(hasKey("washer")));
+        assertThat(gaps(Map.of(), washer.withChargeMode(ChargeMode.AUTO, "Washer_Mode")), not(hasKey("washer")));
+        assertThat(gaps(Map.of(), washer.withDemand(
+                Demand.of(new QuantityType<>(1.5, Units.KILOWATT_HOUR), Deadline.at(T0.plus(Duration.ofHours(8)))))),
+                not(hasKey("washer")));
+        assertThat(gaps(Map.of(), washer.withHandsOff()), not(hasKey("washer")));
     }
 
     @Test
