@@ -13,23 +13,17 @@
 package org.openhab.core.energy.internal;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Deque;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.common.registry.AbstractProvider;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.DeclarationSnapshot;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
-import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,36 +33,28 @@ import org.slf4j.LoggerFactory;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-public abstract class AbstractEnergyParticipantSource extends AbstractProvider<ParticipantDeclaration>
-        implements EnergyParticipantSource {
+public abstract class AbstractEnergyParticipantSource implements EnergyParticipantSource {
 
     private final Logger logger = LoggerFactory.getLogger(AbstractEnergyParticipantSource.class);
 
     private final String sourceId;
     private final DeclarationOrigin origin;
     private final int serviceRanking;
-    private final Map<String, ParticipantDeclaration> declarations = new ConcurrentHashMap<>();
+    private final Map<String, EnergyParticipant> declarations = new ConcurrentHashMap<>();
 
     /** The identities this source has a declaration for that it cannot read, with the Item carrying each. */
     private final Map<String, String> blocked = new ConcurrentHashMap<>();
 
-    /**
-     * The identities whose block was lifted but whose listeners have not heard yet of what took its place. They count
-     * as blocked until then, so that no lower-ranked statement is taken in between. An identity lifted twice is in
-     * here twice. Guarded by the lock.
-     */
-    private final List<String> lifting = new ArrayList<>();
-
-    /** The blocked and the lifting identities as of the last change to either, replaced while the lock is held. */
-    private volatile Set<String> blockedParticipants = Set.of();
+    /** What this source states since the last complete change, replaced while the lock is held. */
+    private volatile DeclarationSnapshot snapshot = DeclarationSnapshot.EMPTY;
 
     /** Serializes the changes of this source. */
     private final ReentrantLock lock = new ReentrantLock();
 
-    /** What is still to be said about the changes made under the lock, in the order they were made. */
+    /** The calls still to be made about the changes made under the lock, in the order the changes were made. */
     private final Deque<Runnable> pending = new ArrayDeque<>();
 
-    /** Whether a thread is saying what is pending, so that no second one overtakes it. Guarded by the lock. */
+    /** Whether a thread is making the pending calls, so that no second one overtakes it. Guarded by the lock. */
     private boolean announcing;
 
     /**
@@ -123,37 +109,17 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     }
 
     @Override
-    public Set<String> getBlockedParticipants() {
-        return blockedParticipants;
-    }
-
-    @Override
-    public Map<String, String> getBlockedItems() {
-        return Map.copyOf(blocked);
-    }
-
-    @Override
-    public Collection<ParticipantDeclaration> getAll() {
-        return List.copyOf(declarations.values());
+    public DeclarationSnapshot getSnapshot() {
+        return snapshot;
     }
 
     /**
      * Declares a participant, replacing this source's previous declaration of the same participant id.
      *
      * @param participant the participant to declare
-     * @return the resulting declaration
      */
-    protected ParticipantDeclaration declare(EnergyParticipant participant) {
-        ParticipantDeclaration declaration = new ParticipantDeclaration(sourceId, participant, origin, serviceRanking);
-        atomically(() -> {
-            ParticipantDeclaration previous = declarations.put(participant.id(), declaration);
-            if (previous == null) {
-                pending.add(() -> notifyListenersAboutAddedElement(declaration));
-            } else if (!previous.equals(declaration)) {
-                pending.add(() -> notifyListenersAboutUpdatedElement(previous, declaration));
-            }
-        });
-        return declaration;
+    protected void declare(EnergyParticipant participant) {
+        atomically(() -> declarations.put(participant.id(), participant));
     }
 
     /**
@@ -163,17 +129,7 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
      * @return {@code true} if a declaration was withdrawn, {@code false} if this source did not declare it
      */
     protected boolean withdraw(String participantId) {
-        lock.lock();
-        try {
-            ParticipantDeclaration removed = declarations.remove(participantId);
-            if (removed == null) {
-                return false;
-            }
-            pending.add(() -> notifyListenersAboutRemovedElement(removed));
-            return true;
-        } finally {
-            release();
-        }
+        return atomicallyCompute(() -> declarations.remove(participantId) != null);
     }
 
     /**
@@ -189,8 +145,7 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
 
     /**
      * Blocks a participant this source has a declaration for but cannot read, withdrawing whatever this source last
-     * declared about it. The block is in place before the declaration goes, so no lower-ranked statement is promoted
-     * in between.
+     * declared about it.
      *
      * @param participantId the identity the unreadable declaration claims
      * @param itemName the name of the Item carrying the unreadable declaration
@@ -200,7 +155,6 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
         lock.lock();
         try {
             boolean added = blocked.put(participantId, itemName) == null;
-            publishBlockedParticipants();
             withdraw(participantId);
             return added;
         } finally {
@@ -209,31 +163,18 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     }
 
     /**
-     * Lifts a block, which is what correcting a declaration means. Listeners hear of it as an update of this source's
-     * own declaration of the identity, if there is one, since the block was what hid it. The identity counts as
-     * blocked until the listeners have heard of every change made before the block was lifted.
+     * Lifts a block, which is what correcting a declaration means.
      *
      * @param participantId the identity to stop blocking
      * @return {@code true} if this source was blocking it
      */
     protected boolean unblock(String participantId) {
-        lock.lock();
-        try {
-            if (!blocked.containsKey(participantId)) {
-                return false;
-            }
-            lifting.add(participantId);
-            blocked.remove(participantId);
-            publishBlockedParticipants();
-            pending.add(() -> lifted(participantId));
-            ParticipantDeclaration own = declarations.get(participantId);
-            if (own != null) {
-                pending.add(() -> notifyListenersAboutUpdatedElement(own, own));
-            }
-            return true;
-        } finally {
-            release();
-        }
+        return atomicallyCompute(() -> blocked.remove(participantId) != null);
+    }
+
+    /** Tells whether this source blocks an identity, as of the last change under way. */
+    protected boolean isBlocked(String participantId) {
+        return blocked.containsKey(participantId);
     }
 
     /**
@@ -255,39 +196,16 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
         lock.lock();
         try {
             blocked.clear();
-            publishBlockedParticipants();
-            int count = 0;
-            for (String participantId : List.copyOf(declarations.keySet())) {
-                if (withdraw(participantId)) {
-                    count++;
-                }
-            }
+            int count = declarations.size();
+            declarations.clear();
             return count;
         } finally {
             release();
         }
     }
 
-    private void lifted(String participantId) {
-        lock.lock();
-        try {
-            lifting.remove(participantId);
-            publishBlockedParticipants();
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    private void publishBlockedParticipants() {
-        Set<String> identities = new HashSet<>(blocked.keySet());
-        identities.addAll(lifting);
-        blockedParticipants = Set.copyOf(identities);
-    }
-
     /**
-     * Makes several changes as one. Listeners hear of them after the last one, in the order they were made and
-     * never while this source holds its lock. When another thread is telling the listeners at that moment, it tells
-     * them of these changes too, so they may hear of them shortly after this method returned.
+     * Makes several changes as one: a reader sees all of them or none.
      *
      * @param changes the changes to make
      */
@@ -316,8 +234,7 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     }
 
     /**
-     * Makes a call once the changes under way are complete and this source no longer holds its lock, after the
-     * listeners heard of the changes made before it.
+     * Makes a call once the changes under way are complete and this source no longer holds its lock.
      *
      * @param call the call to make
      */
@@ -331,11 +248,14 @@ public abstract class AbstractEnergyParticipantSource extends AbstractProvider<P
     }
 
     /**
-     * Gives the lock back and, when this was the outermost hold, says what is pending. One thread at a time does so,
-     * without the lock, which keeps the order: a thread that changes something meanwhile leaves the saying to it. A
-     * listener that fails is logged, so that the thread that happens to do the saying is not handed its exception.
+     * Gives the lock back. When this was the outermost hold, the changes become visible and the pending calls are made,
+     * by one thread at a time and without the lock, which keeps their order. A call that fails is logged, so that the
+     * thread that happens to make it is not handed its exception.
      */
     private void release() {
+        if (lock.getHoldCount() == 1) {
+            snapshot = new DeclarationSnapshot(declarations.values(), blocked);
+        }
         boolean announce = lock.getHoldCount() == 1 && !announcing && !pending.isEmpty();
         if (announce) {
             announcing = true;

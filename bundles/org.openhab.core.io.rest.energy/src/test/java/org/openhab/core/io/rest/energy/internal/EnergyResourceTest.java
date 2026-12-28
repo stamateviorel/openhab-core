@@ -52,6 +52,7 @@ import org.openhab.core.energy.events.dto.StaleReadingDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.history.internal.EnergyHistoryServiceImpl;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.DeclarationSnapshot;
 import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
@@ -189,7 +190,7 @@ public class EnergyResourceTest {
         when(registry.getParticipants()).thenReturn(List.of());
         EnergyParticipantSource source = mock(EnergyParticipantSource.class);
         when(source.getSourceId()).thenReturn("script");
-        when(source.getBlockedItems()).thenReturn(Map.of("clash", "Clash_Item"));
+        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of("clash", "Clash_Item")));
         resource.addSource(source);
 
         EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants(null).getEntity();
@@ -207,7 +208,7 @@ public class EnergyResourceTest {
         when(registry.getParticipants()).thenReturn(List.of());
         EnergyParticipantSource source = mock(EnergyParticipantSource.class);
         when(source.getSourceId()).thenReturn("metadata");
-        when(source.getBlockedItems()).thenReturn(Map.of("boiler", "Boiler_Switch"));
+        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of("boiler", "Boiler_Switch")));
         resource.addSource(source);
         ConfigStatusMessage message = Objects.requireNonNull(new Gson().fromJson(
                 "{\"parameterName\":\"Boiler_Switch\",\"type\":\"ERROR\",\"message\":\"profile is missing\"}",
@@ -227,7 +228,7 @@ public class EnergyResourceTest {
         when(registry.getParticipants()).thenReturn(List.of());
         EnergyParticipantSource source = mock(EnergyParticipantSource.class);
         when(source.getSourceId()).thenReturn("metadata");
-        when(source.getBlockedItems()).thenReturn(Map.of("boiler", "Boiler_Switch"));
+        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of("boiler", "Boiler_Switch")));
         resource.addSource(source);
 
         resource.getParticipants("nl");
@@ -240,8 +241,8 @@ public class EnergyResourceTest {
         when(registry.getParticipants()).thenReturn(List.of());
         EnergyParticipantSource source = mock(EnergyParticipantSource.class);
         when(source.getSourceId()).thenReturn("metadata");
-        when(source.getBlockedItems())
-                .thenReturn(Map.of("Broken_Item", "Broken_Item", "Resolved_Item", "Resolved_Item"));
+        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(),
+                Map.of("Broken_Item", "Broken_Item", "Resolved_Item", "Resolved_Item")));
         EnergyProvider resolved = EnergyProvider.of("Resolved_Item", ProviderRole.PV);
         declare(resolved, DeclarationOrigin.EXPLICIT, "other");
         resource.addSource(source);

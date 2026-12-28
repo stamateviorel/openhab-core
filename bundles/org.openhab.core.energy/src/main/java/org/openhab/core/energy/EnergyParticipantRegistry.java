@@ -17,30 +17,26 @@ import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.common.registry.Registry;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 
 /**
- * The single place to ask which energy participants exist. The inherited {@link Registry} methods expose every
- * declaration; the {@code getParticipants()} family exposes the effective participants, one per id, resolved by origin
- * rank, then the ranking the source states
- * ({@link org.openhab.core.energy.spi.EnergyParticipantSource#getServiceRanking()}), then source id; the OSGi
- * {@code service.ranking} property is not read. The registry has no managed provider, so {@link Registry#add},
- * {@link Registry#update} and {@link Registry#remove} throw {@link IllegalStateException}.
- * A source the site did not enable is not part of the registry: its declarations are neither listed nor resolved, and
- * listeners do not hear of them.
+ * The single place to ask which energy participants exist. The answer changes when a declaration does and nobody is
+ * told, so ask again instead of keeping it.
  * <p>
- * Listeners hear of declarations. A source can also block an identity whose declaration it cannot read, which changes
- * the effective participants without a declaration changing, so read the effective participants when they are needed
- * instead of deriving them from the events.
+ * The {@code getParticipants()} family returns the effective participants, one per id, resolved by origin rank, then
+ * the
+ * ranking the source states ({@link org.openhab.core.energy.spi.EnergyParticipantSource#getServiceRanking()}), then
+ * source id; the OSGi {@code service.ranking} property is not read. A source can also block an id whose declaration it
+ * cannot read. A source the site did not enable is not part of the registry: its declarations are neither listed nor
+ * resolved.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
  */
 @NonNullByDefault
-public interface EnergyParticipantRegistry extends Registry<ParticipantDeclaration, String> {
+public interface EnergyParticipantRegistry {
 
-    /** Returns the effective participants, one per participant id. */
+    /** Returns the effective participants in the order of their ids, one per id. */
     Collection<EnergyParticipant> getParticipants();
 
     /**
@@ -51,11 +47,14 @@ public interface EnergyParticipantRegistry extends Registry<ParticipantDeclarati
     @Nullable
     EnergyParticipant getParticipant(String participantId);
 
-    /** Returns the effective providers. */
+    /** Returns the effective providers in the order of their ids. */
     Collection<EnergyProvider> getProviders();
 
     /** Returns the effective consumers in {@link EnergyConsumer#PRIORITY_ORDER}. */
     List<EnergyConsumer> getConsumers();
+
+    /** Returns every declaration of the enabled sources, effective or not, in the order of their UIDs. */
+    Collection<ParticipantDeclaration> getAll();
 
     /**
      * Returns the declaration a participant is currently taken from.

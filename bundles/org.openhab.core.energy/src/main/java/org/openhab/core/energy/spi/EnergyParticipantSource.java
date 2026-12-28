@@ -12,48 +12,33 @@
  */
 package org.openhab.core.energy.spi;
 
-import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.openhab.core.common.registry.Provider;
 
 /**
- * A place energy participant declarations come from.
+ * A place energy participant declarations come from. It is asked and announces nothing.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
  */
 @NonNullByDefault
-public interface EnergyParticipantSource extends Provider<ParticipantDeclaration> {
+public interface EnergyParticipantSource {
 
     /**
-     * Returns the stable id of this source, which no other source has: a second source with it is ignored, and is not
-     * taken up later when the first one goes; it has to register again.
+     * Returns the stable id of this source, which is not blank, holds no colon, and which no other source has: a second
+     * source with it is ignored, and is not taken up later when the first one goes; it has to register again.
      */
     String getSourceId();
+
+    /**
+     * Returns what this source states now. While nothing changed it hands out the same snapshot, which lets the
+     * registry keep its result; a change shows as another snapshot. Any thread calls this at any time, so it returns
+     * without waiting for a change that is under way.
+     */
+    DeclarationSnapshot getSnapshot();
 
     /** Returns the origin every declaration of this source carries. */
     default DeclarationOrigin getOrigin() {
         return DeclarationOrigin.CONTRIBUTED;
-    }
-
-    /**
-     * Returns the participant identities this source has a declaration for that it cannot read. The registry leaves
-     * such a participant out instead of promoting a less authoritative declaration. The result is a snapshot that does
-     * not change afterwards.
-     */
-    default Set<String> getBlockedParticipants() {
-        return Set.of();
-    }
-
-    /**
-     * Returns the blocked participant identities, each with the name of the Item that carries the unreadable
-     * declaration. Defaults to the identity itself for a source that cannot tell.
-     */
-    default Map<String, String> getBlockedItems() {
-        return getBlockedParticipants().stream().collect(Collectors.toMap(id -> id, id -> id));
     }
 
     /**

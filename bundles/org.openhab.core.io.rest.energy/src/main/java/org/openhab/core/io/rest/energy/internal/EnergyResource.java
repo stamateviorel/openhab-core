@@ -397,7 +397,7 @@ public class EnergyResource implements RESTResource {
     private List<BlockedParticipantDTO> blockedParticipants(Locale locale) {
         Map<String, BlockedParticipantDTO> blocked = new TreeMap<>();
         for (EnergyParticipantSource source : sources) {
-            Map<String, String> items = new TreeMap<>(source.getBlockedItems());
+            Map<String, String> items = new TreeMap<>(source.getSnapshot().blocked());
             for (Map.Entry<String, String> blockedId : items.entrySet()) {
                 String id = blockedId.getKey();
                 if (registry.getEffectiveDeclaration(id) == null) {

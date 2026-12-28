@@ -411,7 +411,7 @@ public class MetadataParticipantSource extends AbstractEnergyParticipantSource
         Optional<String> refused = blockedIdsByItemName.entrySet().stream()
                 .filter(entry -> entry.getValue().contains(participantId)).map(Map.Entry::getKey).sorted().findFirst();
         boolean blocks = refused.isPresent() && (owner.isEmpty() || refused.get().compareTo(owner.get()) < 0);
-        if (blocks && getBlockedItems().containsKey(participantId)) {
+        if (blocks && isBlocked(participantId)) {
             blockedBy(participantId, refused.get());
         } else if (blocks) {
             block(participantId, refused.get());

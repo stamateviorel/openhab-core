@@ -16,6 +16,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -53,8 +54,15 @@ public class ProgrammaticParticipantSourceTest {
 
     private @NonNullByDefault({}) ProgrammaticParticipantSource source;
 
+    /** The declarations the registry makes of what a source hands out. */
+    private static Collection<ParticipantDeclaration> declarations(ProgrammaticParticipantSource source) {
+        EnergyParticipantRegistryImpl registry = new EnergyParticipantRegistryImpl(Map.of());
+        registry.addSource(source);
+        return registry.getAll();
+    }
+
     private static List<String> participantIds(ProgrammaticParticipantSource source) {
-        return source.getAll().stream().map(ParticipantDeclaration::participantId).sorted().toList();
+        return declarations(source).stream().map(ParticipantDeclaration::participantId).sorted().toList();
     }
 
     @BeforeEach
@@ -72,7 +80,7 @@ public class ProgrammaticParticipantSourceTest {
 
         assertThat(source.getSourceId(), is(ProgrammaticParticipantSource.SOURCE_ID));
         assertThat(participantIds(source), contains("pool"));
-        ParticipantDeclaration declaration = source.getAll().iterator().next();
+        ParticipantDeclaration declaration = declarations(source).iterator().next();
         assertThat(declaration.origin(), is(DeclarationOrigin.CONTRIBUTED));
         assertThat(declaration.participant(), is(POOL_PUMP));
         assertThat(source.getContributor("pool"), is(SCRIPT));
@@ -93,7 +101,7 @@ public class ProgrammaticParticipantSourceTest {
         source.declare(SCRIPT, POOL_PUMP);
         source.declare(SCRIPT, POOL_PUMP_REVISED);
 
-        assertThat(source.getAll(), hasSize(1));
+        assertThat(declarations(source), hasSize(1));
         assertThat(source.getContributions(SCRIPT), contains(POOL_PUMP_REVISED));
     }
 
@@ -147,7 +155,7 @@ public class ProgrammaticParticipantSourceTest {
 
         assertThat("the participant is still declared", participantIds(source), contains("pool"));
         assertThat(source.getContributor("pool"), is(SCRIPT));
-        ParticipantDeclaration declaration = source.getAll().iterator().next();
+        ParticipantDeclaration declaration = declarations(source).iterator().next();
         assertThat(declaration.participant(), is(POOL_PUMP));
     }
 
@@ -160,7 +168,7 @@ public class ProgrammaticParticipantSourceTest {
         assertThat(participantIds(source), contains("pool"));
         assertThat(source.getContributor("pool"), is(SCRIPT));
         assertThat(source.withdraw(SCRIPT, "pool"), is(true));
-        assertThat(source.getAll(), is(empty()));
+        assertThat(declarations(source), is(empty()));
     }
 
     /**
@@ -184,7 +192,7 @@ public class ProgrammaticParticipantSourceTest {
     @Test
     public void contributionAndWithdrawalReachTheRegistry() {
         EnergyParticipantRegistryImpl registry = new EnergyParticipantRegistryImpl(Map.of());
-        registry.addProvider(source);
+        registry.addSource(source);
 
         source.declare(SCRIPT, POOL_PUMP);
         assertThat(registry.getParticipant("pool"), is(POOL_PUMP));
@@ -200,7 +208,7 @@ public class ProgrammaticParticipantSourceTest {
 
         source.deactivate();
 
-        assertThat(source.getAll(), is(empty()));
+        assertThat(declarations(source), is(empty()));
         assertThat(source.getContributor("pool"), is(nullValue()));
         assertThat(source.getContributors("pool"), is(empty()));
     }
@@ -234,7 +242,7 @@ public class ProgrammaticParticipantSourceTest {
                 declaring.get(10, TimeUnit.SECONDS);
                 withdrawing.get(10, TimeUnit.SECONDS);
                 source.withdraw(SCRIPT, "pool");
-                assertThat("round " + round, source.getAll(), is(empty()));
+                assertThat("round " + round, declarations(source), is(empty()));
             }
         } finally {
             pool.shutdownNow();
