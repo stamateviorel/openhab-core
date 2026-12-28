@@ -29,13 +29,18 @@ import javax.measure.Unit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.config.core.Configuration;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.LocaleService;
+import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
+import org.openhab.core.io.rest.RequestAuthentication;
 import org.openhab.core.io.rest.core.config.ConfigurationService;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemNotFoundException;
@@ -114,6 +119,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriInfo;
 
 /**
@@ -158,6 +164,7 @@ public class PersistenceResource implements RESTResource {
     private final ManagedPersistenceServiceConfigurationProvider managedPersistenceServiceConfigurationProvider;
     private final TimeZoneProvider timeZoneProvider;
     private final ConfigurationService configurationService;
+    private final AuthorizationService authorizationService;
 
     @Activate
     public PersistenceResource( //
@@ -168,7 +175,8 @@ public class PersistenceResource implements RESTResource {
             final @Reference PersistenceServiceConfigurationRegistry persistenceServiceConfigurationRegistry,
             final @Reference ManagedPersistenceServiceConfigurationProvider managedPersistenceServiceConfigurationProvider,
             final @Reference TimeZoneProvider timeZoneProvider,
-            final @Reference ConfigurationService configurationService) {
+            final @Reference ConfigurationService configurationService,
+            final @Reference AuthorizationService authorizationService) {
         this.itemRegistry = itemRegistry;
         this.localeService = localeService;
         this.persistenceServiceRegistry = persistenceServiceRegistry;
@@ -177,6 +185,7 @@ public class PersistenceResource implements RESTResource {
         this.managedPersistenceServiceConfigurationProvider = managedPersistenceServiceConfigurationProvider;
         this.timeZoneProvider = timeZoneProvider;
         this.configurationService = configurationService;
+        this.authorizationService = authorizationService;
     }
 
     @GET
@@ -300,6 +309,7 @@ public class PersistenceResource implements RESTResource {
 
     @GET
     @RolesAllowed({ Role.USER, Role.ADMIN })
+    @PermissionChecked
     @Path("/items/{itemName: [a-zA-Z_0-9]+}")
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(operationId = "getItemDataFromPersistenceService", summary = "Gets Item persistence data from the persistence service.", responses = {
@@ -319,7 +329,13 @@ public class PersistenceResource implements RESTResource {
             @Parameter(description = "The length of each page.") @QueryParam("pagelength") int pageLength,
             @Parameter(description = "Gets one value before and after the requested period.") @QueryParam("boundary") boolean boundary,
             @Parameter(description = "Adds the current Item state into the requested period (the Item state will be before or at the endtime)") @QueryParam("itemState") boolean itemState,
-            @Parameter(description = "If set to true, formatting from the state description is applied to the values. For QuantityType states, the value in the display unit as defined by the pattern, is returned.") @QueryParam("displayState") boolean displayState) {
+            @Parameter(description = "If set to true, formatting from the state description is applied to the values. For QuantityType states, the value in the display unit as defined by the pattern, is returned.") @QueryParam("displayState") boolean displayState,
+            @Context SecurityContext securityContext) {
+        if (!authorizationService.hasPermission(RequestAuthentication.of(securityContext), ResourceType.ITEM, itemName,
+                ItemAction.READ)) {
+            return JSONResponse.createErrorResponse(Status.NOT_FOUND, "Item " + itemName + " does not exist!");
+        }
+
         Locale locale = localeService.getLocale(language);
 
         return getItemHistoryDTO(serviceId, itemName, startTime, endTime, pageNumber, pageLength, boundary, itemState,
