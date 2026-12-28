@@ -177,9 +177,10 @@ public class BackupService {
         }
         Job job;
         try {
-            restorePreparation.unpack(file, backup.version(), readSystemFiles(), EXCLUDED_FROM_RESTORE);
+            Path folder = getBackupsFolder();
+            restorePreparation.unpack(file, backup.version(), folder, readSystemFiles(), EXCLUDED_FROM_RESTORE);
             job = create();
-            restorePreparation.setPending(name);
+            restorePreparation.setPending(name, folder);
         } catch (IOException | RuntimeException e) {
             restorePreparation.discard();
             throw e;

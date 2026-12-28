@@ -67,6 +67,10 @@ public class RestorePreparationTest {
 
     @BeforeEach
     public void setUp() throws IOException {
+        setUp(null);
+    }
+
+    private void setUp(@Nullable String backupsFolder) throws IOException {
         System.setProperty(SUPPORTED_PROPERTY, "true");
         conf = root.resolve("conf");
         userdata = root.resolve("userdata");
@@ -80,7 +84,7 @@ public class RestorePreparationTest {
             pendingJob = task;
             return task;
         });
-        service = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0", executor);
+        service = new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor);
     }
 
     @AfterEach
@@ -170,6 +174,31 @@ public class RestorePreparationTest {
             state.load(in);
         }
         assertEquals("READY", state.getProperty("phase"));
+    }
+
+    @Test
+    public void folderWithBackupsIsKept() throws IOException {
+        for (String folder : List.of("userdata/backup", "conf/backup")) {
+            // the container images store backups in userdata/backup
+            setUp(root.resolve(folder).toString());
+            writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup",
+                    folder + "/old.zip", "backup"));
+
+            Job job = restore(BACKUP);
+
+            assertEquals(BackupService.State.COMPLETED, job.state(), job.error());
+            Properties state = new Properties();
+            try (InputStream in = Files.newInputStream(userdata.resolve(".restore/state.properties"))) {
+                state.load(in);
+            }
+            assertEquals(folder, state.getProperty("backupsFolder"));
+            assertEquals(Set.of("new/items/demo.items"), listFiles(conf.resolve(".restore")));
+            assertEquals(Set.of("new/uuid", "state.properties"), listFiles(userdata.resolve(".restore")));
+        }
+
+        setUp(userdata.resolve("deeper/backup").toString());
+        writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
+        assertEquals(BackupService.State.FAILED, restore(BACKUP).state());
     }
 
     @Test

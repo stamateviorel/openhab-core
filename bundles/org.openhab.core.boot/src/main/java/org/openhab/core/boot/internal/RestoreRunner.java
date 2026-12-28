@@ -62,6 +62,8 @@ class RestoreRunner {
     static final String PHASE = "phase";
     static final String ERROR = "error";
     private static final String NEW_FILES = "files";
+    /** The folder with the backups, if it is in one of the folders that are restored. */
+    static final String BACKUPS_FOLDER = "backupsFolder";
 
     private static final String ETC = "etc";
     /** Folders that are not part of a backup or, like the logs, still needed after a restore. */
@@ -170,6 +172,7 @@ class RestoreRunner {
         listFolder(conf, "conf/", Set.of(), files);
         listFolder(userdata, "userdata/", KEPT_USERDATA, files);
         files.removeIf(file -> file.startsWith("userdata/etc/") && !newFiles.contains(file));
+        files.remove(state.getProperty(BACKUPS_FOLDER));
         for (String file : files) {
             move(OLD_FOLDER, file, true);
         }

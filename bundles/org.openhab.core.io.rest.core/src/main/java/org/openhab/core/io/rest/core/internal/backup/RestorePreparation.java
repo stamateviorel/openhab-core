@@ -69,6 +69,7 @@ class RestorePreparation {
     private static final String PHASE_FAILED = "FAILED";
     private static final String NAME = "name";
     private static final String ERROR = "error";
+    private static final String BACKUPS_FOLDER = "backupsFolder";
 
     private static final Pattern VERSION_PATTERN = Pattern.compile("(\\d+)\\.(\\d+)(?:\\.(\\d+))?.*");
 
@@ -108,15 +109,20 @@ class RestorePreparation {
      *
      * @param excludedEntries files in the user data that belong to the installed version
      */
-    void unpack(Path archive, String backupVersion, Set<String> excludedEntries, Set<String> excludedUserdata)
-            throws IOException {
+    void unpack(Path archive, String backupVersion, Path backupsFolder, Set<String> excludedEntries,
+            Set<String> excludedUserdata) throws IOException {
         checkVersion(backupVersion);
+        String backups = getBackupsEntry(backupsFolder);
         if (!deleteFiles()) {
             throw new IOException("The previous restore has not been finished. Restart openHAB to continue it");
         }
         try (FileSystem zip = FileSystems.newFileSystem(archive)) {
-            unpack(zip.getPath("/conf"), confFolder, Set.of(), Set.of());
-            unpack(zip.getPath("/userdata"), userdataFolder, excludedEntries, excludedUserdata);
+            Set<String> excluded = new HashSet<>(excludedEntries);
+            if (backups != null) {
+                excluded.add(backups);
+            }
+            unpack(zip.getPath("/conf"), confFolder, excluded, Set.of());
+            unpack(zip.getPath("/userdata"), userdataFolder, excluded, excludedUserdata);
         } catch (NoSuchFileException e) {
             throw new IOException("The backup is not complete, it does not contain " + e.getFile(), e);
         }
@@ -125,8 +131,12 @@ class RestorePreparation {
     /**
      * Lets the next start replace the files.
      */
-    void setPending(String name) throws IOException {
+    void setPending(String name, Path backupsFolder) throws IOException {
         Properties state = new Properties();
+        String backups = getBackupsEntry(backupsFolder);
+        if (backups != null) {
+            state.setProperty(BACKUPS_FOLDER, backups);
+        }
         state.setProperty(PHASE, PHASE_READY);
         state.setProperty(NAME, name);
         Path file = getStateFile();
@@ -204,6 +214,24 @@ class RestorePreparation {
             return null;
         }
         return state;
+    }
+
+    /**
+     * Returns the name of the folder with the backups if it is in one of the restored folders, as the backups must not
+     * be replaced.
+     */
+    private @Nullable String getBackupsEntry(Path backupsFolder) throws IOException {
+        for (Path root : new Path[] { confFolder, userdataFolder }) {
+            Path realRoot = root.toRealPath();
+            if (backupsFolder.startsWith(realRoot)) {
+                Path relative = realRoot.relativize(backupsFolder);
+                if (relative.getNameCount() > 1) {
+                    throw new IOException("Restoring is not possible while the backups are stored in " + backupsFolder);
+                }
+                return (root.equals(confFolder) ? "conf/" : "userdata/") + relative;
+            }
+        }
+        return null;
     }
 
     private void checkVersion(String backupVersion) throws IOException {

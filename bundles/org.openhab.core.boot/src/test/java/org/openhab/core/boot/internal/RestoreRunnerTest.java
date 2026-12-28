@@ -99,6 +99,22 @@ public class RestoreRunnerTest {
     }
 
     @Test
+    public void folderWithBackupsIsKept() throws IOException {
+        for (String folder : new String[] { "userdata/backup", "conf/backup" }) {
+            createInstallation(folder.replace('/', '-'));
+            Path backup = conf.resolveSibling(folder).resolve("backup.zip");
+            write(backup.getParent(), "backup.zip", "kept");
+            Path stateFile = userdata.resolve(".restore/state.properties");
+            Files.writeString(stateFile, "phase=READY\nbackupsFolder=" + folder + "\n");
+
+            new RestoreRunner(conf, userdata).run();
+
+            assertEquals(Phase.COMPLETED, getPhase());
+            assertEquals("kept", Files.readString(backup));
+        }
+    }
+
+    @Test
     public void nothingHappensWithoutPreparedRestore() throws IOException {
         Map<String, String> before = readInstallation();
         for (Phase phase : new Phase[] { Phase.COMPLETED, Phase.FAILED }) {
