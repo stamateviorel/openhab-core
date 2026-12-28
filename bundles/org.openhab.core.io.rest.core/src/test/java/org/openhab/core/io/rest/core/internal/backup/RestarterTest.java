@@ -55,6 +55,7 @@ public class RestarterTest {
         assertTrue(isSupported(Map.of()));
         assertTrue(isSupported(Map.of("OPENHAB_STARTMODE", "daemon", "INVOCATION_ID", "1")));
         assertFalse(isSupported(Map.of("OPENHAB_STARTMODE", "daemon")));
+        assertFalse(isSupported(Map.of("KARAF_EXEC", "exec")));
 
         System.clearProperty("karaf.restart.jvm.supported");
         assertFalse(isSupported(Map.of()));

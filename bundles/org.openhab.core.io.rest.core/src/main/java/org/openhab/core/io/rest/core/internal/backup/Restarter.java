@@ -43,9 +43,13 @@ class Restarter {
     }
 
     boolean isSupported() {
-        // As a daemon, the start script leaves the restart to the service manager, which only systemd is known to do.
+        // The start script does not start openHAB again itself if it runs as a daemon or replaces the shell, as in
+        // Docker.
+        // Whether something else does is only known for systemd.
+        boolean startedAgainByScript = !"daemon".equals(environment.get("OPENHAB_STARTMODE"))
+                && !"exec".equals(environment.get("KARAF_EXEC"));
         return Boolean.getBoolean(KARAF_RESTART_JVM_SUPPORTED)
-                && (!"daemon".equals(environment.get("OPENHAB_STARTMODE")) || environment.containsKey("INVOCATION_ID"));
+                && (startedAgainByScript || environment.containsKey("INVOCATION_ID"));
     }
 
     void restart() {
