@@ -26,7 +26,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyParticipant;
-import org.openhab.core.energy.internal.DeclarationStatusReporter;
+import org.openhab.core.energy.internal.ParticipantDeclarationStatus;
 import org.openhab.core.energy.internal.metadata.EnergyMetadataParser.ParsedDeclaration;
 import org.openhab.core.energy.spi.DeclarationOrigin;
 import org.openhab.core.energy.spi.DeclarationSnapshot;
@@ -57,7 +57,7 @@ public class MetadataParticipantSource implements EnergyParticipantSource, Regis
     private final Logger logger = LoggerFactory.getLogger(MetadataParticipantSource.class);
 
     private final MetadataRegistry metadataRegistry;
-    private final DeclarationStatusReporter configStatus;
+    private final ParticipantDeclarationStatus configStatus;
     private final SelectedPrograms selectedPrograms = new SelectedPrograms(this::publish);
 
     /** What each Item declares, in the order of the Item names. Guarded by this. */
@@ -83,7 +83,7 @@ public class MetadataParticipantSource implements EnergyParticipantSource, Regis
     /** Creates the source. */
     @Activate
     public MetadataParticipantSource(final @Reference MetadataRegistry metadataRegistry,
-            final @Reference DeclarationStatusReporter configStatus) {
+            final @Reference ParticipantDeclarationStatus configStatus) {
         this.metadataRegistry = metadataRegistry;
         this.configStatus = configStatus;
     }

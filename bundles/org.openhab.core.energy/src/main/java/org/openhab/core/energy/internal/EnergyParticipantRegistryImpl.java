@@ -22,6 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
@@ -156,6 +157,12 @@ public class EnergyParticipantRegistryImpl implements EnergyParticipantRegistry 
     public List<ParticipantDeclaration> getDeclarations(String participantId) {
         return getAll().stream().filter(declaration -> declaration.participantId().equals(participantId))
                 .sorted(BY_AUTHORITY).toList();
+    }
+
+    @Override
+    public List<DeclarationProblem> getProblems() {
+        return sources.stream().flatMap(source -> source.ask().snapshot().problems().stream())
+                .sorted(Comparator.comparing(DeclarationProblem::itemName)).toList();
     }
 
     /** Asks the enabled sources and resolves their answers, unless they are the ones resolved last. */

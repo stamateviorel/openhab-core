@@ -70,4 +70,10 @@ public interface EnergyParticipantRegistry {
      * @param participantId the participant id
      */
     List<ParticipantDeclaration> getDeclarations(String participantId);
+
+    /**
+     * Returns what is wrong with the declarations, in the order of the Item names. This includes the declarations of a
+     * source the site did not enable.
+     */
+    List<DeclarationProblem> getProblems();
 }

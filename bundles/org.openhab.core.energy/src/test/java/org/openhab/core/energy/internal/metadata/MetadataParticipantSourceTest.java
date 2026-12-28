@@ -29,6 +29,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -151,6 +152,12 @@ public class MetadataParticipantSourceTest {
                 }
             }
         };
+    }
+
+    /** The reason of every declaration the registry says is refused, by Item name. */
+    private static Map<String, String> rejections(MetadataParticipantSource source) {
+        return registryOf(source).getProblems().stream().filter(DeclarationProblem::refused)
+                .collect(Collectors.toMap(DeclarationProblem::itemName, DeclarationProblem::message));
     }
 
     /** The declarations the registry makes of what a source hands out. */
@@ -439,8 +446,8 @@ public class MetadataParticipantSourceTest {
                 energy("Wallbox_Current", "consumer", WALLBOX));
 
         assertThat(participantIds(source), contains("Wallbox_Current"));
-        assertThat(configStatus.getRejections().keySet(), contains("Broken_Switch"));
-        assertThat(configStatus.getRejections().get("Broken_Switch"),
+        assertThat(rejections(source).keySet(), contains("Broken_Switch"));
+        assertThat(rejections(source).get("Broken_Switch"),
                 is("an unexpected error occurred, the debug log has the details"));
     }
 
@@ -469,7 +476,7 @@ public class MetadataParticipantSourceTest {
                 energy("Wallbox_Current", "consumer", WALLBOX));
 
         assertThat(participantIds(source), contains("Wallbox_Current"));
-        assertThat(configStatus.getRejections().keySet(), containsInAnyOrder("Broken_Heater", "Broken_Switch"));
+        assertThat(rejections(source).keySet(), containsInAnyOrder("Broken_Heater", "Broken_Switch"));
         assertThat(source.getSnapshot().blocked(),
                 is(Map.of("Broken_Heater", "Broken_Heater", "Broken_Switch", "Broken_Switch")));
     }
@@ -1110,7 +1117,7 @@ public class MetadataParticipantSourceTest {
         tellAdded(source, broken);
 
         assertThat(declarations(source), is(empty()));
-        assertThat(configStatus.getRejections().keySet(), is(empty()));
+        assertThat(rejections(source).keySet(), is(empty()));
     }
 
     @Test

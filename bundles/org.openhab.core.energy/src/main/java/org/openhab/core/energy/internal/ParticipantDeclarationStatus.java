@@ -35,8 +35,8 @@ import org.osgi.service.component.annotations.Component;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = { ConfigStatusProvider.class, DeclarationStatusReporter.class })
-public class ParticipantDeclarationStatus implements ConfigStatusProvider, DeclarationStatusReporter {
+@Component(immediate = true, service = { ConfigStatusProvider.class, ParticipantDeclarationStatus.class })
+public class ParticipantDeclarationStatus implements ConfigStatusProvider {
 
     /** The message key suffix of a declaration the parser refused. */
     public static final String KEY_MALFORMED_DECLARATION = "malformed-declaration";
@@ -77,8 +77,9 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider, Decla
         callback = configStatusCallback;
     }
 
-    /** Nothing is announced when the same problems are reported again. */
-    @Override
+    /**
+     * Takes every problem there is now, in place of those reported before. Nothing is announced when they are the same.
+     */
     public synchronized void report(List<DeclarationProblem> problems) {
         if (this.problems.equals(problems)) {
             return;
@@ -88,14 +89,6 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider, Decla
         if (listener != null) {
             listener.configUpdated(new ParticipantDeclarationStatusSource());
         }
-    }
-
-    @Override
-    public Map<String, String> getRejections() {
-        Map<String, String> rejections = new TreeMap<>();
-        problems.stream().filter(DeclarationProblem::refused)
-                .forEach(problem -> rejections.put(problem.itemName(), problem.message()));
-        return rejections;
     }
 
     /**

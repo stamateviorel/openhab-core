@@ -38,6 +38,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
@@ -366,6 +367,22 @@ public class EnergyParticipantRegistryImplTest {
         explicitSource.declare(HEATING);
 
         assertThat(registry.getAll(), hasSize(2));
+    }
+
+    @Test
+    public void theProblemsOfEverySourceAreListedByItemNameEvenOfOneThatIsNotEnabled() {
+        DeclarationProblem boiler = new DeclarationProblem("Boiler_Switch", true, "unknown profile 'unicycle'");
+        DeclarationProblem pump = new DeclarationProblem("Pool_Pump", false, "unknown key 'typo' is ignored");
+        for (DeclarationProblem problem : List.of(pump, boiler)) {
+            EnergyParticipantSource source = mock(EnergyParticipantSource.class);
+            when(source.getSourceId()).thenReturn("source-of-" + problem.itemName());
+            when(source.getOrigin()).thenReturn(DeclarationOrigin.CONTRIBUTED);
+            when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of(), List.of(problem)));
+            registry.addSource(source);
+        }
+        registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "source-of-Pool_Pump"));
+
+        assertThat(registry.getProblems(), contains(boiler, pump));
     }
 
     @Test
