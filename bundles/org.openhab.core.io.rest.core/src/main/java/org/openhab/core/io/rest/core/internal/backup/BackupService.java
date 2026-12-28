@@ -54,6 +54,8 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
@@ -64,6 +66,9 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.OpenHAB;
 import org.openhab.core.common.ThreadPoolManager;
+import org.openhab.core.io.rest.core.internal.backup.RestorePreparation.Restore;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
@@ -95,6 +100,9 @@ public class BackupService {
     private record Source(Path path, BasicFileAttributes attributes) {
     }
 
+    /** Leaves clients the time to get to know that the restore has been prepared. */
+    private static final int RESTART_DELAY_SECONDS = 5;
+
     private static final String BACKUPS_DIR_ENV = "OPENHAB_BACKUPS";
     private static final String DEFAULT_BACKUPS_FOLDER = "backups";
     private static final String PROPERTIES_ENTRY = "backup.properties";
@@ -121,15 +129,20 @@ public class BackupService {
     private final String version;
     private final ExecutorService executor;
     private final RestorePreparation restorePreparation;
+    private final Restarter restarter;
+    private final ScheduledExecutorService scheduler;
 
     private @Nullable Job job;
     private @Nullable Future<?> future;
+    private @Nullable Future<?> restart;
 
     @Activate
-    public BackupService() {
+    public BackupService(BundleContext bundleContext) {
         this(Path.of(OpenHAB.getConfigFolder()), Path.of(OpenHAB.getUserDataFolder()),
                 Path.of(OpenHAB.getRuntimeFolder()), System.getenv(BACKUPS_DIR_ENV), OpenHAB.getVersion(),
-                ThreadPoolManager.getPool("backup"));
+                ThreadPoolManager.getPool("backup"),
+                ThreadPoolManager.getScheduledPool(ThreadPoolManager.THREAD_POOL_NAME_COMMON),
+                new Restarter(bundleContext.getBundle(Constants.SYSTEM_BUNDLE_ID), System.getenv()));
         executor.execute(() -> {
             try {
                 restorePreparation.cleanUp();
@@ -141,13 +154,15 @@ public class BackupService {
     }
 
     BackupService(Path confFolder, Path userdataFolder, Path runtimeFolder, @Nullable String configuredBackupsFolder,
-            String version, ExecutorService executor) {
+            String version, ExecutorService executor, ScheduledExecutorService scheduler, Restarter restarter) {
         this.confFolder = confFolder;
         this.userdataFolder = userdataFolder;
         this.runtimeFolder = runtimeFolder;
         this.configuredBackupsFolder = configuredBackupsFolder;
         this.version = version;
         this.executor = executor;
+        this.scheduler = scheduler;
+        this.restarter = restarter;
         this.restorePreparation = new RestorePreparation(confFolder, userdataFolder, version);
     }
 
@@ -156,6 +171,10 @@ public class BackupService {
         Future<?> future = this.future;
         if (future != null) {
             future.cancel(true);
+        }
+        Future<?> restart = this.restart;
+        if (restart != null) {
+            restart.cancel(false);
         }
     }
 
@@ -169,7 +188,8 @@ public class BackupService {
     }
 
     /**
-     * Starts preparing to restore a backup in the background. The files are replaced at the next start.
+     * Starts preparing to restore a backup in the background. The files are replaced at the next start,
+     * for which openHAB is restarted if that is possible.
      *
      * @param backupCurrentState whether the current state is backed up as well
      * @return {@code false} if another job is running
@@ -195,7 +215,27 @@ public class BackupService {
             throw e;
         }
         logger.info("Backup '{}' will be restored at the next start", name);
+        if (restarter.isSupported()) {
+            synchronized (this) {
+                restart = scheduler.schedule(this::restartToRestore, RESTART_DELAY_SECONDS, TimeUnit.SECONDS);
+            }
+        }
         return job;
+    }
+
+    private synchronized void restartToRestore() {
+        try {
+            Restore restore = restorePreparation.getRestore();
+            if (restore != null && restore.state() == RestorePreparation.State.PENDING) {
+                restarter.restart();
+            }
+        } catch (IOException e) {
+            logger.warn("openHAB has to be restarted manually to restore the backup: {}", e.toString());
+        }
+    }
+
+    boolean isRestartSupported() {
+        return restarter.isSupported();
     }
 
     RestorePreparation getRestorePreparation() {

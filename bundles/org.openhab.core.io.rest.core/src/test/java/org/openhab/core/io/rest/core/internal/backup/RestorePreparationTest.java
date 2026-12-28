@@ -14,9 +14,7 @@ package org.openhab.core.io.rest.core.internal.backup;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,6 +30,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
@@ -44,6 +43,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.Job;
 import org.openhab.core.io.rest.core.internal.backup.RestorePreparation.Restore;
 import org.openhab.core.io.rest.core.internal.backup.RestorePreparation.State;
@@ -63,6 +63,8 @@ public class RestorePreparationTest {
     private @NonNullByDefault({}) Path conf;
     private @NonNullByDefault({}) Path userdata;
     private @NonNullByDefault({}) BackupService service;
+    private final Restarter restarter = mock(Restarter.class);
+    private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
     private @Nullable Runnable pendingJob;
 
     @BeforeEach
@@ -84,7 +86,8 @@ public class RestorePreparationTest {
             pendingJob = task;
             return task;
         });
-        service = new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor);
+        service = new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor,
+                scheduler, restarter);
     }
 
     @AfterEach
@@ -199,6 +202,44 @@ public class RestorePreparationTest {
         setUp(userdata.resolve("deeper/backup").toString());
         writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
         assertEquals(BackupService.State.FAILED, restore(BACKUP).state());
+    }
+
+    private Runnable getScheduledRestart() {
+        ArgumentCaptor<Runnable> restart = ArgumentCaptor.captor();
+        verify(scheduler).schedule(restart.capture(), anyLong(), any());
+        return restart.getValue();
+    }
+
+    @Test
+    public void openHabIsRestartedToRestore() throws IOException {
+        when(restarter.isSupported()).thenReturn(true);
+        writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
+        assertEquals(BackupService.State.COMPLETED, restore(BACKUP).state());
+
+        verify(restarter, never()).restart();
+        getScheduledRestart().run();
+        verify(restarter).restart();
+    }
+
+    @Test
+    public void openHabIsNotRestartedIfRestoreWasCancelled() throws IOException {
+        when(restarter.isSupported()).thenReturn(true);
+        writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
+        restore(BACKUP);
+        assertTrue(service.cancelRestore());
+
+        getScheduledRestart().run();
+        verify(restarter, never()).restart();
+    }
+
+    @Test
+    public void openHabIsNotRestartedIfRestoreFailedOrRestartIsNotSupported() throws IOException {
+        writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
+        restore(BACKUP);
+        when(restarter.isSupported()).thenReturn(true);
+        assertEquals(BackupService.State.FAILED, restore("missing.zip").state());
+
+        verifyNoInteractions(scheduler);
     }
 
     @Test

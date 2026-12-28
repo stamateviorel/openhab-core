@@ -29,6 +29,7 @@ public class BackupsDTO {
     public List<BackupDTO> backups;
     public BackupJobDTO job;
     public boolean restoreSupported;
+    public boolean restartSupported;
     public BackupRestoreDTO restore;
 
     @Schema(name = "Backup")

@@ -41,6 +41,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -97,7 +98,8 @@ public class BackupServiceTest {
             pendingJob = task;
             return task;
         });
-        return new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor);
+        return new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor,
+                mock(ScheduledExecutorService.class), mock(Restarter.class));
     }
 
     private static void write(Path file, String content) throws IOException {
@@ -309,7 +311,7 @@ public class BackupServiceTest {
         ExecutorService executor = mock(ExecutorService.class);
         when(executor.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException());
         BackupService rejectingService = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0",
-                executor);
+                executor, mock(ScheduledExecutorService.class), mock(Restarter.class));
 
         assertThrows(RejectedExecutionException.class, rejectingService::start);
         assertNull(rejectingService.getJob());

@@ -121,6 +121,7 @@ public class BackupResource implements RESTResource {
         // The job is read first, so that a backup reported as completed is always in the list.
         dto.job = map(backupService.getJob());
         dto.restoreSupported = backupService.getRestorePreparation().isSupported();
+        dto.restartSupported = backupService.isRestartSupported();
         dto.restore = map(backupService.getRestorePreparation().getRestore());
         dto.folder = backupService.getBackupsFolder().toString();
         dto.backups = backupService.getBackups().stream().map(BackupResource::map).toList();
@@ -234,7 +235,7 @@ public class BackupResource implements RESTResource {
     @POST
     @Path("/{name}/restore")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(operationId = "restoreBackup", summary = "Prepares restoring a backup, which replaces the configuration and user data at the next start.", responses = {
+    @Operation(operationId = "restoreBackup", summary = "Prepares restoring a backup, which replaces the configuration and user data at the next start, and restarts openHAB if that is possible.", responses = {
             @ApiResponse(responseCode = "202", description = "Accepted, the restore is prepared in the background."),
             @ApiResponse(responseCode = "404", description = "Backup not found"),
             @ApiResponse(responseCode = "409", description = "Another job is running or the installation does not support restoring backups.") })
