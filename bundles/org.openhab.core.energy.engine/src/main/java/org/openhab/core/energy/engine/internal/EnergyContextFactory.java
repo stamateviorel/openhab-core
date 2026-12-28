@@ -46,6 +46,7 @@ import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.ProtectionHistory;
 import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.energy.engine.support.Durations;
+import org.openhab.core.energy.engine.support.EngineProhibitions;
 import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
@@ -188,9 +189,11 @@ public class EnergyContextFactory {
         double batteryWatts;
         double gridWatts;
         double steeredWatts;
+        double gatedWatts;
         boolean pvKnown;
         boolean pvLeftOut;
         boolean batteryKnown;
+        boolean batteryLeftOut;
         boolean gridKnown;
 
         SiteReadings(Instant now, SnapshotRequest request) {
@@ -229,14 +232,29 @@ public class EnergyContextFactory {
             }
         }
 
+        /** Takes the draw of a load the engine runs behind a level gate, see {@link #surplus()}. */
+        void gated(ParticipantState state) {
+            boolean gate = state.consumer().flatMap(EnergyConsumer::levelGate)
+                    .filter(declared -> declared.minimumLevel() != EnergyLevel.BLOCKED).isPresent();
+            if (gate && state.hasMeasurement() && state.isReportedOn() && !EngineProhibitions.isHandsOff(state)) {
+                gatedWatts += Math.max(0, state.measuredWatts());
+            }
+        }
+
         /**
-         * The same site-wide figure {@link EnergyContext#surplusWatts()} reports. It is worked out here as well
-         * because the level is resolved while the snapshot is still being put together.
+         * The surplus the level is resolved from. It is the site-wide figure {@link EnergyContext#surplusWatts()}
+         * reports, or what it would be without the loads that run behind a level gate when that is more: the level
+         * would otherwise fall because of the very load it started. What a battery delivers to such a load is no
+         * surplus, and only a measured draw counts, since a declared one could keep the level up on its own.
          */
         OptionalDouble surplus() {
+            if (!gridKnown) {
+                return OptionalDouble.empty();
+            }
             double battery = batteryKnown ? batteryWatts : 0;
             double counted = battery > 0 || request.batteryDischarge() == BatteryDischarge.SUBTRACT ? battery : 0;
-            return gridKnown ? OptionalDouble.of(Math.max(0, gridWatts + counted)) : OptionalDouble.empty();
+            double withoutGated = gatedWatts > 0 && !batteryLeftOut ? gridWatts + battery + gatedWatts : 0;
+            return OptionalDouble.of(Math.max(0, Math.max(gridWatts + counted, withoutGated)));
         }
 
         /** The load nobody steers, zero while the grid reading is unknown. */
@@ -262,6 +280,7 @@ public class EnergyContextFactory {
             addStale(site.staleReadings, stale);
         } else if (stale != null) {
             site.pvLeftOut |= provider.role() == ProviderRole.PV;
+            site.batteryLeftOut |= provider.role() == ProviderRole.BATTERY;
             addStale(site.leftOut, stale);
             gap(site.gaps, provider.id(), leftOutGap(stale));
             reading = OptionalDouble.empty();
@@ -286,7 +305,9 @@ public class EnergyContextFactory {
         if (measured.isPresent()) {
             site.steered(Math.max(0, measured.getAsDouble()), phases);
         }
-        return consumerState(consumer, measured, phases, pending, site.now, site.gaps);
+        ParticipantState state = consumerState(consumer, measured, phases, pending, site.now, site.gaps);
+        site.gated(state);
+        return state;
     }
 
     private void readReserve(EnergyContext.Builder builder, List<ParticipantState> states, SiteReadings site) {
