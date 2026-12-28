@@ -19,13 +19,16 @@ import static org.mockito.Mockito.*;
 import java.io.IOException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.Authentication;
 import org.openhab.core.auth.AuthenticationException;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.Role;
 import org.openhab.core.io.rest.auth.AuthFilter;
 
@@ -43,6 +46,7 @@ import jakarta.ws.rs.core.SecurityContext;
 public class ServletAuthorizationTest {
 
     private @Mock @NonNullByDefault({}) AuthFilter authFilterMock;
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) SecurityContext securityContextMock;
     private @Mock @NonNullByDefault({}) HttpServletRequest requestMock;
 
@@ -51,7 +55,7 @@ public class ServletAuthorizationTest {
         when(securityContextMock.isUserInRole(Role.USER)).thenReturn(true);
         when(authFilterMock.getSecurityContext(requestMock, true)).thenReturn(securityContextMock);
 
-        assertTrue(new ServletAuthorization(authFilterMock).hasUserRole(requestMock));
+        assertNotNull(authenticate());
     }
 
     @Test
@@ -59,7 +63,7 @@ public class ServletAuthorizationTest {
         when(securityContextMock.isUserInRole(Role.ADMIN)).thenReturn(true);
         when(authFilterMock.getSecurityContext(requestMock, true)).thenReturn(securityContextMock);
 
-        assertTrue(new ServletAuthorization(authFilterMock).hasUserRole(requestMock));
+        assertNotNull(authenticate());
     }
 
     @Test
@@ -67,21 +71,21 @@ public class ServletAuthorizationTest {
         when(securityContextMock.isUserInRole(anyString())).thenReturn(false);
         when(authFilterMock.getSecurityContext(requestMock, true)).thenReturn(securityContextMock);
 
-        assertFalse(new ServletAuthorization(authFilterMock).hasUserRole(requestMock));
+        assertNull(authenticate());
     }
 
     @Test
     public void requestWithoutSecurityContextIsRefused() throws Exception {
         when(authFilterMock.getSecurityContext(requestMock, true)).thenReturn(null);
 
-        assertFalse(new ServletAuthorization(authFilterMock).hasUserRole(requestMock));
+        assertNull(authenticate());
     }
 
     @Test
     public void invalidCredentialsAreRefused() throws Exception {
         when(authFilterMock.getSecurityContext(requestMock, true)).thenThrow(new AuthenticationException("invalid"));
 
-        assertFalse(new ServletAuthorization(authFilterMock).hasUserRole(requestMock));
+        assertNull(authenticate());
     }
 
     @Test
@@ -89,21 +93,38 @@ public class ServletAuthorizationTest {
         when(authFilterMock.getSecurityContext(requestMock, true))
                 .thenThrow(new IllegalArgumentException("Illegal base64 character"));
 
-        assertFalse(new ServletAuthorization(authFilterMock).hasUserRole(requestMock));
+        assertNull(authenticate());
     }
 
     @Test
     public void failureWhileCheckingIsRefused() throws Exception {
         when(authFilterMock.getSecurityContext(requestMock, true)).thenThrow(new IOException("failed"));
 
-        assertFalse(new ServletAuthorization(authFilterMock).hasUserRole(requestMock));
+        assertNull(authenticate());
     }
 
     @Test
     public void tokenMayBePassedInQuery() throws Exception {
-        new ServletAuthorization(authFilterMock).hasUserRole(requestMock);
+        authenticate();
 
         verify(authFilterMock).getSecurityContext(requestMock, true);
         verify(authFilterMock, never()).getSecurityContext(requestMock, false);
+    }
+
+    @Test
+    public void otherRolesNeedPermissionsWithRbac() throws Exception {
+        when(authFilterMock.getSecurityContext(requestMock, true)).thenReturn(securityContextMock);
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        assertNull(authenticate());
+
+        when(authorizationServiceMock.hasAnyPermission(any())).thenReturn(true);
+        assertNotNull(authenticate());
+
+        when(authorizationServiceMock.isEnabled()).thenReturn(false);
+        assertNull(authenticate());
+    }
+
+    private @Nullable Authentication authenticate() {
+        return new ServletAuthorization(authFilterMock, authorizationServiceMock).authenticate(requestMock);
     }
 }

@@ -22,6 +22,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAmount;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,10 +32,14 @@ import javax.imageio.stream.ImageOutputStream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.auth.Authentication;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.auth.AuthFilter;
+import org.openhab.core.items.GroupItem;
 import org.openhab.core.items.ItemNotFoundException;
+import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.ui.chart.ChartProvider;
 import org.openhab.core.ui.internal.ServletAuthorization;
 import org.osgi.framework.Constants;
@@ -99,6 +104,7 @@ public class ChartServlet extends HttpServlet {
 
     private final TimeZoneProvider timeZoneProvider;
     private final ServletAuthorization authorization;
+    private final ItemRegistry itemRegistry;
 
     private String providerName = "default";
     private int defaultHeight = CHART_HEIGHT;
@@ -114,9 +120,11 @@ public class ChartServlet extends HttpServlet {
     protected static final Map<String, ChartProvider> CHART_PROVIDERS = new ConcurrentHashMap<>();
 
     @Activate
-    public ChartServlet(final @Reference TimeZoneProvider timeZoneProvider, final @Reference AuthFilter authFilter) {
+    public ChartServlet(final @Reference TimeZoneProvider timeZoneProvider, final @Reference AuthFilter authFilter,
+            final @Reference AuthorizationService authorizationService, final @Reference ItemRegistry itemRegistry) {
         this.timeZoneProvider = timeZoneProvider;
-        this.authorization = new ServletAuthorization(authFilter);
+        this.authorization = new ServletAuthorization(authFilter, authorizationService);
+        this.itemRegistry = itemRegistry;
     }
 
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
@@ -198,6 +206,31 @@ public class ChartServlet extends HttpServlet {
         }
     }
 
+    /**
+     * Finds an item in the request that the caller may not read. A chart of a group shows its members, so a group with
+     * a member that the caller may not read counts as well.
+     */
+    private @Nullable String findUnreadableItem(Authentication authentication, @Nullable String items,
+            @Nullable String groups) {
+        for (String name : split(items)) {
+            if (!authorization.mayReadItem(authentication, name)) {
+                return name;
+            }
+        }
+        for (String name : split(groups)) {
+            if (!authorization.mayReadItem(authentication, name)
+                    || (itemRegistry.get(name) instanceof GroupItem group && !group.getMembers().stream()
+                            .allMatch(member -> authorization.mayReadItem(authentication, member.getName())))) {
+                return name;
+            }
+        }
+        return null;
+    }
+
+    private static List<String> split(@Nullable String names) {
+        return names == null ? List.of() : List.of(names.split(","));
+    }
+
     @SuppressWarnings("null")
     @Override
     @NonNullByDefault({})
@@ -205,8 +238,16 @@ public class ChartServlet extends HttpServlet {
         // The query string is left out, as it may hold an access token.
         logger.debug("Received incoming chart request: {}", req.getRequestURI());
 
-        if (!authorization.hasUserRole(req)) {
+        Authentication authentication = authorization.authenticate(req);
+        if (authentication == null) {
             res.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            return;
+        }
+        String unreadableItem = findUnreadableItem(authentication, req.getParameter("items"),
+                req.getParameter("groups"));
+        if (unreadableItem != null) {
+            // the same answer as for an item that does not exist
+            res.sendError(HttpServletResponse.SC_BAD_REQUEST, new ItemNotFoundException(unreadableItem).getMessage());
             return;
         }
 

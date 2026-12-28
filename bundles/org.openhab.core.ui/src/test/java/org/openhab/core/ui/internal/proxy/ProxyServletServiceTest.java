@@ -36,6 +36,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.openhab.core.auth.AuthenticationException;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.Role;
 import org.openhab.core.io.rest.auth.AuthFilter;
 import org.openhab.core.library.types.OnOffType;
@@ -96,6 +97,7 @@ public class ProxyServletServiceTest {
     private @Mock @NonNullByDefault({}) HttpService httpServiceMock;
     private @Mock @NonNullByDefault({}) SitemapRegistry sitemapRegistryMock;
     private @Mock @NonNullByDefault({}) AuthFilter authFilterMock;
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) SecurityContext userContextMock;
     private @Mock @NonNullByDefault({}) Sitemap sitemapMock;
     private @Mock @NonNullByDefault({}) HttpServletRequest requestMock;
@@ -108,8 +110,9 @@ public class ProxyServletServiceTest {
         when(userContextMock.isUserInRole(Role.USER)).thenReturn(true);
         when(authFilterMock.getSecurityContext(any(HttpServletRequest.class), anyBoolean()))
                 .thenReturn(userContextMock);
+        when(authorizationServiceMock.hasPermission(any(), any(), anyString(), any())).thenReturn(true);
         service = new ProxyServletService(httpServiceMock, itemUIRegistryMock, sitemapRegistryMock, authFilterMock,
-                Map.of());
+                authorizationServiceMock, Map.of());
 
         sitemapMock = mock(Sitemap.class);
         when(sitemapRegistryMock.get(eq(SITEMAP_NAME))).thenReturn(sitemapMock);
@@ -373,7 +376,7 @@ public class ProxyServletServiceTest {
     @Test
     public void testMaxProxyThreadsPassedToJettyAsMaxThreads() {
         ProxyServletService svc = new ProxyServletService(httpServiceMock, itemUIRegistryMock, sitemapRegistryMock,
-                authFilterMock,
+                authFilterMock, authorizationServiceMock,
                 Map.of("maxProxyThreads", "20", "allowedHosts", "openHAB.org", "groupMembersSorting", "NAME"));
         var props = svc.propsFromConfig(Map.of("maxProxyThreads", 20, "allowedHosts", "openHAB.org"),
                 mock(jakarta.servlet.Servlet.class));
@@ -395,7 +398,7 @@ public class ProxyServletServiceTest {
 
     private ProxyServletService serviceWithAllowedHosts(String allowedHosts) {
         return new ProxyServletService(httpServiceMock, itemUIRegistryMock, sitemapRegistryMock, authFilterMock,
-                Map.of("allowedHosts", allowedHosts));
+                authorizationServiceMock, Map.of("allowedHosts", allowedHosts));
     }
 
     private @Nullable URI imageUriWithItemState(ProxyServletService svc, String state) {

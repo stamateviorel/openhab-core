@@ -30,6 +30,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpHeader;
+import org.openhab.core.auth.Authentication;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.io.rest.auth.AuthFilter;
 import org.openhab.core.library.types.StringType;
 import org.openhab.core.sitemap.Image;
@@ -139,11 +141,12 @@ public class ProxyServletService extends HttpServlet {
 
     @Activate
     public ProxyServletService(@Reference HttpService httpService, @Reference ItemUIRegistry itemUIRegistry,
-            @Reference SitemapRegistry sitemapRegistry, @Reference AuthFilter authFilter, Map<String, Object> config) {
+            @Reference SitemapRegistry sitemapRegistry, @Reference AuthFilter authFilter,
+            @Reference AuthorizationService authorizationService, Map<String, Object> config) {
         this.httpService = httpService;
         this.itemUIRegistry = itemUIRegistry;
         this.sitemapRegistry = sitemapRegistry;
-        this.authorization = new ServletAuthorization(authFilter);
+        this.authorization = new ServletAuthorization(authFilter, authorizationService);
         this.allowedHosts = parseAllowedHosts(config.get(CONFIG_ALLOWED_HOSTS));
 
         Servlet servlet = getImpl();
@@ -285,11 +288,15 @@ public class ProxyServletService extends HttpServlet {
                 }
             }
 
-            if (!authorization.hasUserRole(request)) {
+            Authentication authentication = authorization.authenticate(request);
+            if (authentication == null) {
                 throw new ProxyServletException(HttpServletResponse.SC_UNAUTHORIZED, "Authentication required!");
             }
 
             Widget widget = getWidget(request);
+            if (!authorization.mayReadWidget(authentication, request.getParameter("sitemap"), widget, itemUIRegistry)) {
+                throw new ProxyServletException(HttpServletResponse.SC_NOT_FOUND, MSG_WIDGET_NOT_FOUND);
+            }
             String uriString;
             if (widget instanceof Image image) {
                 uriString = image.getUrl();
@@ -342,7 +349,7 @@ public class ProxyServletService extends HttpServlet {
     }
 
     /**
-     * Looks up the widget named by the request. The caller must have checked the role of the request.
+     * Looks up the widget named by the request. The caller must have checked the access of the request.
      */
     private Widget getWidget(HttpServletRequest request) throws ProxyServletException {
         String sitemapName = request.getParameter("sitemap");
@@ -454,7 +461,7 @@ public class ProxyServletService extends HttpServlet {
      */
     boolean proxyingVideoWidget(HttpServletRequest request) {
         try {
-            // only called once uriFromRequest() has returned a URI, so the role of the request was checked
+            // only called once uriFromRequest() has returned a URI, so the access of the caller was checked
             Widget widget = getWidget(request);
             if (widget instanceof Image) {
                 return false;

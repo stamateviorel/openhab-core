@@ -28,9 +28,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.openhab.core.auth.AuthenticationException;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.auth.AuthFilter;
+import org.openhab.core.items.GroupItem;
+import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.library.items.NumberItem;
 import org.openhab.core.ui.chart.ChartProvider;
 import org.openhab.core.ui.chart.ChartProvider.ImageType;
 
@@ -55,6 +61,8 @@ public class ChartServletTest {
 
     private @Mock @NonNullByDefault({}) TimeZoneProvider timeZoneProviderMock;
     private @Mock @NonNullByDefault({}) AuthFilter authFilterMock;
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
+    private @Mock @NonNullByDefault({}) ItemRegistry itemRegistryMock;
     private @Mock @NonNullByDefault({}) SecurityContext securityContextMock;
     private @Mock @NonNullByDefault({}) ChartProvider chartProviderMock;
     private @Mock @NonNullByDefault({}) HttpServletRequest requestMock;
@@ -74,7 +82,8 @@ public class ChartServletTest {
         when(authFilterMock.getSecurityContext(any(HttpServletRequest.class), anyBoolean()))
                 .thenReturn(securityContextMock);
 
-        servlet = new ChartServlet(timeZoneProviderMock, authFilterMock);
+        when(authorizationServiceMock.hasPermission(any(), any(), anyString(), any())).thenReturn(true);
+        servlet = new ChartServlet(timeZoneProviderMock, authFilterMock, authorizationServiceMock, itemRegistryMock);
         servlet.addChartProvider(chartProviderMock);
     }
 
@@ -149,5 +158,37 @@ public class ChartServletTest {
                 any(), any(), any(), any());
         verify(chartProviderMock, never()).createChart(any(), any(), any(), any(), anyInt(), anyInt(), any(), any(),
                 any(), any(), any());
+    }
+
+    @Test
+    public void chartNeedsPermissionForItem() throws Exception {
+        when(authorizationServiceMock.hasPermission(any(), eq(ResourceType.ITEM), eq(ITEM_NAME), eq(ItemAction.READ)))
+                .thenReturn(false);
+
+        servlet.doGet(requestMock, responseMock);
+
+        verifyNoChartIsServed();
+    }
+
+    @Test
+    public void chartOfGroupNeedsPermissionForMembers() throws Exception {
+        GroupItem group = new GroupItem("Group");
+        group.addMember(new NumberItem("Readable"));
+        group.addMember(new NumberItem("Secret"));
+        when(itemRegistryMock.get("Group")).thenReturn(group);
+        when(requestMock.getParameter("items")).thenReturn(null);
+        when(requestMock.getParameter("groups")).thenReturn("Group");
+        when(authorizationServiceMock.hasPermission(any(), eq(ResourceType.ITEM), eq("Secret"), eq(ItemAction.READ)))
+                .thenReturn(false);
+
+        servlet.doGet(requestMock, responseMock);
+
+        verifyNoChartIsServed();
+    }
+
+    private void verifyNoChartIsServed() throws Exception {
+        verify(chartProviderMock, never()).createChart(any(), any(), any(), any(), anyInt(), anyInt(), any(), any(),
+                any(), any(), any(), any());
+        verify(responseMock).sendError(eq(HttpServletResponse.SC_BAD_REQUEST), anyString());
     }
 }
