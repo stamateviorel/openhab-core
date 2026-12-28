@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -28,8 +29,10 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +42,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -432,5 +436,47 @@ public class BackupServiceTest {
         assertEquals(404, resource.deleteBackup("../outside.zip").getStatus());
         assertEquals(404, resource.downloadBackup(outside.toString()).getStatus());
         assertTrue(Files.exists(outside));
+    }
+
+    private int upload(String name, byte[] content) throws IOException {
+        return new BackupResource(service).uploadBackup(name, new ByteArrayInputStream(content)).getStatus();
+    }
+
+    @Test
+    public void backupCanBeUploaded() throws IOException {
+        Path archive = getArchive(createBackup());
+        byte[] content = Files.readAllBytes(archive);
+        Instant created = Files.getLastModifiedTime(archive).toInstant();
+
+        assertEquals(409, upload(archive.getFileName().toString(), content));
+        Files.delete(archive);
+        assertEquals(201, upload("my backup (1).zip", content));
+
+        List<Backup> backups = service.getBackups();
+        assertEquals(1, backups.size());
+        assertEquals("my backup (1).zip", backups.getFirst().name());
+        assertTrue(Duration.between(backups.getFirst().created(), created).abs().toSeconds() <= 2);
+        assertArrayEquals(content, Files.readAllBytes(service.getBackupFile("my backup (1).zip").orElseThrow()));
+    }
+
+    @Test
+    public void invalidUploadsAreRefused() throws IOException {
+        byte[] content = Files.readAllBytes(getArchive(createBackup()));
+        for (String name : List.of("../evil.zip", "a/b.zip", "a\\b.zip", ".hidden.zip", "backup.txt", ".zip", "",
+                "a:b.zip")) {
+            assertEquals(400, upload(name, content), name);
+        }
+        ByteArrayOutputStream otherZip = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(otherZip)) {
+            zip.putNextEntry(new ZipEntry("file"));
+        }
+        assertEquals(400, upload("other.zip", otherZip.toByteArray()));
+        assertEquals(400, upload("text.zip", "no zip".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(400, upload("empty.zip", new byte[0]));
+        assertEquals(400, upload("cut.zip", Arrays.copyOf(content, content.length / 2)));
+
+        try (Stream<Path> files = Files.list(service.getBackupsFolder())) {
+            assertEquals(1, files.count());
+        }
     }
 }

@@ -13,6 +13,7 @@
 package org.openhab.core.io.rest.core.internal.backup;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -48,14 +49,17 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -131,6 +135,26 @@ public class BackupResource implements RESTResource {
             return JSONResponse.createErrorResponse(Status.CONFLICT, "A backup is already being created");
         }
         return JSONResponse.createResponse(Status.ACCEPTED, null, null);
+    }
+
+    @PUT
+    @Path("/{name}")
+    @Consumes(MEDIA_TYPE_ZIP)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "uploadBackup", summary = "Adds a backup from a file.", requestBody = @RequestBody(required = true, content = @Content(mediaType = MEDIA_TYPE_ZIP, schema = @Schema(type = "string", format = "binary"))), responses = {
+            @ApiResponse(responseCode = "201", description = "Created"),
+            @ApiResponse(responseCode = "400", description = "The name or the file is not valid"),
+            @ApiResponse(responseCode = "409", description = "A backup with that name already exists") })
+    public Response uploadBackup(@PathParam("name") @Parameter(description = "backup name") String name,
+            @Parameter(hidden = true) InputStream content) throws IOException {
+        try {
+            if (!backupService.upload(name, content)) {
+                return JSONResponse.createErrorResponse(Status.CONFLICT, "Backup '" + name + "' already exists");
+            }
+        } catch (IllegalArgumentException e) {
+            return JSONResponse.createErrorResponse(Status.BAD_REQUEST, e.getMessage());
+        }
+        return JSONResponse.createResponse(Status.CREATED, null, null);
     }
 
     @GET

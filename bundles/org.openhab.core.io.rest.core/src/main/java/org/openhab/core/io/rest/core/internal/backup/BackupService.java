@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitOption;
@@ -27,13 +28,16 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -50,7 +54,9 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
@@ -94,6 +100,8 @@ public class BackupService {
     private static final String PROPERTIES_ENTRY = "backup.properties";
     private static final String TEMP_FILE_PREFIX = ".openhab-backup-";
     private static final String TEMP_FILE_SUFFIX = ".part";
+    private static final String UPLOAD_FILE_PREFIX = ".openhab-upload-";
+    private static final Pattern UPLOAD_NAME_PATTERN = Pattern.compile("\\w[\\w.() -]{0,200}\\.zip");
     private static final String ZIP_FILE_SYSTEM_TEMP_FILES = "zipfstmp*.tmp";
     private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yy_MM_dd-HH_mm_ss");
 
@@ -125,8 +133,9 @@ public class BackupService {
         executor.execute(() -> {
             try {
                 restorePreparation.cleanUp();
+                deleteFiles(getBackupsFolder(), UPLOAD_FILE_PREFIX + "*" + TEMP_FILE_SUFFIX);
             } catch (IOException e) {
-                logger.warn("Failed to delete the files that were replaced by a restore: {}", e.toString());
+                logger.warn("Failed to delete files that are not needed anymore: {}", e.toString());
             }
         });
     }
@@ -302,6 +311,18 @@ public class BackupService {
     }
 
     private @Nullable Backup readBackup(Path file) {
+        try {
+            Properties properties = readProperties(file);
+            return properties == null ? null
+                    : new Backup(file.getFileName().toString(), Files.getLastModifiedTime(file).toInstant(),
+                            Files.size(file), properties.getProperty("version", ""));
+        } catch (IOException | IllegalArgumentException e) {
+            logger.debug("Ignoring '{}', which is not a readable backup: {}", file, e.toString());
+            return null;
+        }
+    }
+
+    private static @Nullable Properties readProperties(Path file) throws IOException {
         try (ZipFile zip = new ZipFile(file.toFile())) {
             ZipEntry entry = zip.getEntry(PROPERTIES_ENTRY);
             if (entry == null) {
@@ -311,11 +332,7 @@ public class BackupService {
             try (InputStream in = zip.getInputStream(entry)) {
                 properties.load(in);
             }
-            return new Backup(file.getFileName().toString(), Files.getLastModifiedTime(file).toInstant(),
-                    Files.size(file), properties.getProperty("version", ""));
-        } catch (IOException | IllegalArgumentException e) {
-            logger.debug("Ignoring '{}', which is not a readable backup: {}", file, e.toString());
-            return null;
+            return properties;
         }
     }
 
@@ -367,9 +384,62 @@ public class BackupService {
         }
     }
 
+    /**
+     * Stores a backup that was created or downloaded before.
+     *
+     * @return {@code false} if there is already a file with that name
+     * @throws IllegalArgumentException if the name or the content is not valid
+     */
+    boolean upload(String name, InputStream content) throws IOException {
+        if (!UPLOAD_NAME_PATTERN.matcher(name).matches()) {
+            throw new IllegalArgumentException("The name of the file is not valid, it has to end with .zip");
+        }
+        Path folder = getBackupsFolder();
+        Path file = folder.resolve(name);
+        if (Files.exists(file)) {
+            return false;
+        }
+        Path tempFile = Files.createTempFile(folder, UPLOAD_FILE_PREFIX, TEMP_FILE_SUFFIX);
+        try {
+            Files.copy(content, tempFile, StandardCopyOption.REPLACE_EXISTING);
+            setCreationTime(tempFile);
+            Files.move(tempFile, file);
+            logger.info("Added the uploaded backup '{}'", name);
+            return true;
+        } catch (FileAlreadyExistsException e) {
+            return false;
+        } finally {
+            Files.deleteIfExists(tempFile);
+        }
+    }
+
+    /**
+     * Sets the time of the file, which the list is sorted by, to the time the backup was created.
+     */
+    private void setCreationTime(Path file) throws IOException {
+        Properties properties;
+        try {
+            properties = readProperties(file);
+        } catch (ZipException e) {
+            properties = null;
+        }
+        if (properties == null) {
+            throw new IllegalArgumentException("The file is not a backup of openHAB");
+        }
+        try {
+            LocalDateTime created = LocalDateTime.parse(properties.getProperty("timestamp", ""), TIMESTAMP_FORMAT);
+            Files.setLastModifiedTime(file, FileTime.from(created.atZone(ZoneId.systemDefault()).toInstant()));
+        } catch (DateTimeParseException e) {
+            logger.debug("Unknown creation time of the uploaded backup: {}", e.getMessage());
+        }
+    }
+
     private void deleteLeftovers(Path folder) throws IOException {
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder,
-                "{" + TEMP_FILE_PREFIX + "*" + TEMP_FILE_SUFFIX + "," + ZIP_FILE_SYSTEM_TEMP_FILES + "}")) {
+        deleteFiles(folder, "{" + TEMP_FILE_PREFIX + "*" + TEMP_FILE_SUFFIX + "," + ZIP_FILE_SYSTEM_TEMP_FILES + "}");
+    }
+
+    private static void deleteFiles(Path folder, String pattern) throws IOException {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, pattern)) {
             for (Path file : files) {
                 Files.delete(file);
             }
