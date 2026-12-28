@@ -23,6 +23,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.BeforeEach;
@@ -199,6 +200,37 @@ public class ProgrammaticParticipantSourceTest {
 
         source.withdrawAll(SCRIPT);
         assertThat(registry.getParticipant("pool"), is(nullValue()));
+    }
+
+    /** A reader that asks before and after gets all participants of the contributor or none. */
+    @Test
+    public void everythingAContributorDeclaredGoesInOneChange() throws Exception {
+        source.declare(SCRIPT, POOL_PUMP);
+        source.declare(SCRIPT, GRID);
+        AtomicBoolean changing = new AtomicBoolean(true);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Boolean> poolOnlyWithGrid = pool.submit(() -> {
+                while (changing.get()) {
+                    // declared pool first, so a pool alone is a declaration under way, a grid alone half a withdrawal
+                    if (participantIds(source).equals(List.of("grid"))) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+            for (int round = 0; round < 2_000 && !poolOnlyWithGrid.isDone(); round++) {
+                source.withdrawAll(SCRIPT);
+                source.declare(SCRIPT, POOL_PUMP);
+                source.declare(SCRIPT, GRID);
+            }
+            changing.set(false);
+
+            assertThat(poolOnlyWithGrid.get(10, TimeUnit.SECONDS), is(true));
+        } finally {
+            changing.set(false);
+            pool.shutdownNow();
+        }
     }
 
     @Test
