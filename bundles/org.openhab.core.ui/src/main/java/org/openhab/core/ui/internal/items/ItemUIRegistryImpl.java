@@ -1024,6 +1024,11 @@ public class ItemUIRegistryImpl implements ItemUIRegistry, RegistryChangeListene
         return (w2 == null) ? w.getParent() : w2.getParent();
     }
 
+    @Override
+    public @Nullable String getNestedSitemapName(Widget w) {
+        return w instanceof Text text ? nestedSitemapOrigin.get(text) : null;
+    }
+
     private @Nullable Widget resolveDefault(@Nullable Widget widget) {
         if (widget instanceof Default) {
             String itemName = widget.getItem();

@@ -15,6 +15,7 @@ package org.openhab.core.io.rest.sitemap.internal;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.net.URI;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
@@ -34,16 +35,27 @@ import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.auth.Authentication;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.SitemapAction;
+import org.openhab.core.auth.UserRegistry;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventSubscriber;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.LocaleService;
+import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
+import org.openhab.core.io.rest.RequestAuthentication;
+import org.openhab.core.io.rest.RoleRevocationListener;
 import org.openhab.core.io.rest.SseBroadcaster;
+import org.openhab.core.io.rest.core.item.EnrichedGroupItemDTO;
+import org.openhab.core.io.rest.core.item.EnrichedItemDTO;
 import org.openhab.core.io.rest.core.item.EnrichedItemDTOMapper;
 import org.openhab.core.io.rest.sitemap.SitemapSubscriptionService;
 import org.openhab.core.io.rest.sitemap.SitemapSubscriptionService.SitemapSubscriptionCallback;
@@ -85,6 +97,7 @@ import org.openhab.core.transform.util.ItemDisplayStateUtil;
 import org.openhab.core.types.State;
 import org.openhab.core.ui.items.ItemUIRegistry;
 import org.openhab.core.ui.items.ItemUIRegistry.WidgetLabelSource;
+import org.openhab.core.ui.items.WidgetAuthorization;
 import org.openhab.core.util.ColorUtil;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -125,6 +138,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.UriInfo;
 import jakarta.ws.rs.sse.OutboundSseEvent;
@@ -203,6 +217,10 @@ public class SitemapResource
     private final SitemapSubscriptionService subscriptions;
     private final LocaleService localeService;
     private final TimeZoneProvider timeZoneProvider;
+    private final AuthorizationService authorizationService;
+    private final UserRegistry userRegistry;
+    private final RoleRevocationListener roleRevocationListener = new RoleRevocationListener(
+            this::closeRevokedConnections);
 
     private final WeakValueConcurrentHashMap<String, SseSinkInfo> knownSubscriptions = new WeakValueConcurrentHashMap<>();
 
@@ -217,7 +235,9 @@ public class SitemapResource
             final @Reference ManagedSitemapProvider managedSitemapProvider, //
             final @Reference LocaleService localeService, //
             final @Reference TimeZoneProvider timeZoneProvider, //
-            final @Reference SitemapSubscriptionService subscriptions) {
+            final @Reference SitemapSubscriptionService subscriptions, //
+            final @Reference AuthorizationService authorizationService, //
+            final @Reference UserRegistry userRegistry) {
         this.itemUIRegistry = itemUIRegistry;
         this.sitemapFactory = sitemapFactory;
         this.sitemapRegistry = sitemapRegistry;
@@ -225,9 +245,12 @@ public class SitemapResource
         this.localeService = localeService;
         this.timeZoneProvider = timeZoneProvider;
         this.subscriptions = subscriptions;
+        this.authorizationService = authorizationService;
+        this.userRegistry = userRegistry;
 
         broadcaster = new SseBroadcaster<>();
         broadcaster.addListener(this);
+        userRegistry.addRegistryChangeListener(roleRevocationListener);
 
         // The clean SSE subscriptions job sends an ALIVE event to all subscribers. This will trigger
         // an exception when the subscriber is dead, leading to the release of the SSE subscription
@@ -249,6 +272,7 @@ public class SitemapResource
             job.cancel(true);
             cleanSubscriptionsJob = null;
         }
+        userRegistry.removeRegistryChangeListener(roleRevocationListener);
         broadcaster.removeListener(this);
         broadcaster.close();
     }
@@ -373,28 +397,32 @@ public class SitemapResource
     }
 
     @GET
+    @PermissionChecked
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getSitemaps", summary = "Get all available sitemaps.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = SitemapDTO.class)))) })
-    public Response getSitemaps() {
+    public Response getSitemaps(@Context SecurityContext securityContext) {
         logger.debug("Received HTTP GET request from IP {} at '{}'", request.getRemoteAddr(), uriInfo.getPath());
-        Collection<SitemapDTO> responseObject = getSitemapBeans(uriInfo.getAbsolutePathBuilder().build());
+        Collection<SitemapDTO> responseObject = getSitemapBeans(uriInfo.getAbsolutePathBuilder().build(),
+                RequestAuthentication.of(securityContext));
         return Response.ok(responseObject).build();
     }
 
     @GET
+    @PermissionChecked
     @Path("/{sitemapname: [a-zA-Z_0-9]+}")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getSitemapByName", summary = "Get sitemap by name.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = SitemapDTO.class))) })
-    public Response getSitemapData(@Context HttpHeaders headers,
+    public Response getSitemapData(@Context HttpHeaders headers, @Context SecurityContext securityContext,
             @HeaderParam(HttpHeaders.ACCEPT_LANGUAGE) @Parameter(description = "language") @Nullable String language,
             @PathParam("sitemapname") @Parameter(description = "sitemap name") String sitemapname,
             @QueryParam("includeHidden") @Parameter(description = "include hidden widgets") boolean includeHiddenWidgets) {
         final Locale locale = localeService.getLocale(language);
         logger.debug("Received HTTP GET request from IP {} at '{}'.", request.getRemoteAddr(), uriInfo.getPath());
         URI uri = uriInfo.getBaseUriBuilder().build();
-        SitemapDTO responseObject = getSitemapBean(sitemapname, uri, locale, includeHiddenWidgets, false);
+        SitemapDTO responseObject = getSitemapBean(sitemapname, uri, locale, includeHiddenWidgets, false,
+                RequestAuthentication.of(securityContext));
         return Response.ok(responseObject).build();
     }
 
@@ -407,13 +435,14 @@ public class SitemapResource
      *
      */
     @GET
+    @PermissionChecked
     @Path("/{sitemapname: [a-zA-Z_0-9]+}/*")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "pollDataForSitemap", summary = "Polls the data for a whole sitemap. Not recommended due to potentially high traffic.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = SitemapDTO.class))),
             @ApiResponse(responseCode = "404", description = "Sitemap with requested name does not exist"),
             @ApiResponse(responseCode = "400", description = "Invalid subscription id has been provided.") })
-    public Response getSitemapData(@Context HttpHeaders headers,
+    public Response getSitemapData(@Context HttpHeaders headers, @Context SecurityContext securityContext,
             @HeaderParam(HttpHeaders.ACCEPT_LANGUAGE) @Parameter(description = "language") @Nullable String language,
             @HeaderParam(X_ATMOSPHERE_TRANSPORT_HEADER) @Parameter(description = "X-Atmosphere-Transport for long polling") @Nullable String xAtmosphereTransport,
             @PathParam("sitemapname") @Parameter(description = "sitemap name") String sitemapname,
@@ -422,7 +451,17 @@ public class SitemapResource
         final Locale locale = localeService.getLocale(language);
         logger.debug("Received HTTP GET request from IP {} at '{}'", request.getRemoteAddr(), uriInfo.getPath());
 
+        final Authentication authentication = RequestAuthentication.of(securityContext);
+        if (authorizationService.isEnabled() && !isReadablePage(sitemapname, null, authentication)) {
+            // checked before waiting for changes, because the time that takes would tell about a hidden page
+            throw new WebApplicationException(404);
+        }
+
         if (subscriptionId != null) {
+            if (!mayUseSubscription(knownSubscriptions.get(subscriptionId), authentication)) {
+                return JSONResponse.createErrorResponse(Response.Status.BAD_REQUEST,
+                        "Subscription " + subscriptionId + " does not exist!");
+            }
             try {
                 subscriptions.updateSubscriptionLocation(subscriptionId, sitemapname, null);
             } catch (IllegalArgumentException e) {
@@ -432,21 +471,22 @@ public class SitemapResource
 
         boolean timeout = false;
         if (xAtmosphereTransport != null) {
-            timeout = blockUntilChangeOccurs(sitemapname, null);
+            timeout = blockUntilChangeOccurs(sitemapname, null, authentication);
         }
         SitemapDTO responseObject = getSitemapBean(sitemapname, uriInfo.getBaseUriBuilder().build(), locale,
-                includeHiddenWidgets, timeout);
+                includeHiddenWidgets, timeout, authentication);
         return Response.ok(responseObject).build();
     }
 
     @GET
+    @PermissionChecked
     @Path("/{sitemapname: [a-zA-Z_0-9]+}/{pageid: [a-zA-Z_0-9]+}")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "pollDataForPage", summary = "Polls the data for one page of a sitemap.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = PageDTO.class))),
             @ApiResponse(responseCode = "404", description = "Sitemap with requested name does not exist or page does not exist, or page refers to a non-linkable widget"),
             @ApiResponse(responseCode = "400", description = "Invalid subscription id has been provided.") })
-    public Response getPageData(@Context HttpHeaders headers,
+    public Response getPageData(@Context HttpHeaders headers, @Context SecurityContext securityContext,
             @HeaderParam(HttpHeaders.ACCEPT_LANGUAGE) @Parameter(description = "language") @Nullable String language,
             @HeaderParam(X_ATMOSPHERE_TRANSPORT_HEADER) @Parameter(description = "X-Atmosphere-Transport for long polling") @Nullable String xAtmosphereTransport,
             @PathParam("sitemapname") @Parameter(description = "sitemap name") String sitemapname,
@@ -456,7 +496,17 @@ public class SitemapResource
         final Locale locale = localeService.getLocale(language);
         logger.debug("Received HTTP GET request from IP {} at '{}'", request.getRemoteAddr(), uriInfo.getPath());
 
+        final Authentication authentication = RequestAuthentication.of(securityContext);
+        if (authorizationService.isEnabled() && !isReadablePage(sitemapname, pageId, authentication)) {
+            // checked before waiting for changes, because the time that takes would tell about a hidden page
+            throw new WebApplicationException(404);
+        }
+
         if (subscriptionId != null) {
+            if (!mayUseSubscription(knownSubscriptions.get(subscriptionId), authentication)) {
+                return JSONResponse.createErrorResponse(Response.Status.BAD_REQUEST,
+                        "Subscription " + subscriptionId + " does not exist!");
+            }
             try {
                 subscriptions.updateSubscriptionLocation(subscriptionId, sitemapname, pageId);
             } catch (IllegalArgumentException e) {
@@ -471,10 +521,10 @@ public class SitemapResource
             // so we do a simply listening for changes on the appropriate items
             // The blocking has a timeout of 30 seconds. If this timeout is reached,
             // we notice this information in the response object.
-            timeout = blockUntilChangeOccurs(sitemapname, pageId);
+            timeout = blockUntilChangeOccurs(sitemapname, pageId, authentication);
         }
         PageDTO responseObject = getPageBean(sitemapname, pageId, uriInfo.getBaseUriBuilder().build(), locale, timeout,
-                includeHiddenWidgets);
+                includeHiddenWidgets, authentication);
         return Response.ok(responseObject).build();
     }
 
@@ -484,12 +534,13 @@ public class SitemapResource
      * @return a subscription id
      */
     @POST
+    @PermissionChecked
     @Path(SEGMENT_EVENTS + "/subscribe")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "createSitemapEventSubscription", summary = "Creates a sitemap event subscription.", responses = {
             @ApiResponse(responseCode = "201", description = "Subscription created."),
             @ApiResponse(responseCode = "503", description = "Subscriptions limit reached.") })
-    public Object createEventSubscription() {
+    public Object createEventSubscription(@Context SecurityContext securityContext) {
         logger.debug("Received HTTP POST request from IP {} at '{}'", request.getRemoteAddr(), uriInfo.getPath());
 
         String subscriptionId = subscriptions.createSubscription(this);
@@ -497,7 +548,8 @@ public class SitemapResource
             return JSONResponse.createResponse(Status.SERVICE_UNAVAILABLE, null,
                     "Max number of subscriptions is reached.");
         }
-        final SseSinkInfo sinkInfo = new SseSinkInfo(subscriptionId, subscriptions);
+        final SseSinkInfo sinkInfo = new SseSinkInfo(subscriptionId, subscriptions,
+                RequestAuthentication.of(securityContext));
         knownSubscriptions.put(subscriptionId, sinkInfo);
         URI uri = uriInfo.getBaseUriBuilder().path(PATH_SITEMAPS).path(SEGMENT_EVENTS).path(subscriptionId).build();
         logger.debug("Client from IP {} requested new subscription => got id {}.", request.getRemoteAddr(),
@@ -517,43 +569,56 @@ public class SitemapResource
      *
      */
     @GET
+    @PermissionChecked
     @Path(SEGMENT_EVENTS + "/{subscriptionid: [a-zA-Z_0-9-]+}/*")
     @Produces(MediaType.SERVER_SENT_EVENTS)
     @Operation(operationId = "getSitemapEvents", summary = "Get sitemap events for a whole sitemap. Not recommended due to potentially high traffic.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = MediaType.SERVER_SENT_EVENTS, schema = @Schema(implementation = SitemapEvent.class))),
             @ApiResponse(responseCode = "400", description = "Missing sitemap parameter, or sitemap not linked successfully to the subscription."),
             @ApiResponse(responseCode = "404", description = "Subscription not found.") })
-    public void getSitemapEvents(@Context final SseEventSink sseEventSink, @Context final HttpServletResponse response,
+    public void getSitemapEvents(@Context SecurityContext securityContext, @Context final SseEventSink sseEventSink,
+            @Context final HttpServletResponse response,
             @PathParam("subscriptionid") @Parameter(description = "subscription id") String subscriptionId,
             @QueryParam("sitemap") @Parameter(description = "sitemap name") @Nullable String sitemapname) {
-        getSitemapEvents(sseEventSink, response, subscriptionId, sitemapname, null, true);
+        getSitemapEvents(sseEventSink, response, subscriptionId, sitemapname, null, true,
+                RequestAuthentication.of(securityContext));
     }
 
     /**
      * Subscribes the connecting client to the stream of sitemap events.
      */
     @GET
+    @PermissionChecked
     @Path(SEGMENT_EVENTS + "/{subscriptionid: [a-zA-Z_0-9-]+}")
     @Produces(MediaType.SERVER_SENT_EVENTS)
     @Operation(operationId = "getSitemapEvents", summary = "Get sitemap events.", responses = {
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = MediaType.SERVER_SENT_EVENTS, schema = @Schema(implementation = SitemapEvent.class))),
             @ApiResponse(responseCode = "400", description = "Missing sitemap or page parameter, or page not linked successfully to the subscription."),
             @ApiResponse(responseCode = "404", description = "Subscription not found.") })
-    public void getSitemapEvents(@Context final SseEventSink sseEventSink, @Context final HttpServletResponse response,
+    public void getSitemapEvents(@Context SecurityContext securityContext, @Context final SseEventSink sseEventSink,
+            @Context final HttpServletResponse response,
             @PathParam("subscriptionid") @Parameter(description = "subscription id") String subscriptionId,
             @QueryParam("sitemap") @Parameter(description = "sitemap name") @Nullable String sitemapname,
             @QueryParam("pageid") @Parameter(description = "page id") @Nullable String pageId) {
-        getSitemapEvents(sseEventSink, response, subscriptionId, sitemapname, pageId, false);
+        getSitemapEvents(sseEventSink, response, subscriptionId, sitemapname, pageId, false,
+                RequestAuthentication.of(securityContext));
         logger.debug("Received HTTP GET request from IP {} at '{}' for sitemap {} and page {}", request.getRemoteAddr(),
                 uriInfo.getPath(), sitemapname, pageId);
     }
 
     private void getSitemapEvents(SseEventSink sseEventSink, HttpServletResponse response, String subscriptionId,
-            @Nullable String sitemapname, @Nullable String pageId, boolean subscribeToWholeSitemap) {
+            @Nullable String sitemapname, @Nullable String pageId, boolean subscribeToWholeSitemap,
+            Authentication authentication) {
         // Clean up stale subscriptions
         final SseSinkInfo sinkInfo = knownSubscriptions.get(subscriptionId);
-        if (sinkInfo == null) {
+        if (sinkInfo == null || !mayUseSubscription(sinkInfo, authentication)) {
             logger.debug("Subscription id {} does not exist.", subscriptionId);
+            response.setStatus(Status.NOT_FOUND.getStatusCode());
+            return;
+        }
+        if (sitemapname != null && authorizationService.isEnabled()
+                && !isReadablePage(sitemapname, pageId, authentication)) {
+            logger.debug("Page '{}' of sitemap '{}' does not exist or may not be read.", pageId, sitemapname);
             response.setStatus(Status.NOT_FOUND.getStatusCode());
             return;
         }
@@ -578,32 +643,33 @@ public class SitemapResource
     }
 
     private PageDTO getPageBean(String sitemapName, String pageId, URI uri, Locale locale, boolean timeout,
-            boolean includeHidden) {
-        Sitemap sitemap = getSitemap(sitemapName);
+            boolean includeHidden, Authentication authentication) {
+        Sitemap sitemap = getReadableSitemap(sitemapName, authentication);
         if (sitemap != null) {
             if (pageId.equals(sitemap.getName())) {
                 List<Widget> children = itemUIRegistry.getChildren(sitemap);
                 return createPageBean(sitemapName, sitemap.getLabel(), sitemap.getIcon(), sitemap.getName(), children,
-                        false, isLeaf(children), uri, locale, timeout, includeHidden);
+                        false, isLeaf(children), uri, locale, timeout, includeHidden, authentication);
             } else {
                 Widget pageWidget = itemUIRegistry.getWidget(sitemap, pageId);
-                if (pageWidget instanceof LinkableWidget widget) {
+                if (pageWidget instanceof LinkableWidget widget && isReadable(widget, authentication)) {
                     List<Widget> children = itemUIRegistry.getChildren(widget);
                     PageDTO pageBean = createPageBean(sitemapName, itemUIRegistry.getLabel(pageWidget),
                             itemUIRegistry.getCategory(pageWidget), pageId, children, false, isLeaf(children), uri,
-                            locale, timeout, includeHidden);
+                            locale, timeout, includeHidden, authentication);
                     Parent parentPage = widget.getParent();
                     while (parentPage instanceof Frame frameParent) {
                         parentPage = frameParent.getParent();
                     }
                     if (parentPage instanceof Widget parentPageWidget) {
                         String parentId = itemUIRegistry.getWidgetId(parentPageWidget);
-                        pageBean.parent = getPageBean(sitemapName, parentId, uri, locale, timeout, includeHidden);
+                        pageBean.parent = getPageBean(sitemapName, parentId, uri, locale, timeout, includeHidden,
+                                authentication);
                         pageBean.parent.widgets = null;
                         pageBean.parent.parent = null;
                     } else if (parentPage instanceof Sitemap) {
                         pageBean.parent = getPageBean(sitemapName, sitemap.getName(), uri, locale, timeout,
-                                includeHidden);
+                                includeHidden, authentication);
                         pageBean.parent.widgets = null;
                     }
                     return pageBean;
@@ -627,10 +693,11 @@ public class SitemapResource
         }
     }
 
-    public Collection<SitemapDTO> getSitemapBeans(URI uri) {
+    private Collection<SitemapDTO> getSitemapBeans(URI uri, Authentication authentication) {
         Collection<SitemapDTO> beans = new LinkedList<>();
         logger.debug("Received HTTP GET request at '{}'.", UriBuilder.fromUri(uri).build().toASCIIString());
-        for (Sitemap sitemap : sitemapRegistry.getAll()) {
+        for (Sitemap sitemap : authorizationService.filterAuthorized(authentication, sitemapRegistry.getAll(),
+                ResourceType.SITEMAP, SitemapAction.READ, Sitemap::getName)) {
             SitemapDTO bean = new SitemapDTO();
             bean.name = sitemap.getName();
             bean.icon = sitemap.getIcon();
@@ -644,10 +711,10 @@ public class SitemapResource
     }
 
     private SitemapDTO getSitemapBean(String sitemapname, URI uri, Locale locale, boolean includeHiddenWidgets,
-            boolean timeout) {
-        Sitemap sitemap = getSitemap(sitemapname);
+            boolean timeout, Authentication authentication) {
+        Sitemap sitemap = getReadableSitemap(sitemapname, authentication);
         if (sitemap != null) {
-            return createSitemapBean(sitemapname, sitemap, uri, locale, includeHiddenWidgets, timeout);
+            return createSitemapBean(sitemapname, sitemap, uri, locale, includeHiddenWidgets, timeout, authentication);
         } else {
             logger.info("Received HTTP GET request at '{}' for the unknown sitemap '{}'.", uriInfo.getPath(),
                     sitemapname);
@@ -656,7 +723,7 @@ public class SitemapResource
     }
 
     private SitemapDTO createSitemapBean(String sitemapName, Sitemap sitemap, URI uri, Locale locale,
-            boolean includeHiddenWidgets, boolean timeout) {
+            boolean includeHiddenWidgets, boolean timeout, Authentication authentication) {
         SitemapDTO bean = new SitemapDTO();
 
         bean.name = sitemapName;
@@ -665,13 +732,14 @@ public class SitemapResource
 
         bean.link = UriBuilder.fromUri(uri).path(SitemapResource.PATH_SITEMAPS).path(bean.name).build().toASCIIString();
         bean.homepage = createPageBean(sitemap.getName(), sitemap.getLabel(), sitemap.getIcon(), sitemap.getName(),
-                itemUIRegistry.getChildren(sitemap), true, false, uri, locale, timeout, includeHiddenWidgets);
+                itemUIRegistry.getChildren(sitemap), true, false, uri, locale, timeout, includeHiddenWidgets,
+                authentication);
         return bean;
     }
 
     private PageDTO createPageBean(String sitemapName, @Nullable String title, @Nullable String icon, String pageId,
             @Nullable List<Widget> children, boolean drillDown, boolean isLeaf, URI uri, Locale locale, boolean timeout,
-            boolean includeHiddenWidgets) {
+            boolean includeHiddenWidgets, Authentication authentication) {
         PageDTO bean = new PageDTO();
         bean.timeout = timeout;
         bean.id = pageId;
@@ -683,7 +751,7 @@ public class SitemapResource
             for (Widget widget : children) {
                 String widgetId = itemUIRegistry.getWidgetId(widget);
                 WidgetDTO subWidget = createWidgetBean(sitemapName, widget, drillDown, uri, widgetId, locale,
-                        includeHiddenWidgets);
+                        includeHiddenWidgets, authentication);
                 if (subWidget != null) {
                     bean.widgets.add(subWidget);
                 }
@@ -695,7 +763,10 @@ public class SitemapResource
     }
 
     private @Nullable WidgetDTO createWidgetBean(String sitemapName, Widget widget, boolean drillDown, URI uri,
-            String widgetId, Locale locale, boolean evenIfHidden) {
+            String widgetId, Locale locale, boolean evenIfHidden, Authentication authentication) {
+        if (!isReadable(widget, authentication)) {
+            return null;
+        }
         // Test visibility
         if (!evenIfHidden && !itemUIRegistry.getVisiblity(widget)) {
             return null;
@@ -710,7 +781,8 @@ public class SitemapResource
                 itemState = item.getState();
                 String widgetTypeName = widget.getWidgetType();
                 boolean isMapview = "mapview".equalsIgnoreCase(widgetTypeName);
-                Predicate<Item> itemFilter = (i -> CoreItemFactory.LOCATION.equals(i.getType()));
+                Predicate<Item> itemFilter = (i -> CoreItemFactory.LOCATION.equals(i.getType())
+                        && isReadable(i.getName(), authentication));
                 bean.item = EnrichedItemDTOMapper.map(item, isMapview, itemFilter,
                         UriBuilder.fromUri(uri).path("items/{itemName}"), locale, timeZoneProvider.getTimeZone());
                 State widgetState = itemUIRegistry.getState(widget);
@@ -745,7 +817,7 @@ public class SitemapResource
                 for (Widget child : children) {
                     String wID = itemUIRegistry.getWidgetId(child);
                     WidgetDTO subWidget = createWidgetBean(sitemapName, child, drillDown, uri, wID, locale,
-                            evenIfHidden);
+                            evenIfHidden, authentication);
                     if (subWidget != null) {
                         bean.widgets.add(subWidget);
                     }
@@ -754,7 +826,7 @@ public class SitemapResource
                 String pageName = itemUIRegistry.getWidgetId(linkableWidget);
                 bean.linkedPage = createPageBean(sitemapName, itemUIRegistry.getLabel(widget),
                         itemUIRegistry.getCategory(widget), pageName, drillDown ? children : null, drillDown,
-                        isLeaf(children), uri, locale, false, evenIfHidden);
+                        isLeaf(children), uri, locale, false, evenIfHidden, authentication);
             }
         }
         if (widget instanceof Switch switchWidget) {
@@ -893,12 +965,89 @@ public class SitemapResource
         return sitemapRegistry.get(sitemapname);
     }
 
-    private boolean blockUntilChangeOccurs(String sitemapname, @Nullable String pageId) {
+    /**
+     * Gets a sitemap, if the caller may read it. Otherwise it looks like it does not exist.
+     */
+    private @Nullable Sitemap getReadableSitemap(String sitemapName, Authentication authentication) {
+        return isReadableSitemap(sitemapName, authentication) ? getSitemap(sitemapName) : null;
+    }
+
+    private boolean isReadableSitemap(String sitemapName, Authentication authentication) {
+        return authorizationService.hasPermission(authentication, ResourceType.SITEMAP, sitemapName,
+                SitemapAction.READ);
+    }
+
+    private boolean isReadable(Widget widget, Authentication authentication) {
+        return WidgetAuthorization.isReadable(widget, authentication, itemUIRegistry, authorizationService);
+    }
+
+    /**
+     * Checks whether a sitemap exists for the caller and, if a page is given, that the page is not a hidden one.
+     */
+    private boolean isReadablePage(String sitemapName, @Nullable String pageId, Authentication authentication) {
+        Sitemap sitemap = getReadableSitemap(sitemapName, authentication);
+        return sitemap != null && (pageId == null || pageId.equals(sitemapName)
+                || !(itemUIRegistry.getWidget(sitemap, pageId) instanceof Widget page)
+                || isReadable(page, authentication));
+    }
+
+    private boolean isReadable(String itemName, Authentication authentication) {
+        return authorizationService.hasPermission(authentication, ResourceType.ITEM, itemName, ItemAction.READ);
+    }
+
+    /**
+     * Checks whether the caller may use a subscription. Its events are checked with the permissions of the caller that
+     * created it, so it is not for other users, nor for the same user after losing a role. If the creator is not known
+     * (anymore), nobody may use it.
+     */
+    private boolean mayUseSubscription(@Nullable SseSinkInfo info, Authentication authentication) {
+        return !authorizationService.isEnabled()
+                || (info != null && info.authentication.getUsername().equals(authentication.getUsername())
+                        && authentication.getRoles().containsAll(info.authentication.getRoles()));
+    }
+
+    private boolean mayReceive(SitemapEvent event, Authentication authentication) {
+        if (event.sitemapName instanceof String sitemapName && !isReadableSitemap(sitemapName, authentication)) {
+            return false;
+        }
+        if (!(event instanceof SitemapWidgetEvent widgetEvent) || !authorizationService.isEnabled()) {
+            return true;
+        }
+        if (widgetEvent.item != null) {
+            if (!isReadable(widgetEvent.item, authentication)) {
+                return false;
+            }
+            if (event.pageId != null) {
+                return true; // the page was checked when the client subscribed to it
+            }
+        }
+        // without an item, or in a whole sitemap, it still depends on the widgets above it
+        Sitemap sitemap = getSitemap(event.sitemapName);
+        return sitemap != null && itemUIRegistry.getWidget(sitemap, widgetEvent.widgetId) instanceof Widget widget
+                && isReadable(widget, authentication);
+    }
+
+    private boolean isReadable(EnrichedItemDTO item, Authentication authentication) {
+        // the event is shared by all clients, so one with members is only sent to those that may read all of them
+        return isReadable(item.name, authentication)
+                && (!(item instanceof EnrichedGroupItemDTO group) || group.members == null
+                        || Arrays.stream(group.members).allMatch(member -> isReadable(member, authentication)));
+    }
+
+    private void closeRevokedConnections(String userName, Set<String> currentRoles) {
+        if (!authorizationService.isEnabled()) {
+            return;
+        }
+        broadcaster.closeAndRemoveIf(
+                info -> RoleRevocationListener.isRevoked(info.authentication, userName, currentRoles));
+    }
+
+    private boolean blockUntilChangeOccurs(String sitemapname, @Nullable String pageId, Authentication authentication) {
         List<Widget> widgets = subscriptions.collectWidgets(sitemapname, pageId);
         if (widgets.isEmpty()) {
             return false;
         }
-        return waitForChanges(widgets);
+        return waitForChanges(widgets, authentication);
     }
 
     /**
@@ -906,12 +1055,14 @@ public class SitemapResource
      * page to display or if the timeout is reached
      *
      * @param widgets the widgets of the page to observe
+     * @param authentication the caller, who must not notice changes of widgets that are hidden
      * @return true if the timeout is reached
      */
-    private boolean waitForChanges(List<Widget> widgets) {
+    private boolean waitForChanges(List<Widget> widgets, Authentication authentication) {
         long startTime = (new Date()).getTime();
         boolean timeout = false;
-        Set<String> items = getAllItems(widgets).stream().map(Item::getName).collect(Collectors.toSet());
+        Set<String> items = getAllItems(widgets, authentication).stream().map(Item::getName)
+                .collect(Collectors.toSet());
         BlockingStateChangeListener listener = new BlockingStateChangeListener(items);
         stateChangeListeners.add(listener);
 
@@ -935,11 +1086,15 @@ public class SitemapResource
      * Collects all items that are represented by a given list of widgets
      *
      * @param widgets the widget list to get the items for added to all bundles containing REST resources
+     * @param authentication the caller, whose hidden widgets are skipped
      * @return all items that are represented by the list of widgets
      */
-    private Set<GenericItem> getAllItems(List<Widget> widgets) {
+    private Set<GenericItem> getAllItems(List<Widget> widgets, Authentication authentication) {
         Set<GenericItem> items = new HashSet<>();
         for (Widget widget : widgets) {
+            if (!isReadable(widget, authentication)) {
+                continue;
+            }
             // We skip the chart widgets having a refresh argument
             boolean skipWidget = false;
             if (widget instanceof Chart chartWidget) {
@@ -958,9 +1113,9 @@ public class SitemapResource
             }
             // Consider all items inside the frame
             if (widget instanceof Frame frame) {
-                items.addAll(getAllItems(frame.getWidgets()));
+                items.addAll(getAllItems(frame.getWidgets(), authentication));
             } else if (widget instanceof Buttongrid grid) {
-                items.addAll(getAllItems(grid.getWidgets()));
+                items.addAll(getAllItems(grid.getWidgets(), authentication));
             }
             // Consider items involved in any icon condition
             items.addAll(getItemsInRuleConditions(widget.getIconRules()));
@@ -1028,7 +1183,8 @@ public class SitemapResource
             String sitemapName = event.sitemapName;
             String pageId = event.pageId;
             if (sitemapName != null && sitemapName.equals(subscriptions.getSitemapName(info.subscriptionId))
-                    && Objects.equals(pageId, subscriptions.getPageId(info.subscriptionId))) {
+                    && Objects.equals(pageId, subscriptions.getPageId(info.subscriptionId))
+                    && mayReceive(event, info.authentication)) {
                 if (logger.isDebugEnabled()) {
                     if (event instanceof SitemapWidgetEvent widgetEvent) {
                         logger.debug("Sent sitemap event for widget {} to subscription {}.", widgetEvent.widgetId,
