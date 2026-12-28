@@ -26,6 +26,7 @@ import javax.measure.Unit;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
@@ -35,6 +36,7 @@ import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
+import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
@@ -61,15 +63,18 @@ import org.slf4j.LoggerFactory;
 /**
  * Sends the energy engine's decisions to the control Items of the participants as commands.
  * <p>
- * It is used only when it is named, by the {@code actuationSink} setting of the engine or by the {@code sinkId} of a
- * participant, and the engine hands it nothing while shadow mode, the master stop or a per-algorithm or
- * per-participant shadow applies.
+ * It is used when the {@code actuationSink} setting of the engine names it, or when that setting names another command
+ * target and the {@code sinkId} of a participant names this one. A {@code sinkId} only chooses among the sinks: while
+ * the site names no command target, the engine only logs, whatever a participant names. The engine hands this sink
+ * nothing while shadow mode, the master stop or a per-algorithm or per-participant shadow applies.
  * <p>
  * The target is the participant's Item for a consumer and the control Item for a provider. A decision is translated
  * as follows: a switch becomes {@code ON} or {@code OFF}; a mode becomes a string, or a number for an Item that only
- * accepts numbers; a power or current setpoint becomes a quantity in the unit of the Item, or a plain number in watts
- * or amperes for an Item without a dimension; a stop becomes zero in the unit of the Item. A setpoint to a provider
- * that counts the opposite way round is negated.
+ * accepts numbers; a power or current setpoint becomes a quantity in the unit of the Item; a stop becomes zero in the
+ * unit of the Item. For an Item without a dimension a setpoint becomes a plain number, in amperes when the participant
+ * declares its range as a current and in watts when it declares it as a power. A setpoint of the other dimension is
+ * refused there, except zero, because such an Item cannot tell the two apart. A setpoint to a provider that counts the
+ * opposite way round is negated.
  * A hold sends nothing.
  * <p>
  * A decision this sink cannot deliver, because the participant has no control Item, the Item does not exist or the
@@ -178,7 +183,7 @@ public class ItemActuationSink implements ActuationSink, EventSubscriber {
         Command command = toCommand(decision.action(), item, participant);
         if (command == null) {
             throw new IllegalStateException("Item '" + itemName + "' of type " + item.getType() + " cannot take "
-                    + decision.action().describe());
+                    + decision.action().describe() + refusalNote(decision.action(), item, participant));
         }
         if (reports(item.getState(), command)) {
             logger.debug("Not sending {}: Item '{}' already is {}", decision.describe(), itemName, command);
@@ -225,8 +230,9 @@ public class ItemActuationSink implements ActuationSink, EventSubscriber {
             case ControlAction.Switch onOff ->
                 item.getAcceptedCommandTypes().contains(OnOffType.class) ? OnOffType.from(onOff.on()) : null;
             case ControlAction.SetMode mode -> modeCommand(mode.mode(), item);
-            case ControlAction.SetPower power -> setpoint(power.power(), Units.WATT, inverted, item);
-            case ControlAction.SetCurrent current -> setpoint(current.current(), Units.AMPERE, inverted, item);
+            case ControlAction.SetPower power -> setpoint(power.power(), Units.WATT, inverted, item, participant);
+            case ControlAction.SetCurrent current ->
+                setpoint(current.current(), Units.AMPERE, inverted, item, participant);
             case ControlAction.Stop stop -> zero(item);
             case ControlAction.Hold hold -> null;
         };
@@ -254,7 +260,8 @@ public class ItemActuationSink implements ActuationSink, EventSubscriber {
         return null;
     }
 
-    private static @Nullable Command setpoint(QuantityType<?> value, Unit<?> unit, boolean inverted, Item item) {
+    private static @Nullable Command setpoint(QuantityType<?> value, Unit<?> unit, boolean inverted, Item item,
+            EnergyParticipant participant) {
         if (!(item instanceof NumberItem numberItem)) {
             return null;
         }
@@ -263,11 +270,38 @@ public class ItemActuationSink implements ActuationSink, EventSubscriber {
             return null;
         }
         Unit<?> itemUnit = numberItem.getUnit();
-        if (itemUnit == null) {
-            QuantityType<?> plain = signed.toUnit(unit);
-            return plain == null ? null : new DecimalType(plain.toBigDecimal());
+        return itemUnit == null ? plainSetpoint(signed, participant) : signed.toUnit(itemUnit);
+    }
+
+    private static @Nullable Command plainSetpoint(QuantityType<?> value, EnergyParticipant participant) {
+        if (value.doubleValue() == 0) {
+            return DecimalType.ZERO;
         }
-        return signed.toUnit(itemUnit);
+        Unit<?> declared = declaredUnit(participant);
+        QuantityType<?> plain = declared == null ? null : value.toUnit(declared);
+        return plain == null ? null : new DecimalType(plain.toBigDecimal());
+    }
+
+    /** Says what a refused setpoint to an Item without a dimension was held against, empty for any other refusal. */
+    private static String refusalNote(ControlAction action, Item item, EnergyParticipant participant) {
+        boolean setpoint = action instanceof ControlAction.SetPower || action instanceof ControlAction.SetCurrent;
+        if (!setpoint || !(item instanceof NumberItem numberItem) || numberItem.getUnit() != null) {
+            return "";
+        }
+        Unit<?> declared = declaredUnit(participant);
+        return ": the Item has no dimension and the participant declares "
+                + (declared == null ? "no range" : "its range in " + declared);
+    }
+
+    /** Returns amperes or watts, as the participant declares its range, or {@code null} when it declares none. */
+    private static @Nullable Unit<?> declaredUnit(EnergyParticipant participant) {
+        if (participant instanceof EnergyConsumer consumer) {
+            return consumer.profile() instanceof ControllableProfile profile ? EngineUnits.setpointUnit(profile) : null;
+        }
+        if (participant instanceof EnergyProvider provider && provider.minPower() != null) {
+            return provider.isPowerClamped() ? Units.WATT : Units.AMPERE;
+        }
+        return null;
     }
 
     private static @Nullable QuantityType<?> signedCopy(QuantityType<?> value, Unit<?> unit) {

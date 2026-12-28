@@ -136,6 +136,55 @@ class ItemActuationSinkTest {
     }
 
     @Test
+    void aPowerIsNotWrittenToAPlainItemOfACurrentRange() throws Exception {
+        numberItem("Wallbox", null, UnDefType.NULL);
+        EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));
+
+        assertRefused(wallbox, ControlAction.watts(2300), "Item 'Wallbox'", "cannot take power=2300 W",
+                "declares its range in A");
+    }
+
+    @Test
+    void aCurrentIsNotWrittenToAPlainItemOfAPowerRange() throws Exception {
+        numberItem("BatteryControl", null, UnDefType.NULL);
+        EnergyProvider battery = EnergyProvider.controllable("battery", "BatteryPower", ProviderRole.BATTERY,
+                "BatteryControl", -5000, 5000, null);
+
+        assertRefused(battery, ControlAction.amperes(10), "Item 'BatteryControl'", "cannot take current=10 A",
+                "declares its range in W");
+    }
+
+    @Test
+    void aSetpointIsNotWrittenToAPlainItemWithoutADeclaredRange() throws Exception {
+        numberItem("Heater", null, UnDefType.NULL);
+        EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
+
+        assertRefused(heater, ControlAction.watts(2000), "Item 'Heater'", "declares no range");
+    }
+
+    @Test
+    void aPlainItemOfAKilowattRangeGetsWatts() throws Exception {
+        numberItem("Pump", null, UnDefType.NULL);
+        EnergyConsumer pump = EnergyConsumer.of("Pump",
+                new ControllableProfile(new QuantityType<>("0.5 kW"), new QuantityType<>("3 kW")));
+
+        sink.dispatch(decision(pump, new ControlAction.SetPower(new QuantityType<>("2.5 kW"))), context(T0, pump));
+
+        assertThat(sent(), contains(new DecimalType(2500)));
+    }
+
+    @Test
+    void aZeroIsAPlainZeroWhateverTheDeclaredRange() throws Exception {
+        numberItem("BatteryControl", null, new DecimalType(20));
+        EnergyProvider battery = EnergyProvider.of("battery", "BatteryPower", ProviderRole.BATTERY).withControl(
+                "BatteryControl", new QuantityType<>(-50, Units.AMPERE), new QuantityType<>(50, Units.AMPERE));
+
+        sink.dispatch(decision(battery, ControlAction.watts(0)), context(T0, battery));
+
+        assertThat(sent(), contains(DecimalType.ZERO));
+    }
+
+    @Test
     void stopBecomesZeroInTheItemUnit() throws Exception {
         numberItem("Wallbox", Units.AMPERE, new QuantityType<>(6, Units.AMPERE));
         EnergyConsumer wallbox = EnergyConsumer.of("Wallbox", ControllableProfile.amperes(6, 32));
