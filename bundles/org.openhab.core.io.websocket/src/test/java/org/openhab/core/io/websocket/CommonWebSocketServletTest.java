@@ -15,6 +15,7 @@ package org.openhab.core.io.websocket;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,6 +40,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.openhab.core.auth.AuthenticationException;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.io.rest.auth.AnonymousUserSecurityContext;
 import org.openhab.core.io.rest.auth.AuthFilter;
 
@@ -65,7 +67,7 @@ public class CommonWebSocketServletTest {
 
     @BeforeEach
     public void setup() throws AuthenticationException, IOException {
-        servlet = new CommonWebSocketServlet(authFilter);
+        servlet = new CommonWebSocketServlet(authFilter, mock(AuthorizationService.class));
         servlet.configure(factory);
         verify(factory).setIdleTimeout(Duration.ofMillis(10000));
         verify(factory).setCreator(webSocketCreatorAC.capture());

@@ -29,7 +29,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.UserRegistry;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
@@ -78,7 +80,8 @@ public class EventWebSocketAdapterTest {
     @BeforeEach
     public void setup() {
         when(session.getRemoteSocketAddress()).thenReturn(new InetSocketAddress(47115));
-        adapter = new EventWebSocketAdapter(eventPublisher, itemRegistry);
+        adapter = new EventWebSocketAdapter(eventPublisher, itemRegistry, mock(AuthorizationService.class),
+                mock(UserRegistry.class));
     }
 
     @Test

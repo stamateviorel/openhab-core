@@ -14,6 +14,7 @@ package org.openhab.core.io.websocket;
 
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
@@ -43,6 +44,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.Authentication;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
@@ -87,6 +91,7 @@ public class EventWebSocketTest {
 
     private Gson gson = new Gson();
 
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) EventWebSocketAdapter servlet;
     private @Mock @NonNullByDefault({}) ItemRegistry itemRegistry;
     private @Mock @NonNullByDefault({}) EventPublisher eventPublisher;
@@ -97,8 +102,10 @@ public class EventWebSocketTest {
 
     @BeforeEach
     public void setup() throws ItemNotFoundException {
+        when(authorizationServiceMock.hasPermission(any(), any(), any(), any())).thenReturn(true);
         itemEventUtility = new ItemEventUtility(gson, itemRegistry);
-        eventWebSocket = new EventWebSocket(gson, servlet, itemEventUtility, eventPublisher, false);
+        eventWebSocket = new EventWebSocket(gson, servlet, itemEventUtility, eventPublisher, authorizationServiceMock,
+                new Authentication("alice", "kid"), false);
 
         when(session.getRemoteSocketAddress()).thenReturn(new InetSocketAddress(47115));
 
@@ -589,7 +596,8 @@ public class EventWebSocketTest {
     }
 
     private EventWebSocket openWebSocket(boolean admin) {
-        EventWebSocket webSocket = new EventWebSocket(gson, servlet, itemEventUtility, eventPublisher, admin);
+        EventWebSocket webSocket = new EventWebSocket(gson, servlet, itemEventUtility, eventPublisher,
+                authorizationServiceMock, new Authentication("alice", "kid"), admin);
         webSocket.onOpen(session);
         return webSocket;
     }
@@ -655,5 +663,36 @@ public class EventWebSocketTest {
         } else {
             verify(session, never()).sendText(any(), any());
         }
+    }
+
+    // --- Role-based access control ---
+
+    private void permitOnly(ItemAction action) {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        when(authorizationServiceMock.hasPermission(any(), any(), any(), any()))
+                .thenAnswer(i -> action.implies(i.getArgument(3)) && TEST_ITEM_NAME.equals(i.getArgument(2)));
+    }
+
+    @Test
+    public void commandsAndUpdatesWithoutPermissionAreNotPublished() {
+        permitOnly(ItemAction.READ);
+        for (Event event : List.of(ItemEventFactory.createCommandEvent(TEST_ITEM_NAME, DecimalType.ZERO, null),
+                ItemEventFactory.createStateEvent(TEST_ITEM_NAME, DecimalType.ZERO, null))) {
+            eventWebSocket.onText(gson.toJson(new EventDTO(event)));
+        }
+        verify(eventPublisher, never()).post(any());
+        // the same answer as for an item that does not exist
+        verify(session, times(2)).sendText(contains("Could not find item"), any());
+    }
+
+    @Test
+    public void onlyEventsOfReadableItemsAreSent() {
+        permitOnly(ItemAction.READ);
+        eventWebSocket.processEvent(ItemEventFactory.createStateEvent("Hidden", DecimalType.ZERO, null));
+        eventWebSocket.processEvent(createEvent("PlayURLEvent", "openhab/webaudio/playurl", "{}"));
+        verify(session, never()).sendText(any(), any());
+
+        eventWebSocket.processEvent(ItemEventFactory.createStateEvent(TEST_ITEM_NAME, DecimalType.ZERO, null));
+        verify(session).sendText(any(), any());
     }
 }

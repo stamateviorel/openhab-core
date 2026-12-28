@@ -28,6 +28,10 @@ import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
 import org.eclipse.jetty.websocket.api.annotations.WebSocket;
+import org.openhab.core.auth.Authentication;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventFilter;
@@ -62,6 +66,8 @@ public class EventWebSocket implements Callback {
     private final Gson gson;
     private final EventPublisher eventPublisher;
     private final ItemEventUtility itemEventUtility;
+    private final AuthorizationService authorizationService;
+    private final Authentication authentication;
     private final boolean admin;
 
     // All access must be guarded by "this"
@@ -83,11 +89,14 @@ public class EventWebSocket implements Callback {
     private @Nullable EventFilter topicExcludeFilter = null;
 
     public EventWebSocket(Gson gson, EventWebSocketAdapter wsAdapter, ItemEventUtility itemEventUtility,
-            EventPublisher eventPublisher, boolean admin) {
+            EventPublisher eventPublisher, AuthorizationService authorizationService, Authentication authentication,
+            boolean admin) {
         this.wsAdapter = wsAdapter;
         this.gson = gson;
         this.itemEventUtility = itemEventUtility;
         this.eventPublisher = eventPublisher;
+        this.authorizationService = authorizationService;
+        this.authentication = authentication;
         this.admin = admin;
     }
 
@@ -137,13 +146,13 @@ public class EventWebSocket implements Callback {
 
                 switch (type) {
                     case "ItemCommandEvent":
-                        Event itemCommandEvent = itemEventUtility.createCommandEvent(eventDTO);
+                        Event itemCommandEvent = itemEventUtility.createCommandEvent(eventDTO, this::mayCommand);
                         eventPublisher.post(itemCommandEvent);
                         responseEvent = new EventDTO(WEBSOCKET_EVENT_TYPE, WEBSOCKET_TOPIC_PREFIX + "response/success",
                                 "", null, eventDTO.eventId);
                         break;
                     case "ItemStateEvent":
-                        Event itemStateEvent = itemEventUtility.createStateEvent(eventDTO);
+                        Event itemStateEvent = itemEventUtility.createStateEvent(eventDTO, this::mayCommand);
                         eventPublisher.post(itemStateEvent);
                         responseEvent = new EventDTO(WEBSOCKET_EVENT_TYPE, WEBSOCKET_TOPIC_PREFIX + "response/success",
                                 "", null, eventDTO.eventId);
@@ -154,7 +163,7 @@ public class EventWebSocket implements Callback {
                         if (!admin) {
                             throw new EventProcessingException("ItemTimeSeriesEvent requires the administrator role.");
                         }
-                        Event itemTimeseriesEvent = itemEventUtility.createTimeSeriesEvent(eventDTO);
+                        Event itemTimeseriesEvent = itemEventUtility.createTimeSeriesEvent(eventDTO, this::mayCommand);
                         eventPublisher.post(itemTimeseriesEvent);
                         responseEvent = new EventDTO(WEBSOCKET_EVENT_TYPE, WEBSOCKET_TOPIC_PREFIX + "response/success",
                                 "", null, eventDTO.eventId);
@@ -287,7 +296,7 @@ public class EventWebSocket implements Callback {
             logger.warn("Could not determine session for event '{}'", event);
             return;
         }
-        if (!EventStreamAccess.mayReceive(event.getType(), admin)) {
+        if (!EventStreamAccess.mayReceive(event, authentication, admin, authorizationService)) {
             return;
         }
         String source = event.getSource();
@@ -311,6 +320,14 @@ public class EventWebSocket implements Callback {
             int actorStart = part.indexOf(AbstractEvent.ACTOR_SEPARATOR);
             return actorStart < 0 ? part : part.substring(0, actorStart);
         }).collect(Collectors.joining(AbstractEvent.DELEGATION_SEPARATOR));
+    }
+
+    private boolean mayCommand(String itemName) {
+        return authorizationService.hasPermission(authentication, ResourceType.ITEM, itemName, ItemAction.COMMAND);
+    }
+
+    Authentication getAuthentication() {
+        return authentication;
     }
 
     private void sendMessage(String message, Session session) {

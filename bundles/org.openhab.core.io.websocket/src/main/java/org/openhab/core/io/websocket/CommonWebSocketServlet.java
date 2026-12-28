@@ -32,7 +32,9 @@ import org.eclipse.jetty.ee10.websocket.server.JettyWebSocketServlet;
 import org.eclipse.jetty.ee10.websocket.server.JettyWebSocketServletFactory;
 import org.eclipse.jetty.websocket.core.server.WebSocketServerComponents;
 import org.openhab.core.auth.AuthenticationException;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.Role;
+import org.openhab.core.io.rest.RequestAuthentication;
 import org.openhab.core.io.rest.auth.AuthFilter;
 import org.openhab.core.io.websocket.event.EventWebSocketAdapter;
 import org.osgi.service.component.annotations.Activate;
@@ -83,9 +85,12 @@ public class CommonWebSocketServlet extends JettyWebSocketServlet {
 
     private final Map<String, WebSocketAdapter> connectionHandlers = new ConcurrentHashMap<>();
     private final AuthFilter authFilter;
+    private final AuthorizationService authorizationService;
 
     @Activate
-    public CommonWebSocketServlet(@Reference AuthFilter authFilter) {
+    public CommonWebSocketServlet(@Reference AuthFilter authFilter,
+            @Reference AuthorizationService authorizationService) {
+        this.authorizationService = authorizationService;
         this.authFilter = authFilter;
     }
 
@@ -150,7 +155,7 @@ public class CommonWebSocketServlet extends JettyWebSocketServlet {
             SecurityContext securityContext = accessToken != null ? getSecurityContext(accessToken)
                     : getSecurityContext(servletUpgradeRequest);
 
-            if (isAuthorizedRequest(securityContext)) {
+            if (securityContext != null) {
                 String requestPath = servletUpgradeRequest.getRequestURI().getPath();
                 String pathPrefix = SERVLET_PATH + "/";
                 boolean useDefaultAdapter = requestPath.equals(pathPrefix) || !requestPath.startsWith(pathPrefix);
@@ -169,6 +174,11 @@ public class CommonWebSocketServlet extends JettyWebSocketServlet {
                         return null;
                     }
                 }
+                if (!isAuthorizedRequest(securityContext, wsAdapter)) {
+                    logger.warn("Unauthorized request to create a websocket from {}.",
+                            servletUpgradeRequest.getRemoteSocketAddress());
+                    return null;
+                }
                 logger.debug("New connection handled by {}", wsAdapter.getId());
                 return wsAdapter.createWebSocket(servletUpgradeRequest, servletUpgradeResponse, securityContext);
             } else {
@@ -178,9 +188,10 @@ public class CommonWebSocketServlet extends JettyWebSocketServlet {
             return null;
         }
 
-        private boolean isAuthorizedRequest(@Nullable SecurityContext securityContext) {
-            return securityContext != null
-                    && (securityContext.isUserInRole(Role.USER) || securityContext.isUserInRole(Role.ADMIN));
+        private boolean isAuthorizedRequest(SecurityContext securityContext, WebSocketAdapter wsAdapter) {
+            return securityContext.isUserInRole(Role.USER) || securityContext.isUserInRole(Role.ADMIN)
+                    || wsAdapter.isPermissionChecked() && authorizationService.isEnabled()
+                            && authorizationService.hasAnyPermission(RequestAuthentication.of(securityContext));
         }
 
         private @Nullable SecurityContext getSecurityContext(String bearerToken) {

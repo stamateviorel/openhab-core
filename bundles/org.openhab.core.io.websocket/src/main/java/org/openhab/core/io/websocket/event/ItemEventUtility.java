@@ -15,6 +15,7 @@ package org.openhab.core.io.websocket.event;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -55,9 +56,9 @@ public class ItemEventUtility {
         this.itemRegistry = itemRegistry;
     }
 
-    public Event createCommandEvent(EventDTO eventDTO) throws EventProcessingException {
+    public Event createCommandEvent(EventDTO eventDTO, Predicate<String> mayCommand) throws EventProcessingException {
         Matcher matcher = getTopicMatcher(eventDTO.topic, "command");
-        Item item = getItem(matcher.group("entity"));
+        Item item = getItem(matcher.group("entity"), mayCommand);
         Type command = parseType(eventDTO.payload);
         if (command instanceof Command command1) {
             List<Class<? extends Command>> acceptedItemCommandTypes = item.getAcceptedCommandTypes();
@@ -68,9 +69,9 @@ public class ItemEventUtility {
         throw new EventProcessingException("Incompatible datatype, rejected.");
     }
 
-    public Event createStateEvent(EventDTO eventDTO) throws EventProcessingException {
+    public Event createStateEvent(EventDTO eventDTO, Predicate<String> mayCommand) throws EventProcessingException {
         Matcher matcher = getTopicMatcher(eventDTO.topic, "state");
-        Item item = getItem(matcher.group("entity"));
+        Item item = getItem(matcher.group("entity"), mayCommand);
         Type state = parseType(eventDTO.payload);
         if (state instanceof State state1) {
             List<Class<? extends State>> acceptedItemStateTypes = item.getAcceptedDataTypes();
@@ -81,9 +82,10 @@ public class ItemEventUtility {
         throw new EventProcessingException("Incompatible datatype, rejected.");
     }
 
-    public Event createTimeSeriesEvent(EventDTO eventDTO) throws EventProcessingException {
+    public Event createTimeSeriesEvent(EventDTO eventDTO, Predicate<String> mayCommand)
+            throws EventProcessingException {
         Matcher matcher = getTopicMatcher(eventDTO.topic, "timeseries");
-        Item item = getItem(matcher.group("entity"));
+        Item item = getItem(matcher.group("entity"), mayCommand);
         TimeSeries timeSeries = parseTimeSeries(eventDTO.payload);
         return ItemEventFactory.createTimeSeriesEvent(item.getName(), timeSeries, eventDTO.source);
     }
@@ -104,8 +106,12 @@ public class ItemEventUtility {
         return matcher;
     }
 
-    private Item getItem(String itemName) throws EventProcessingException {
+    private Item getItem(String itemName, Predicate<String> mayCommand) throws EventProcessingException {
         try {
+            if (!mayCommand.test(itemName)) {
+                // the same error as for a missing item, so that it does not tell whether the item exists
+                throw new ItemNotFoundException(itemName);
+            }
             return itemRegistry.getItem(itemName);
         } catch (ItemNotFoundException e) {
             throw new EventProcessingException("Could not find item '" + itemName + "' in registry.");
