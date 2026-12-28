@@ -30,7 +30,10 @@ public enum ChargeMode {
     /** No preference: the same as declaring no mode, so the profile, demand and deadline stand on their own. */
     AUTO,
 
-    /** The consumer is not to run. */
+    /**
+     * The consumer is not to run. A longest off time it declares ({@link SimpleProfile#maxOff()}) still wins: that is
+     * the need of the device itself, so it is switched on when that time is up.
+     */
     OFF,
 
     /** Run on spare solar only: below the minimum the consumer is not to run, whatever the profile says. */
