@@ -17,11 +17,14 @@ import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.mock;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.IntToDoubleFunction;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
@@ -30,6 +33,7 @@ import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.internal.EnergyEngine;
+import org.openhab.core.energy.engine.internal.OverrideAlgorithm;
 import org.openhab.core.energy.engine.support.BatterySettings;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.DecimalType;
@@ -70,6 +74,85 @@ public class BatteryEngineCycleTest {
         engine.registerAlgorithm(algorithm);
         engine.runCycleNow();
         return sink.dispatched();
+    }
+
+    /** A site whose setpoint Item and battery follow what is sent, run in cycles of fifteen seconds. */
+    private final class Site {
+
+        private final MutableClock time = new MutableClock(T0);
+        private final EnergyEngine engine;
+        private final OverrideAlgorithm overrides = new OverrideAlgorithm();
+        private final double soc;
+        private double setpoint;
+
+        Site(Map<String, Object> configuration, Map<String, Object> batterySettings, double soc) {
+            this.soc = soc;
+            engine = EnergyEngine.create(scheduler, time, reader, withRecordingSink(configuration));
+            engine.setParticipantSnapshotSource(new FixedParticipants(grid, battery));
+            engine.addActuationSink(sink);
+            BatteryAlgorithm algorithm = new BatteryAlgorithm(BatterySettings.fromProperties(batterySettings));
+            double[] values = new double[24];
+            Arrays.fill(values, 0.2);
+            values[0] = 0.05;
+            Arrays.fill(values, 6, 12, 0.4);
+            algorithm.setSeriesSources(() -> Optional.of(SlotSeries.hourly(T0, values)), Optional::empty);
+            algorithm.setLearning(BatteryTestFixtures.flatHouseLoad(4000), java.time.ZoneOffset.UTC);
+            engine.addAlgorithm(algorithm);
+            engine.addAlgorithm(overrides);
+        }
+
+        void force(double watts) {
+            overrides.override("battery", ControlAction.watts(watts), Duration.ofHours(12), "a cheap hour");
+        }
+
+        /** Runs the given minutes and returns the new setpoints the Item got, in order. */
+        List<Double> run(int minutes, IntToDoubleFunction houseLoadOfCycle) {
+            List<Double> changes = new ArrayList<>();
+            for (int cycle = 0; cycle < minutes * 4; cycle++) {
+                time.advance(Duration.ofSeconds(15));
+                reader.putWatts("Grid_Power", -houseLoadOfCycle.applyAsDouble(cycle) - setpoint)
+                        .putWatts("Battery_Power", setpoint).put("Battery_SoC", new DecimalType(soc))
+                        .put("Battery_Setpoint", new QuantityType<>(setpoint, Units.WATT));
+                int sent = sink.dispatched().size();
+                engine.runCycleNow();
+                List<Decision> all = sink.dispatched();
+                double commanded = all.size() > sent ? watts(all.getLast()) : setpoint;
+                if (commanded != setpoint) {
+                    setpoint = commanded;
+                    changes.add(commanded);
+                }
+            }
+            return changes;
+        }
+
+        private static double watts(Decision decision) {
+            return ((ControlAction.SetPower) decision.action()).power().doubleValue();
+        }
+    }
+
+    private static final Map<String, Object> RESERVE = Map.of("batteryReserveSoc", 40, "batterySetpointStep", 500,
+            "batterySetpointInterval", 300);
+
+    @Test
+    public void anOverrideOfABatteryAtItsReserveIsNotBroken() {
+        for (double forced : new double[] { 3000, -2000 }) {
+            Site site = new Site(Map.of("shadow", false, "budget", 36570), RESERVE, 35);
+            site.run(10, cycle -> 1000);
+            site.force(forced);
+
+            assertThat(site.run(30, cycle -> 1000), contains(forced));
+        }
+    }
+
+    @Test
+    public void theSetpointOfAnEndedOverrideIsTakenBack() {
+        Site site = new Site(Map.of("shadow", false, "budget", 36570), RESERVE, 35);
+        site.run(10, cycle -> 1000);
+        site.force(3000);
+        site.run(10, cycle -> 1000);
+        site.overrides.release("battery");
+
+        assertThat(site.run(10, cycle -> 1000), contains(0.0));
     }
 
     @Test

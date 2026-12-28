@@ -279,9 +279,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(input);
             observeReported(state, context.timestamp(), current);
             guard.admit(battery.id(), plan, context.timestamp(), current)
-                    .ifPresent(admitted -> decisions.add(detailOf(admitted, input)
-                            .applyTo(new Decision(battery.id(), ControlAction.watts(admitted.watts()), ID,
-                                    battery.priority(), kindOf(admitted), admitted.reason()))));
+                    .ifPresent(admitted -> decisions.add(
+                            detailOf(plan, input).applyTo(new Decision(battery.id(), ControlAction.watts(plan.watts()),
+                                    ID, battery.priority(), kindOf(admitted), plan.reason()))));
         }
         return decisions;
     }
@@ -355,7 +355,15 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         }
     }
 
-    private static DecisionKind kindOf(BatteryPlanner.Plan plan) {
+    /**
+     * Returns the rung a plan is sent on. A repetition is on the lowest: its Item may show what an override put there,
+     * and a protection that was overruled once would otherwise break the override again after every interval.
+     */
+    private static DecisionKind kindOf(BatteryWriteGuard.Admitted admitted) {
+        if (admitted.repeated()) {
+            return DecisionKind.OPTIMIZATION;
+        }
+        BatteryPlanner.Plan plan = admitted.plan();
         if (plan.shaving() || plan.chargeCapped()) {
             return DecisionKind.ELECTRICAL_LIMIT;
         }
@@ -379,8 +387,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         context.providers().forEach(state -> observeReported(state, now, current));
         for (Decision decision : neutralDecisions(context, reason)) {
             if (!guard.isNeutral(decision.participantId())) {
+                decisions.add(ranked(decision));
                 guard.sentNeutral(decision.participantId(), now);
-                decisions.add(decision);
             }
         }
         return decisions;
@@ -401,8 +409,14 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         }
         Optional<Decision> neutral = neutralDecision(state, battery, "its reading " + battery.itemName()
                 + " has been left out for " + Durations.describe(lasted) + ", back to neutral");
+        neutral = neutral.map(this::ranked);
         neutral.ifPresent(decision -> guard.sentNeutral(battery.id(), now));
         return neutral;
+    }
+
+    /** Puts a neutral that is only sent again on the lowest rung, like a plan that is, see {@link #kindOf}. */
+    private Decision ranked(Decision neutral) {
+        return guard.wasSentNeutral(neutral.participantId()) ? neutral.withKind(DecisionKind.OPTIMIZATION) : neutral;
     }
 
     /**
@@ -430,13 +444,13 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private void observeReported(ParticipantState state, Instant now, BatterySettings current) {
         EnergyProvider battery = state.provider().orElse(null);
         String reported = state.reportedState();
-        if (battery == null || reported == null || state.commandPending()) {
+        if (battery == null) {
             return;
         }
-        OptionalDouble watts = EngineUnits.parse(reported, Units.WATT);
-        if (watts.isPresent()) {
-            guard.observe(battery.id(), battery.normalize(watts.getAsDouble()), now, current);
-        }
+        OptionalDouble watts = reported == null || state.commandPending() ? OptionalDouble.empty()
+                : EngineUnits.parse(reported, Units.WATT);
+        guard.observe(battery.id(),
+                watts.isPresent() ? OptionalDouble.of(battery.normalize(watts.getAsDouble())) : watts, now, current);
     }
 
     private List<Decision> neutralDecisions(EnergyContext context, String reason) {

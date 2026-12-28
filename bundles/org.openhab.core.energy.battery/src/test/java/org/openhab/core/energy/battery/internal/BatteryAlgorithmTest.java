@@ -401,6 +401,8 @@ public class BatteryAlgorithmTest {
 
         assertThat(again, hasSize(1));
         assertThat(setpoint(again.get(0)), is(0.0));
+        // the Item may show an override by now, which the repetition must not break
+        assertThat(again.get(0).kind(), is(DecisionKind.OPTIMIZATION));
         assertThat(algorithm.evaluate(staleAt(T0.plus(FIFTEEN_MINUTES).plusSeconds(45), "-2000 W")), is(empty()));
     }
 

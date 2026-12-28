@@ -19,6 +19,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.T0;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -105,12 +106,42 @@ public class BatteryWriteGuardTest {
     public void aSetpointTheItemNeverShowedIsSentAgainOnceTheIntervalIsUp() {
         guard.admit("b", plan(-2000), T0, settings);
 
-        guard.observe("b", 0, after(29), settings);
+        guard.observe("b", OptionalDouble.of(0), after(29), settings);
         assertThat(guard.admit("b", plan(-2000), after(29), settings).isPresent(), is(false));
-        guard.observe("b", 0, after(30), settings);
+        guard.observe("b", OptionalDouble.of(0), after(30), settings);
         assertThat(guard.admit("b", plan(-2000), after(30), settings).isPresent(), is(true));
         // and not in every cycle after that
-        guard.observe("b", 0, after(45), settings);
+        guard.observe("b", OptionalDouble.of(0), after(45), settings);
+        assertThat(guard.admit("b", plan(-2000), after(45), settings).isPresent(), is(false));
+    }
+
+    @Test
+    public void onlyAPlanThatHasNotChangedIsARepetition() {
+        guard.admit("b", protection(0), T0, settings);
+
+        guard.observe("b", OptionalDouble.of(3000), after(30), settings);
+        assertThat(guard.admit("b", protection(0), after(30), settings).orElseThrow().repeated(), is(true));
+        guard.observe("b", OptionalDouble.of(3000), after(60), settings);
+        assertThat(guard.admit("b", protection(-500), after(60), settings).orElseThrow().repeated(), is(false));
+    }
+
+    @Test
+    public void aPlanTheItemAlreadyShowsIsNotSent() {
+        guard.admit("b", plan(-2000), T0, settings);
+
+        guard.observe("b", OptionalDouble.of(0), after(30), settings);
+
+        assertThat(guard.admit("b", plan(0), after(30), settings).isPresent(), is(false));
+        assertThat(guard.lastWatts("b"), is(0.0));
+    }
+
+    @Test
+    public void anItemThatSaysNothingAnyMoreCausesNoRepetition() {
+        guard.admit("b", plan(-2000), T0, settings);
+        guard.observe("b", OptionalDouble.of(0), after(30), settings);
+
+        guard.observe("b", OptionalDouble.empty(), after(45), settings);
+
         assertThat(guard.admit("b", plan(-2000), after(45), settings).isPresent(), is(false));
     }
 
@@ -118,7 +149,7 @@ public class BatteryWriteGuardTest {
     public void anItemThatShowsTheSetpointWithinAStepChangesNothing() {
         guard.admit("b", plan(-2000), T0, settings);
 
-        guard.observe("b", -1950, after(60), settings);
+        guard.observe("b", OptionalDouble.of(-1950), after(60), settings);
 
         assertThat(guard.admit("b", plan(-2000), after(60), settings).isPresent(), is(false));
         assertThat(guard.lastWatts("b"), is(-2000.0));
@@ -129,15 +160,15 @@ public class BatteryWriteGuardTest {
         guard.admit("b", plan(-2000), T0, settings);
         guard.sentNeutral("b", after(60));
 
-        guard.observe("b", -2000, after(70), settings);
+        guard.observe("b", OptionalDouble.of(-2000), after(70), settings);
         assertThat(guard.isNeutral("b"), is(true));
-        guard.observe("b", -2000, after(90), settings);
+        guard.observe("b", OptionalDouble.of(-2000), after(90), settings);
         assertThat(guard.isNeutral("b"), is(false));
     }
 
     @Test
     public void aBatteryNothingWasSentToIsNotGivenAMemoryByItsItem() {
-        guard.observe("b", -2000, T0, settings);
+        guard.observe("b", OptionalDouble.of(-2000), T0, settings);
 
         assertThat(guard.lastWatts("b"), is(nullValue()));
     }

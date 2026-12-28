@@ -15,6 +15,7 @@ package org.openhab.core.energy.battery.internal;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -33,7 +34,9 @@ import org.openhab.core.energy.engine.support.BatterySettings;
  * Whether a command is repeated while the device has not confirmed it is the business of the actuation sink and the
  * acknowledgement tracking; this guard only decides what is worth sending at all. It remembers what it let through,
  * which is not always what reached the device: a plan may only have been logged, may have lost to another decision or
- * its write may have been refused. What the steered Item reports corrects that memory, see {@link #observe}.
+ * its write may have been refused. A plan the steered Item does not show, see {@link #observe}, is let through again,
+ * marked as a repetition. The Item may well show what a stronger decision put there, so a repetition must not outrank
+ * one.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -44,7 +47,27 @@ final class BatteryWriteGuard {
 
     private final Map<String, Sent> sent = new ConcurrentHashMap<>();
 
-    private record Sent(double watts, Instant at) {
+    /**
+     * What was let through last.
+     *
+     * @param watts the setpoint
+     * @param at when
+     * @param shown the setpoint the Item reports in its place, {@code null} when it shows the right one or none
+     */
+    private record Sent(double watts, Instant at, @Nullable Double shown) {
+
+        Sent(double watts, Instant at) {
+            this(watts, at, null);
+        }
+    }
+
+    /**
+     * A plan worth sending.
+     *
+     * @param plan the plan
+     * @param repeated whether the plan itself has not changed and is only sent again because the Item does not show it
+     */
+    record Admitted(BatteryPlanner.Plan plan, boolean repeated) {
     }
 
     /**
@@ -56,41 +79,50 @@ final class BatteryWriteGuard {
      * @param settings the step and the interval
      * @return the plan, or empty when it is too close to the last one or too soon after it
      */
-    Optional<BatteryPlanner.Plan> admit(String id, BatteryPlanner.Plan plan, Instant now, BatterySettings settings) {
+    Optional<Admitted> admit(String id, BatteryPlanner.Plan plan, Instant now, BatterySettings settings) {
         Sent last = sent.get(id);
         if (last == null || last.at().isAfter(now)) {
-            return remember(id, plan, now);
+            return remember(id, plan, now, false);
+        }
+        Double shown = last.shown();
+        if (shown != null && Math.abs(plan.watts() - shown) < SAME_WATTS) {
+            // the Item already shows the plan, however it got there
+            sent.put(id, new Sent(shown, last.at()));
+            return Optional.empty();
         }
         double change = Math.abs(plan.watts() - last.watts());
-        if (change < SAME_WATTS) {
-            return Optional.empty();
-        }
         // a charge cut back for the import budget is urgent on its way down only
         boolean urgent = plan.protective() && !(plan.chargeCapped() && plan.watts() > last.watts());
-        if (!urgent && (change < settings.setpointStep() || now.isBefore(last.at().plus(settings.minInterval())))) {
-            return Optional.empty();
+        if (change >= SAME_WATTS && (urgent
+                || change >= settings.setpointStep() && !now.isBefore(last.at().plus(settings.minInterval())))) {
+            return remember(id, plan, now, false);
         }
-        return remember(id, plan, now);
+        // the interval is up when a setpoint is shown, see observe
+        return shown != null && (urgent || Math.abs(plan.watts() - shown) >= settings.setpointStep())
+                ? remember(id, plan, now, true)
+                : Optional.empty();
     }
 
     /**
-     * Corrects what is remembered as sent from what the steered Item reports. Once the minimum interval has passed
-     * and the Item reports a setpoint at least a step away from the remembered one, the reported one is taken as the
-     * last one sent, so that the plan counts as a change again. The time of the last one let through stays, so a
-     * device whose Item never reports what it was sent is written once per interval at most.
+     * Takes note of what the steered Item reports. Once the minimum interval has passed and the Item reports a
+     * setpoint at least a step away from the last one let through, that one did not arrive or was replaced, so the
+     * plan is worth sending again. A device whose Item never reports what it was sent is written once per interval at
+     * most.
      *
      * @param id the battery
-     * @param reportedWatts the setpoint its steered Item reports, in the sign convention of the plans
+     * @param reportedWatts the setpoint its steered Item reports, in the sign convention of the plans; empty when it
+     *            says nothing
      * @param now the moment of the cycle
      * @param settings the step and the interval
      */
-    void observe(String id, double reportedWatts, Instant now, BatterySettings settings) {
+    void observe(String id, OptionalDouble reportedWatts, Instant now, BatterySettings settings) {
         Sent last = sent.get(id);
-        if (last == null || now.isBefore(last.at().plus(settings.minInterval()))
-                || Math.abs(reportedWatts - last.watts()) < settings.setpointStep()) {
+        if (last == null) {
             return;
         }
-        sent.put(id, new Sent(reportedWatts, last.at()));
+        boolean differs = reportedWatts.isPresent() && !now.isBefore(last.at().plus(settings.minInterval()))
+                && Math.abs(reportedWatts.getAsDouble() - last.watts()) >= settings.setpointStep();
+        sent.put(id, new Sent(last.watts(), last.at(), differs ? reportedWatts.getAsDouble() : null));
     }
 
     /** Records that a battery was sent back to neutral. */
@@ -98,8 +130,18 @@ final class BatteryWriteGuard {
         sent.put(id, new Sent(0, now));
     }
 
-    /** Tells whether the last thing sent to a battery was neutral. */
+    /** Tells whether a battery was last sent to neutral and its Item shows nothing else. */
     boolean isNeutral(String id) {
+        Sent last = sent.get(id);
+        if (last == null || Math.abs(last.watts()) >= SAME_WATTS) {
+            return false;
+        }
+        Double shown = last.shown();
+        return shown == null || Math.abs(shown) < SAME_WATTS;
+    }
+
+    /** Tells whether the last thing sent to a battery was neutral, whatever its Item shows. */
+    boolean wasSentNeutral(String id) {
         Sent last = sent.get(id);
         return last != null && Math.abs(last.watts()) < SAME_WATTS;
     }
@@ -116,8 +158,8 @@ final class BatteryWriteGuard {
         return last == null ? null : last.watts();
     }
 
-    private Optional<BatteryPlanner.Plan> remember(String id, BatteryPlanner.Plan plan, Instant now) {
+    private Optional<Admitted> remember(String id, BatteryPlanner.Plan plan, Instant now, boolean repeated) {
         sent.put(id, new Sent(plan.watts(), now));
-        return Optional.of(plan);
+        return Optional.of(new Admitted(plan, repeated));
     }
 }

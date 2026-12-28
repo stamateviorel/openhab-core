@@ -13,6 +13,8 @@ What it does, from the least to the most a site can ask for:
 To plan ahead it uses the price series, the solar forecast as corrected by what the installation produced so far today, and what the house usually draws in each quarter of an hour, learned separately for working days and weekends from the site's own readings and kept over a restart.
 What it intends is shown in the plan (`/rest/energy/plan`).
 
+A setpoint that the control Item does not show is sent again once the minimum interval has passed. That repetition gives way to an override.
+
 When the readings are unusable for too long, and when the engine stops steering, the battery is sent back to neutral instead of being left on its last setpoint.
 
 The settings are part of the engine's settings.
