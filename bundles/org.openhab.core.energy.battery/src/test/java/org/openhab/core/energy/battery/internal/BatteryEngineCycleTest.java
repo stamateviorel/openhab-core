@@ -155,6 +155,31 @@ public class BatteryEngineCycleTest {
         assertThat(site.run(10, cycle -> 1000), contains(0.0));
     }
 
+    private static final Map<String, Object> GRID_CHARGE = Map.of("batteryStrategy", "price-aware", "batteryCapacity",
+            "10", "batterySetpointStep", 500, "batterySetpointInterval", 300);
+
+    @Test
+    public void aCappedGridChargeDoesNotBreakAnOverrideThatAsksForLess() {
+        for (double forced : new double[] { 0, -2000 }) {
+            Site site = new Site(Map.of("shadow", false, "budget", 6000), GRID_CHARGE, 20);
+            assertThat(site.run(10, cycle -> 4000), hasItem(1500.0));
+            site.force(forced);
+
+            // the house load falls by 600 W every six minutes, so there is ever more room to charge with
+            assertThat(site.run(30, cycle -> 4000 - 600 * (cycle / 24)), contains(forced));
+        }
+    }
+
+    @Test
+    public void aRunningChargeIsCutBackForTheBudgetAgainstAnOverride() {
+        Site site = new Site(Map.of("shadow", false, "budget", 6000), GRID_CHARGE, 20);
+        site.run(10, cycle -> 2500);
+        site.force(3200);
+        site.run(1, cycle -> 2500);
+
+        assertThat(site.run(1, cycle -> 4000).get(0), is(1500.0));
+    }
+
     @Test
     public void gridChargingIsTrimmedToTheHeadroomOfTheSiteBudget() {
         // 4 kW of house load against a 6 kW budget less the 500 W margin leaves 1.5 kW of the 5 kW the price plane

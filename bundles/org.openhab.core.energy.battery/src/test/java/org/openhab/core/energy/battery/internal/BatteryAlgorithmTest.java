@@ -653,13 +653,18 @@ public class BatteryAlgorithmTest {
         Decision decision = priceAware().evaluate(budgeted(5000, -1000, 0, 20).build()).get(0);
 
         assertThat(setpoint(decision), is(3500.0));
-        assertThat(decision.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        // it raises the charge of a battery that stands still, so it is no more than the wish of the price plan
+        assertThat(decision.kind(), is(DecisionKind.OPTIMIZATION));
         assertThat(decision.reason(), allOf(containsString("grid charging"), containsString("budget")));
         assertThat(decision.reasonCode(), is(ReasonCodes.BATTERY_GRID_CHARGE));
         assertThat(decision.reasonParams(), hasEntry("limitW", (Object) 5000.0));
         assertThat(decision.reasonParams(), not(hasKey("limitedBySoc")));
         // the same house load while the battery already charges
         assertThat(setpoint(priceAware().evaluate(budgeted(5000, -4000, 3000, 20).build()).get(0)), is(3500.0));
+        // and while it charges with more than that
+        Decision lowered = priceAware().evaluate(budgeted(5000, -5000, 4000, 20).build()).get(0);
+        assertThat(setpoint(lowered), is(3500.0));
+        assertThat(lowered.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
     }
 
     @Test

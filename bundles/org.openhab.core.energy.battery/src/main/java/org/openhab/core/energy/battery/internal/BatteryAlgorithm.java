@@ -278,10 +278,11 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
                     importBudget(context));
             BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(input);
             observeReported(state, context.timestamp(), current);
+            double running = setpointInForce(state, battery);
             guard.admit(battery.id(), plan, context.timestamp(), current)
                     .ifPresent(admitted -> decisions.add(
                             detailOf(plan, input).applyTo(new Decision(battery.id(), ControlAction.watts(plan.watts()),
-                                    ID, battery.priority(), kindOf(admitted), plan.reason()))));
+                                    ID, battery.priority(), kindOf(admitted, running), plan.reason()))));
         }
         return decisions;
     }
@@ -357,17 +358,47 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
 
     /**
      * Returns the rung a plan is sent on. A repetition is on the lowest: its Item may show what an override put there,
-     * and a protection that was overruled once would otherwise break the override again after every interval.
+     * and a protection that was overruled once would otherwise break the override again after every interval. A capped
+     * charge keeps the budget only where it lowers the charge in force. Elsewhere the cap bounds a charge the price
+     * plan
+     * wants, which must not outrank an override that asks for less.
+     *
+     * @param admitted the plan
+     * @param running the setpoint in force in watts, positive charging
      */
-    private static DecisionKind kindOf(BatteryWriteGuard.Admitted admitted) {
+    private static DecisionKind kindOf(BatteryWriteGuard.Admitted admitted, double running) {
         if (admitted.repeated()) {
             return DecisionKind.OPTIMIZATION;
         }
         BatteryPlanner.Plan plan = admitted.plan();
-        if (plan.shaving() || plan.chargeCapped()) {
+        if (plan.shaving()) {
             return DecisionKind.ELECTRICAL_LIMIT;
         }
+        if (plan.chargeCapped()) {
+            return plan.watts() > running + EngineUnits.EPSILON ? DecisionKind.OPTIMIZATION
+                    : DecisionKind.ELECTRICAL_LIMIT;
+        }
         return plan.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION;
+    }
+
+    /**
+     * Returns the setpoint a battery follows, whoever sent it: the command on its way, else what its Item reports, else
+     * the last one sent from here, else what the battery does now.
+     */
+    private double setpointInForce(ParticipantState state, EnergyProvider battery) {
+        if (state.pendingCommand() instanceof ControlAction.SetPower pending) {
+            OptionalDouble watts = EngineUnits.watts(pending.power());
+            if (watts.isPresent()) {
+                return watts.getAsDouble();
+            }
+        }
+        String reported = state.reportedState();
+        OptionalDouble watts = reported == null ? OptionalDouble.empty() : EngineUnits.parse(reported, Units.WATT);
+        if (watts.isPresent()) {
+            return battery.normalize(watts.getAsDouble());
+        }
+        Double sent = guard.lastWatts(battery.id());
+        return sent == null ? state.measuredWatts() : sent;
     }
 
     /**
