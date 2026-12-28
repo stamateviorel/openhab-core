@@ -216,6 +216,28 @@ public class EngineStopNeutralTest {
     }
 
     @Test
+    public void aMasterStopReleasedWhileItWaitsForTheCycleSendsNoNeutral() throws InterruptedException {
+        SlowSink slow = new SlowSink();
+        EnergyEngine engine = engine(Map.of("shadow", false), slow);
+        Thread cycle = new Thread(scheduledCycle());
+        cycle.start();
+        assertThat(slow.writing.await(10, TimeUnit.SECONDS), is(true));
+
+        Thread stop = new Thread(() -> engine.setStopped(true));
+        stop.start();
+        for (int tries = 0; tries < 500 && stop.getState() != Thread.State.TIMED_WAITING; tries++) {
+            Thread.sleep(10);
+        }
+        engine.setStopped(false);
+        slow.release.countDown();
+        cycle.join(10_000);
+        stop.join(10_000);
+
+        assertThat(slow.written, contains(CHARGE));
+        assertThat(engine.runCycleNow().context().participant("battery").orElseThrow().pendingCommand(), is(CHARGE));
+    }
+
+    @Test
     public void theMasterStopWaitsForARunningCycleOnlyUpToItsLimit() throws InterruptedException {
         EnergyEngine engine = engine(Map.of("shadow", false));
         engine.setStopWait(Duration.ofMillis(100));

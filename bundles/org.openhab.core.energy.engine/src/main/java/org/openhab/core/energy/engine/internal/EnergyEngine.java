@@ -455,7 +455,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
     /**
      * Does what engaging the master stop asks for beyond closing the gate: forgets the outstanding commands and sends
      * the batteries to neutral. A running cycle is waited for up to the stop wait, so that nothing it still sends
-     * comes after the neutral.
+     * comes after the neutral. A stop that is released during that wait asks for nothing any more.
      */
     private void stopEngaged() {
         boolean locked = false;
@@ -469,6 +469,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                     + "sent to neutral without waiting for it", Durations.describe(stopWait));
         }
         try {
+            if (!gate.isStopped()) {
+                return;
+            }
             pipeline.acknowledgements().reset();
             neutralizeBatteries("master stop");
         } finally {
