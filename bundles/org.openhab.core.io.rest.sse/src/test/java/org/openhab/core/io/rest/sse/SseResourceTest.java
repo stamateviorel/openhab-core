@@ -12,10 +12,12 @@
  */
 package org.openhab.core.io.rest.sse;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import java.lang.reflect.Field;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -25,12 +27,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatcher;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.core.auth.Authentication;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.GenericUser;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.User;
+import org.openhab.core.auth.UserRegistry;
+import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.io.rest.sse.internal.SseItemStatesEventBuilder;
@@ -38,10 +47,13 @@ import org.openhab.core.io.rest.sse.internal.dto.EventDTO;
 import org.openhab.core.items.events.ItemEventFactory;
 import org.openhab.core.items.events.ItemStateChangedEvent;
 import org.openhab.core.items.events.ItemStateEvent;
+import org.openhab.core.library.items.SwitchItem;
 import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.library.types.OnOffType;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.sse.OutboundSseEvent;
 import jakarta.ws.rs.sse.Sse;
@@ -61,6 +73,8 @@ public class SseResourceTest {
     private static final long TIMEOUT_MILLIS = 10000;
     private static final String THING_ADDED_EVENT = "ThingAddedEvent";
 
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
+    private @Mock @NonNullByDefault({}) UserRegistry userRegistryMock;
     private @Mock @NonNullByDefault({}) SseItemStatesEventBuilder itemStatesEventBuilder;
     private @Mock @NonNullByDefault({}) Sse sse;
     private @Mock @NonNullByDefault({}) HttpServletRequest request;
@@ -76,7 +90,7 @@ public class SseResourceTest {
         when(sse.newEventBuilder()).thenAnswer(invocation -> newEventBuilder());
         when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
 
-        sseResource = new SseResource(itemStatesEventBuilder);
+        sseResource = new SseResource(itemStatesEventBuilder, authorizationServiceMock, userRegistryMock);
         // Jersey sets this field, and the resource has no other way to set it.
         Field sseField = SseResource.class.getDeclaredField("sse");
         sseField.setAccessible(true);
@@ -174,5 +188,69 @@ public class SseResourceTest {
             }
             return "build".equals(method) ? event : invocation.getMock();
         });
+    }
+
+    // --- Role-based access control ---
+
+    private void connectWithRoles(String... roles) {
+        when(securityContext.getUserPrincipal()).thenReturn(new GenericUser("alice", Set.of(roles)));
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        when(authorizationServiceMock.hasPermission(any(), any(), any(), any())).thenAnswer(
+                i -> i.<Authentication> getArgument(0).getRoles().contains("kid") && "Lamp".equals(i.getArgument(2)));
+    }
+
+    @Test
+    public void onlyEventsOfReadableItemsAreSent() {
+        connectWithRoles("kid");
+        sseResource.listen(sink, request, response, securityContext, "*");
+
+        sseResource.broadcast(ItemEventFactory.createCommandEvent("Alarm", OnOffType.OFF, null));
+        sseResource.broadcast(ItemEventFactory.createAddedEvent(new SwitchItem("Alarm")));
+        sseResource.broadcast(event("PlayURLEvent", "openhab/webaudio/playurl", "{}"));
+        sseResource.broadcast(ItemEventFactory.createStateEvent("Lamp", OnOffType.ON, null));
+
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(argThat(hasType(ItemStateEvent.TYPE)));
+        verify(sink, times(1)).send(any());
+    }
+
+    private int track(boolean onlyPermitted, String... itemNames) {
+        ArgumentCaptor<OutboundSseEvent> ready = ArgumentCaptor.forClass(OutboundSseEvent.class);
+        sseResource.getStateEvents(sink, request, response, securityContext);
+        verify(sink).send(ready.capture());
+        String connectionId = (String) ready.getValue().getData();
+        return ((Response) sseResource.updateTrackedItems(connectionId, onlyPermitted, Set.of(itemNames))).getStatus();
+    }
+
+    @Test
+    public void trackingUnreadableItemsIsRejected() {
+        connectWithRoles("kid");
+        assertEquals(403, track(false, "Lamp", "Alarm"));
+        verify(itemStatesEventBuilder, never()).buildEvent(any(), any());
+    }
+
+    @Test
+    public void trackingLeavesOutUnreadableItemsOnRequest() {
+        connectWithRoles("kid");
+        assertEquals(200, track(true, "Lamp", "Alarm"));
+        verify(itemStatesEventBuilder).buildEvent(any(), eq(Set.of("Lamp")));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void connectionIsClosedWhenItsRoleIsTakenAway() {
+        ArgumentCaptor<RegistryChangeListener<User>> listener = ArgumentCaptor.forClass(RegistryChangeListener.class);
+        verify(userRegistryMock).addRegistryChangeListener(listener.capture());
+        connectWithRoles("kid");
+        sseResource.listen(sink, request, response, securityContext, "*");
+        User user = mock(User.class);
+        when(user.getName()).thenReturn("alice");
+
+        when(user.getRoles()).thenReturn(Set.of("kid", "other"));
+        listener.getValue().updated(user, user);
+        verify(sink, never()).close();
+
+        when(user.getRoles()).thenReturn(Set.of("other"));
+        listener.getValue().updated(user, user);
+        verify(sink).close();
     }
 }

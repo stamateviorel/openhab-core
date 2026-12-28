@@ -15,11 +15,18 @@ package org.openhab.core.io.rest;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.auth.Authentication;
+import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ResourceType;
+import org.openhab.core.auth.Role;
 import org.openhab.core.events.Event;
+import org.openhab.core.items.events.AbstractItemRegistryEvent;
 import org.openhab.core.items.events.GroupItemStateChangedEvent;
 import org.openhab.core.items.events.GroupStateUpdatedEvent;
 import org.openhab.core.items.events.ItemAddedEvent;
 import org.openhab.core.items.events.ItemCommandEvent;
+import org.openhab.core.items.events.ItemEvent;
 import org.openhab.core.items.events.ItemRemovedEvent;
 import org.openhab.core.items.events.ItemStateChangedEvent;
 import org.openhab.core.items.events.ItemStateEvent;
@@ -68,5 +75,51 @@ public final class EventStreamAccess {
      */
     public static boolean mayReceive(String eventType, boolean admin) {
         return admin || USER_EVENT_TYPES.contains(eventType);
+    }
+
+    /**
+     * Checks whether a client may receive an event. In addition to {@link #mayReceive(String, boolean)}, this applies
+     * the permissions of the client while role-based access control is enabled: item events need the permission to read
+     * the item, and all other events need the user role.
+     * <p>
+     * Call this for each event instead of keeping the result, because permissions can change while a client is
+     * connected.
+     *
+     * @param event the event
+     * @param authentication the authentication of the client
+     * @param admin whether the client has the administrator role
+     * @param authorizationService the service to check permissions with
+     * @return true if the event may be sent to the client
+     * @since 5.4.0
+     */
+    public static boolean mayReceive(Event event, Authentication authentication, boolean admin,
+            AuthorizationService authorizationService) {
+        if (!mayReceive(event.getType(), admin)) {
+            return false;
+        }
+        if (admin || !authorizationService.isEnabled()) {
+            return true;
+        }
+        String itemName = switch (event) {
+            case ItemEvent itemEvent -> itemEvent.getItemName();
+            case AbstractItemRegistryEvent registryEvent -> registryEvent.getItem().name;
+            default -> null;
+        };
+        if (itemName == null) {
+            return authentication.getRoles().contains(Role.USER);
+        }
+        // events of a group tell which member caused them
+        String memberName = switch (event) {
+            case GroupStateUpdatedEvent groupEvent -> groupEvent.getMemberName();
+            case GroupItemStateChangedEvent groupEvent -> groupEvent.getMemberName();
+            default -> null;
+        };
+        return mayRead(itemName, authentication, authorizationService)
+                && (memberName == null || mayRead(memberName, authentication, authorizationService));
+    }
+
+    private static boolean mayRead(String itemName, Authentication authentication,
+            AuthorizationService authorizationService) {
+        return authorizationService.hasPermission(authentication, ResourceType.ITEM, itemName, ItemAction.READ);
     }
 }
