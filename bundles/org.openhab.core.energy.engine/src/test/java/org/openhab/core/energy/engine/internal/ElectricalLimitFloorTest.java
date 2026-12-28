@@ -31,8 +31,10 @@ import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.ModeControllableProfile;
+import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
@@ -483,6 +485,40 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected(), hasSize(1));
         assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
         assertThat(result.rejected().get(0).detail(), containsString("demand unknown"));
+    }
+
+    private static final EnergyProvider AMPERE_BATTERY = EnergyProvider
+            .of("battery", "Battery_Power", ProviderRole.BATTERY).withControl("Battery_Current",
+                    new QuantityType<>(-50, Units.AMPERE), new QuantityType<>(50, Units.AMPERE));
+
+    private ElectricalLimitFloor.Result batteryAt(double amperes, double uncontrolled, boolean stale) {
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(10000))
+                .uncontrolledWatts(uncontrolled).measurementsStale(stale)
+                .participant(ParticipantState.of(AMPERE_BATTERY).withMeasuredWatts(0)).build();
+        return floor().apply(context,
+                List.of(Decision.of("battery", ControlAction.amperes(amperes), TEST_ALGORITHM, 1)));
+    }
+
+    @Test
+    public void aBatteryInAmperesIsBroughtToRestAndDischargesUnderALimit() {
+        for (double amperes : new double[] { 0, -20 }) {
+            for (boolean stale : new boolean[] { false, true }) {
+                ElectricalLimitFloor.Result result = batteryAt(amperes, 12000, stale);
+
+                assertThat(result.rejected(), is(empty()));
+                assertThat(result.admitted(), hasSize(1));
+                assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(amperes)));
+            }
+        }
+    }
+
+    @Test
+    public void aBatteryInAmperesChargesWithWhatFitsTheLimit() {
+        assertThat(batteryAt(10, 1000, false).admitted().get(0).decision().action(), is(ControlAction.amperes(10)));
+        // an ampere counts as 690 W, so 4000 W of headroom carries 5 A of it
+        assertThat(batteryAt(20, 6000, false).admitted().get(0).decision().action(), is(ControlAction.amperes(5)));
+        assertThat(batteryAt(20, 10000, false).admitted(), is(empty()));
+        assertThat(batteryAt(20, 1000, true).admitted(), is(empty()));
     }
 
     @Test

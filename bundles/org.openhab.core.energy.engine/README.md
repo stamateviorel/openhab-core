@@ -52,6 +52,7 @@ Everything else is done for it, the same for every algorithm:
    An increase whose power cannot be derived from the declaration, such as a mode without a declared draw, is dropped while such a limit is declared, unless a device protection asks for it.
    A device in its lowest mode may still go one mode up while there is headroom, so that it is not stuck there.
    The device is named under the declaration gaps with what to declare.
+   The current of a battery is counted at the nominal voltage on three phases, the worst case, because its own voltage is not declared.
 1. In shadow mode, for a device that is not handed over, and for an algorithm named in `shadowedAlgorithms`, the decision is shown and not sent.
 
 So a module proposes what would be good and leaves safety to the engine.

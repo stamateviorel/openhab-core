@@ -41,8 +41,9 @@ import org.openhab.core.library.unit.Units;
  * consumer's power and a charging battery are load, PV and grid supply are negative load. A current
  * is converted as amperes times nominal voltage times phase count. A current-steered consumer that
  * declares no phases is taken to draw on three, the worst case for every limit; anything else that
- * declares none counts as one. A mode books the draw the site declared for it and has no estimate
- * when none was declared.
+ * declares none counts as one. The current of a provider is always taken on three, see {@link
+ * #wattsPerAmpere}. A mode books the draw the site declared for it and has no estimate when none
+ * was declared.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -57,8 +58,8 @@ public class PowerEstimator {
         this.nominalVoltage = nominalVoltage;
     }
 
-    /** The phase count assumed for a current-steered consumer that declares none. */
-    static final int UNDECLARED_CURRENT_PHASES = 3;
+    /** The phase count assumed for a current whose phases are not known. */
+    static final int WORST_CASE_PHASES = 3;
 
     /**
      * Returns the number of phases the participant draws on: the declared ones, three for a
@@ -69,7 +70,7 @@ public class PowerEstimator {
         if (declared > 0) {
             return declared;
         }
-        return isCurrentSteered(state) ? UNDECLARED_CURRENT_PHASES : 1;
+        return isCurrentSteered(state) ? WORST_CASE_PHASES : 1;
     }
 
     /** Tells whether this participant is a consumer steered by a current. */
@@ -214,15 +215,23 @@ public class PowerEstimator {
             case ControlAction.Hold hold -> OptionalDouble.of(currentLoadWatts(state));
             case ControlAction.Switch onOff -> onOff.on() ? ratedLoadWatts(state) : OptionalDouble.of(0);
             case ControlAction.SetPower power -> scale(EngineUnits.watts(power.power()), sign);
-            case ControlAction.SetCurrent current -> state.participant() instanceof EnergyConsumer
-                    ? scale(EngineUnits.amperes(current.current()), nominalVoltage * phaseCount(state))
-                    : OptionalDouble.empty();
+            case ControlAction.SetCurrent current ->
+                scale(EngineUnits.amperes(current.current()), sign * wattsPerAmpere(state));
             case ControlAction.SetMode mode -> state.participant() instanceof EnergyConsumer consumer
                     && consumer.profile() instanceof ModeControllableProfile modes
                             ? modes.drawOf(mode.mode()).map(EngineUnits::watts).orElse(OptionalDouble.empty())
                             : OptionalDouble.empty();
             case ControlAction.Stop stop -> OptionalDouble.of(0);
         };
+    }
+
+    /**
+     * Returns the power an ampere of a setpoint stands for. The current of a battery may be the one on its direct
+     * current side, whose voltage is declared nowhere, so a provider is taken at three phases whatever it declares:
+     * more than the voltage of a home battery, so that a limit is never judged on too little.
+     */
+    public double wattsPerAmpere(ParticipantState state) {
+        return nominalVoltage * (state.participant() instanceof EnergyConsumer ? phaseCount(state) : WORST_CASE_PHASES);
     }
 
     /** Returns the load the participant is drawing right now, as far as the snapshot knows. */

@@ -38,9 +38,10 @@ import org.openhab.core.library.unit.Units;
  * setpoint for a consumer is brought to the unit the consumer declares its range in, at the nominal
  * voltage and the number of phases it draws on, and is then clamped to that range. A setpoint for a
  * provider is clamped to its declared range when both are powers or both are currents. Zero passes
- * as it is, since it stops a consumer and is the neutral of a provider. A setpoint is refused when
- * the participant takes none, when it is negative for a consumer, and when it cannot be compared
- * with the range of a provider. A decision inside the declared range is returned as it came.
+ * whatever its unit, since it stops a consumer and is the neutral of a provider. A setpoint is
+ * refused when the participant takes none, when it is negative for a consumer, and when it cannot
+ * be compared with the range of a provider. A decision inside the declared range is returned as it
+ * came.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -140,6 +141,10 @@ final class SetpointCheck {
         }
         boolean power = setpoint.getUnit().isCompatible(Units.WATT);
         if (power != provider.isPowerClamped()) {
+            if (setpoint.doubleValue() == 0) {
+                return new Outcome(decision.withAction(power ? ControlAction.amperes(0) : ControlAction.watts(0)),
+                        null);
+            }
             return new Outcome(decision,
                     "the setpoint " + setpoint + " is a " + (power ? "power" : "current")
                             + " and the declared range is a " + (power ? "current" : "power")

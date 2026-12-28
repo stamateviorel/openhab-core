@@ -179,6 +179,19 @@ public class SetpointCheckTest {
         assertThat(checked(battery, ControlAction.amperes(10)).refusal(), containsString("cannot be checked"));
     }
 
+    @Test
+    public void theNeutralOfAProviderIsBroughtToTheUnitOfItsRange() {
+        ParticipantState inAmperes = ParticipantState
+                .of(EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY).withControl("Battery_Current",
+                        new QuantityType<>(-50, Units.AMPERE), new QuantityType<>(50, Units.AMPERE)));
+
+        SetpointCheck.Outcome outcome = checked(inAmperes, ControlAction.watts(0));
+
+        assertThat(outcome.refusal(), is(nullValue()));
+        assertThat(outcome.decision().action(), is(ControlAction.amperes(0)));
+        assertThat(checked(battery, ControlAction.amperes(0)).decision().action(), is(ControlAction.watts(0)));
+    }
+
     /**
      * What the surplus algorithms decide for setpoint consumers is inside the declared range already, so the check
      * hands every one of their decisions on as it came.

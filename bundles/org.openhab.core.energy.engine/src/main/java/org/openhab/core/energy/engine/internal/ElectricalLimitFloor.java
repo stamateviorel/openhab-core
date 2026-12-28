@@ -371,7 +371,7 @@ public class ElectricalLimitFloor {
     }
 
     private Optional<ControlAction> trimCurrent(ParticipantState state, double allowedWatts) {
-        double wattsPerAmpere = estimator.nominalVoltage() * estimator.phaseCount(state);
+        double wattsPerAmpere = estimator.wattsPerAmpere(state);
         double amperes = roundDown(allowedWatts / wattsPerAmpere, currentStep);
         OptionalDouble minimum = estimator.minimumLoadWatts(state);
         if (minimum.isPresent() && amperes * wattsPerAmpere < minimum.getAsDouble() - ROUNDING_TOLERANCE) {
