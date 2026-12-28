@@ -32,7 +32,9 @@ import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyContext;
@@ -41,6 +43,8 @@ import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.support.BatterySettings;
 import org.openhab.core.energy.engine.support.CapacitySettings;
 import org.openhab.core.energy.engine.support.SteeringSettings;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
 import org.openhab.core.test.storage.VolatileStorageService;
 
 /**
@@ -158,6 +162,103 @@ public class CapacityTariffAlgorithmTest {
 
         assertThat(algorithm.evaluate(site(40, 1000, charging(11))), hasSize(1));
         assertThat(algorithm.evaluate(site(45, 1000, charging(11))), is(empty()));
+    }
+
+    private static ParticipantState stopped() {
+        return ParticipantState.of(CAR).withReportedState("0.0 A").withPhases(ALL).withMeasuredWatts(0);
+    }
+
+    @Test
+    public void whatTheSiteExportsIsRoomForALimitedLoad() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        assertThat(algorithm.evaluate(site(15, 12000, charging(16))).get(0).action(), is(ControlAction.stop()));
+        assertThat(algorithm.evaluate(site(16, 1000, stopped())), hasSize(1));
+
+        assertThat(algorithm.evaluate(site(30, -9000, stopped())), is(empty()));
+    }
+
+    @Test
+    public void whatTheSiteExportsIsRoomForALoadLargerThanTheLine() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
+        algorithm.evaluate(site(0, 3300, boiler(true)));
+        algorithm.evaluate(site(1, 300, boiler(false)));
+
+        // 2200 W under the line and 1000 W of export carry the 3000 W
+        assertThat(algorithm.evaluate(site(15, -1000, boiler(false))), is(empty()));
+    }
+
+    @Test
+    public void aCarLimitedByMoreThanTheWholeLineResumesOnceItsMinimumFits() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        assertThat(algorithm.evaluate(site(15, 12000, charging(16))).get(0).action(), is(ControlAction.stop()));
+        algorithm.evaluate(site(16, 1000, stopped()));
+
+        // the line is 4700 W and the car needs 4140 W to run at all
+        assertThat(algorithm.evaluate(site(30, 1000, stopped())), hasSize(1));
+        assertThat(algorithm.evaluate(site(45, 500, stopped())), is(empty()));
+        // it starts where the engine puts it and is lowered to what fits
+        List<Decision> lowered = algorithm.evaluate(site(46, 7400, charging(10)));
+        assertThat(lowered, hasSize(1));
+        assertThat(amperes(lowered.get(0)), is(6.0));
+    }
+
+    private static ParticipantState boiler(boolean on) {
+        EnergyConsumer boiler = simple("boiler", 20, 3000);
+        return ParticipantState.of(boiler).withReportedState(on ? "ON" : "OFF");
+    }
+
+    @Test
+    public void aLoadLargerThanTheWholeLineRunsForThePartOfTheSlotThatFits() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
+        // 300 W of house load and a 3000 W boiler under a line of 2200 W
+        assertThat(algorithm.evaluate(site(0, 3300, boiler(true))), hasSize(1));
+
+        assertThat(algorithm.evaluate(site(1, 300, boiler(false))), hasSize(1));
+        assertThat(algorithm.evaluate(site(4, 300, boiler(false))), hasSize(1));
+        // 3300 W for the rest of the slot now ends it at 2200 W or less
+        assertThat(algorithm.evaluate(site(7, 300, boiler(false))), is(empty()));
+        assertThat(algorithm.evaluate(site(8, 3300, boiler(true))), is(empty()));
+        assertThat(algorithm.evaluate(site(14, 3300, boiler(true))), is(empty()));
+        assertThat(algorithm.evaluate(site(15, 3300, boiler(true))), hasSize(1));
+        assertThat(plan(algorithm).capacity.billedPeakW, is(2500.0));
+    }
+
+    @Test
+    public void aLoadLargerThanTheWholeLineIsNotLiftedForTheTailOfASlot() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
+        algorithm.evaluate(site(0, 3300, boiler(true)));
+        algorithm.evaluate(site(1, 300, boiler(false)));
+
+        assertThat(algorithm.evaluate(site(13, 300, boiler(false))), hasSize(1));
+    }
+
+    @Test
+    public void aLoadWhoseMinimumOnTimeOutlastsTheSlotIsNotLifted() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
+        EnergyConsumer boiler = EnergyConsumer.of("boiler", "boiler_Switch", new SimpleProfile(null,
+                new QuantityType<>(3000, Units.WATT), Duration.ofMinutes(10), null, null, null, LevelGate.always()),
+                20);
+        algorithm.evaluate(site(0, 3300,
+                ParticipantState.of(boiler).withReportedState("ON").withLastChangedAt(T0.minus(Duration.ofHours(1)))));
+        ParticipantState off = ParticipantState.of(boiler).withReportedState("OFF");
+        algorithm.evaluate(site(1, 300, off));
+
+        assertThat(algorithm.evaluate(site(7, 300, off)), hasSize(1));
+    }
+
+    @Test
+    public void aLoadLargerThanTheWholeLineIsLiftedOnceInASlot() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
+        algorithm.evaluate(site(0, 3300, boiler(true)));
+        algorithm.evaluate(site(1, 300, boiler(false)));
+        assertThat(algorithm.evaluate(site(7, 300, boiler(false))), is(empty()));
+
+        // another load takes the room, and gives it back a moment later
+        assertThat(algorithm.evaluate(site(8, 9000, boiler(true))), hasSize(1));
+        assertThat(algorithm.evaluate(site(9, 0, boiler(false))), hasSize(1));
+        assertThat(algorithm.evaluate(site(14, 0, boiler(false))), hasSize(1));
     }
 
     @Test

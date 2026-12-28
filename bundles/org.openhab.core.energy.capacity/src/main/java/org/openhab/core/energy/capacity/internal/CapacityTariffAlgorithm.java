@@ -19,12 +19,14 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import javax.measure.quantity.Power;
@@ -73,7 +75,9 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * metering slot, and when the slot in progress would close above the period's billed peak it lets the battery carry
  * the difference first and then limits flexible loads, lowest priority first, for the rest of the slot. A limit is
  * carried into the next slot, and is lifted at the start of a slot whose budget has room for what the load was
- * limited by. With the action set to observe it only tracks and reports.
+ * limited by. A load limited by more than a whole slot allows would never be lifted that way, so it is lifted once in a
+ * slot, as soon as what is left of the budget carries it until the slot ends. With the action set to observe it only
+ * tracks and reports.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -110,9 +114,12 @@ public class CapacityTariffAlgorithm
     private @Nullable Tracking trackedWith;
     private @Nullable Instant observedAt;
     private double importW;
+    private double exportW;
     private List<Double> committed = List.of();
     private @Nullable Instant capsSlot;
     private final Map<String, Cap> caps = new LinkedHashMap<>();
+    /** The loads larger than the line that were lifted in this slot. */
+    private final Set<String> lifted = new HashSet<>();
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -241,10 +248,14 @@ public class CapacityTariffAlgorithm
             caps.keySet().removeIf(
                     id -> context.participant(id).filter(state -> mayLimit(state, current) && state.ready()).isEmpty());
             Instant slot = tracked.slotStart();
-            if (slot == null || !slot.equals(capsSlot)) {
+            boolean newSlot = slot == null || !slot.equals(capsSlot);
+            if (newSlot) {
                 capsSlot = slot;
-                release(context, -excess);
+                lifted.clear();
             }
+            Duration left = slot == null ? Duration.ZERO
+                    : Duration.between(context.timestamp(), slot.plus(current.slotLength()));
+            release(context, exportW - excess, threshold.getAsDouble(), newSlot, left);
             if (excess > EngineUnits.EPSILON) {
                 limit(context, current, excess, tracked);
             }
@@ -253,24 +264,69 @@ public class CapacityTariffAlgorithm
     }
 
     /**
-     * Lifts limits at the start of a slot, the most important load first, as far as the new slot's budget has room for
-     * what each load was limited by. A load that does not fit stays limited, and so does every load after it: lifting
-     * them all would only have them limited again a moment later.
+     * Lifts limits, the most important load first, as far as there is room for the loads. At the start of a slot that
+     * is
+     * room for what each load was limited by. A load that does not fit stays limited, and so does every load after it:
+     * lifting them all would only have them limited again a moment later.
+     *
+     * <p>
+     * A load that was limited by more than the whole line can only run for a part of a slot, or at a lower setpoint. It
+     * is also lifted later in a slot, once in each, when enough of the slot is left for it to run.
+     *
+     * @param room how much more the site may draw until the slot ends, what it exports included
+     * @param line the slot average the loads are held under
+     * @param newSlot whether this is the first cycle of a slot
+     * @param left how long the slot still lasts
      */
-    private void release(EnergyContext context, double room) {
+    private void release(EnergyContext context, double room, double line, boolean newSlot, Duration left) {
         List<String> ranked = new ArrayList<>(caps.keySet());
         ranked.sort(Comparator.<String> comparingInt(
                 id -> context.participant(id).map(state -> state.participant().priority()).orElse(Integer.MAX_VALUE))
                 .thenComparing(Comparator.naturalOrder()));
-        double left = room;
+        double free = room + EngineUnits.EPSILON;
         for (String id : ranked) {
             Cap cap = caps.get(id);
-            if (cap == null || cap.shedWatts() > left + EngineUnits.EPSILON) {
+            ParticipantState state = context.participant(id).orElse(null);
+            if (cap == null || state == null) {
                 return;
             }
-            left -= cap.shedWatts();
+            boolean oversized = cap.shedWatts() > line;
+            if (!newSlot && (!oversized || lifted.contains(id) || left.compareTo(shortestRun(state)) < 0)) {
+                return;
+            }
+            double needed = cap.shedWatts();
+            if (oversized && needed > free) {
+                needed = Math.min(needed, wattsToRun(state).orElse(needed));
+            }
+            if (needed > free) {
+                return;
+            }
+            if (oversized) {
+                lifted.add(id);
+            }
+            free -= needed;
             caps.remove(id);
         }
+    }
+
+    /** The minimum of a setpoint load that stands still: once lifted it is lowered to what fits. */
+    private OptionalDouble wattsToRun(ParticipantState state) {
+        PowerEstimator estimator = new PowerEstimator(steering.nominalVoltage());
+        OptionalDouble minimum = estimator.minimumLoadWatts(state);
+        return minimum.isPresent() && estimator.currentDrawWatts(state) < minimum.getAsDouble() - EngineUnits.EPSILON
+                ? minimum
+                : OptionalDouble.empty();
+    }
+
+    /**
+     * The shortest rest of a slot a load is lifted for: a fifth of the slot, and the minimum on time of a switched
+     * load, which would otherwise carry it into the next slot.
+     */
+    private Duration shortestRun(ParticipantState state) {
+        Duration shortest = settings.slotLength().dividedBy(5);
+        Duration minOn = state.consumer().map(EnergyConsumer::profile).filter(SimpleProfile.class::isInstance)
+                .map(SimpleProfile.class::cast).map(SimpleProfile::minOn).orElse(null);
+        return minOn != null && minOn.compareTo(shortest) > 0 ? minOn : shortest;
     }
 
     @Override
@@ -324,6 +380,7 @@ public class CapacityTariffAlgorithm
         }
         // the grid reading is positive while exporting; only import counts towards a peak
         importW = Math.max(0, -grid.getAsDouble());
+        exportW = Math.max(0, grid.getAsDouble());
         tracked.observe(context.timestamp(), importW);
         observedAt = context.timestamp();
         save(tracked);
