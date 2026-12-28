@@ -169,16 +169,16 @@ public class BackupService {
     }
 
     /**
-     * Starts preparing to restore a backup in the background. The current state is backed up as well. The files are
-     * replaced at the next start.
+     * Starts preparing to restore a backup in the background. The files are replaced at the next start.
      *
+     * @param backupCurrentState whether the current state is backed up as well
      * @return {@code false} if another job is running
      */
-    boolean startRestore(String name) {
-        return start(() -> prepareRestore(name));
+    boolean startRestore(String name, boolean backupCurrentState) {
+        return start(() -> prepareRestore(name, backupCurrentState));
     }
 
-    private Job prepareRestore(String name) throws IOException {
+    private Job prepareRestore(String name, boolean backupCurrentState) throws IOException {
         Path file = getBackupFile(name).orElseThrow(() -> new NoSuchFileException(name));
         Backup backup = readBackup(file);
         if (backup == null) {
@@ -188,7 +188,7 @@ public class BackupService {
         try {
             Path folder = getBackupsFolder();
             restorePreparation.unpack(file, backup.version(), folder, readSystemFiles(), EXCLUDED_FROM_RESTORE);
-            job = create();
+            job = backupCurrentState ? create() : new Job(State.COMPLETED, null, null, List.of());
             restorePreparation.setPending(name, folder);
         } catch (IOException | RuntimeException e) {
             restorePreparation.discard();
@@ -230,7 +230,9 @@ public class BackupService {
         Job result = null;
         try {
             result = task.call();
-            logger.info("Created backup '{}'", result.name());
+            if (result.name() != null) {
+                logger.info("Created backup '{}'", result.name());
+            }
             if (!result.skippedFiles().isEmpty()) {
                 logger.warn("Backup '{}' does not contain these unreadable files: {}", result.name(),
                         result.skippedFiles());

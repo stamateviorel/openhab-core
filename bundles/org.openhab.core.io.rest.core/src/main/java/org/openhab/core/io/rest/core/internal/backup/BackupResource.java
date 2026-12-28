@@ -57,12 +57,14 @@ import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -233,10 +235,11 @@ public class BackupResource implements RESTResource {
     @Path("/{name}/restore")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "restoreBackup", summary = "Prepares restoring a backup, which replaces the configuration and user data at the next start.", responses = {
-            @ApiResponse(responseCode = "202", description = "Accepted, the backup is checked and the current state is backed up in the background."),
+            @ApiResponse(responseCode = "202", description = "Accepted, the restore is prepared in the background."),
             @ApiResponse(responseCode = "404", description = "Backup not found"),
             @ApiResponse(responseCode = "409", description = "Another job is running or the installation does not support restoring backups.") })
-    public Response restoreBackup(@PathParam("name") @Parameter(description = "backup name") String name)
+    public Response restoreBackup(@PathParam("name") @Parameter(description = "backup name") String name,
+            @QueryParam("backupCurrentState") @DefaultValue("true") @Parameter(description = "whether the current state is backed up before") boolean backupCurrentState)
             throws IOException {
         if (!backupService.getRestorePreparation().isSupported()) {
             return JSONResponse.createErrorResponse(Status.CONFLICT,
@@ -245,7 +248,7 @@ public class BackupResource implements RESTResource {
         if (backupService.getBackupFile(name).isEmpty()) {
             return backupNotFound(name);
         }
-        if (!backupService.startRestore(name)) {
+        if (!backupService.startRestore(name, backupCurrentState)) {
             return JSONResponse.createErrorResponse(Status.CONFLICT, "A backup is already being created or restored");
         }
         return JSONResponse.createResponse(Status.ACCEPTED, null, null);

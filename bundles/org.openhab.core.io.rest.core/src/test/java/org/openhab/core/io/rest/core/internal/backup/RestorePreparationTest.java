@@ -121,7 +121,7 @@ public class RestorePreparationTest {
     }
 
     private Job restore(String name) {
-        assertTrue(service.startRestore(name));
+        assertTrue(service.startRestore(name, true));
         Runnable pendingJob = this.pendingJob;
         assertNotNull(pendingJob);
         pendingJob.run();
@@ -199,6 +199,19 @@ public class RestorePreparationTest {
         setUp(userdata.resolve("deeper/backup").toString());
         writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
         assertEquals(BackupService.State.FAILED, restore(BACKUP).state());
+    }
+
+    @Test
+    public void backupOfCurrentStateCanBeSkipped() throws IOException {
+        writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
+        assertEquals(202, new BackupResource(service).restoreBackup(BACKUP, false).getStatus());
+        Runnable pendingJob = this.pendingJob;
+        assertNotNull(pendingJob);
+        pendingJob.run();
+
+        assertEquals(new Job(BackupService.State.COMPLETED, null, null, List.of()), service.getJob());
+        assertEquals(new Restore(State.PENDING, BACKUP, null), getRestore());
+        assertEquals(1, service.getBackups().size());
     }
 
     @Test
@@ -346,13 +359,13 @@ public class RestorePreparationTest {
     @Test
     public void resourceStartsRestore() throws IOException {
         BackupResource resource = new BackupResource(service);
-        assertEquals(404, resource.restoreBackup(BACKUP).getStatus());
+        assertEquals(404, resource.restoreBackup(BACKUP, true).getStatus());
         writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
-        assertEquals(202, resource.restoreBackup(BACKUP).getStatus());
-        assertEquals(409, resource.restoreBackup(BACKUP).getStatus());
+        assertEquals(202, resource.restoreBackup(BACKUP, true).getStatus());
+        assertEquals(409, resource.restoreBackup(BACKUP, true).getStatus());
         assertEquals(409, resource.createBackup().getStatus());
 
         System.clearProperty(SUPPORTED_PROPERTY);
-        assertEquals(409, resource.restoreBackup(BACKUP).getStatus());
+        assertEquals(409, resource.restoreBackup(BACKUP, true).getStatus());
     }
 }
