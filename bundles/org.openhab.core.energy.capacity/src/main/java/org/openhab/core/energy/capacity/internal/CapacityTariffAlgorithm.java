@@ -264,10 +264,9 @@ public class CapacityTariffAlgorithm
     }
 
     /**
-     * Lifts limits, the most important load first, as far as there is room for them. At the start of a slot a load
-     * needs
-     * room for what it was limited by. One that does not fit stays limited, and so does every load after it: lifting
-     * them all would only have them limited again a moment later.
+     * Lifts limits, the most important load first, as far as there is room. At the start of a slot a load needs room
+     * for what it was limited by. One that does not fit stays limited, and so does every load after it: lifting them
+     * all would only have them limited again a moment later.
      *
      * <p>
      * A load that was limited by more than the whole line can only run for a part of a slot, or at a lower setpoint. It
