@@ -18,6 +18,8 @@ import static org.hamcrest.Matchers.*;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -25,7 +27,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.engine.internal.EngineTestFixtures.MutableClock;
 import org.openhab.core.energy.events.dto.SolarForecastDTO;
+import org.openhab.core.energy.forecast.ForecastFixtures;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.SlotSeries;
@@ -172,6 +176,33 @@ class SolarForecastCorrectorTest {
         }
         return ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "test", Units.WATT, hour,
                 SlotSeries.hourly(hour, watts));
+    }
+
+    @Test
+    public void theFiguresOfTheDayStayAfterItsForecastHasEnded() {
+        // the source publishes the daylight hours of today only, from 08:00 to 16:00
+        Instant first = DAY.plus(Duration.ofHours(8));
+        double[] watts = new double[8];
+        Arrays.fill(watts, 1000);
+        ForecastSeries daylight = ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "test", Units.WATT, DAY,
+                SlotSeries.hourly(first, watts));
+        MutableClock clock = new MutableClock(first);
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
+        registry.addForecastSeriesSource(ForecastFixtures.source("test", ForecastRole.SOLAR_PRODUCTION, daylight, 0));
+        SolarForecastCorrector corrector = new SolarForecastCorrector(learned(1));
+        corrector.setForecastRegistry(registry);
+        corrector.setTimeZoneProvider(() -> ZoneOffset.UTC);
+        for (; clock.instant().isBefore(DAY.plus(Duration.ofHours(18))); clock.advance(Duration.ofMinutes(1))) {
+            corrector.observe(clock.instant(), clock.instant().isBefore(first.plus(Duration.ofHours(8))) ? 500.0 : 0.0);
+        }
+
+        SolarForecastDTO summary = Objects.requireNonNull(corrector.summary());
+        assertThat(summary.todayForecastKwh, is(closeTo(8, 0.02)));
+        assertThat(summary.todayActualKwh, is(closeTo(4, 0.02)));
+        assertThat("nothing plans with a forecast that has ended", corrector.corrected().isPresent(), is(false));
+
+        clock.advance(Duration.ofHours(7));
+        assertThat("the next day has no forecast yet", corrector.observe(clock.instant(), 0.0), is(nullValue()));
     }
 
     @Test

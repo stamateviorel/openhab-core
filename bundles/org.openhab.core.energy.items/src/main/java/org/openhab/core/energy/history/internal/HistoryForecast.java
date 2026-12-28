@@ -83,8 +83,8 @@ final class HistoryForecast {
 
     /**
      * Returns the forecast PV production over the range as stretches that do not overlap. What is stored supplies the
-     * past; the forecast in force now supplies what it covers, and what is stored fills in whatever lies outside it, so
-     * no stretch is counted twice.
+     * past; the forecast in force now, or the last one when it has ended, supplies what it covers, and what is stored
+     * fills in whatever lies outside it, so no stretch is counted twice.
      */
     List<ForecastPiece> forecastPieces(Instant from, Instant to) {
         if (!to.isAfter(from)) {
@@ -92,7 +92,9 @@ final class HistoryForecast {
         }
         ForecastRegistry registry = forecasts;
         @Nullable
-        ForecastSeries live = registry == null ? null : registry.getSeries(ForecastRole.SOLAR_PRODUCTION).orElse(null);
+        ForecastSeries live = registry == null ? null
+                : registry.getSeries(ForecastRole.SOLAR_PRODUCTION)
+                        .or(() -> registry.getLastSeries(ForecastRole.SOLAR_PRODUCTION)).orElse(null);
         StoredForecast reader = storedForecast;
         @Nullable
         ForecastSeries stored = null;

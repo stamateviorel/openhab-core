@@ -61,6 +61,7 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
     public static final String LEGACY_KEY = "solarCorrection";
 
     private volatile Supplier<Optional<ForecastSeries>> raw = Optional::empty;
+    private volatile Supplier<Optional<ForecastSeries>> last = Optional::empty;
     private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
     private volatile @Nullable Storage<Object> storage;
     private final DynamicReference<ForecastRegistry> forecastRegistryRef = new DynamicReference<>();
@@ -84,12 +85,14 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
     protected void setForecastRegistry(ForecastRegistry registry) {
         forecastRegistryRef.set(registry);
         raw = () -> registry.getSeries(ForecastRole.SOLAR_PRODUCTION);
+        last = () -> registry.getLastSeries(ForecastRole.SOLAR_PRODUCTION);
     }
 
     /** Unbinds the forecast plane. */
     protected void unsetForecastRegistry(ForecastRegistry registry) {
         if (forecastRegistryRef.unset(registry)) {
             raw = Optional::empty;
+            last = Optional::empty;
         }
     }
 
@@ -141,21 +144,23 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
     }
 
     /**
-     * Takes in what the panels produce at a moment, against the raw forecast for it.
+     * Takes in what the panels produce at a moment, against the raw forecast for it. A forecast that covered a part
+     * of today and has ended is still what today is measured against, so the figures of the day last until midnight.
      *
      * @param now the moment
      * @param pvWatts the measured solar production, {@code null} when there is no usable reading
      * @return how the forecast stands now, {@code null} when there is no forecast
      */
     public synchronized @Nullable SolarForecastDTO observe(Instant now, @Nullable Double pvWatts) {
-        Optional<ForecastSeries> forecast = raw.get();
+        ZoneId timeZone = zone.get();
+        Instant midnight = LocalDate.ofInstant(now, timeZone).atStartOfDay(timeZone).toInstant();
+        Optional<ForecastSeries> forecast = raw.get()
+                .or(() -> last.get().filter(ended -> ended.values().end().isAfter(midnight)));
         if (forecast.isEmpty()) {
             summary = null;
             return null;
         }
         ForecastSeries series = forecast.get();
-        ZoneId timeZone = zone.get();
-        Instant midnight = LocalDate.ofInstant(now, timeZone).atStartOfDay(timeZone).toInstant();
         Instant tomorrow = midnight.plus(Duration.ofDays(1));
         double day = ForecastEnergy.kilowattHours(series, midnight, tomorrow);
         double watts = ForecastEnergy.kilowattHours(series, now, now.plusSeconds(60)) * 60_000;

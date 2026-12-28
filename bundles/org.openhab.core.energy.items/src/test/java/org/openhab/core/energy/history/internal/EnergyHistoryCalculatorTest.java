@@ -17,9 +17,11 @@ import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -37,6 +39,8 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.forecast.ForecastRegistry;
 import org.openhab.core.energy.forecast.ForecastRole;
 import org.openhab.core.energy.forecast.ForecastSeries;
+import org.openhab.core.energy.forecast.ForecastSeriesSource;
+import org.openhab.core.energy.forecast.internal.ForecastRegistryImpl;
 import org.openhab.core.energy.history.dto.EnergyHistoryBucketDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.price.EnergyPriceRegistry;
@@ -683,6 +687,35 @@ public class EnergyHistoryCalculatorTest {
 
         assertThat(dto.solarForecast, hasSize(1));
         assertThat(dto.solarForecast.get(0).start, is("2026-12-04T10:00:00Z"));
+        assertThat(dto.solarForecast.get(0).kWh, is(2.0));
+    }
+
+    @Test
+    public void aForecastThatHasEndedIsStillListedForItsOwnHours() {
+        ForecastSeries ended = watts("2026-12-04T09:00:00Z", 1000, 2000, 3000);
+        ForecastRegistryImpl registry = ForecastRegistryImpl
+                .withClock(Clock.fixed(Instant.parse("2026-12-04T18:00:00Z"), ZoneOffset.UTC), Map.of());
+        registry.addForecastSeriesSource(new ForecastSeriesSource() {
+            @Override
+            public String getSourceId() {
+                return ended.sourceId();
+            }
+
+            @Override
+            public ForecastRole getRole() {
+                return ForecastRole.SOLAR_PRODUCTION;
+            }
+
+            @Override
+            public Optional<ForecastSeries> getSeries() {
+                return Optional.of(ended);
+            }
+        });
+        forecasts = registry;
+
+        EnergyHistoryDTO dto = compute(HistoryInterval.HOUR, "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", grid());
+
+        assertThat(dto.solarForecast, hasSize(1));
         assertThat(dto.solarForecast.get(0).kWh, is(2.0));
     }
 

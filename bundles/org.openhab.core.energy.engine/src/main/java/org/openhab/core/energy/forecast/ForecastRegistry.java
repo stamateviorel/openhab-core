@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.forecast;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -44,6 +45,19 @@ public interface ForecastRegistry {
      * @return the series, or empty when the role has no such source or the source has no series
      */
     Optional<ForecastSeries> getSeries(ForecastRole role, String sourceId);
+
+    /**
+     * Returns the forecast of a role that reaches furthest, also when it has ended. {@link #getSeries(ForecastRole)}
+     * does not hand out a forecast that says nothing about what is to come; this is for a reader that looks back at
+     * the hours it covered.
+     *
+     * @param role the role
+     * @return the series, or empty when no registered source has one
+     */
+    default Optional<ForecastSeries> getLastSeries(ForecastRole role) {
+        return getSourceIds(role).stream().map(sourceId -> getSeries(role, sourceId)).flatMap(Optional::stream)
+                .max(Comparator.comparing(series -> series.values().end()));
+    }
 
     /**
      * Returns the ids of every source registered for a role, in resolution order.
