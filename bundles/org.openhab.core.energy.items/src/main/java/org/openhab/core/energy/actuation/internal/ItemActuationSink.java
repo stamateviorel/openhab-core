@@ -15,6 +15,7 @@ package org.openhab.core.energy.actuation.internal;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -76,7 +77,8 @@ import org.slf4j.LoggerFactory;
  * <p>
  * This sink acknowledges for itself: an identical command is not sent again while the Item does not report the
  * commanded value and the participant's acknowledgement window (60 seconds by default) has not run out. A different
- * command is sent at once.
+ * command is sent at once. What it remembers about an Item goes when no participant in the cycle is controlled through
+ * that Item any more.
  * <p>
  * It watches who updates the state of the control Items it is asked about. Autoupdate sets the state of an Item that no
  * channel reports as soon as the Item receives a command, so for such an Item it reports a delivery gap: the state
@@ -161,6 +163,7 @@ public class ItemActuationSink implements ActuationSink, EventSubscriber {
         if (state.isEmpty()) {
             throw new IllegalStateException("participant '" + decision.participantId() + "' is not in the cycle");
         }
+        forgetItemsThatLeft(context);
         EnergyParticipant participant = state.get().participant();
         String itemName = controlItemName(participant);
         if (itemName == null) {
@@ -194,6 +197,19 @@ public class ItemActuationSink implements ActuationSink, EventSubscriber {
         eventPublisher.post(ItemEventFactory.createCommandEvent(itemName, command, SOURCE));
         lastSent.put(itemName, new Sent(command, context.timestamp()));
         logger.debug("Sent {} to Item '{}' for {}", command, itemName, decision.describe());
+    }
+
+    /** Keeps what is remembered by Item name to the control Items of the participants in the cycle. */
+    private void forgetItemsThatLeft(EnergyContext context) {
+        Set<String> present = new HashSet<>();
+        for (ParticipantState state : context.participants().values()) {
+            String itemName = controlItemName(state.participant());
+            if (itemName != null) {
+                present.add(itemName);
+            }
+        }
+        lastSent.keySet().retainAll(present);
+        setByAutoupdate.keySet().retainAll(present);
     }
 
     private static @Nullable String controlItemName(EnergyParticipant participant) {

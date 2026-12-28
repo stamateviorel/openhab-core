@@ -392,6 +392,36 @@ class ItemActuationSinkTest {
     }
 
     @Test
+    void aCommandIsNotRememberedForAnItemThatLeft() throws Exception {
+        item("Heater", List.of(OnOffType.class), UnDefType.NULL);
+        item("Pump", List.of(OnOffType.class), UnDefType.NULL);
+        EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
+        EnergyConsumer pump = EnergyConsumer.of("Pump", SimpleProfile.plain());
+
+        sink.dispatch(decision(heater, ControlAction.on()), context(T0, heater, pump));
+        sink.dispatch(decision(pump, ControlAction.on()), context(T0.plusSeconds(15), pump));
+        sink.dispatch(decision(heater, ControlAction.on()), context(T0.plusSeconds(30), heater, pump));
+
+        assertThat(sent(), contains(OnOffType.ON, OnOffType.ON, OnOffType.ON));
+    }
+
+    @Test
+    void anItemThatLeftIsNoLongerWatchedForAutoupdate() throws Exception {
+        item("Pump", List.of(OnOffType.class), UnDefType.NULL);
+        EnergyConsumer pump = EnergyConsumer.of("Pump", SimpleProfile.plain());
+        EnergyProvider battery = EnergyProvider.controllable("battery", "BatteryPower", ProviderRole.BATTERY,
+                "BatteryControl", -5000, 5000, null);
+        sink.deliveryGap(battery);
+        sink.receive(ItemEventFactory.createStateUpdatedEvent("BatteryControl", new QuantityType<>(-854, Units.WATT),
+                null, ItemActuationSink.AUTOUPDATE_SOURCE));
+        assertThat(sink.deliveryGap(battery).isPresent(), is(true));
+
+        sink.dispatch(decision(pump, ControlAction.on()), context(T0, pump));
+
+        assertThat(sink.deliveryGap(battery), is(Optional.empty()));
+    }
+
+    @Test
     void nothingIsSentWhenTheItemAlreadyReportsTheValue() throws Exception {
         item("Heater", List.of(OnOffType.class), OnOffType.ON);
         EnergyConsumer heater = EnergyConsumer.of("Heater", SimpleProfile.plain());
