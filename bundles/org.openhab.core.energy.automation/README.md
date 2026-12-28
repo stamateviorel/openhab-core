@@ -20,6 +20,11 @@ The override shows up in `/rest/energy/status` under `overrides`, and the decisi
 
 The action is one of `"16 A"`, `"-2000 W"`, `"2 kW"`, `"ON"`, `"OFF"`, `"mode boost"`, `"stop"` or `"hold"`.
 An action the participant is not declared to take is refused at once, with the participant ids listed when the id is wrong.
+So is a power or current outside the range the participant declares, or a negative one for a consumer: the call fails with an error that names the bound.
+Zero is always taken; it stops a consumer and brings a battery to rest.
+
+Two cases are left to the engine, which clamps to the declared range and says so in the decision reason: a power for a device whose range is in amperes, or the other way round, which it converts first, and an override whose participant is declared differently while it runs.
+A battery takes only the kind its range is declared in, a power or a current.
 
 Force the car to charge at 16 A for two hours when the calendar says an early departure:
 
@@ -44,6 +49,7 @@ Also available: `energy.evaluate()` runs a cycle now, `energy.status()` returns 
 `fn(ctx)` gets a read-only view of the cycle and returns the decisions it proposes as `{ participant, action, reason }`.
 They are optimization decisions at that priority, so arbitration, the electrical limits, shadow mode and `shadowedAlgorithms` apply as for any algorithm.
 A lower priority number is stronger.
+A proposal whose power or current is outside the declared range is skipped as if it had not been made, and logged at most once a minute; the other proposals of that call still count.
 
 Keep the boiler off while the sauna runs:
 

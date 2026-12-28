@@ -49,10 +49,12 @@ import org.eclipse.jdt.annotation.Nullable;
  * </pre>
  * 
  * The action is one of {@code "16 A"}, {@code "-2000 W"}, {@code "ON"}, {@code "OFF"}, {@code "mode boost"},
- * {@code "stop"} or {@code "hold"}.
+ * {@code "stop"} or {@code "hold"}. A power or current outside the declared range of the participant, or a negative one
+ * for a consumer, is refused.
  * <h2>Adding an algorithm</h2>
  * An algorithm is a function that gets a read-only view of the cycle and returns the decisions it proposes. They are
- * arbitrated like those of any algorithm, at the priority it was registered with, as optimization decisions:
+ * arbitrated like those of any algorithm, at the priority it was registered with, as optimization decisions. A proposal
+ * whose power or current is outside the declared range is skipped and logged:
  * 
  * <pre>
  * const { energy } = require('@runtime/energy');
@@ -94,8 +96,8 @@ public interface EnergyActions {
      * @param durationSeconds how long it lasts, more than zero and at most 86400
      * @param reason why, shown in the engine status and the decision reason
      * @return the override in force: {@code participant}, {@code action}, {@code expiresAt}, {@code reason}
-     * @throws IllegalArgumentException if the participant is unknown, the action is not one the participant takes or
-     *             the duration is out of range
+     * @throws IllegalArgumentException if the participant is unknown, the action is not one the participant takes, a
+     *             power or current is outside its declared range or the duration is out of range
      */
     Map<String, @Nullable Object> override(String participantId, String action, long durationSeconds, String reason);
 

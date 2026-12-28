@@ -124,7 +124,7 @@ final class ScriptedAlgorithm implements EnergyAlgorithm {
             call = executor.submit(() -> {
                 started.set(true);
                 try {
-                    return invoke(view);
+                    return invoke(view, context);
                 } finally {
                     running.set(false);
                 }
@@ -166,7 +166,8 @@ final class ScriptedAlgorithm implements EnergyAlgorithm {
         }
     }
 
-    private List<Decision> invoke(Map<String, @Nullable Object> view) throws InterruptedException {
+    private List<Decision> invoke(Map<String, @Nullable Object> view, EnergyContext context)
+            throws InterruptedException {
         ScriptEngine scriptEngine = engine.get();
         Lock lock = null;
         if (scriptEngine instanceof LockableScriptEngine lockable) {
@@ -177,7 +178,7 @@ final class ScriptedAlgorithm implements EnergyAlgorithm {
             }
         }
         try {
-            return read(function.apply(view));
+            return read(function.apply(view), context);
         } finally {
             if (lock != null) {
                 lock.unlock();
@@ -185,8 +186,11 @@ final class ScriptedAlgorithm implements EnergyAlgorithm {
         }
     }
 
-    /** Turns what the function returned into decisions, skipping a proposal that cannot be read. */
-    private List<Decision> read(@Nullable Object returned) {
+    /**
+     * Turns what the function returned into decisions, skipping a proposal that cannot be read or whose setpoint is
+     * outside the declared range.
+     */
+    private List<Decision> read(@Nullable Object returned, EnergyContext context) {
         if (returned == null) {
             return List.of();
         }
@@ -206,10 +210,10 @@ final class ScriptedAlgorithm implements EnergyAlgorithm {
         List<Decision> decisions = new ArrayList<>();
         for (Object proposal : proposals) {
             try {
-                decisions.add(decisionOf(proposal));
+                decisions.add(decisionOf(proposal, context));
             } catch (RuntimeException e) {
                 if (warnings.due(id + "#proposal")) {
-                    logger.warn("Script algorithm '{}' proposed something unreadable: {}", id,
+                    logger.warn("Script algorithm '{}' made a proposal that is skipped: {}", id,
                             String.valueOf(e.getMessage()));
                 }
             }
@@ -217,7 +221,7 @@ final class ScriptedAlgorithm implements EnergyAlgorithm {
         return decisions;
     }
 
-    private Decision decisionOf(@Nullable Object proposal) {
+    private Decision decisionOf(@Nullable Object proposal, EnergyContext context) {
         if (!(proposal instanceof Map<?, ?> fields)) {
             throw new IllegalArgumentException("a decision is {participant, action, reason}");
         }
@@ -228,6 +232,8 @@ final class ScriptedAlgorithm implements EnergyAlgorithm {
             throw new IllegalArgumentException("a decision needs a participant and an action");
         }
         ControlAction parsed = ActionParser.parse(action.toString());
+        context.participant(participant.toString())
+                .ifPresent(state -> DeclaredRange.require(state.participant(), parsed));
         return Decision.of(participant.toString(), parsed, id, priority, reason == null ? "" : reason.toString());
     }
 }

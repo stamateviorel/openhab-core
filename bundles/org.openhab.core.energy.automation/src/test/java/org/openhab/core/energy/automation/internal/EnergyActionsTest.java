@@ -52,6 +52,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
 import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.OverrideInfo;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
 
 /**
  * What a script can ask of the engine, and that it cannot leave anything behind when it is unloaded.
@@ -134,10 +136,14 @@ public class EnergyActionsTest {
     private final EnergyConsumer mode = EnergyConsumer.of("heatpump", "HP_Mode",
             ModeControllableProfile.of("normal", "boost"), 30);
     private final EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY);
+    private final EnergyProvider inverter = EnergyProvider.controllable("inverter", "Inverter_Power",
+            ProviderRole.BATTERY, "Inverter_Setpoint", -3000, 5000, null);
+    private final EnergyProvider dcBattery = EnergyProvider.of("dcbattery", "Dc_Power", ProviderRole.BATTERY)
+            .withControl("Dc_Setpoint", new QuantityType<>(-50, Units.AMPERE), new QuantityType<>(50, Units.AMPERE));
 
     @BeforeEach
     public void declareTheSite() {
-        List<EnergyParticipant> all = List.of(CAR, BOILER, mode, battery);
+        List<EnergyParticipant> all = List.of(CAR, BOILER, mode, battery, inverter, dcBattery);
         when(participants.getParticipants()).thenReturn(all);
         for (EnergyParticipant participant : all) {
             when(participants.getParticipant(participant.id())).thenReturn(participant);
@@ -213,6 +219,52 @@ public class EnergyActionsTest {
     }
 
     @Test
+    public void aSetpointOutsideTheDeclaredRangeIsRefusedAtOnce() {
+        EnergyActions actions = actionsOf("a.js");
+
+        assertRefused(actions, "car", "40 A", "above the declared maximum of 32 A");
+        assertRefused(actions, "car", "4 A", "below the declared minimum of 6 A");
+        assertRefused(actions, "car", "-10 A", "takes no negative setpoint");
+        assertRefused(actions, "car", "-2300 W", "takes no negative setpoint");
+        assertRefused(actions, "inverter", "6 kW", "above the declared maximum of 5000 W");
+        assertRefused(actions, "inverter", "-4 kW", "below the declared minimum of -3000 W");
+        assertThat(overrides.kept, is(empty()));
+
+        actions.override("car", "6 A", 60, "");
+        actions.override("car", "32 A", 60, "");
+        actions.override("car", "0 A", 60, "");
+        actions.override("inverter", "-3 kW", 60, "");
+        actions.override("inverter", "0 W", 60, "");
+        assertThat(overrides.kept, hasSize(2));
+    }
+
+    @Test
+    public void aPowerForACurrentRangeIsLeftToTheEngineToConvert() {
+        actionsOf("a.js").override("car", "2300 W", 60, "");
+
+        assertThat(overrides.kept.get(0).action(), is(ControlAction.watts(2300)));
+    }
+
+    @Test
+    public void aProviderTakesOnlyTheDimensionOfItsRange() {
+        EnergyActions actions = actionsOf("a.js");
+
+        assertRefused(actions, "inverter", "10 A", "does not take");
+        assertRefused(actions, "dcbattery", "1000 W", "does not take");
+        assertRefused(actions, "dcbattery", "60 A", "above the declared maximum of 50 A");
+        assertThat(overrides.kept, is(empty()));
+
+        actions.override("dcbattery", "-20 A", 60, "");
+        assertThat(overrides.kept.get(0).action(), is(ControlAction.amperes(-20)));
+    }
+
+    private static void assertRefused(EnergyActions actions, String participant, String action, String why) {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> actions.override(participant, action, 60, ""));
+        assertThat(e.getMessage(), allOf(containsString(participant), containsString(why)));
+    }
+
+    @Test
     public void aReleaseEndsTheOverrideAndAnEvaluationAsksForACycle() {
         EnergyActions actions = actionsOf("a.js");
         actions.override("car", "16 A", 60, "");
@@ -229,7 +281,7 @@ public class EnergyActionsTest {
         List<Map<String, @Nullable Object>> listed = actionsOf("a.js").participants();
 
         assertThat(listed.stream().map(each -> each.get("id")).toList(),
-                contains("battery", "boiler", "car", "heatpump"));
+                contains("battery", "boiler", "car", "dcbattery", "heatpump", "inverter"));
         assertThat(listed.get(0).get("kind"), is("provider"));
         assertThat(listed.get(0).get("role"), is("battery"));
         assertThat(listed.get(2).get("kind"), is("consumer"));

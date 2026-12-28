@@ -104,6 +104,7 @@ final class EnergyActionsImpl implements EnergyActions {
         }
         ControlAction parsed = ActionParser.parse(action);
         requireTakenBy(participant, parsed);
+        DeclaredRange.require(participant, parsed);
         OverrideInfo info = services.overrides().override(participantId, parsed, Duration.ofSeconds(durationSeconds),
                 reason);
         return overrideOf(info);
@@ -241,8 +242,12 @@ final class EnergyActionsImpl implements EnergyActions {
                 case ControlAction.Hold hold -> true;
             };
         } else if (participant instanceof EnergyProvider provider) {
-            takes = provider.controlItemName() != null
-                    && (action instanceof ControlAction.SetPower || action instanceof ControlAction.Stop);
+            takes = provider.isControllable() && switch (action) {
+                case ControlAction.SetPower power -> provider.isPowerClamped();
+                case ControlAction.SetCurrent current -> !provider.isPowerClamped();
+                case ControlAction.Stop stop -> true;
+                default -> false;
+            };
         } else {
             takes = false;
         }

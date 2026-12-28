@@ -138,6 +138,17 @@ public class ScriptedAlgorithmTest {
     }
 
     @Test
+    public void aSetpointOutsideTheDeclaredRangeCostsOnlyThatProposal() {
+        ScriptedAlgorithm algorithm = algorithm(view -> List.of(proposal("car", "40 A", ""),
+                proposal("car", "-10 A", ""), proposal("boiler", "OFF", ""), proposal("car", "16 A", "")));
+
+        List<Decision> decisions = algorithm.evaluate(context);
+
+        assertThat(decisions.stream().map(Decision::action).toList(),
+                contains(ControlAction.off(), ControlAction.amperes(16)));
+    }
+
+    @Test
     public void aFunctionReturningTheWrongThingIsSkippedForTheCycle() {
         assertThat(algorithm(view -> "boiler").evaluate(context), is(empty()));
     }
