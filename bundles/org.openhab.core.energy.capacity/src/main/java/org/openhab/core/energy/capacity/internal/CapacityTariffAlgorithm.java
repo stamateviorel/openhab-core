@@ -264,14 +264,15 @@ public class CapacityTariffAlgorithm
     }
 
     /**
-     * Lifts limits, the most important load first, as far as there is room for the loads. At the start of a slot that
-     * is
-     * room for what each load was limited by. A load that does not fit stays limited, and so does every load after it:
-     * lifting them all would only have them limited again a moment later.
+     * Lifts limits, the most important load first, as far as there is room for them. At the start of a slot a load
+     * needs
+     * room for what it was limited by. One that does not fit stays limited, and so does every load after it: lifting
+     * them all would only have them limited again a moment later.
      *
      * <p>
      * A load that was limited by more than the whole line can only run for a part of a slot, or at a lower setpoint. It
-     * is also lifted later in a slot, once in each, when enough of the slot is left for it to run.
+     * may also be lifted later in a slot, once in each, while enough of the slot is left for it to run. A setpoint load
+     * that stands still then needs room for its minimum only.
      *
      * @param room how much more the site may draw until the slot ends, what it exports included
      * @param line the slot average the loads are held under
