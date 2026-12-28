@@ -29,4 +29,12 @@ public enum ItemAction implements Action {
     public ResourceType resourceType() {
         return ResourceType.ITEM;
     }
+
+    /**
+     * The actions are declared in ascending order, and each one includes those before it.
+     */
+    @Override
+    public boolean implies(Action other) {
+        return other instanceof ItemAction action && compareTo(action) >= 0;
+    }
 }

@@ -36,6 +36,15 @@ public interface AuthorizationService {
     boolean isEnabled();
 
     /**
+     * Checks whether the roles of the caller grant anything at all, regardless of the resource. This allows to turn
+     * away callers without any permission early, for example to ask them to sign in, instead of showing them nothing.
+     *
+     * @param auth the authentication context (username + roles)
+     * @return {@code true} if RBAC is disabled, or if the caller is an administrator or has at least one permission
+     */
+    boolean hasAnyPermission(Authentication auth);
+
+    /**
      * Checks whether the authenticated user has permission to perform the given
      * action on the specified resource.
      *

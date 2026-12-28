@@ -13,9 +13,11 @@
 package org.openhab.core.auth.authorization.internal;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -28,13 +30,10 @@ import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.auth.RoleDefinition;
 import org.openhab.core.auth.RoleRegistry;
-import org.openhab.core.common.registry.RegistryChangeListener;
-import org.openhab.core.common.registry.RegistryChangedRunnableListener;
 import org.openhab.core.config.core.ConfigParser;
 import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
@@ -43,16 +42,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Implementation of {@link AuthorizationService} that checks permissions against
- * {@link RoleDefinition}s from the {@link RoleRegistry} and delegates evaluation
- * to registered {@link PermissionEvaluator}s.
+ * Default implementation of {@link AuthorizationService}.
  * <p>
- * When disabled ({@code enabled=false}, the default), all permission checks return
- * {@code true}. When enabled, the administrator role short-circuits to allow-all,
- * and other roles are evaluated against their permissions.
+ * When RBAC is disabled (default), all permission checks allow access.
+ * When enabled, the permissions of all roles of the caller are collected and handed to the
+ * {@link PermissionEvaluator} for the resource type. Whatever is not granted is denied.
  * <p>
- * To enable RBAC, create {@code $OPENHAB_CONF/services/org.openhab.authorization.cfg}
- * with {@code enabled=true}.
+ * Decisions are deliberately not cached: they depend on the roles of the caller, the role definitions, and the
+ * resources with their groups and tags, and a decision that outlives a change of any of these keeps access open that
+ * was taken away.
  *
  * @author Gabor Bicskei - Initial contribution
  */
@@ -62,22 +60,11 @@ import org.slf4j.LoggerFactory;
 public class AuthorizationServiceImpl implements AuthorizationService {
 
     private static final String CONFIG_ENABLED = "enabled";
-    private static final int MAX_CACHE_SIZE = 10_000;
 
     private final Logger logger = LoggerFactory.getLogger(AuthorizationServiceImpl.class);
 
     private final RoleRegistry roleRegistry;
-
     private final Map<ResourceType, PermissionEvaluator> evaluators = new ConcurrentHashMap<>();
-
-    // Cache: ConcurrentHashMap for thread safety (REST requests are concurrent).
-    // Key format: "username\0RESOURCE_TYPE\0resourceId\0action" (NUL separator — cannot appear in any field).
-    // Bounded: cleared entirely when exceeding MAX_CACHE_SIZE to prevent unbounded growth.
-    // Also cleared on: config change, role registry change, evaluator add/remove.
-    private final Map<String, Boolean> permissionCache = new ConcurrentHashMap<>();
-
-    private final RegistryChangeListener<RoleDefinition> registryChangeListener = new RegistryChangedRunnableListener<>(
-            () -> permissionCache.clear());
 
     private volatile boolean enabled = false;
 
@@ -88,33 +75,28 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
     @Activate
     protected void activate(Map<String, Object> config) {
-        roleRegistry.addRegistryChangeListener(registryChangeListener);
         modified(config);
     }
 
     @Modified
     protected void modified(@Nullable Map<String, Object> properties) {
         if (properties != null) {
-            enabled = ConfigParser.valueAsOrElse(properties.get(CONFIG_ENABLED), Boolean.class, false);
-            permissionCache.clear();
+            boolean enable = ConfigParser.valueAsOrElse(properties.get(CONFIG_ENABLED), Boolean.class, false);
+            if (enable != enabled) {
+                logger.info("Role-based access control is now {}", enable ? "enabled" : "disabled");
+            }
+            enabled = enable;
         }
-    }
-
-    @Deactivate
-    protected void deactivate() {
-        roleRegistry.removeRegistryChangeListener(registryChangeListener);
-        permissionCache.clear();
     }
 
     @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
     protected void addPermissionEvaluator(PermissionEvaluator evaluator) {
         evaluators.put(evaluator.getResourceType(), evaluator);
-        permissionCache.clear();
     }
 
     protected void removePermissionEvaluator(PermissionEvaluator evaluator) {
-        evaluators.remove(evaluator.getResourceType());
-        permissionCache.clear();
+        // keep a replacement that was added before the old evaluator is removed
+        evaluators.remove(evaluator.getResourceType(), evaluator);
     }
 
     @Override
@@ -123,63 +105,48 @@ public class AuthorizationServiceImpl implements AuthorizationService {
     }
 
     @Override
+    public boolean hasAnyPermission(Authentication auth) {
+        return isUnrestricted(auth) || permissionsOf(auth).findAny().isPresent();
+    }
+
+    @Override
     public boolean hasPermission(Authentication auth, ResourceType type, String resourceId, Action action) {
-        if (!enabled) {
-            return true;
-        }
-        if (auth.getRoles().contains(Role.ADMIN)) {
-            return true;
-        }
-        String cacheKey = buildCacheKey(auth.getUsername(), type, resourceId, action);
-        Boolean cached = permissionCache.get(cacheKey);
-        if (cached != null) {
-            return cached;
-        }
-        boolean result = evaluatePermission(auth, type, resourceId, action);
-        if (permissionCache.size() >= MAX_CACHE_SIZE) {
-            permissionCache.clear();
-        }
-        permissionCache.put(cacheKey, result);
-        return result;
+        return isUnrestricted(auth) || evaluate(auth, permissionsOf(auth, type), type, resourceId, action);
     }
 
     @Override
     public <T> Collection<T> filterAuthorized(Authentication auth, Collection<T> resources, ResourceType type,
             Action action, Function<T, String> idExtractor) {
-        if (!enabled) {
+        if (isUnrestricted(auth)) {
             return resources;
         }
-        if (auth.getRoles().contains(Role.ADMIN)) {
-            return resources;
-        }
-        return resources.stream().filter(r -> hasPermission(auth, type, idExtractor.apply(r), action)).toList();
+        List<Permission> permissions = permissionsOf(auth, type);
+        return resources.stream().filter(r -> evaluate(auth, permissions, type, idExtractor.apply(r), action)).toList();
     }
 
-    private String buildCacheKey(String username, ResourceType type, String resourceId, Action action) {
-        return username + "\0" + type.name() + "\0" + resourceId + "\0" + action.name();
+    private boolean isUnrestricted(Authentication auth) {
+        return !enabled || auth.getRoles().contains(Role.ADMIN);
     }
 
-    private boolean evaluatePermission(Authentication auth, ResourceType type, String resourceId, Action action) {
+    private Stream<Permission> permissionsOf(Authentication auth) {
+        return auth.getRoles().stream().flatMap(roleName -> {
+            RoleDefinition role = roleRegistry.get(roleName);
+            return role == null ? Stream.empty() : role.getPermissions().stream();
+        });
+    }
+
+    private List<Permission> permissionsOf(Authentication auth, ResourceType type) {
+        return permissionsOf(auth).filter(permission -> permission.resourceType() == type).toList();
+    }
+
+    private boolean evaluate(Authentication auth, List<Permission> permissions, ResourceType type, String resourceId,
+            Action action) {
         PermissionEvaluator evaluator = evaluators.get(type);
-        if (evaluator == null) {
-            logger.debug("Access denied for user '{}': no PermissionEvaluator registered for resource type {}",
-                    auth.getUsername(), type);
-            return false;
+        if (evaluator != null && !permissions.isEmpty() && evaluator.evaluate(permissions, resourceId, action)) {
+            return true;
         }
-        for (String roleName : auth.getRoles()) {
-            RoleDefinition roleDef = roleRegistry.get(roleName);
-            if (roleDef == null) {
-                logger.trace("Skipping unknown role '{}' for user '{}'", roleName, auth.getUsername());
-                continue;
-            }
-            for (Permission permission : roleDef.getPermissions()) {
-                if (permission.resourceType() == type && evaluator.evaluate(permission, resourceId, action)) {
-                    return true;
-                }
-            }
-        }
-        logger.debug("Access denied for user '{}': no permission grants {} on {} '{}'", auth.getUsername(),
-                action.name(), type, resourceId);
+        logger.trace("Access denied for roles {}: no permission grants {} on {} '{}'", auth.getRoles(), action.name(),
+                type, resourceId);
         return false;
     }
 }
