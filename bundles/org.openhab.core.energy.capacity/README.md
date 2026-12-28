@@ -9,6 +9,8 @@ What it does when the interval in progress would end above the peak that is alre
 - `limit`, the default: the battery carries the difference first, then the flexible loads are limited, the least important first, until the interval ends. A limit is carried into the next interval while that has no room for the load, so that a load is not released and limited again every interval. What the site exports counts as room. A load that is larger than a whole interval allows runs for the part of each interval that fits, or at the lowest setpoint that does. Programs with a deadline are planned so that their own rated power, added up, stays under the peak; what the rest of the house draws at that time is not counted in that plan. Loads the user put in fast mode are left alone unless the site says otherwise.
 - `observe`: it only tracks and reports. Nothing is limited.
 
+While the grid reading or another reading a limit is judged on is too old, no capacity limit is in force: the safe state of the engine then brings the steered loads down to their floor.
+
 A value that is neither of the two limits nothing either. The engine reports it with a warning in the log and in its configuration status.
 
 It does nothing until a tariff is chosen (`capacityTariff`, `none` by default).
