@@ -38,7 +38,7 @@ public class JwtSecurityContext implements AuthenticationSecurityContext {
 
     @Override
     public Principal getUserPrincipal() {
-        return new GenericUser(authentication.getUsername());
+        return new GenericUser(authentication.getUsername(), authentication.getRoles());
     }
 
     @Override

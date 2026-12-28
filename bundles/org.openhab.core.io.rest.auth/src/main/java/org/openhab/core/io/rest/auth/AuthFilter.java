@@ -33,6 +33,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.auth.Authentication;
 import org.openhab.core.auth.AuthenticationException;
+import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserApiTokenCredentials;
 import org.openhab.core.auth.UserRegistry;
@@ -43,6 +44,7 @@ import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.auth.internal.ExpiringUserSecurityContextCache;
+import org.openhab.core.io.rest.auth.internal.GuestSecurityContext;
 import org.openhab.core.io.rest.auth.internal.JwtHelper;
 import org.openhab.core.io.rest.auth.internal.JwtSecurityContext;
 import org.openhab.core.io.rest.auth.internal.UserSecurityContext;
@@ -114,6 +116,7 @@ public class AuthFilter implements ContainerRequestFilter {
 
     private final JwtHelper jwtHelper;
     private final UserRegistry userRegistry;
+    private final AuthorizationService authorizationService;
 
     @Context
     private @NonNullByDefault({}) HttpServletRequest servletRequest;
@@ -136,7 +139,9 @@ public class AuthFilter implements ContainerRequestFilter {
     };
 
     @Activate
-    public AuthFilter(@Reference JwtHelper jwtHelper, @Reference UserRegistry userRegistry) {
+    public AuthFilter(@Reference JwtHelper jwtHelper, @Reference UserRegistry userRegistry,
+            @Reference AuthorizationService authorizationService) {
+        this.authorizationService = authorizationService;
         this.jwtHelper = jwtHelper;
         this.userRegistry = userRegistry;
         new Random().nextBytes(RANDOM_BYTES);
@@ -326,7 +331,7 @@ public class AuthFilter implements ContainerRequestFilter {
                 }
             }
         } else if (isImplicitUserRole(request)) {
-            return new AnonymousUserSecurityContext();
+            return authorizationService.isEnabled() ? new GuestSecurityContext() : new AnonymousUserSecurityContext();
         }
         return null;
     }
