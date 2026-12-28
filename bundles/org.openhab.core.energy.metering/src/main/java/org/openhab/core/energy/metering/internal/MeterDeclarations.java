@@ -13,6 +13,7 @@
 package org.openhab.core.energy.metering.internal;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -30,11 +31,12 @@ import org.openhab.core.items.Metadata;
 import org.openhab.core.library.items.NumberItem;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.types.util.UnitUtils;
+import org.openhab.core.util.DurationUtils;
 
 /**
  * Reads the meters out of the {@code meter} metadata of the Items. The value names what is metered, the configuration
  * may give a {@code label}, a {@code reading} ({@code counter} or {@code flow}), a {@code unit}, a {@code price} per
- * unit or a {@code priceItem}.
+ * unit, a {@code priceItem} or, for a flow, a {@code maxAge}.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -49,6 +51,7 @@ final class MeterDeclarations {
     static final String KEY_UNIT = "unit";
     static final String KEY_PRICE = "price";
     static final String KEY_PRICE_ITEM = "priceItem";
+    static final String KEY_MAX_AGE = "maxAge";
 
     private MeterDeclarations() {
     }
@@ -153,7 +156,32 @@ final class MeterDeclarations {
         String itemLabel = item.getLabel();
         String shown = label != null && !label.toString().isBlank() ? label.toString().trim()
                 : itemLabel != null && !itemLabel.isBlank() ? itemLabel : itemName;
-        return new MeterDeclaration(itemName, shown, commodity, reading, itemUnit, unit, price, priceItemName);
+        return new MeterDeclaration(itemName, shown, commodity, reading, itemUnit, unit, price, priceItemName,
+                maxAge(entry, reading, warnings));
+    }
+
+    private static @Nullable Duration maxAge(Metadata entry, Reading reading, List<String> warnings) {
+        Object configured = entry.getConfiguration().get(KEY_MAX_AGE);
+        if (configured == null) {
+            return null;
+        }
+        String itemName = entry.getUID().getItemName();
+        if (reading != Reading.FLOW) {
+            warnings.add(itemName + ": maxAge is only used by a flow meter, so it is ignored");
+            return null;
+        }
+        Duration maxAge;
+        try {
+            maxAge = DurationUtils.parse(configured.toString().trim());
+        } catch (IllegalArgumentException | ArithmeticException e) {
+            warnings.add(itemName + ": maxAge '" + configured + "' is not a duration like '10 m'");
+            return null;
+        }
+        if (maxAge.isZero() || maxAge.isNegative()) {
+            warnings.add(itemName + ": maxAge '" + configured + "' must be longer than zero");
+            return null;
+        }
+        return maxAge;
     }
 
     private static String describe(@Nullable Unit<?> unit) {

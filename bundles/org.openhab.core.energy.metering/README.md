@@ -21,6 +21,7 @@ Number Pellet_Bags        "Pellets"     { meter="pellets" [ label="Pellet stove"
 | `unit` | the unit the use is shown in; it has to fit the Item | the unit of the Item, or what its rate adds up to |
 | `price` | a fixed price for one unit | none |
 | `priceItem` | an Item that holds the price for one unit; the use of a period is priced with the value the Item had when the period began | none |
+| `maxAge` | for a flow: how long a reading holds at most, like `15 m` | until the next reading |
 | `label` | the name of the meter | the label of the Item |
 
 The Item has to be a Number Item, and it has to be persisted by a service that can be queried.
@@ -35,6 +36,10 @@ A counter that is replaced and climbs back above nine tenths of the old value wi
 A reading that is `UNDEF` is stepped over: the last number before it counts.
 
 The year of the overview is added up month by month, so with a `priceItem` every month is priced with the price it began with.
+
+A flow reading holds until the next one, so when the device or openHAB is down for a while, the last rate is counted for all of that time.
+With `maxAge` a reading counts for that long and no longer; the rest of a gap adds nothing, and a period no reading reaches is left out.
+Set it only when the Item is persisted at least that often, for example every minute: a flow that is persisted on change alone is silent while it runs steadily, and `maxAge` would cut it short.
 
 A plain `Number` Item, like a pulse counter, can say what one count is with `unit`.
 

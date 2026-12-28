@@ -35,6 +35,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.metering.MeteringUnavailableException;
+import org.openhab.core.energy.metering.dto.MeterBucketDTO;
 import org.openhab.core.energy.metering.dto.MeterHistoryDTO;
 import org.openhab.core.energy.metering.dto.MeterOverviewDTO;
 import org.openhab.core.energy.metering.dto.MeterSeriesDTO;
@@ -49,6 +50,7 @@ import org.openhab.core.library.items.NumberItem;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.SIUnits;
+import org.openhab.core.library.unit.Units;
 import org.openhab.core.persistence.PersistenceService;
 import org.openhab.core.persistence.PersistenceServiceRegistry;
 import org.openhab.core.types.State;
@@ -117,6 +119,52 @@ public class MeterUsageServiceImplTest {
         assertThat(gas.month.usage, is(closeTo(7, 1e-9)));
         assertThat(gas.year.usage, is(closeTo(12, 1e-9)));
         assertThat(gas.year.cost, is(closeTo(24, 1e-9)));
+    }
+
+    private void declareAFlowThatFellSilent(Map<String, Object> configuration) {
+        items.put("Tap", new NumberItem("Number:VolumetricFlowRate", "Tap", new TestUnits()));
+        metadata.clear();
+        metadata.add(new Metadata(new MetadataKey("meter", "Tap"), "water", configuration));
+        // 6 l/min at 08:55 and 09:05 UTC, then nothing until 10:50, when the tap is reported closed
+        store.put("Tap", "2026-03-10T08:55:00Z", new QuantityType<>(6, Units.LITRE_PER_MINUTE))
+                .put("Tap", "2026-03-10T09:05:00Z", new QuantityType<>(6, Units.LITRE_PER_MINUTE))
+                .put("Tap", "2026-03-10T10:50:00Z", new QuantityType<>(0, Units.LITRE_PER_MINUTE));
+    }
+
+    private List<MeterBucketDTO> hoursFromNineToEleven() throws MeteringUnavailableException {
+        return service.getHistory(Instant.parse("2026-03-10T09:00:00Z"), NOW, "hour", null).meters.get(0).buckets;
+    }
+
+    @Test
+    public void aFlowHoldsAcrossAGapWhenNoMaxAgeIsDeclared() throws MeteringUnavailableException {
+        declareAFlowThatFellSilent(Map.of("reading", "flow", "unit", "l"));
+
+        List<MeterBucketDTO> hours = hoursFromNineToEleven();
+
+        assertThat(hours.get(0).usage, is(closeTo(360, 1e-6)));
+        assertThat(hours.get(1).usage, is(closeTo(300, 1e-6)));
+    }
+
+    @Test
+    public void aFlowIsNotBookedPastItsMaxAge() throws MeteringUnavailableException {
+        declareAFlowThatFellSilent(Map.of("reading", "flow", "unit", "l", "maxAge", "15 m"));
+
+        List<MeterBucketDTO> hours = hoursFromNineToEleven();
+
+        // 09:00 to 09:20, the 15 minutes the reading of 09:05 holds
+        assertThat(hours.get(0).usage, is(closeTo(120, 1e-6)));
+        // only the ten minutes from 10:50 are known, and nothing ran in them
+        assertThat(hours.get(1).usage, is(closeTo(0, 1e-6)));
+    }
+
+    @Test
+    public void aSpanNoReadingReachesTellsNothing() throws MeteringUnavailableException {
+        declareAFlowThatFellSilent(Map.of("reading", "flow", "unit", "l", "maxAge", "15 m"));
+
+        List<MeterBucketDTO> hour = service.getHistory(Instant.parse("2026-03-10T09:30:00Z"),
+                Instant.parse("2026-03-10T10:00:00Z"), "hour", null).meters.get(0).buckets;
+
+        assertThat(hour.get(0).usage, is(nullValue()));
     }
 
     @Test

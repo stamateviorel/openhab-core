@@ -221,7 +221,7 @@ final class MeterUsageCalculator {
     }
 
     /**
-     * Adds a rate up over the spans: each reading holds until the next one.
+     * Adds a rate up over the spans: each reading holds until the next one, but no longer than the meter declares.
      *
      * @author Stamate Viorel - Initial contribution
      */
@@ -263,11 +263,14 @@ final class MeterUsageCalculator {
         }
 
         /** Books the rate in force from the last reading up to a moment. */
-        private void add(Instant until) {
+        private void add(Instant next) {
             Instant from = since;
-            if (from == null || Double.isNaN(rate) || !until.isAfter(from)) {
+            if (from == null || Double.isNaN(rate) || !next.isAfter(from)) {
                 return;
             }
+            Duration maxAge = meter.maxAge();
+            Instant until = maxAge != null && Duration.between(from, next).compareTo(maxAge) > 0 ? from.plus(maxAge)
+                    : next;
             while (first < sums.length && !spans.get(first).end().isAfter(from)) {
                 first++;
             }

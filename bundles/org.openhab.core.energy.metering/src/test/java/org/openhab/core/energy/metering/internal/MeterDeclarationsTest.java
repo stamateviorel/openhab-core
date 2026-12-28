@@ -19,6 +19,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -155,6 +156,37 @@ public class MeterDeclarationsTest {
         assertThat(negative.warnings(), hasSize(1));
         assertThat(negative.warnings().get(0), containsString("must not be negative"));
         assertThat(text.warnings().get(0), containsString("is not a number"));
+    }
+
+    @Test
+    public void aFlowCanSayHowLongAReadingHolds() {
+        number("Number:VolumetricFlowRate", "Water_Flow", "Water flow");
+
+        MeterDeclarations.Result result = read(
+                meter("Water_Flow", "water", Map.of("reading", "flow", "maxAge", "10 m")));
+
+        assertThat(result.warnings(), is(empty()));
+        assertThat(result.meters().get(0).maxAge(), is(Duration.ofMinutes(10)));
+    }
+
+    @Test
+    public void aMaxAgeThatCannotBeUsedIsIgnoredAndSaid() {
+        number("Number:VolumetricFlowRate", "Water_Flow", "Water flow");
+        number("Number:Volume", "Gas_Total", "Gas");
+
+        MeterDeclarations.Result text = read(
+                meter("Water_Flow", "water", Map.of("reading", "flow", "maxAge", "a while")));
+        MeterDeclarations.Result zero = read(meter("Water_Flow", "water", Map.of("reading", "flow", "maxAge", "0 s")));
+        MeterDeclarations.Result counter = read(meter("Gas_Total", "gas", Map.of("maxAge", "10 m")));
+
+        for (MeterDeclarations.Result result : List.of(text, zero, counter)) {
+            assertThat(result.meters(), hasSize(1));
+            assertThat(result.meters().get(0).maxAge(), is(nullValue()));
+            assertThat(result.warnings(), hasSize(1));
+        }
+        assertThat(text.warnings().get(0), containsString("maxAge 'a while' is not a duration"));
+        assertThat(zero.warnings().get(0), containsString("maxAge '0 s' must be longer than zero"));
+        assertThat(counter.warnings().get(0), containsString("maxAge is only used by a flow meter"));
     }
 
     @Test

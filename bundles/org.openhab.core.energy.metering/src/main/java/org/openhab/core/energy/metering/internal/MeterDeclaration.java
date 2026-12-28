@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.metering.internal;
 
+import java.time.Duration;
 import java.util.Locale;
 
 import javax.measure.Unit;
@@ -31,12 +32,19 @@ import org.openhab.core.energy.metering.dto.MeterDTO;
  * @param unit the unit the use is given in, {@code null} for a plain number
  * @param price the fixed price of one unit, {@code null} when none
  * @param priceItem the Item that gives the price of one unit, {@code null} when none
+ * @param maxAge how long a reading of a flow holds at most, {@code null} when it holds until the next one
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 record MeterDeclaration(String itemName, String label, String commodity, Reading reading, @Nullable Unit<?> itemUnit,
-        @Nullable Unit<?> unit, @Nullable Double price, @Nullable String priceItem) {
+        @Nullable Unit<?> unit, @Nullable Double price, @Nullable String priceItem, @Nullable Duration maxAge) {
+
+    /** Creates a meter whose readings hold until the next one. */
+    MeterDeclaration(String itemName, String label, String commodity, Reading reading, @Nullable Unit<?> itemUnit,
+            @Nullable Unit<?> unit, @Nullable Double price, @Nullable String priceItem) {
+        this(itemName, label, commodity, reading, itemUnit, unit, price, priceItem, null);
+    }
 
     /**
      * How a meter Item reports.
