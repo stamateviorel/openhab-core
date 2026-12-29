@@ -27,10 +27,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(name = "EnergyFlows")
 @NonNullByDefault
 public record EnergyFlowsDTO(
-        @Schema(description = "Grid power in watts, positive = export. Like every total absent when none is declared or a reading is missing") @Nullable Double grid,
+        @Schema(description = "Grid power in watts, positive = export. Like every total it adds up the participants of this answer, and it is absent when there is none or a reading is missing") @Nullable Double grid,
         @Schema(description = "Solar production in watts") @Nullable Double pv,
         @Schema(description = "Battery power in watts, positive = charging") @Nullable Double battery,
         @Schema(description = "Production other than solar in watts") @Nullable Double production,
-        @Schema(description = "What the site consumes in watts: pv + production - battery - grid. Absent without a grid, or when the reading of any provider is missing") @Nullable Double house,
+        @Schema(description = "What the site consumes in watts, the declared consumers included: pv + production - battery - grid. Absent without a grid, when the reading of any provider is missing, or while a declaration is refused") @Nullable Double house,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<EnergyParticipantFlowDTO> participants) {
 }

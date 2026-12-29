@@ -25,6 +25,7 @@ import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.library.types.PercentType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.types.State;
@@ -57,7 +58,7 @@ class EnergyFlowCalculator {
 
         @Nullable
         Double value() {
-            return declared && complete ? watts : null;
+            return declared && complete && Double.isFinite(watts) ? watts : null;
         }
     }
 
@@ -68,7 +69,11 @@ class EnergyFlowCalculator {
         this.stateOf = stateOf;
     }
 
-    EnergyFlowsDTO compute(Collection<EnergyParticipant> participants) {
+    /**
+     * @param refused whether a declaration is refused. It may be a provider that is missing here, so the load of the
+     *            house is not known then.
+     */
+    EnergyFlowsDTO compute(Collection<EnergyParticipant> participants, boolean refused) {
         Total grid = new Total();
         Total pv = new Total();
         Total battery = new Total();
@@ -90,8 +95,10 @@ class EnergyFlowCalculator {
                 total.add(flow.watts());
             }
         }
-        boolean known = grid.value() != null && pv.complete && battery.complete && production.complete;
-        Double house = known ? pv.watts + production.watts - battery.watts - grid.watts : null;
+        double balance = pv.watts + production.watts - battery.watts - grid.watts;
+        boolean known = !refused && grid.value() != null && pv.complete && battery.complete && production.complete
+                && Double.isFinite(balance);
+        Double house = known ? balance : null;
         return new EnergyFlowsDTO(grid.value(), pv.value(), battery.value(), production.value(), house, flows);
     }
 
@@ -119,7 +126,8 @@ class EnergyFlowCalculator {
 
     /**
      * Returns the state of the Item in the given unit, which a plain number is taken to have, or {@code null} if there
-     * is no such Item or its state is {@code NULL}, {@code UNDEF} or nothing that has this unit.
+     * is no such Item or its state is {@code NULL}, {@code UNDEF} or nothing that has this unit. The level of a dimmer
+     * is a percentage and not a plain number.
      */
     private @Nullable Double read(String itemName, Unit<?> unit) {
         State state = stateOf.apply(itemName);
@@ -127,10 +135,11 @@ class EnergyFlowCalculator {
         if (state instanceof QuantityType<?> quantity) {
             QuantityType<?> converted = quantity.toUnit(unit);
             value = converted == null ? null : converted.doubleValue();
-        } else if (state instanceof DecimalType number) {
+        } else if (state instanceof DecimalType number
+                && (Units.PERCENT.equals(unit) || !(number instanceof PercentType))) {
             value = number.doubleValue();
         }
-        // JSON has no infinity, so one such state would make the whole answer fail.
+        // JSON has no infinity, so one such number would make the whole answer fail.
         return value == null || value.isInfinite() ? null : value;
     }
 }

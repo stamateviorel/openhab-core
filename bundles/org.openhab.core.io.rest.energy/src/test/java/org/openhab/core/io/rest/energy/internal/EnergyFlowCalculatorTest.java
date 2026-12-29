@@ -27,7 +27,9 @@ import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.library.types.HSBType;
 import org.openhab.core.library.types.OnOffType;
+import org.openhab.core.library.types.PercentType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
@@ -62,7 +64,7 @@ public class EnergyFlowCalculatorTest {
     }
 
     private static EnergyFlowsDTO compute(Map<String, State> states, EnergyParticipant... participants) {
-        return new EnergyFlowCalculator(states::get).compute(List.of(participants));
+        return new EnergyFlowCalculator(states::get).compute(List.of(participants), false);
     }
 
     private static EnergyParticipantFlowDTO gridAt(State state) {
@@ -133,7 +135,7 @@ public class EnergyFlowCalculatorTest {
     @Test
     public void whatIsNotAPowerIsStale() {
         for (State state : List.of(UnDefType.NULL, UnDefType.UNDEF, power("16 A"), OnOffType.ON,
-                new DecimalType("1e400"))) {
+                new DecimalType("1e400"), new PercentType(50), HSBType.RED)) {
             EnergyParticipantFlowDTO flow = gridAt(state);
             assertThat(state.toString(), flow.stale(), is(true));
             assertThat(state.toString(), flow.watts(), is(nullValue()));
@@ -154,6 +156,19 @@ public class EnergyFlowCalculatorTest {
     }
 
     @Test
+    public void aSumThatIsTooLargeForANumberIsNotKnown() {
+        State huge = new DecimalType("1e308");
+        EnergyFlowsDTO solar = compute(Map.of("grid", power("0 W"), "pv", huge, "roof", huge), GRID, PV,
+                provider("roof", ProviderRole.PV));
+        assertThat(solar.pv(), is(nullValue()));
+        assertThat(solar.house(), is(nullValue()));
+
+        EnergyFlowsDTO balance = compute(Map.of("grid", new DecimalType("-1e308"), "pv", huge), GRID, PV);
+        assertThat(balance.pv(), is(1e308));
+        assertThat(balance.house(), is(nullValue()));
+    }
+
+    @Test
     public void aConsumerIsReadFromItsMeasureItem() {
         EnergyFlowsDTO flows = compute(Map.of("Wallbox_Power", power("7.4 kW"), "boiler_Switch", OnOffType.ON),
                 consumer("wallbox", "Wallbox_Power"), consumer("boiler", null), consumer("pump", "Missing"));
@@ -167,7 +182,8 @@ public class EnergyFlowCalculatorTest {
 
     @Test
     public void theStateOfChargeIsAPercentageOrAbsent() {
-        Map<State, Double> readable = Map.of(new DecimalType(63.5), 63.5, power("80 %"), 80.0, power("0 %"), 0.0);
+        Map<State, Double> readable = Map.of(new DecimalType(63.5), 63.5, new PercentType(50), 50.0, power("80 %"),
+                80.0, power("0 %"), 0.0);
         readable.forEach((state, soc) -> assertThat(batteryAt(state).soc(), is(soc)));
         for (State state : List.of(UnDefType.UNDEF, new DecimalType(140), new DecimalType(-1), power("5 kWh"))) {
             assertThat(state.toString(), batteryAt(state).soc(), is(nullValue()));

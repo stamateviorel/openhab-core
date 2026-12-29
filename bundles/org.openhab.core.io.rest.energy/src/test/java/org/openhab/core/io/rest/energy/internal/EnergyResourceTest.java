@@ -14,6 +14,7 @@ package org.openhab.core.io.rest.energy.internal;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -22,6 +23,7 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
@@ -106,7 +108,8 @@ public class EnergyResourceTest {
                       "profileType": "controllable",
                       "measureItemName": "Wallbox_Power"
                     }
-                  ]
+                  ],
+                  "blocked": []
                 }
                 """);
     }
@@ -158,12 +161,57 @@ public class EnergyResourceTest {
     }
 
     @Test
+    public void aRefusedBatteryIsReportedAndLeavesTheHouseUnknown() {
+        state("Grid_Power", "-1000 W");
+        when(registryMock.getParticipants())
+                .thenReturn(List.of(new EnergyProvider("grid", "Grid_Power", ProviderRole.GRID, null, false)));
+        when(registryMock.getProblems())
+                .thenReturn(List.of(new DeclarationProblem("Battery_Power", false, "unknown key 'Role' is ignored"),
+                        new DeclarationProblem("Battery_Power", true, "provider needs a role: grid, pv, battery")));
+
+        EnergyFlowsDTO flows = (EnergyFlowsDTO) resource.getFlows().getEntity();
+        assertThat(flows.grid(), is(-1000.0));
+        assertThat(flows.house(), is(nullValue()));
+        assertAnswer(resource.getParticipants(), """
+                {
+                  "participants": [
+                    {
+                      "id": "grid",
+                      "type": "provider",
+                      "itemName": "Grid_Power",
+                      "role": "grid",
+                      "invert": false
+                    }
+                  ],
+                  "blocked": [
+                    {
+                      "itemName": "Battery_Power",
+                      "reason": "provider needs a role: grid, pv, battery"
+                    }
+                  ]
+                }
+                """);
+    }
+
+    @Test
+    public void aWarningDoesNotHideTheHouse() {
+        state("Grid_Power", "-1000 W");
+        when(registryMock.getParticipants())
+                .thenReturn(List.of(new EnergyProvider("grid", "Grid_Power", ProviderRole.GRID, null, false)));
+        when(registryMock.getProblems())
+                .thenReturn(List.of(new DeclarationProblem("Grid_Power", false, "unknown key 'typo' is ignored")));
+
+        assertThat(((EnergyFlowsDTO) resource.getFlows().getEntity()).house(), is(1000.0));
+    }
+
+    @Test
     public void nothingDeclaredIsAnEmptyAnswer() {
         when(registryMock.getParticipants()).thenReturn(List.of());
 
         assertAnswer(resource.getParticipants(), """
                 {
-                  "participants": []
+                  "participants": [],
+                  "blocked": []
                 }
                 """);
         assertAnswer(resource.getFlows(), """

@@ -26,5 +26,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(name = "EnergyParticipants")
 @NonNullByDefault
 public record EnergyParticipantsDTO(
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<EnergyParticipantDTO> participants) {
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<EnergyParticipantDTO> participants,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "The declarations that are refused and therefore not used") List<BlockedParticipantDTO> blocked) {
 }
