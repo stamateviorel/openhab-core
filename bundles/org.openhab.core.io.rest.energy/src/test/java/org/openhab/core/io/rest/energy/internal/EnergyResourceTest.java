@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.config.core.status.ConfigStatusInfo;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusService;
+import org.openhab.core.energy.BlockedParticipant;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
@@ -52,9 +53,7 @@ import org.openhab.core.energy.events.dto.StaleReadingDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.history.internal.EnergyHistoryServiceImpl;
 import org.openhab.core.energy.spi.DeclarationOrigin;
-import org.openhab.core.energy.spi.DeclarationSnapshot;
 import org.openhab.core.energy.spi.EnergyDeclarations;
-import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.LocaleService;
@@ -188,10 +187,8 @@ public class EnergyResourceTest {
     @Test
     public void aBlockedParticipantCarriesTheItemTheSourceNames() {
         when(registry.getParticipants()).thenReturn(List.of());
-        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
-        when(source.getSourceId()).thenReturn("script");
-        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of("clash", "Clash_Item")));
-        resource.addSource(source);
+        when(registry.getBlockedParticipants())
+                .thenReturn(List.of(new BlockedParticipant("clash", "Clash_Item", List.of("script"))));
 
         EnergyParticipantsDTO dto = (EnergyParticipantsDTO) resource.getParticipants(null).getEntity();
 
@@ -206,10 +203,8 @@ public class EnergyResourceTest {
     @Test
     public void aBlockedExplicitIdShowsItsItemAndTheReasonReportedAgainstThatItem() {
         when(registry.getParticipants()).thenReturn(List.of());
-        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
-        when(source.getSourceId()).thenReturn("metadata");
-        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of("boiler", "Boiler_Switch")));
-        resource.addSource(source);
+        when(registry.getBlockedParticipants())
+                .thenReturn(List.of(new BlockedParticipant("boiler", "Boiler_Switch", List.of("metadata"))));
         ConfigStatusMessage message = Objects.requireNonNull(new Gson().fromJson(
                 "{\"parameterName\":\"Boiler_Switch\",\"type\":\"ERROR\",\"message\":\"profile is missing\"}",
                 ConfigStatusMessage.class));
@@ -226,10 +221,8 @@ public class EnergyResourceTest {
     @Test
     public void theReasonIsReportedInTheLanguageOfTheRequest() {
         when(registry.getParticipants()).thenReturn(List.of());
-        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
-        when(source.getSourceId()).thenReturn("metadata");
-        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of("boiler", "Boiler_Switch")));
-        resource.addSource(source);
+        when(registry.getBlockedParticipants())
+                .thenReturn(List.of(new BlockedParticipant("boiler", "Boiler_Switch", List.of("metadata"))));
 
         resource.getParticipants("nl");
 
@@ -239,13 +232,8 @@ public class EnergyResourceTest {
     @Test
     public void blockedParticipantsCarryTheReportedReason() {
         when(registry.getParticipants()).thenReturn(List.of());
-        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
-        when(source.getSourceId()).thenReturn("metadata");
-        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(),
-                Map.of("Broken_Item", "Broken_Item", "Resolved_Item", "Resolved_Item")));
-        EnergyProvider resolved = EnergyProvider.of("Resolved_Item", ProviderRole.PV);
-        declare(resolved, DeclarationOrigin.EXPLICIT, "other");
-        resource.addSource(source);
+        when(registry.getBlockedParticipants())
+                .thenReturn(List.of(new BlockedParticipant("Broken_Item", "Broken_Item", List.of("metadata"))));
         ConfigStatusMessage message = Objects.requireNonNull(new Gson().fromJson(
                 "{\"parameterName\":\"Broken_Item\",\"type\":\"ERROR\",\"message\":\"role is missing\"}",
                 ConfigStatusMessage.class));

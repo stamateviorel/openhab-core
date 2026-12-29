@@ -12,6 +12,7 @@
  */
 package org.openhab.core.energy.internal;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -23,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.core.energy.BlockedParticipant;
 import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
@@ -31,6 +33,7 @@ import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.spi.DeclarationOrigin;
 import org.openhab.core.energy.spi.DeclarationSnapshot;
+import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.osgi.service.component.annotations.Activate;
@@ -161,26 +164,58 @@ public class EnergyParticipantRegistryImpl implements EnergyParticipantRegistry 
     }
 
     @Override
+    public List<BlockedParticipant> getBlockedParticipants() {
+        List<String> enabled = enabledSources;
+        List<Answer> answers = sources.stream().map(AskedSource::ask).toList();
+        Map<String, ParticipantDeclaration> effective = resolve(
+                answers.stream().filter(answer -> isEnabled(answer.sourceId(), enabled)).toList()).effective();
+        Map<String, BlockedParticipant> blocked = new TreeMap<>();
+        for (Answer answer : answers) {
+            answer.snapshot().blocked().forEach((id, itemName) -> {
+                if (!effective.containsKey(id)) {
+                    blocked.merge(id, new BlockedParticipant(id, itemName, List.of(answer.sourceId())),
+                            EnergyParticipantRegistryImpl::combine);
+                }
+            });
+        }
+        return List.copyOf(blocked.values());
+    }
+
+    private static BlockedParticipant combine(BlockedParticipant known, BlockedParticipant other) {
+        List<String> sourceIds = new ArrayList<>(known.sourceIds());
+        sourceIds.addAll(other.sourceIds());
+        boolean metadata = other.sourceIds().contains(EnergyDeclarations.METADATA_SOURCE_ID);
+        return new BlockedParticipant(known.id(), metadata ? other.itemName() : known.itemName(), sourceIds);
+    }
+
+    @Override
     public List<DeclarationProblem> getProblems() {
         return sources.stream().flatMap(source -> source.ask().snapshot().problems().stream())
                 .sorted(Comparator.comparing(DeclarationProblem::itemName)).toList();
     }
 
-    /** Asks the enabled sources and resolves their answers, unless they are the ones resolved last. */
+    /** Asks the enabled sources and resolves their answers. */
     private Resolution resolve() {
         List<String> enabled = enabledSources;
-        List<Answer> answers = sources.stream()
-                .filter(source -> enabled.isEmpty() || enabled.contains(source.sourceId())).map(AskedSource::ask)
-                .toList();
+        return resolve(sources.stream().filter(source -> isEnabled(source.sourceId(), enabled)).map(AskedSource::ask)
+                .toList());
+    }
+
+    private static boolean isEnabled(String sourceId, List<String> enabled) {
+        return enabled.isEmpty() || enabled.contains(sourceId);
+    }
+
+    /** Resolves the answers of the enabled sources, unless they are the ones resolved last. */
+    private Resolution resolve(List<Answer> answers) {
         Resolution current = resolution;
         if (!current.answers().equals(answers)) {
-            current = resolve(answers);
+            current = newResolution(answers);
             resolution = current;
         }
         return current;
     }
 
-    private Resolution resolve(List<Answer> answers) {
+    private Resolution newResolution(List<Answer> answers) {
         List<ParticipantDeclaration> declarations = answers.stream()
                 .flatMap(answer -> answer.snapshot().participants().stream()
                         .map(participant -> new ParticipantDeclaration(answer.sourceId(), participant, answer.origin(),

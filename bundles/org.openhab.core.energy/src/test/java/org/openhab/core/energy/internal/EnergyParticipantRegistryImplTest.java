@@ -38,6 +38,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.BlockedParticipant;
 import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
@@ -383,6 +384,65 @@ public class EnergyParticipantRegistryImplTest {
         registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "source-of-Pool_Pump"));
 
         assertThat(registry.getProblems(), contains(boiler, pump));
+    }
+
+    /** A participant that another source declares more authoritatively is in effect, so it is not left out. */
+    @Test
+    public void whatIsBlockedIsListedByIdWithoutWhatIsInEffect() {
+        contributedSource.block("pool");
+        contributedSource.block("heating");
+        contributedSource.block("boiler");
+        explicitSource.declare(HEATING);
+        registry.addSource(contributedSource);
+        registry.addSource(explicitSource);
+
+        assertThat(registry.getBlockedParticipants(),
+                contains(new BlockedParticipant("boiler", "boiler", List.of("binding")),
+                        new BlockedParticipant("pool", "pool", List.of("binding"))));
+
+        contributedSource.unblock("boiler");
+
+        assertThat(registry.getBlockedParticipants(),
+                contains(new BlockedParticipant("pool", "pool", List.of("binding"))));
+    }
+
+    @Test
+    public void anIdThatSeveralSourcesBlockIsListedOnceWithTheItemOfTheMetadata() {
+        for (String sourceId : List.of("script", "metadata", "binding")) {
+            registry.addSource(sourceThatBlocks(sourceId, "boiler", "Item_Of_" + sourceId));
+        }
+
+        assertThat(registry.getBlockedParticipants(), contains(
+                new BlockedParticipant("boiler", "Item_Of_metadata", List.of("script", "metadata", "binding"))));
+    }
+
+    @Test
+    public void whatASourceThatIsNotEnabledBlocksIsListedToo() {
+        registry.addSource(sourceThatBlocks("script", "boiler", "Boiler_Switch"));
+        registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "metadata"));
+
+        assertThat(registry.getBlockedParticipants(),
+                contains(new BlockedParticipant("boiler", "Boiler_Switch", List.of("script"))));
+    }
+
+    @Test
+    public void aSourceThatFailsDoesNotKeepTheBlockedParticipantsFromBeingListed() {
+        EnergyParticipantSource failing = sourceThatBlocks("failing", "boiler", "Boiler_Switch");
+        when(failing.getSnapshot()).thenThrow(new IllegalStateException("a source that fails"));
+        contributedSource.block("pool");
+        registry.addSource(failing);
+        registry.addSource(contributedSource);
+
+        assertThat(registry.getBlockedParticipants(),
+                contains(new BlockedParticipant("pool", "pool", List.of("binding"))));
+    }
+
+    private static EnergyParticipantSource sourceThatBlocks(String sourceId, String participantId, String itemName) {
+        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
+        when(source.getSourceId()).thenReturn(sourceId);
+        when(source.getOrigin()).thenReturn(DeclarationOrigin.CONTRIBUTED);
+        when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of(participantId, itemName)));
+        return source;
     }
 
     @Test

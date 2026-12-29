@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -32,6 +31,7 @@ import org.openhab.core.auth.Role;
 import org.openhab.core.config.core.status.ConfigStatusInfo;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusService;
+import org.openhab.core.energy.BlockedParticipant;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
@@ -45,7 +45,6 @@ import org.openhab.core.energy.history.EnergyHistoryUnavailableException;
 import org.openhab.core.energy.history.dto.EnergyHistoryConsumerDTO;
 import org.openhab.core.energy.history.dto.EnergyHistoryDTO;
 import org.openhab.core.energy.spi.EnergyDeclarations;
-import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.LocaleService;
@@ -116,7 +115,6 @@ public class EnergyResource implements RESTResource {
     private final LocaleService localeService;
     private final ParticipantLabels labels;
     private final Clock clock;
-    private final List<EnergyParticipantSource> sources = new CopyOnWriteArrayList<>();
 
     private volatile @Nullable EnergyEngineStatus engineStatus;
     private volatile @Nullable EnergyHistoryService historyService;
@@ -169,15 +167,6 @@ public class EnergyResource implements RESTResource {
 
     protected void unsetPlanService(EnergyPlanService planService) {
         this.planService = null;
-    }
-
-    @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
-    protected void addSource(EnergyParticipantSource source) {
-        sources.add(source);
-    }
-
-    protected void removeSource(EnergyParticipantSource source) {
-        sources.remove(source);
     }
 
     @GET
@@ -395,33 +384,19 @@ public class EnergyResource implements RESTResource {
     }
 
     private List<BlockedParticipantDTO> blockedParticipants(Locale locale) {
-        Map<String, BlockedParticipantDTO> blocked = new TreeMap<>();
-        for (EnergyParticipantSource source : sources) {
-            Map<String, String> items = new TreeMap<>(source.getSnapshot().blocked());
-            for (Map.Entry<String, String> blockedId : items.entrySet()) {
-                String id = blockedId.getKey();
-                if (registry.getEffectiveDeclaration(id) == null) {
-                    BlockedParticipantDTO dto = blocked.get(id);
-                    if (dto == null) {
-                        dto = new BlockedParticipantDTO();
-                        dto.id = id;
-                        blocked.put(id, dto);
-                    }
-                    dto.sourceIds.add(source.getSourceId());
-                    if (dto.itemName == null || EnergyDeclarations.METADATA_SOURCE_ID.equals(source.getSourceId())) {
-                        dto.itemName = blockedId.getValue();
-                    }
-                }
-            }
+        List<BlockedParticipant> blocked = registry.getBlockedParticipants();
+        if (blocked.isEmpty()) {
+            return List.of();
         }
-        if (!blocked.isEmpty()) {
-            Map<String, String> reasons = declarationErrors(locale);
-            blocked.values().forEach(dto -> {
-                String itemName = dto.itemName;
-                dto.reason = itemName == null ? null : reasons.get(itemName);
-            });
-        }
-        return new ArrayList<>(blocked.values());
+        Map<String, String> reasons = declarationErrors(locale);
+        return blocked.stream().map(participant -> {
+            BlockedParticipantDTO dto = new BlockedParticipantDTO();
+            dto.id = participant.id();
+            dto.itemName = participant.itemName();
+            dto.sourceIds = participant.sourceIds();
+            dto.reason = reasons.get(participant.itemName());
+            return dto;
+        }).toList();
     }
 
     /** Returns the message of the declaration problem reported against each Item, keyed by the Item name. */

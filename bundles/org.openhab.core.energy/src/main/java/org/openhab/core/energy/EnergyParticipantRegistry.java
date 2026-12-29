@@ -72,6 +72,12 @@ public interface EnergyParticipantRegistry {
     List<ParticipantDeclaration> getDeclarations(String participantId);
 
     /**
+     * Returns the participants that are left out because a declaration cannot be read, in the order of their ids. An id
+     * with an effective declaration is not among them. This includes what a source the site did not enable blocks.
+     */
+    List<BlockedParticipant> getBlockedParticipants();
+
+    /**
      * Returns what is wrong with the declarations, in the order of the Item names. This includes the declarations of a
      * source the site did not enable.
      */
