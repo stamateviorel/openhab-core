@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -258,7 +259,7 @@ public class EnergyParticipantRegistryImpl implements EnergyParticipantRegistry 
         Answer ask() {
             Answer previous = last;
             try {
-                DeclarationSnapshot snapshot = source.getSnapshot();
+                DeclarationSnapshot snapshot = Objects.requireNonNull(source.getSnapshot(), "no snapshot");
                 failing = false;
                 if (!previous.snapshot().equals(snapshot)) {
                     previous = new Answer(sourceId, previous.origin(), previous.serviceRanking(), snapshot);

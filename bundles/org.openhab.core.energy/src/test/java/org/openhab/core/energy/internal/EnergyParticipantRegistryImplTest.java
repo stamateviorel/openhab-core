@@ -684,6 +684,22 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(registry.getParticipant("boiler"), is(BOILER));
     }
 
+    @Test
+    public void aSourceThatReturnsNoSnapshotKeepsWhatItSaidUntilItAnswersAgain() {
+        EnergyParticipantSource failing = mock(EnergyParticipantSource.class);
+        when(failing.getSourceId()).thenReturn("failing");
+        when(failing.getOrigin()).thenReturn(DeclarationOrigin.EXPLICIT);
+        when(failing.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(HEATING), Map.of()))
+                .thenAnswer(invocation -> null).thenReturn(new DeclarationSnapshot(List.of(GRID), Map.of()));
+        registry.addSource(failing);
+        registry.addSource(contributedSource);
+        contributedSource.declare(BOILER);
+
+        assertThat(idsOf(registry.getParticipants()), contains("boiler", "heating"));
+        assertThat(idsOf(registry.getParticipants()), contains("boiler", "heating"));
+        assertThat(idsOf(registry.getParticipants()), contains("boiler", "grid"));
+    }
+
     /** One reader and one writer: no answer mixes the state before a change with the state after it. */
     @Test
     public void aReaderSeesAChangeWholeOrNotAtAll() throws Exception {
