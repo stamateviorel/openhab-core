@@ -28,8 +28,7 @@ import org.openhab.core.library.types.QuantityType;
  * <p>
  * Surplus here is the site's grid export plus the battery charging that could be reclaimed, in watts and never below
  * zero. While a load runs behind a level gate, the policy is also asked with its measured draw counted back. That
- * answer
- * only holds the level that was reached, so that the level does not fall because of the load it started.
+ * answer only holds the level that was reached, so that the level does not fall because of the load it started.
  * <p>
  * The graded policy reaches {@code ENCOURAGED} at {@code encouragedFrom} and {@code OVERCAPACITY} at
  * {@code overcapacityFrom}. There is no default threshold: a site that declares none gets {@link #unconfigured()}.
