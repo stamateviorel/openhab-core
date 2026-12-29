@@ -297,7 +297,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             double running = setpointInForce(state, battery);
             boolean needed = fuseNeeds(battery.id(), running, fuse);
             Optional<BatteryWriteGuard.Admitted> admitted = needed
-                    ? guard.admitForFuse(battery.id(), plan, context.timestamp())
+                    ? guard.admitForFuse(battery.id(), plan, running, state.commandPending(), context.timestamp(),
+                            current)
                     : guard.admit(battery.id(), plan, context.timestamp(), current);
             // said only when it changes, what the fuse needs would be replaced by an override a cycle later
             boolean claimed = fuse <= 0 && !overrideSuffices(battery.id(), fuse);

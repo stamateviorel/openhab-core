@@ -53,11 +53,14 @@ final class BatteryWriteGuard {
      * @param watts the setpoint
      * @param at when
      * @param shown the setpoint the Item reports in its place, {@code null} when it shows the right one or none
+     * @param forFuse whether it was sent because the fuse needs it, which no other decision outranks
+     * @param answer the first setpoint the Item reported after it, which is what the device made of it; {@code null}
+     *            until then
      */
-    private record Sent(double watts, Instant at, @Nullable Double shown) {
+    private record Sent(double watts, Instant at, @Nullable Double shown, boolean forFuse, @Nullable Double answer) {
 
         Sent(double watts, Instant at) {
-            this(watts, at, null);
+            this(watts, at, null, false, null);
         }
     }
 
@@ -104,15 +107,31 @@ final class BatteryWriteGuard {
     }
 
     /**
-     * Lets a plan through that the power budget of the site needs now. Neither the step nor the interval holds it back.
+     * Decides whether a plan is worth sending that the power budget of the site needs, while the setpoint in force is
+     * above it. It is sent at once. The same plan is sent again before the interval is up only when the setpoint went
+     * up since the device answered it. A device that rounds or clamps a setpoint, or never shows it, has not been
+     * overruled by anything.
      *
      * @param id the battery
      * @param plan what the planner wants
+     * @param running the setpoint in force in watts
+     * @param otherPending whether another command is still on its way, behind which this one may be held back
      * @param now the moment of the cycle
-     * @return the plan
+     * @param settings the interval
+     * @return the plan, or empty when the device already gave its answer to it
      */
-    Optional<Admitted> admitForFuse(String id, BatteryPlanner.Plan plan, Instant now) {
-        return remember(id, plan, now, false);
+    Optional<Admitted> admitForFuse(String id, BatteryPlanner.Plan plan, double running, boolean otherPending,
+            Instant now, BatterySettings settings) {
+        Sent last = sent.get(id);
+        if (last != null && last.forFuse() && Math.abs(plan.watts() - last.watts()) < SAME_WATTS
+                && !last.at().isAfter(now) && now.isBefore(last.at().plus(settings.minInterval()))) {
+            Double answer = last.answer();
+            if (answer == null || running <= answer + SAME_WATTS) {
+                return Optional.empty();
+            }
+        }
+        sent.put(id, new Sent(plan.watts(), now, null, !otherPending, null));
+        return Optional.of(new Admitted(plan, false));
     }
 
     /**
@@ -134,7 +153,10 @@ final class BatteryWriteGuard {
         }
         boolean differs = reportedWatts.isPresent() && !now.isBefore(last.at().plus(settings.minInterval()))
                 && Math.abs(reportedWatts.getAsDouble() - last.watts()) >= settings.setpointStep();
-        sent.put(id, new Sent(last.watts(), last.at(), differs ? reportedWatts.getAsDouble() : null));
+        Double answer = last.answer() == null && reportedWatts.isPresent() ? Double.valueOf(reportedWatts.getAsDouble())
+                : last.answer();
+        sent.put(id, new Sent(last.watts(), last.at(), differs ? reportedWatts.getAsDouble() : null, last.forFuse(),
+                answer));
     }
 
     /** Records that a battery was sent back to neutral. */

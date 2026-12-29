@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.DoubleUnaryOperator;
 import java.util.function.IntToDoubleFunction;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -87,6 +88,8 @@ public class BatteryEngineCycleTest {
         private final OverrideAlgorithm overrides = new OverrideAlgorithm();
         private final BatteryAlgorithm algorithm;
         private final double soc;
+        /** What the setpoint Item and the battery make of a command. */
+        private DoubleUnaryOperator device = DoubleUnaryOperator.identity();
         private double setpoint;
         private int cyclesOverBudget;
 
@@ -123,7 +126,7 @@ public class BatteryEngineCycleTest {
                 engine.runCycleNow();
                 List<Decision> all = sink.dispatched();
                 double commanded = all.size() > sent && all.getLast().action() instanceof ControlAction.SetPower power
-                        ? power.power().doubleValue()
+                        ? device.applyAsDouble(power.power().doubleValue())
                         : setpoint;
                 if (commanded != setpoint) {
                     setpoint = commanded;
@@ -183,8 +186,58 @@ public class BatteryEngineCycleTest {
         site.force(0);
         site.run(30, cycle -> 40000);
 
-        assertThat(sink.dispatched().stream().filter(decision -> decision.action() instanceof ControlAction.SetPower)
-                .toList(), hasSize(1));
+        assertThat(writes(), is(1));
+    }
+
+    private int writes() {
+        return (int) sink.dispatched().stream().filter(decision -> decision.action() instanceof ControlAction.SetPower)
+                .count();
+    }
+
+    @Test
+    public void aSetpointTheDeviceChangesIsWrittenOncePerIntervalAtMost() {
+        // clamped a step short, clamped by less than a step, and never followed
+        for (DoubleUnaryOperator device : List.<DoubleUnaryOperator> of(watts -> Math.max(-2500, watts),
+                watts -> Math.max(-4900, watts), watts -> 0)) {
+            for (boolean overridden : new boolean[] { false, true }) {
+                Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 38);
+                site.device = device;
+                if (overridden) {
+                    site.force(0);
+                }
+                int before = writes();
+                site.run(30, cycle -> 42000);
+
+                assertThat(writes() - before, is(lessThanOrEqualTo(6)));
+            }
+        }
+    }
+
+    @Test
+    public void aSetpointReplacedOnceTheDeviceTookItIsWrittenAgainAtOnce() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 38);
+        site.device = watts -> Math.max(-3500, watts);
+        site.run(3, cycle -> 39500);
+        assertThat(site.setpoint, is(-3430.0));
+
+        site.setpoint = 0;
+        site.run(1, cycle -> 39500);
+
+        assertThat(site.setpoint, is(-3430.0));
+        assertThat(site.cyclesOverBudget, is(0));
+    }
+
+    @Test
+    public void aPlanAnOverrideOutrankedIsSentOnceTheFuseNeedsIt() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 80);
+        site.force(0);
+        site.run(2, cycle -> 30000);
+        assertThat(site.setpoint, is(0.0));
+
+        site.run(2, cycle -> 40000);
+
+        assertThat(site.setpoint, is(-5000.0));
+        assertThat(site.cyclesOverBudget, is(0));
     }
 
     @Test

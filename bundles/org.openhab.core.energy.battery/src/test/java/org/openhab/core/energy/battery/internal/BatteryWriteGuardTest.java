@@ -125,6 +125,34 @@ public class BatteryWriteGuardTest {
         assertThat(guard.admit("b", protection(-500), after(60), settings).orElseThrow().repeated(), is(false));
     }
 
+    private boolean sentForFuse(double watts, double running, boolean otherPending, int seconds) {
+        return guard.admitForFuse("b", protection(watts), running, otherPending, after(seconds), settings).isPresent();
+    }
+
+    @Test
+    public void whatTheFuseNeedsIsSentAgainOnlyWhenTheAnswerOfTheDeviceWasReplaced() {
+        guard.admit("b", plan(-3000), T0, settings);
+        // that one may have lost to an override
+        assertThat(sentForFuse(-3000, 0, false, 1), is(true));
+        // the device clamps it
+        guard.observe("b", OptionalDouble.of(-2500), after(2), settings);
+        assertThat(sentForFuse(-3000, -2500, false, 2), is(false));
+        guard.observe("b", OptionalDouble.of(-1000), after(3), settings);
+        assertThat(sentForFuse(-3000, -1000, false, 3), is(true));
+        guard.observe("b", OptionalDouble.of(-2500), after(4), settings);
+        assertThat(sentForFuse(-3000, -2500, false, 32), is(false));
+        assertThat(sentForFuse(-3000, -2500, false, 33), is(true));
+        assertThat("a new plan does not wait", sentForFuse(-3200, -2500, false, 34), is(true));
+    }
+
+    @Test
+    public void whatTheFuseNeedsIsSentAgainWhenAnotherCommandMayHaveHeldItBack() {
+        assertThat(sentForFuse(-3000, 0, true, 0), is(true));
+        guard.observe("b", OptionalDouble.of(0), after(1), settings);
+
+        assertThat(sentForFuse(-3000, 0, false, 1), is(true));
+    }
+
     @Test
     public void aPlanTheItemAlreadyShowsIsNotSent() {
         guard.admit("b", plan(-2000), T0, settings);
