@@ -176,7 +176,7 @@ final class DeclarationGaps {
             return Optional.empty();
         }
         return Optional.of("nothing tells when it is loaded again, so it is started once and not again: declare a "
-                + "ready Item, a deadline, or a mode Item to switch off and on for the next run");
+                + "ready Item or a deadline");
     }
 
     /** What a declared limit cannot be checked against, because the draw it would add is not declared. */

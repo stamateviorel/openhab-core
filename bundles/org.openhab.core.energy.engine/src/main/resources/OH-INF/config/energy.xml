@@ -340,7 +340,7 @@
 		<parameter name="batteryCapacity" type="decimal" min="0" groupName="battery">
 			<label>Battery Capacity</label>
 			<description>Usable capacity of the battery, in kWh. A price-aware battery needs it to work out how much to charge
-				from the grid; without it the battery is never charged from the grid, only held through cheap hours.</description>
+				from the grid; without it prices are not used and the battery only stores spare solar.</description>
 			<unitLabel>kWh</unitLabel>
 		</parameter>
 		<parameter name="batteryMinSpread" type="decimal" min="0" groupName="battery">

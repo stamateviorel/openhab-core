@@ -141,7 +141,7 @@ public class ParticipantGapTest {
                 BatchProfile.flat(2000, Duration.ofHours(2)), 2);
 
         assertThat(gaps(Map.of(), washer), hasEntry(is("washer"),
-                allOf(containsString("started once"), containsString("ready"), containsString("mode"))));
+                allOf(containsString("started once"), containsString("ready"), containsString("deadline"))));
         assertThat(gaps(Map.of(), washer.withReadiness("Washer_Ready")), not(hasKey("washer")));
         assertThat(gaps(Map.of(), washer.withChargeMode(ChargeMode.AUTO, "Washer_Mode")), not(hasKey("washer")));
         assertThat(gaps(Map.of(), washer.withDemand(
