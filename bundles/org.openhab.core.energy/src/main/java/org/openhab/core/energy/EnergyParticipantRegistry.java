@@ -43,6 +43,9 @@ public interface EnergyParticipantRegistry {
     /** Returns the providers in the order of their ids. */
     Collection<EnergyProvider> getProviders();
 
+    /** Returns the consumers in the order of their ids. */
+    Collection<EnergyConsumer> getConsumers();
+
     /** Returns what is wrong with the declarations, in the order of the Item names. */
     List<DeclarationProblem> getProblems();
 }

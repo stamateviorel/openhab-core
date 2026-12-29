@@ -16,7 +16,9 @@ import java.util.Collection;
 import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.DeclarationProblem;
+import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
@@ -90,6 +92,12 @@ public class EnergyConsoleCommandExtension extends AbstractConsoleCommandExtensi
             case EnergyProvider provider -> provider.role().names().getFirst() + ", Item " + provider.itemName()
                     + (provider.socItemName() != null ? ", soc " + provider.socItemName() : "")
                     + (provider.invert() ? ", inverted" : "");
+            case EnergyConsumer consumer -> consumer.profile().kind().names().getFirst() + " consumer"
+                    + (consumer.profile() instanceof ControllableProfile setpoint
+                            ? ", " + setpoint.min() + " to " + setpoint.max()
+                            : "")
+                    + ", Item " + consumer.itemName()
+                    + (consumer.measureItemName() != null ? ", measure " + consumer.measureItemName() : "");
         };
     }
 }

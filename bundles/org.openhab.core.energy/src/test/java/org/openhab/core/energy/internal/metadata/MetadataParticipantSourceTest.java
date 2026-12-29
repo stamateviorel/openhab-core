@@ -28,9 +28,11 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.DeclarationProblem;
+import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.internal.EnergyParticipantRegistryImpl;
 import org.openhab.core.items.Metadata;
 import org.openhab.core.items.MetadataKey;
@@ -193,6 +195,26 @@ public class MetadataParticipantSourceTest {
         assertThat(registry.getParticipants(),
                 contains(new EnergyProvider("battery", "Battery_B", ProviderRole.BATTERY, null, false)));
         assertThat(registry.getProblems(), is(empty()));
+    }
+
+    @Test
+    public void providersAndConsumersAreListedApartAndShareTheIds() {
+        Metadata boiler = new Metadata(new MetadataKey("energy", "Boiler_Switch"), "consumer",
+                Map.of("profile", "simple"));
+        Metadata pump = new Metadata(new MetadataKey("energy", "Pump_Switch"), "consumer",
+                Map.of("profile", "simple", "id", "Grid_Power"));
+        held.put(boiler.getUID(), boiler);
+        held.put(pump.getUID(), pump);
+        source.activate();
+        declare("Grid_Power", Map.of("role", "grid"));
+
+        assertThat(ids(), contains("Boiler_Switch", "Grid_Power"));
+        assertThat(registry.getConsumers(),
+                contains(new EnergyConsumer("Boiler_Switch", "Boiler_Switch", new SimpleProfile(), null)));
+        assertThat(registry.getProviders(),
+                contains(new EnergyProvider("Grid_Power", "Grid_Power", ProviderRole.GRID, null, false)));
+        assertThat(registry.getProblems(), contains(new DeclarationProblem("Pump_Switch", true,
+                "id 'Grid_Power' is declared by item 'Grid_Power' too, which keeps it")));
     }
 
     @Test

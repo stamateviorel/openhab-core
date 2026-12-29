@@ -44,19 +44,11 @@ public record EnergyProvider(String id, String itemName, ProviderRole role, @Nul
      * @throws IllegalArgumentException if the id or an Item name is blank
      */
     public EnergyProvider {
-        id = requireText(id, "id");
-        itemName = requireText(itemName, "itemName");
+        id = ModelChecks.requireText(id, "id");
+        itemName = ModelChecks.requireText(itemName, "itemName");
         String soc = socItemName;
         if (soc != null) {
-            socItemName = requireText(soc, "socItemName");
+            socItemName = ModelChecks.requireText(soc, "socItemName");
         }
-    }
-
-    private static String requireText(String value, String name) {
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            throw new IllegalArgumentException(name + " must not be blank");
-        }
-        return trimmed;
     }
 }

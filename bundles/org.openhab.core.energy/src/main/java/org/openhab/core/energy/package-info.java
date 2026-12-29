@@ -12,7 +12,7 @@
  */
 /**
  * The energy management participant model: which existing Items are the grid connection, the production and the battery
- * of the site.
+ * of the site, and which ones control a device that draws power.
  * <p>
  * The types only declare: they say what a participant is and which values it carries. Nothing in this bundle acts on
  * a declaration.

@@ -15,21 +15,20 @@ package org.openhab.core.energy;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * Anything that takes part in energy management, for now an {@link EnergyProvider}. More types will follow, so a switch
- * over them needs a default.
+ * Anything that takes part in energy management: an {@link EnergyProvider} or an {@link EnergyConsumer}.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
  */
 @NonNullByDefault
-public sealed interface EnergyParticipant permits EnergyProvider {
+public sealed interface EnergyParticipant permits EnergyProvider, EnergyConsumer {
 
     /** Returns the stable identifier of this participant, unique across all participants of a site. */
     String id();
 
     /**
-     * Returns the name of the Item this participant is attached to: the power reading for a provider. Nothing checks
-     * that the Item exists.
+     * Returns the name of the Item this participant is attached to: the power reading for a provider, the Item that
+     * controls the device for a consumer. Nothing checks that the Item exists.
      */
     String itemName();
 }

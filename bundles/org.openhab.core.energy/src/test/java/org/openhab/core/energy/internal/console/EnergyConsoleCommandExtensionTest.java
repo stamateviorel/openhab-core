@@ -21,11 +21,15 @@ import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.DeclarationProblem;
+import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
+import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.io.console.Console;
+import org.openhab.core.library.types.QuantityType;
 
 /**
  * Tests the energy console commands.
@@ -43,12 +47,19 @@ public class EnergyConsoleCommandExtensionTest {
     public void listShowsEverythingThatIsDeclared() {
         when(registryMock.getParticipants()).thenReturn(
                 List.of(new EnergyProvider("battery", "Battery_Power", ProviderRole.BATTERY, "Battery_Level", true),
-                        new EnergyProvider("main", "Grid_Power", ProviderRole.GRID, null, false)));
+                        new EnergyProvider("main", "Grid_Power", ProviderRole.GRID, null, false),
+                        new EnergyConsumer("boiler", "Boiler_Switch", new SimpleProfile(), null),
+                        new EnergyConsumer("wallbox", "Wallbox_Limit",
+                                new ControllableProfile(new QuantityType<>("6 A"), new QuantityType<>("16 A")),
+                                "Wallbox_Power")));
 
         extension.execute(new String[] { "list" }, consoleMock);
 
         verify(consoleMock).println("battery (battery, Item Battery_Power, soc Battery_Level, inverted)");
         verify(consoleMock).println("main (grid, Item Grid_Power)");
+        verify(consoleMock).println("boiler (simple consumer, Item Boiler_Switch)");
+        verify(consoleMock)
+                .println("wallbox (controllable consumer, 6 A to 16 A, Item Wallbox_Limit, measure Wallbox_Power)");
     }
 
     @Test

@@ -18,6 +18,7 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.DeclarationProblem;
+import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
@@ -55,12 +56,20 @@ public class EnergyParticipantRegistryImpl implements EnergyParticipantRegistry 
 
     @Override
     public Collection<EnergyProvider> getProviders() {
-        return getParticipants().stream().filter(EnergyProvider.class::isInstance).map(EnergyProvider.class::cast)
-                .toList();
+        return participantsOf(EnergyProvider.class);
+    }
+
+    @Override
+    public Collection<EnergyConsumer> getConsumers() {
+        return participantsOf(EnergyConsumer.class);
     }
 
     @Override
     public List<DeclarationProblem> getProblems() {
         return source.getSnapshot().problems();
+    }
+
+    private <T extends EnergyParticipant> Collection<T> participantsOf(Class<T> type) {
+        return getParticipants().stream().filter(type::isInstance).map(type::cast).toList();
     }
 }
