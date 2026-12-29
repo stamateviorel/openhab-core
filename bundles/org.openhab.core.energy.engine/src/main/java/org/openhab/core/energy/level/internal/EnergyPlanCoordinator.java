@@ -134,6 +134,7 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
     /** Stops the periodic refresh when OSGi deactivates the component. */
     @Deactivate
     public void deactivate() {
+        refreshInterval = null;
         cancelRefresh();
         logger.debug("Energy plan coordinator deactivated");
     }
@@ -421,7 +422,7 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
     }
 
     /** Sets how soon a derivation that found nothing to derive from is tried again; a test shortens it. */
-    public void setRetryDelay(Duration delay) {
+    public synchronized void setRetryDelay(Duration delay) {
         retryDelay = delay;
         ScheduledFuture<?> pending = retryHandle;
         if (pending != null) {
@@ -432,17 +433,25 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
 
     // after a restart the price sources fetch in the background, so the first derivation usually finds nothing and
     // the plan would stay empty until the next refresh
-    private void scheduleRetry() {
+    private synchronized void scheduleRetry() {
         Duration interval = refreshInterval;
         Duration delay = retryDelay;
         ScheduledFuture<?> pending = retryHandle;
         if (interval == null || delay.compareTo(interval) >= 0 || (pending != null && !pending.isDone())) {
             return;
         }
-        retryHandle = scheduler.schedule(this::derive, delay.toMillis(), TimeUnit.MILLISECONDS);
+        retryHandle = scheduler.schedule(this::retry, delay.toMillis(), TimeUnit.MILLISECONDS);
     }
 
-    private void cancelRefresh() {
+    private void retry() {
+        synchronized (this) {
+            // this very task would otherwise count as the pending retry and no other one would follow it
+            retryHandle = null;
+        }
+        derive();
+    }
+
+    private synchronized void cancelRefresh() {
         ScheduledFuture<?> handle = refreshHandle;
         if (handle != null) {
             handle.cancel(false);

@@ -141,6 +141,23 @@ public class EnergyPlanCoordinatorTest {
     }
 
     @Test
+    public void aRetryThatFindsNoPricesEitherIsFollowedByAnother() throws InterruptedException {
+        Harness harness = new Harness(Map.of("refreshInterval", "900"));
+        harness.coordinator().setRetryDelay(Duration.ofMillis(20));
+        harness.coordinator().derive();
+        // long enough for a few retries without prices
+        Thread.sleep(300);
+
+        harness.withSpotPrices(10, 20, 30, 40);
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (harness.levelPlane().getPlan().size() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+
+        assertThat(harness.levelPlane().getPlan().size(), is(4));
+    }
+
+    @Test
     public void noRetryWithoutARefreshInterval() throws InterruptedException {
         Harness harness = new Harness(Map.of("refreshInterval", "0"));
         harness.coordinator().setRetryDelay(Duration.ofMillis(20));
