@@ -102,6 +102,7 @@ public class BatteryEngineCycleTest {
             Arrays.fill(values, 6, 12, 0.4);
             algorithm.setSeriesSources(() -> Optional.of(SlotSeries.hourly(T0, values)), Optional::empty);
             algorithm.setLearning(BatteryTestFixtures.flatHouseLoad(4000), java.time.ZoneOffset.UTC);
+            algorithm.setEnergyOverrides(overrides);
             engine.addAlgorithm(algorithm);
             engine.addAlgorithm(overrides);
         }
@@ -169,10 +170,8 @@ public class BatteryEngineCycleTest {
             Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 38);
             site.force(0);
 
-            // the override wins one cycle, before the battery algorithm sees that its setpoint was replaced
-            List<Double> changes = site.run(30, cycle -> load);
-            double needed = Math.max(-5000, 36070 - load);
-            assertThat(changes, contains(needed, 0.0, needed));
+            assertThat(site.run(30, cycle -> load), contains(Math.max(-5000, 36070 - load)));
+            assertThat(site.cyclesOverBudget, is(0));
             // and once the site fits its budget again the override has its way
             assertThat(site.run(10, cycle -> 1000), contains(0.0));
         }
@@ -185,7 +184,7 @@ public class BatteryEngineCycleTest {
         site.run(30, cycle -> 40000);
 
         assertThat(sink.dispatched().stream().filter(decision -> decision.action() instanceof ControlAction.SetPower)
-                .toList(), hasSize(3));
+                .toList(), hasSize(1));
     }
 
     @Test
@@ -195,7 +194,7 @@ public class BatteryEngineCycleTest {
         site.run(30, cycle -> 40000);
 
         assertThat(site.setpoint, is(-5000.0));
-        assertThat(site.cyclesOverBudget, is(1));
+        assertThat(site.cyclesOverBudget, is(0));
     }
 
     @Test
@@ -205,6 +204,31 @@ public class BatteryEngineCycleTest {
         site.force(-4000);
 
         assertThat(site.run(30, cycle -> 38000), contains(-4000.0));
+    }
+
+    @Test
+    public void anOverrideThatDischargesEnoughStandsWhileTheLoadMoves() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 38);
+        site.run(1, cycle -> 38000);
+        site.force(-4000);
+
+        assertThat(site.run(30, cycle -> 38000 - cycle % 2 * 200), contains(-4000.0));
+    }
+
+    @Test
+    public void anOverrideMadeStrongerThanTheFuseNeedsStands() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 38);
+        site.force(0);
+        site.run(5, cycle -> 37000);
+        assertThat(site.setpoint, is(-930.0));
+
+        site.force(-2500);
+        assertThat(site.run(30, cycle -> 37000 - cycle % 2 * 200), contains(-2500.0));
+
+        // it no longer discharges enough
+        site.run(5, cycle -> 40000);
+        assertThat(site.setpoint, is(-3930.0));
+        assertThat(site.cyclesOverBudget, is(0));
     }
 
     @Test

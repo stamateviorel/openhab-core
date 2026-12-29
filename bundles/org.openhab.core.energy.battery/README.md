@@ -16,7 +16,8 @@ What it intends is shown in the plan (`/rest/energy/plan`).
 
 A change of the setpoint waits for the configured step and minimum interval. What protects the battery or the power budget of the site is sent at once, whatever the reason of the plan is.
 A setpoint that the control Item does not show is sent again once the minimum interval has passed. That repetition gives way to an override.
-What the power budget needs does not: while the site would import more than its budget without the battery, an override cannot put the battery above what the budget accepts for longer than one cycle.
+What the power budget needs does not: while the site would import more than its budget without the battery, the setpoint is held at or below what the budget accepts.
+An override that asks for at least that discharge stands, and any other one has to wait until the site fits its budget without the battery.
 
 When the readings are unusable for too long, and when the engine stops steering, the battery is sent back to neutral instead of being left on its last setpoint.
 

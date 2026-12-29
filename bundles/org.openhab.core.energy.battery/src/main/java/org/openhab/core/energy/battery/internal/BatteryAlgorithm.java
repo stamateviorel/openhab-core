@@ -39,6 +39,7 @@ import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.EnergyOverrides;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.support.BatterySettings;
@@ -97,8 +98,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private final Map<String, Instant> readingLostSince = new ConcurrentHashMap<>();
     private final Map<String, Snapshot> plans = new ConcurrentHashMap<>();
     private final Set<String> notSteerable = ConcurrentHashMap.newKeySet();
-    /** The batteries that something else sent to a setpoint the fuse does not accept. */
-    private final Set<String> overruled = ConcurrentHashMap.newKeySet();
 
     private volatile BatterySettings settings;
     private volatile Supplier<Optional<SlotSeries>> prices = Optional::empty;
@@ -106,6 +105,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
     private volatile @Nullable Storage<Object> storage;
     private volatile @Nullable ImportAllowance importAllowance;
+    private volatile @Nullable EnergyOverrides overrides;
     private final DynamicReference<EnergyPriceRegistry> priceRegistryRef = new DynamicReference<>();
     private final DynamicReference<CorrectedSolarForecast> solarForecastCorrectorRef = new DynamicReference<>();
     private final DynamicReference<TimeZoneProvider> timeZoneProviderRef = new DynamicReference<>();
@@ -166,6 +166,18 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     protected void unsetImportAllowance(ImportAllowance allowance) {
         if (allowance.equals(importAllowance)) {
             importAllowance = null;
+        }
+    }
+
+    /** Binds the overrides, one of which may discharge the battery more than the fuse needs. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setEnergyOverrides(EnergyOverrides service) {
+        overrides = service;
+    }
+
+    protected void unsetEnergyOverrides(EnergyOverrides service) {
+        if (service.equals(overrides)) {
+            overrides = null;
         }
     }
 
@@ -242,7 +254,6 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         plans.keySet().retainAll(ids);
         readingLostSince.keySet().retainAll(ids);
         notSteerable.retainAll(ids);
-        overruled.retainAll(ids);
         if (gridWatts.isEmpty() || context.measurementsStale()) {
             return unusableReadings(context, current);
         }
@@ -284,19 +295,17 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             double fuse = planner.fuseWatts(input);
             observeReported(state, context.timestamp(), current);
             double running = setpointInForce(state, battery);
-            boolean standing = standsAgainstOthers(battery.id(), running, fuse);
             boolean needed = fuseNeeds(battery.id(), running, fuse);
             Optional<BatteryWriteGuard.Admitted> admitted = needed
                     ? guard.admitForFuse(battery.id(), plan, context.timestamp())
                     : guard.admit(battery.id(), plan, context.timestamp(), current);
-            if (admitted.isEmpty() && !standing) {
+            // said only when it changes, what the fuse needs would be replaced by an override a cycle later
+            boolean claimed = fuse <= 0 && !overrideSuffices(battery.id(), fuse);
+            if (admitted.isEmpty() && !claimed) {
                 continue;
             }
-            // what is in force already is held and not written again
-            ControlAction action = admitted.isPresent() || running > fuse + EngineUnits.EPSILON
-                    ? ControlAction.watts(plan.watts())
-                    : ControlAction.hold();
-            DecisionKind kind = standing || needed ? DecisionKind.ELECTRICAL_LIMIT
+            ControlAction action = admitted.isPresent() ? ControlAction.watts(plan.watts()) : ControlAction.hold();
+            DecisionKind kind = needed || claimed ? DecisionKind.ELECTRICAL_LIMIT
                     : kindOf(admitted.get(), running, fuse);
             decisions.add(detailOf(plan, input)
                     .applyTo(new Decision(battery.id(), action, ID, battery.priority(), kind, plan.reason())));
@@ -305,29 +314,21 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     }
 
     /**
-     * Tells whether the budget of the site needs the new plan now, whatever the reason of the plan is: the setpoint in
-     * force is above what the budget accepts, and so is the last one sent from here.
+     * Tells whether the budget of the site needs the plan now, whatever the reason of the plan is: the setpoint in
+     * force is above what the budget accepts. A charge that something else asked for is left to the engine, which trims
+     * it in every cycle.
      */
     private boolean fuseNeeds(String id, double running, double fuse) {
         Double sent = guard.lastWatts(id);
-        return sent != null && Math.min(sent, running) > fuse + EngineUnits.EPSILON;
+        return running > fuse + EngineUnits.EPSILON && (fuse <= 0 || sent != null && sent > fuse + EngineUnits.EPSILON);
     }
 
-    /**
-     * Tells whether the fuse needs the battery and something else, such as an override, has put its setpoint above
-     * what the fuse accepts since the last one was sent from here. The plan then stands in every cycle until the site
-     * fits its budget without the battery: said only when it changes, it would be replaced again a cycle later.
-     */
-    private boolean standsAgainstOthers(String id, double running, double fuse) {
-        if (fuse > 0) {
-            overruled.remove(id);
-            return false;
-        }
-        Double sent = guard.lastWatts(id);
-        if (sent != null && running > Math.max(sent, fuse) + EngineUnits.EPSILON) {
-            overruled.add(id);
-        }
-        return overruled.contains(id);
+    /** Tells whether an override asks for at least the discharge the fuse needs. */
+    private boolean overrideSuffices(String id, double fuse) {
+        EnergyOverrides service = overrides;
+        return service != null && service.overrides().stream().anyMatch(info -> id.equals(info.participantId())
+                && info.action() instanceof ControlAction.SetPower power
+                && EngineUnits.watts(power.power()).orElse(Double.POSITIVE_INFINITY) <= fuse + EngineUnits.EPSILON);
     }
 
     /**
@@ -396,7 +397,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
      * and a protection that was overruled once would otherwise break the override again after every interval. A capped
      * charge keeps the budget only where it lowers the charge in force. Elsewhere the cap bounds a charge the price
      * plan wants, which must not outrank an override that asks for less. What only the capacity tariff asks for costs
-     * money and trips no fuse, so it is on the rung of the level gates, where an override outranks it.
+     * money and trips no fuse, so it is on the rung of the level gates, where an override outranks it. A plan for the
+     * budget asks for nothing more where the setpoint in force already does enough.
      *
      * @param admitted the plan
      * @param running the setpoint in force in watts, positive charging
@@ -411,8 +413,10 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             return DecisionKind.OPTIMIZATION;
         }
         if (plan.shaving() || plan.chargeCapped()) {
-            return !plan.forFee() || running > fuse + EngineUnits.EPSILON ? DecisionKind.ELECTRICAL_LIMIT
-                    : DecisionKind.LEVEL_GATE;
+            if (running > fuse + EngineUnits.EPSILON) {
+                return DecisionKind.ELECTRICAL_LIMIT;
+            }
+            return plan.forFee() ? DecisionKind.LEVEL_GATE : DecisionKind.OPTIMIZATION;
         }
         return plan.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION;
     }

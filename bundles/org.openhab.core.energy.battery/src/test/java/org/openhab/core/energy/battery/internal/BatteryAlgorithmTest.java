@@ -39,6 +39,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.internal.EngineTestFixtures;
+import org.openhab.core.energy.engine.internal.OverrideAlgorithm;
 import org.openhab.core.energy.engine.support.BatterySettings;
 import org.openhab.core.energy.engine.support.ImportAllowance;
 import org.openhab.core.energy.engine.support.ReasonCodes;
@@ -587,7 +588,8 @@ public class BatteryAlgorithmTest {
         List<Decision> decisions = run(budgeted(5000, -4800, 0, 50));
 
         assertThat(setpoint(decisions.get(0)), is(-4000.0));
-        assertThat(decisions.get(0).kind(), is(DecisionKind.OPTIMIZATION));
+        assertThat(decisions.get(0).reasonCode(), is(ReasonCodes.BATTERY_SELF_CONSUMPTION));
+        assertThat("the fuse needs a part of it", decisions.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
     }
 
     @Test
@@ -645,7 +647,7 @@ public class BatteryAlgorithmTest {
                 .limits(org.openhab.core.energy.ElectricalLimits.ofWatts(5000))).get(0);
 
         assertThat(setpoint(decision), is(0.0));
-        assertThat(decision.kind(), is(DecisionKind.DEVICE_PROTECTION));
+        assertThat("and nothing else may charge it", decision.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
         assertThat(decision.reason(), containsString("state of charge unknown"));
     }
 
@@ -743,8 +745,12 @@ public class BatteryAlgorithmTest {
         Decision above = under(3000, holding(), budgeted(5000, -4800, 0, 50));
         assertThat(setpoint(above), is(-1800.0));
         assertThat("the fuse needs a part of it", above.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
-        assertThat("the battery already does what the fuse needs",
-                under(3000, holding(), budgeted(5000, -3800, -1000, 50)).kind(), is(DecisionKind.LEVEL_GATE));
+        OverrideAlgorithm overrides = new OverrideAlgorithm();
+        overrides.override("battery", ControlAction.watts(-1000), Duration.ofHours(1), "");
+        BatteryAlgorithm overridden = holding();
+        overridden.setEnergyOverrides(overrides);
+        assertThat("the override already does what the fuse needs",
+                under(3000, overridden, budgeted(5000, -3800, -1000, 50)).kind(), is(DecisionKind.LEVEL_GATE));
     }
 
     @Test
