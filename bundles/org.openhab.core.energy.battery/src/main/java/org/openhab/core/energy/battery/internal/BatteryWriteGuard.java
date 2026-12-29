@@ -104,6 +104,18 @@ final class BatteryWriteGuard {
     }
 
     /**
+     * Lets a plan through that the power budget of the site needs now. Neither the step nor the interval holds it back.
+     *
+     * @param id the battery
+     * @param plan what the planner wants
+     * @param now the moment of the cycle
+     * @return the plan
+     */
+    Optional<Admitted> admitForFuse(String id, BatteryPlanner.Plan plan, Instant now) {
+        return remember(id, plan, now, false);
+    }
+
+    /**
      * Takes note of what the steered Item reports. Once the minimum interval has passed and the Item reports a
      * setpoint at least a step away from the last one let through, that one did not arrive or was replaced, so the
      * plan is worth sending again. A device whose Item never reports what it was sent is written once per interval at

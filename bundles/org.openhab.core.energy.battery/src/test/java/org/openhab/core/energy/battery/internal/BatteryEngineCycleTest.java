@@ -219,6 +219,28 @@ public class BatteryEngineCycleTest {
         assertThat(site.cyclesOverBudget, is(0));
     }
 
+    @Test
+    public void aDischargeTheFuseNeedsDoesNotWaitForTheInterval() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 80);
+        assertThat(site.run(2, cycle -> 200), contains(-200.0));
+
+        site.run(2, cycle -> 38000);
+
+        assertThat(site.setpoint, is(-5000.0));
+        assertThat(site.cyclesOverBudget, is(0));
+    }
+
+    @Test
+    public void aChargeTheFuseDoesNotAcceptDoesNotWaitForTheInterval() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 80);
+        assertThat(site.run(2, cycle -> -3000), contains(3000.0));
+
+        // the site itself stays inside its budget, but not together with the charge
+        site.run(2, cycle -> 35570);
+
+        assertThat(site.cyclesOverBudget, is(0));
+    }
+
     private static final Map<String, Object> GRID_CHARGE = Map.of("batteryStrategy", "price-aware", "batteryCapacity",
             "10", "batterySetpointStep", 500, "batterySetpointInterval", 300);
 

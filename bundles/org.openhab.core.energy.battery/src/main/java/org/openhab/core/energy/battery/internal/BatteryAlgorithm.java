@@ -285,8 +285,10 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             observeReported(state, context.timestamp(), current);
             double running = setpointInForce(state, battery);
             boolean standing = standsAgainstOthers(battery.id(), running, fuse);
-            Optional<BatteryWriteGuard.Admitted> admitted = guard.admit(battery.id(), plan, context.timestamp(),
-                    current);
+            boolean needed = fuseNeeds(battery.id(), running, fuse);
+            Optional<BatteryWriteGuard.Admitted> admitted = needed
+                    ? guard.admitForFuse(battery.id(), plan, context.timestamp())
+                    : guard.admit(battery.id(), plan, context.timestamp(), current);
             if (admitted.isEmpty() && !standing) {
                 continue;
             }
@@ -294,11 +296,21 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             ControlAction action = admitted.isPresent() || running > fuse + EngineUnits.EPSILON
                     ? ControlAction.watts(plan.watts())
                     : ControlAction.hold();
-            DecisionKind kind = standing ? DecisionKind.ELECTRICAL_LIMIT : kindOf(admitted.get(), running, fuse);
+            DecisionKind kind = standing || needed ? DecisionKind.ELECTRICAL_LIMIT
+                    : kindOf(admitted.get(), running, fuse);
             decisions.add(detailOf(plan, input)
                     .applyTo(new Decision(battery.id(), action, ID, battery.priority(), kind, plan.reason())));
         }
         return decisions;
+    }
+
+    /**
+     * Tells whether the budget of the site needs the new plan now, whatever the reason of the plan is: the setpoint in
+     * force is above what the budget accepts, and so is the last one sent from here.
+     */
+    private boolean fuseNeeds(String id, double running, double fuse) {
+        Double sent = guard.lastWatts(id);
+        return sent != null && Math.min(sent, running) > fuse + EngineUnits.EPSILON;
     }
 
     /**

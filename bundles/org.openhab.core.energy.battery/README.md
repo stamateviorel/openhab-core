@@ -14,6 +14,7 @@ What it does, from the least to the most a site can ask for:
 To plan ahead it uses the price series, the solar forecast as corrected by what the installation produced so far today, and what the house usually draws in each quarter of an hour, learned separately for working days and weekends from the site's own readings and kept over a restart.
 What it intends is shown in the plan (`/rest/energy/plan`).
 
+A change of the setpoint waits for the configured step and minimum interval. What protects the battery or the power budget of the site is sent at once, whatever the reason of the plan is.
 A setpoint that the control Item does not show is sent again once the minimum interval has passed. That repetition gives way to an override.
 What the power budget needs does not: while the site would import more than its budget without the battery, an override cannot put the battery above what the budget accepts for longer than one cycle.
 
