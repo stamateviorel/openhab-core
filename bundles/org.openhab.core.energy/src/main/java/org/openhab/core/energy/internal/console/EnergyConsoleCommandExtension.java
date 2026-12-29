@@ -15,18 +15,17 @@ package org.openhab.core.energy.internal.console;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.energy.BatchProfile;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.SimpleProfile;
-import org.openhab.core.energy.internal.DeclarationStatusReporter;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.io.console.Console;
 import org.openhab.core.io.console.extensions.AbstractConsoleCommandExtension;
@@ -48,14 +47,11 @@ public class EnergyConsoleCommandExtension extends AbstractConsoleCommandExtensi
     private static final String SUBCMD_PROBLEMS = "problems";
 
     private final EnergyParticipantRegistry registry;
-    private final DeclarationStatusReporter status;
 
     @Activate
-    public EnergyConsoleCommandExtension(final @Reference EnergyParticipantRegistry registry,
-            final @Reference DeclarationStatusReporter status) {
+    public EnergyConsoleCommandExtension(final @Reference EnergyParticipantRegistry registry) {
         super("energy", "Show the energy participants.");
         this.registry = registry;
-        this.status = status;
     }
 
     @Override
@@ -92,12 +88,12 @@ public class EnergyConsoleCommandExtension extends AbstractConsoleCommandExtensi
     }
 
     private void problems(Console console) {
-        Map<String, String> rejections = status.getRejections();
-        if (rejections.isEmpty()) {
+        List<DeclarationProblem> refused = registry.getProblems().stream().filter(DeclarationProblem::refused).toList();
+        if (refused.isEmpty()) {
             console.println("No energy declaration was refused.");
             return;
         }
-        rejections.forEach((itemName, reason) -> console.println("Item " + itemName + ": " + reason));
+        refused.forEach(problem -> console.println("Item " + problem.itemName() + ": " + problem.message()));
     }
 
     private static String describe(EnergyParticipant participant) {

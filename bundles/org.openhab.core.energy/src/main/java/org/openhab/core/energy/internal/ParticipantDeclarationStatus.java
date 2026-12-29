@@ -13,13 +13,10 @@
 package org.openhab.core.energy.internal;
 
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -27,6 +24,7 @@ import org.openhab.core.config.core.status.ConfigStatusCallback;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
 import org.openhab.core.config.core.status.ConfigStatusProvider;
 import org.openhab.core.config.core.status.ConfigStatusSource;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.spi.EnergyDeclarations;
 import org.osgi.service.component.annotations.Component;
 
@@ -37,8 +35,8 @@ import org.osgi.service.component.annotations.Component;
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
-@Component(immediate = true, service = { ConfigStatusProvider.class, DeclarationStatusReporter.class })
-public class ParticipantDeclarationStatus implements ConfigStatusProvider, DeclarationStatusReporter {
+@Component(immediate = true, service = { ConfigStatusProvider.class, ParticipantDeclarationStatus.class })
+public class ParticipantDeclarationStatus implements ConfigStatusProvider {
 
     /** The message key suffix of a declaration the parser refused. */
     public static final String KEY_MALFORMED_DECLARATION = "malformed-declaration";
@@ -46,19 +44,27 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider, Decla
     /** The message key suffix of a declaration that was accepted with something redundant in it. */
     public static final String KEY_DECLARATION_WARNING = "declaration-warning";
 
-    private static final String ERRORS = "1:";
-    private static final String DECLARATION_WARNINGS = "2:";
-
-    private final Map<String, ConfigStatusMessage> messages = new ConcurrentSkipListMap<>();
-
-    /** The reason last reported per item, because a message does not expose its arguments to compare. */
-    private final Map<String, String> rejectionReasons = new ConcurrentHashMap<>();
-
+    private volatile List<DeclarationProblem> problems = List.of();
     private volatile @Nullable ConfigStatusCallback callback;
 
+    /** Returns the refused declarations first, then the warnings, each by Item name. */
     @Override
     public Collection<ConfigStatusMessage> getConfigStatus() {
-        return List.copyOf(messages.values());
+        Map<String, ConfigStatusMessage> errors = new TreeMap<>();
+        Map<String, ConfigStatusMessage> warnings = new TreeMap<>();
+        for (DeclarationProblem problem : problems) {
+            String itemName = problem.itemName();
+            if (problem.refused()) {
+                errors.put(itemName,
+                        ConfigStatusMessage.Builder.error(itemName).withMessageKeySuffix(KEY_MALFORMED_DECLARATION)
+                                .withArguments(itemName, problem.message()).build());
+            } else {
+                warnings.put(itemName + ":" + problem.message(),
+                        ConfigStatusMessage.Builder.warning(itemName).withMessageKeySuffix(KEY_DECLARATION_WARNING)
+                                .withArguments(itemName, problem.message()).build());
+            }
+        }
+        return Stream.concat(errors.values().stream(), warnings.values().stream()).toList();
     }
 
     @Override
@@ -72,66 +78,15 @@ public class ParticipantDeclarationStatus implements ConfigStatusProvider, Decla
     }
 
     /**
-     * Records that a declaration was refused whole, replacing anything previously reported about that item. Nothing is
-     * announced when the same reason is reported again.
+     * Takes every problem there is now, in place of those reported before. Nothing is announced when they are the same.
      */
-    @Override
-    public void declarationRejected(String itemName, String reason) {
-        boolean changed;
-        synchronized (this) {
-            changed = messages.keySet().removeIf(key -> key.startsWith(DECLARATION_WARNINGS + itemName + ":"));
-            changed |= !reason.equals(rejectionReasons.put(itemName, reason));
-            messages.put(ERRORS + itemName, ConfigStatusMessage.Builder.error(itemName)
-                    .withMessageKeySuffix(KEY_MALFORMED_DECLARATION).withArguments(itemName, reason).build());
+    public synchronized void report(List<DeclarationProblem> problems) {
+        if (this.problems.equals(problems)) {
+            return;
         }
-        announce(changed);
-    }
-
-    /** Records that a declaration was accepted, with whatever was redundant in it. */
-    @Override
-    public void declarationAccepted(String itemName, List<String> warnings) {
-        boolean changed;
-        synchronized (this) {
-            changed = rejectionReasons.remove(itemName) != null;
-            changed |= messages.remove(ERRORS + itemName) != null;
-            Set<String> current = new HashSet<>();
-            for (String warning : warnings) {
-                String key = DECLARATION_WARNINGS + itemName + ":" + warning;
-                current.add(key);
-                changed |= messages.put(key,
-                        ConfigStatusMessage.Builder.warning(itemName).withMessageKeySuffix(KEY_DECLARATION_WARNING)
-                                .withArguments(itemName, warning).build()) == null;
-            }
-            changed |= messages.keySet()
-                    .removeIf(key -> key.startsWith(DECLARATION_WARNINGS + itemName + ":") && !current.contains(key));
-        }
-        announce(changed);
-    }
-
-    /** Forgets everything reported about one item, which is what deleting its declaration means. */
-    @Override
-    public void declarationWithdrawn(String itemName) {
-        boolean changed;
-        synchronized (this) {
-            changed = forget(itemName);
-        }
-        announce(changed);
-    }
-
-    @Override
-    public Map<String, String> getRejections() {
-        return new TreeMap<>(rejectionReasons);
-    }
-
-    private boolean forget(String itemName) {
-        rejectionReasons.remove(itemName);
-        return messages.keySet().removeIf(
-                key -> key.equals(ERRORS + itemName) || key.startsWith(DECLARATION_WARNINGS + itemName + ":"));
-    }
-
-    private void announce(boolean changed) {
+        this.problems = List.copyOf(problems);
         ConfigStatusCallback listener = callback;
-        if (changed && listener != null) {
+        if (listener != null) {
             listener.configUpdated(new ParticipantDeclarationStatusSource());
         }
     }

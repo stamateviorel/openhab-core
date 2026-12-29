@@ -26,11 +26,13 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Dictionary;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -38,6 +40,11 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openhab.core.common.registry.ProviderChangeListener;
+import org.openhab.core.energy.EnergyParticipant;
+import org.openhab.core.energy.EnergyParticipantRegistry;
+import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyEngineStatus;
@@ -52,9 +59,15 @@ import org.openhab.core.energy.price.EnergyPriceUnits;
 import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.price.PricePlaneCondition;
 import org.openhab.core.energy.price.PriceRole;
+import org.openhab.core.energy.spi.DeclarationSnapshot;
+import org.openhab.core.energy.spi.EnergyParticipantContributor;
+import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemProvider;
 import org.openhab.core.items.ItemRegistry;
+import org.openhab.core.items.Metadata;
+import org.openhab.core.items.MetadataKey;
+import org.openhab.core.items.MetadataProvider;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.persistence.FilterCriteria;
 import org.openhab.core.persistence.HistoricItem;
@@ -171,6 +184,37 @@ public class EnergyOSGiTest extends JavaOSGiTest {
                 hasItem("org.openhab.core.energy.metering.MeterUsageService")));
         waitForAssert(() -> assertThat("the REST resource of " + REST_BUNDLE, servicesOf(REST_BUNDLE),
                 hasItem("org.openhab.core.io.rest.RESTResource")));
+    }
+
+    /**
+     * The registry asks every source that is a service while it is one: an add-on's own, the one add-ons and scripts
+     * contribute through, and the one that reads the metadata of Items.
+     */
+    @Test
+    public void whatEverySourceDeclaresReachesTheRegistryAndGoesWithIt() {
+        EnergyParticipantRegistry participants = requireNonNull(getService(EnergyParticipantRegistry.class));
+        EnergyParticipant grid = EnergyProvider.of("itest-grid", "Itest_Grid_Power", ProviderRole.GRID);
+        EnergyParticipant solar = EnergyProvider.of("itest-solar", "Itest_Solar_Power", ProviderRole.PV);
+
+        ServiceRegistration<?> source = bundleContext.registerService(EnergyParticipantSource.class,
+                sourceOf("itest-source", grid), null);
+        assertThat(participants.getParticipant("itest-grid"), is(grid));
+        source.unregister();
+        assertThat(participants.getParticipant("itest-grid"), is(nullValue()));
+
+        EnergyParticipantContributor contributor = requireNonNull(getService(EnergyParticipantContributor.class));
+        contributor.declare("itest", solar);
+        assertThat(participants.getParticipant("itest-solar"), is(solar));
+        contributor.withdrawAll("itest");
+        assertThat(participants.getParticipant("itest-solar"), is(nullValue()));
+
+        MetadataProvider metadata = providerOf(
+                new Metadata(new MetadataKey("energy", "Itest_Battery"), "provider", Map.of("role", "battery")));
+        ServiceRegistration<?> declared = bundleContext.registerService(MetadataProvider.class, metadata, null);
+        waitForAssert(() -> assertThat(participants.getParticipant("Itest_Battery"),
+                is(EnergyProvider.of("Itest_Battery", ProviderRole.BATTERY))));
+        declared.unregister();
+        waitForAssert(() -> assertThat(participants.getParticipants(), is(List.of())));
     }
 
     /**
@@ -417,6 +461,38 @@ public class EnergyOSGiTest extends JavaOSGiTest {
             @Override
             public Optional<EnergyPriceSeries> getSeries() {
                 return Optional.of(series);
+            }
+        };
+    }
+
+    private static EnergyParticipantSource sourceOf(String sourceId, EnergyParticipant participant) {
+        DeclarationSnapshot snapshot = new DeclarationSnapshot(List.of(participant), Map.of());
+        return new EnergyParticipantSource() {
+            @Override
+            public String getSourceId() {
+                return sourceId;
+            }
+
+            @Override
+            public DeclarationSnapshot getSnapshot() {
+                return snapshot;
+            }
+        };
+    }
+
+    private static MetadataProvider providerOf(Metadata metadata) {
+        return new MetadataProvider() {
+            @Override
+            public Collection<Metadata> getAll() {
+                return List.of(metadata);
+            }
+
+            @Override
+            public void addProviderChangeListener(ProviderChangeListener<Metadata> listener) {
+            }
+
+            @Override
+            public void removeProviderChangeListener(ProviderChangeListener<Metadata> listener) {
             }
         };
     }

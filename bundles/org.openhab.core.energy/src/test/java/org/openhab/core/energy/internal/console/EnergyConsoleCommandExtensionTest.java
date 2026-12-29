@@ -18,7 +18,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,11 +28,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.openhab.core.energy.ControllableProfile;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
-import org.openhab.core.energy.internal.DeclarationStatusReporter;
 import org.openhab.core.energy.spi.DeclarationOrigin;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 import org.openhab.core.io.console.Console;
@@ -53,14 +52,13 @@ public class EnergyConsoleCommandExtensionTest {
     private static final EnergyProvider GRID = EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID);
 
     private @Mock @NonNullByDefault({}) EnergyParticipantRegistry registryMock;
-    private @Mock @NonNullByDefault({}) DeclarationStatusReporter statusMock;
     private @Mock @NonNullByDefault({}) Console consoleMock;
 
     private @NonNullByDefault({}) EnergyConsoleCommandExtension extension;
 
     @BeforeEach
     public void setup() {
-        extension = new EnergyConsoleCommandExtension(registryMock, statusMock);
+        extension = new EnergyConsoleCommandExtension(registryMock);
     }
 
     @Test
@@ -89,7 +87,8 @@ public class EnergyConsoleCommandExtensionTest {
 
     @Test
     public void problemsNamesTheItemAndTheReason() {
-        when(statusMock.getRejections()).thenReturn(Map.of("Boiler_Switch", "unknown profile 'unicycle'"));
+        when(registryMock.getProblems())
+                .thenReturn(List.of(new DeclarationProblem("Boiler_Switch", true, "unknown profile 'unicycle'")));
 
         extension.execute(new String[] { "problems" }, consoleMock);
 
@@ -98,7 +97,8 @@ public class EnergyConsoleCommandExtensionTest {
 
     @Test
     public void problemsSaysSoWhenNothingWasRefused() {
-        when(statusMock.getRejections()).thenReturn(Map.of());
+        when(registryMock.getProblems())
+                .thenReturn(List.of(new DeclarationProblem("Boiler_Switch", false, "unknown key 'typo' is ignored")));
 
         extension.execute(new String[] { "problems" }, consoleMock);
 

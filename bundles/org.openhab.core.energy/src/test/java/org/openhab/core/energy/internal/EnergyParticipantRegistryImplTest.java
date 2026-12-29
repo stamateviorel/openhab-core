@@ -15,10 +15,11 @@ package org.openhab.core.energy.internal;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -28,20 +29,23 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.openhab.core.common.registry.ProviderChangeListener;
-import org.openhab.core.common.registry.RegistryChangeListener;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.DeclarationSnapshot;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 
@@ -65,62 +69,74 @@ public class EnergyParticipantRegistryImplTest {
     private @NonNullByDefault({}) TestSource explicitSource;
     private @NonNullByDefault({}) TestSource contributedSource;
 
-    private final List<ParticipantDeclaration> added = new ArrayList<>();
-    private final List<ParticipantDeclaration> removed = new ArrayList<>();
-
     /**
      * Stands in for any source a maintainer might pick: it is the mechanism-neutral SPI and nothing else.
      */
-    private static final class TestSource extends AbstractEnergyParticipantSource {
+    private static final class TestSource implements EnergyParticipantSource {
+
+        private final String sourceId;
+        private final DeclarationOrigin origin;
+        private final int serviceRanking;
+        private final Map<String, EnergyParticipant> participants = new HashMap<>();
+        private final Map<String, String> blocked = new HashMap<>();
+        private volatile DeclarationSnapshot snapshot = DeclarationSnapshot.EMPTY;
 
         TestSource(String sourceId, DeclarationOrigin origin) {
-            super(sourceId, origin);
+            this(sourceId, origin, 0);
         }
 
         TestSource(String sourceId, DeclarationOrigin origin, int serviceRanking) {
-            super(sourceId, origin, serviceRanking);
-        }
-
-        @Override
-        public ParticipantDeclaration declare(EnergyParticipant participant) {
-            return super.declare(participant);
-        }
-
-        @Override
-        public boolean withdraw(String participantId) {
-            return super.withdraw(participantId);
-        }
-
-        @Override
-        public boolean block(String participantId) {
-            return super.block(participantId);
-        }
-
-        @Override
-        public boolean unblock(String participantId) {
-            return super.unblock(participantId);
-        }
-
-        /** Declares what a corrected declaration says and lifts its block, as one change. */
-        void correct(EnergyParticipant participant, Runnable beforeListenersHear) {
-            atomically(() -> {
-                declare(participant);
-                unblock(participant.id());
-                beforeListenersHear.run();
-            });
-        }
-    }
-
-    /** A source that hands out its id with spaces around it, which the interface does not forbid. */
-    private static final class PaddedIdSource extends AbstractEnergyParticipantSource {
-
-        PaddedIdSource(String sourceId, DeclarationOrigin origin) {
-            super(sourceId, origin);
+            this.sourceId = sourceId;
+            this.origin = origin;
+            this.serviceRanking = serviceRanking;
         }
 
         @Override
         public String getSourceId() {
-            return " " + super.getSourceId() + " ";
+            return sourceId;
+        }
+
+        @Override
+        public DeclarationOrigin getOrigin() {
+            return origin;
+        }
+
+        @Override
+        public int getServiceRanking() {
+            return serviceRanking;
+        }
+
+        @Override
+        public DeclarationSnapshot getSnapshot() {
+            return snapshot;
+        }
+
+        synchronized void declare(EnergyParticipant participant) {
+            participants.put(participant.id(), participant);
+            snapshot = new DeclarationSnapshot(participants.values(), blocked);
+        }
+
+        synchronized void withdraw(String participantId) {
+            participants.remove(participantId);
+            snapshot = new DeclarationSnapshot(participants.values(), blocked);
+        }
+
+        synchronized void block(String participantId) {
+            participants.remove(participantId);
+            blocked.put(participantId, participantId);
+            snapshot = new DeclarationSnapshot(participants.values(), blocked);
+        }
+
+        /** Declares what a corrected declaration says and lifts its block, as one change. */
+        synchronized void correct(EnergyParticipant participant) {
+            participants.put(participant.id(), participant);
+            blocked.remove(participant.id());
+            snapshot = new DeclarationSnapshot(participants.values(), blocked);
+        }
+
+        synchronized void unblock(String participantId) {
+            blocked.remove(participantId);
+            snapshot = new DeclarationSnapshot(participants.values(), blocked);
         }
     }
 
@@ -139,21 +155,6 @@ public class EnergyParticipantRegistryImplTest {
     @BeforeEach
     public void setup() {
         registry = new EnergyParticipantRegistryImpl(Map.of());
-        registry.addRegistryChangeListener(new RegistryChangeListener<>() {
-            @Override
-            public void added(ParticipantDeclaration element) {
-                added.add(element);
-            }
-
-            @Override
-            public void removed(ParticipantDeclaration element) {
-                removed.add(element);
-            }
-
-            @Override
-            public void updated(ParticipantDeclaration oldElement, ParticipantDeclaration element) {
-            }
-        });
         explicitSource = new TestSource("metadata", DeclarationOrigin.EXPLICIT);
         contributedSource = new TestSource("binding", DeclarationOrigin.CONTRIBUTED);
     }
@@ -166,8 +167,8 @@ public class EnergyParticipantRegistryImplTest {
     public void participantsOfSeveralSourcesCoexist() {
         explicitSource.declare(HEATING);
         contributedSource.declare(GRID);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
         assertThat(idsOf(registry.getParticipants()), containsInAnyOrder("heating", "grid"));
         assertThat(idsOf(registry.getProviders()), contains("grid"));
@@ -180,13 +181,12 @@ public class EnergyParticipantRegistryImplTest {
      */
     @Test
     public void aDeclarationMadeAfterRegistrationIsVisibleImmediately() {
-        registry.addProvider(contributedSource);
+        registry.addSource(contributedSource);
         assertThat(registry.getParticipants(), is(empty()));
 
         contributedSource.declare(BOILER);
 
         assertThat(idsOf(registry.getParticipants()), contains("boiler"));
-        assertThat(added, hasSize(1));
     }
 
     /**
@@ -197,8 +197,8 @@ public class EnergyParticipantRegistryImplTest {
     public void anExplicitDeclarationWinsOverAContributedOne() {
         explicitSource.declare(HEATING);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
         assertThat(registry.getAll(), hasSize(2));
         assertThat(idsOf(registry.getParticipants()), contains("heating"));
@@ -215,16 +215,15 @@ public class EnergyParticipantRegistryImplTest {
     @Test
     public void aSecondDeclarationOfOneIdentityIsAFurtherStatementAndNeverAnError() {
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(contributedSource);
+        registry.addSource(contributedSource);
         assertThat(registry.getParticipant("heating"), is(HEATING_AS_CONTRIBUTED));
 
         explicitSource.declare(HEATING);
-        registry.addProvider(explicitSource);
+        registry.addSource(explicitSource);
 
         assertThat("one participant, two statements", idsOf(registry.getParticipants()), contains("heating"));
         assertThat(registry.getDeclarations("heating"), hasSize(2));
         assertThat(registry.getParticipant("heating"), is(HEATING));
-        assertThat("neither statement was rejected", removed, is(empty()));
     }
 
     /**
@@ -238,14 +237,14 @@ public class EnergyParticipantRegistryImplTest {
         lowRanked.declare(HEATING_AS_CONTRIBUTED);
         highRanked.declare(HEATING);
 
-        registry.addProvider(lowRanked);
-        registry.addProvider(highRanked);
+        registry.addSource(lowRanked);
+        registry.addSource(highRanked);
         assertThat(Objects.requireNonNull(registry.getEffectiveDeclaration("heating")).sourceId(), is("zzz-script"));
 
         // the same two sources, registered the other way round on a restart
         EnergyParticipantRegistryImpl restarted = new EnergyParticipantRegistryImpl(Map.of());
-        restarted.addProvider(highRanked);
-        restarted.addProvider(lowRanked);
+        restarted.addSource(highRanked);
+        restarted.addSource(lowRanked);
 
         assertThat("registration order is not load-bearing",
                 Objects.requireNonNull(restarted.getEffectiveDeclaration("heating")).sourceId(), is("zzz-script"));
@@ -260,8 +259,8 @@ public class EnergyParticipantRegistryImplTest {
         TestSource loudContributor = new TestSource("binding", DeclarationOrigin.CONTRIBUTED, 1000);
         loudContributor.declare(HEATING_AS_CONTRIBUTED);
         explicitSource.declare(HEATING);
-        registry.addProvider(loudContributor);
-        registry.addProvider(explicitSource);
+        registry.addSource(loudContributor);
+        registry.addSource(explicitSource);
 
         assertThat(Objects.requireNonNull(registry.getEffectiveDeclaration("heating")).sourceId(), is("metadata"));
         assertThat(registry.getParticipant("heating"), is(HEATING));
@@ -274,14 +273,14 @@ public class EnergyParticipantRegistryImplTest {
     public void aContributorThatLeavesAndComesBackRestoresTheSameOutcome() {
         explicitSource.declare(HEATING);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
         assertThat(registry.getParticipant("heating"), is(HEATING));
 
-        registry.removeProvider(contributedSource);
+        registry.removeSource(contributedSource);
         assertThat(registry.getParticipant("heating"), is(HEATING));
 
-        registry.addProvider(contributedSource);
+        registry.addSource(contributedSource);
         assertThat(registry.getParticipant("heating"), is(HEATING));
     }
 
@@ -292,8 +291,8 @@ public class EnergyParticipantRegistryImplTest {
     public void onlySelectedSourcesAreUsed() {
         explicitSource.declare(HEATING);
         contributedSource.declare(GRID);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
         registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "metadata"));
 
@@ -310,10 +309,10 @@ public class EnergyParticipantRegistryImplTest {
     public void theShadowedDeclarationTakesOverWhenItsSourceDisappears() {
         explicitSource.declare(HEATING);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
-        registry.removeProvider(explicitSource);
+        registry.removeSource(explicitSource);
 
         assertThat(registry.getParticipant("heating"), is(HEATING_AS_CONTRIBUTED));
         assertThat(Objects.requireNonNull(registry.getEffectiveDeclaration("heating")).sourceId(), is("binding"));
@@ -324,8 +323,8 @@ public class EnergyParticipantRegistryImplTest {
     public void aMalformedExplicitDeclarationBlocksTheParticipantInsteadOfPromotingTheContributedOne() {
         explicitSource.declare(HEATING);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
         explicitSource.block("heating");
 
@@ -336,49 +335,73 @@ public class EnergyParticipantRegistryImplTest {
                 contains(new ParticipantDeclaration("binding", HEATING_AS_CONTRIBUTED, DeclarationOrigin.CONTRIBUTED)));
     }
 
-    /** A source that implements the interface directly may hand out its live set of blocked identities. */
     @Test
-    public void aBlockThatMovesWithinALiveSetIsSeen() {
-        Set<String> liveBlocks = new HashSet<>(Set.of("heating"));
-        EnergyParticipantSource liveSource = new EnergyParticipantSource() {
-            @Override
-            public String getSourceId() {
-                return "live";
-            }
-
-            @Override
-            public DeclarationOrigin getOrigin() {
-                return DeclarationOrigin.EXPLICIT;
-            }
-
-            @Override
-            public Set<String> getBlockedParticipants() {
-                return liveBlocks;
-            }
-
-            @Override
-            public Collection<ParticipantDeclaration> getAll() {
-                return List.of();
-            }
-
-            @Override
-            public void addProviderChangeListener(ProviderChangeListener<ParticipantDeclaration> listener) {
-            }
-
-            @Override
-            public void removeProviderChangeListener(ProviderChangeListener<ParticipantDeclaration> listener) {
-            }
-        };
+    public void aSourceThatMakesANewSnapshotForEveryCallIsFollowed() {
+        Set<String> blocks = new HashSet<>(Set.of("heating"));
+        EnergyParticipantSource source = mock(EnergyParticipantSource.class);
+        when(source.getSourceId()).thenReturn("fresh");
+        when(source.getOrigin()).thenReturn(DeclarationOrigin.EXPLICIT);
+        when(source.getSnapshot()).thenAnswer(invocation -> new DeclarationSnapshot(List.of(),
+                blocks.stream().collect(Collectors.toMap(id -> id, id -> id))));
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
         contributedSource.declare(GRID);
-        registry.addProvider(liveSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(source);
+        registry.addSource(contributedSource);
         assertThat(idsOf(registry.getParticipants()), contains("grid"));
 
-        liveBlocks.remove("heating");
-        liveBlocks.add("grid");
+        blocks.remove("heating");
+        blocks.add("grid");
 
         assertThat(idsOf(registry.getParticipants()), contains("heating"));
+    }
+
+    @Test
+    public void theResultIsKeptUntilASourceHandsOutAnotherSnapshot() {
+        contributedSource.declare(GRID);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
+        Collection<ParticipantDeclaration> first = registry.getAll();
+
+        assertThat(registry.getAll(), is(sameInstance(first)));
+
+        explicitSource.declare(HEATING);
+
+        assertThat(registry.getAll(), hasSize(2));
+    }
+
+    @Test
+    public void theProblemsOfEverySourceAreListedByItemNameEvenOfOneThatIsNotEnabled() {
+        DeclarationProblem boiler = new DeclarationProblem("Boiler_Switch", true, "unknown profile 'unicycle'");
+        DeclarationProblem pump = new DeclarationProblem("Pool_Pump", false, "unknown key 'typo' is ignored");
+        for (DeclarationProblem problem : List.of(pump, boiler)) {
+            EnergyParticipantSource source = mock(EnergyParticipantSource.class);
+            when(source.getSourceId()).thenReturn("source-of-" + problem.itemName());
+            when(source.getOrigin()).thenReturn(DeclarationOrigin.CONTRIBUTED);
+            when(source.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(), Map.of(), List.of(problem)));
+            registry.addSource(source);
+        }
+        registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "source-of-Pool_Pump"));
+
+        assertThat(registry.getProblems(), contains(boiler, pump));
+    }
+
+    @Test
+    public void aSnapshotCannotHoldTwoParticipantsWithOneId() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new DeclarationSnapshot(List.of(HEATING, HEATING_AS_CONTRIBUTED), Map.of()));
+    }
+
+    @Test
+    public void aSnapshotDoesNotFollowTheCollectionsItWasMadeOf() {
+        List<EnergyParticipant> participants = new ArrayList<>(List.of(HEATING));
+        Map<String, String> blocked = new HashMap<>(Map.of("grid", "Grid_Power"));
+        DeclarationSnapshot snapshot = new DeclarationSnapshot(participants, blocked);
+
+        participants.clear();
+        blocked.clear();
+
+        assertThat(snapshot.participants(), contains(HEATING));
+        assertThat(snapshot.blocked(), is(Map.of("grid", "Grid_Power")));
     }
 
     /**
@@ -388,8 +411,8 @@ public class EnergyParticipantRegistryImplTest {
     @Test
     public void theBlockLiftsWhenTheDeclarationIsFixed() {
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
         explicitSource.block("heating");
         assertThat(registry.getParticipant("heating"), is(nullValue()));
 
@@ -408,8 +431,8 @@ public class EnergyParticipantRegistryImplTest {
     @Test
     public void aContributedBlockCannotDisableAnExplicitDeclaration() {
         explicitSource.declare(HEATING);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
         contributedSource.block("heating");
 
@@ -425,8 +448,8 @@ public class EnergyParticipantRegistryImplTest {
     public void anEquallyAuthoritativeBlockStopsTheParticipant() {
         TestSource other = new TestSource("aaa-addon", DeclarationOrigin.CONTRIBUTED);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(contributedSource);
-        registry.addProvider(other);
+        registry.addSource(contributedSource);
+        registry.addSource(other);
 
         other.block("heating");
 
@@ -441,11 +464,11 @@ public class EnergyParticipantRegistryImplTest {
     public void aBlockDisappearsWithTheSourceThatHeldIt() {
         explicitSource.declare(HEATING);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
         explicitSource.block("heating");
 
-        registry.removeProvider(explicitSource);
+        registry.removeSource(explicitSource);
 
         assertThat(registry.getParticipant("heating"), is(HEATING_AS_CONTRIBUTED));
     }
@@ -457,21 +480,20 @@ public class EnergyParticipantRegistryImplTest {
     public void unregisteringASourceRemovesItsParticipants() {
         explicitSource.declare(HEATING);
         contributedSource.declare(GRID);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
-        registry.removeProvider(contributedSource);
+        registry.removeSource(contributedSource);
 
         assertThat(idsOf(registry.getParticipants()), contains("heating"));
-        assertThat(removed, hasSize(1));
-        assertThat(removed.getFirst().participantId(), is("grid"));
+        assertThat(registry.getDeclarations("grid"), is(empty()));
     }
 
     @Test
     public void withdrawingOneDeclarationLeavesTheRest() {
         explicitSource.declare(HEATING);
         explicitSource.declare(BOILER);
-        registry.addProvider(explicitSource);
+        registry.addSource(explicitSource);
 
         explicitSource.withdraw("boiler");
 
@@ -486,42 +508,30 @@ public class EnergyParticipantRegistryImplTest {
         explicitSource.declare(BOILER);
         explicitSource.declare(HEATING);
         contributedSource.declare(GRID);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
         assertThat(idsOf(registry.getConsumers()), contains("heating", "boiler"));
     }
 
     @Test
     public void anUndeclaredParticipantIsSimplyAbsent() {
-        registry.addProvider(explicitSource);
+        registry.addSource(explicitSource);
 
         assertThat(registry.getParticipant("nothing"), is(nullValue()));
         assertThat(registry.getEffectiveDeclaration("nothing"), is(nullValue()));
         assertThat(registry.getDeclarations("nothing"), is(empty()));
     }
 
-    /**
-     * Declarations are made by sources, so the registry has no managed provider to write to.
-     */
     @Test
-    public void theRegistryIsNotWritable() {
-        assertThrows(IllegalStateException.class,
-                () -> registry.add(new ParticipantDeclaration("manual", HEATING, DeclarationOrigin.EXPLICIT)));
-        assertThrows(IllegalStateException.class, () -> registry.remove("manual::heating"));
-    }
-
-    @Test
-    public void changingTheEnabledSourcesTellsListenersAndFiltersEveryView() {
+    public void changingTheEnabledSourcesFiltersEveryView() {
         explicitSource.declare(HEATING);
         contributedSource.declare(GRID);
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
-        added.clear();
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
 
         registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "metadata"));
 
-        assertThat(removed.stream().map(ParticipantDeclaration::participantId).toList(), contains("grid"));
         assertThat(idsOf(registry.getParticipants()), contains("heating"));
         assertThat(registry.getAll(), hasSize(1));
         assertThat(registry.getDeclarations("grid"), is(empty()));
@@ -529,15 +539,14 @@ public class EnergyParticipantRegistryImplTest {
 
         registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, ""));
 
-        assertThat(added.stream().map(ParticipantDeclaration::participantId).toList(), contains("grid"));
         assertThat(idsOf(registry.getParticipants()), contains("grid", "heating"));
     }
 
     @Test
-    public void aBlockTakesEffectOnTheNextReadEvenThoughNoDeclarationChanged() {
+    public void aBlockTakesEffectOnTheNextRead() {
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(contributedSource);
-        registry.addProvider(explicitSource);
+        registry.addSource(contributedSource);
+        registry.addSource(explicitSource);
         assertThat(registry.getParticipant("heating"), is(HEATING_AS_CONTRIBUTED));
 
         explicitSource.block("heating");
@@ -552,78 +561,28 @@ public class EnergyParticipantRegistryImplTest {
         explicitSource.declare(HEATING);
         explicitSource.declare(BOILER);
         contributedSource.declare(GRID);
-        registry.addProvider(contributedSource);
-        registry.addProvider(explicitSource);
+        registry.addSource(contributedSource);
+        registry.addSource(explicitSource);
 
         assertThat(idsOf(registry.getParticipants()), contains("boiler", "grid", "heating"));
     }
 
     @Test
-    public void aSourceThatIsNotEnabledIsHiddenFromLookupsAndFromListeners() {
-        registry.addProvider(explicitSource);
-        registry.addProvider(contributedSource);
+    public void whatASourceThatIsNotEnabledDeclaresLaterIsHiddenToo() {
+        registry.addSource(explicitSource);
+        registry.addSource(contributedSource);
         registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, explicitSource.getSourceId()));
-        added.clear();
-        removed.clear();
 
-        ParticipantDeclaration hidden = contributedSource.declare(GRID);
+        contributedSource.declare(GRID);
 
-        assertThat(registry.get(hidden.getUID()), is(nullValue()));
-        assertThat(added, is(empty()));
-
-        contributedSource.withdraw("grid");
-
-        assertThat(removed, is(empty()));
-    }
-
-    @Test
-    public void aChangeMadeByAListenerIsHeardAfterTheChangeThatCausedIt() {
-        registry.addProvider(explicitSource);
-        List<String> heard = new ArrayList<>();
-        registry.addRegistryChangeListener(new RegistryChangeListener<>() {
-            @Override
-            public void added(ParticipantDeclaration element) {
-                heard.add("added " + element.participantId());
-                if ("heating".equals(element.participantId())) {
-                    explicitSource.declare(BOILER);
-                    heard.add("declared boiler");
-                }
-            }
-
-            @Override
-            public void removed(ParticipantDeclaration element) {
-                heard.add("removed " + element.participantId());
-            }
-
-            @Override
-            public void updated(ParticipantDeclaration oldElement, ParticipantDeclaration element) {
-                heard.add("updated " + element.participantId());
-            }
-        });
-
-        explicitSource.declare(HEATING);
-
-        assertThat(heard, contains("added heating", "declared boiler", "added boiler"));
-        assertThat(idsOf(registry.getParticipants()), contains("boiler", "heating"));
-    }
-
-    @Test
-    public void aLiftedBlockHoldsUntilListenersHeardOfTheDeclarationThatReplacesIt() {
-        contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(contributedSource);
-        registry.addProvider(explicitSource);
-        explicitSource.block("heating");
-        List<String> seen = new ArrayList<>();
-
-        explicitSource.correct(HEATING, () -> seen.add(String.valueOf(registry.getParticipant("heating"))));
-
-        assertThat("no lower-ranked statement is taken in between", seen, contains("null"));
-        assertThat(registry.getParticipant("heating"), is(HEATING));
+        assertThat(registry.getAll(), is(empty()));
+        assertThat(registry.getEffectiveDeclaration("grid"), is(nullValue()));
+        assertThat(registry.getDeclarations("grid"), is(empty()));
     }
 
     @Test
     public void changesFromSeveralThreadsLeaveTheRegistryWithWhatTheSourceDeclares() throws InterruptedException {
-        registry.addProvider(explicitSource);
+        registry.addSource(explicitSource);
         int threads = 4;
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(threads);
@@ -651,21 +610,21 @@ public class EnergyParticipantRegistryImplTest {
         assertThat(executor.awaitTermination(30, TimeUnit.SECONDS), is(true));
 
         assertThat(registry.getAll(), hasSize(2));
-        assertThat(List.copyOf(registry.getAll()), is(explicitSource.getAll().stream()
-                .sorted(Comparator.comparing(ParticipantDeclaration::getUID)).toList()));
+        assertThat(registry.getParticipants(),
+                containsInAnyOrder(explicitSource.getSnapshot().participants().toArray(EnergyParticipant[]::new)));
     }
 
     @Test
     public void aSecondSourceWithASourceIdInUseIsIgnored() {
         TestSource second = new TestSource("metadata", DeclarationOrigin.CONTRIBUTED);
         second.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(explicitSource);
+        registry.addSource(explicitSource);
 
-        registry.addProvider(second);
+        registry.addSource(second);
 
         assertThat(registry.getAll(), is(empty()));
 
-        registry.removeProvider(second);
+        registry.removeSource(second);
         explicitSource.declare(HEATING);
 
         assertThat(registry.getParticipant("heating"), is(HEATING));
@@ -673,21 +632,21 @@ public class EnergyParticipantRegistryImplTest {
 
     @Test
     public void aSecondSourceWhoseIdDiffersOnlyInSurroundingSpacesIsIgnored() {
-        PaddedIdSource second = new PaddedIdSource("metadata", DeclarationOrigin.CONTRIBUTED);
+        TestSource second = new TestSource(" metadata ", DeclarationOrigin.CONTRIBUTED);
         second.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(explicitSource);
+        registry.addSource(explicitSource);
 
-        registry.addProvider(second);
+        registry.addSource(second);
 
         assertThat(registry.getAll(), is(empty()));
     }
 
     @Test
     public void theBlockOfASourceCountsWhenTheSourceHandsOutItsIdWithSpaces() {
-        PaddedIdSource padded = new PaddedIdSource("metadata", DeclarationOrigin.EXPLICIT);
+        TestSource padded = new TestSource(" metadata ", DeclarationOrigin.EXPLICIT);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(padded);
-        registry.addProvider(contributedSource);
+        registry.addSource(padded);
+        registry.addSource(contributedSource);
 
         padded.block("heating");
 
@@ -696,10 +655,10 @@ public class EnergyParticipantRegistryImplTest {
 
     @Test
     public void theBlockOfAnEnabledSourceCountsWhenTheSourceHandsOutItsIdWithSpaces() {
-        PaddedIdSource padded = new PaddedIdSource("metadata", DeclarationOrigin.EXPLICIT);
+        TestSource padded = new TestSource(" metadata ", DeclarationOrigin.EXPLICIT);
         contributedSource.declare(HEATING_AS_CONTRIBUTED);
-        registry.addProvider(padded);
-        registry.addProvider(contributedSource);
+        registry.addSource(padded);
+        registry.addSource(contributedSource);
         registry.modified(configuration(EnergyParticipantRegistryImpl.CONFIG_SOURCES, "metadata,binding"));
 
         padded.block("heating");
@@ -708,34 +667,83 @@ public class EnergyParticipantRegistryImplTest {
     }
 
     @Test
-    public void aListenerThatFailsDoesNotKeepLaterChangesFromBeingHeard() {
-        registry.addProvider(explicitSource);
-        registry.addRegistryChangeListener(new RegistryChangeListener<>() {
-            @Override
-            public void added(ParticipantDeclaration element) {
-                throw new IllegalStateException("a listener that fails");
-            }
+    public void aSourceThatFailsKeepsWhatItSaidAndLeavesTheOthersAlone() {
+        EnergyParticipantSource failing = mock(EnergyParticipantSource.class);
+        when(failing.getSourceId()).thenReturn("failing");
+        when(failing.getOrigin()).thenReturn(DeclarationOrigin.EXPLICIT);
+        when(failing.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(HEATING), Map.of()))
+                .thenThrow(new IllegalStateException("a source that fails"));
+        registry.addSource(failing);
+        registry.addSource(contributedSource);
+        assertThat(registry.getParticipant("heating"), is(HEATING));
 
-            @Override
-            public void removed(ParticipantDeclaration element) {
-            }
-
-            @Override
-            public void updated(ParticipantDeclaration oldElement, ParticipantDeclaration element) {
-            }
-        });
-
-        explicitSource.declare(HEATING);
-        explicitSource.declare(BOILER);
+        contributedSource.declare(HEATING_AS_CONTRIBUTED);
+        contributedSource.declare(BOILER);
 
         assertThat(registry.getParticipant("heating"), is(HEATING));
         assertThat(registry.getParticipant("boiler"), is(BOILER));
     }
 
     @Test
-    public void aSourceIdCannotHoldAColonSoThatNoTwoPairsOfIdsShareAUid() {
-        assertThrows(IllegalArgumentException.class, () -> new TestSource("a::b", DeclarationOrigin.CONTRIBUTED));
-        assertThrows(IllegalArgumentException.class, () -> new TestSource("a:", DeclarationOrigin.CONTRIBUTED));
+    public void aSourceThatReturnsNoSnapshotKeepsWhatItSaidUntilItAnswersAgain() {
+        EnergyParticipantSource failing = mock(EnergyParticipantSource.class);
+        when(failing.getSourceId()).thenReturn("failing");
+        when(failing.getOrigin()).thenReturn(DeclarationOrigin.EXPLICIT);
+        when(failing.getSnapshot()).thenReturn(new DeclarationSnapshot(List.of(HEATING), Map.of()))
+                .thenAnswer(invocation -> null).thenReturn(new DeclarationSnapshot(List.of(GRID), Map.of()));
+        registry.addSource(failing);
+        registry.addSource(contributedSource);
+        contributedSource.declare(BOILER);
+
+        assertThat(idsOf(registry.getParticipants()), contains("boiler", "heating"));
+        assertThat(idsOf(registry.getParticipants()), contains("boiler", "heating"));
+        assertThat(idsOf(registry.getParticipants()), contains("boiler", "grid"));
+    }
+
+    /** One reader and one writer: no answer mixes the state before a change with the state after it. */
+    @Test
+    public void aReaderSeesAChangeWholeOrNotAtAll() throws Exception {
+        contributedSource.declare(HEATING_AS_CONTRIBUTED);
+        explicitSource.block("heating");
+        registry.addSource(contributedSource);
+        registry.addSource(explicitSource);
+        AtomicBoolean changing = new AtomicBoolean(true);
+        CountDownLatch reading = new CountDownLatch(1);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<Boolean> neverTheContributedOne = executor.submit(() -> {
+                reading.countDown();
+                while (changing.get()) {
+                    if (HEATING_AS_CONTRIBUTED.equals(registry.getParticipant("heating"))) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+            assertThat(reading.await(10, TimeUnit.SECONDS), is(true));
+
+            for (int round = 0; round < 20_000 && !neverTheContributedOne.isDone(); round++) {
+                explicitSource.correct(HEATING);
+                explicitSource.block("heating");
+            }
+            changing.set(false);
+
+            assertThat(neverTheContributedOne.get(10, TimeUnit.SECONDS), is(true));
+        } finally {
+            changing.set(false);
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void aSourceWhoseIdHoldsAColonOrIsBlankIsIgnoredSoThatNoTwoPairsOfIdsShareAUid() {
+        for (String sourceId : List.of("a::b", "a:", " ")) {
+            TestSource source = new TestSource(sourceId, DeclarationOrigin.CONTRIBUTED);
+            source.declare(GRID);
+            registry.addSource(source);
+        }
+
+        assertThat(registry.getAll(), is(empty()));
         assertThrows(IllegalArgumentException.class, () -> new ParticipantDeclaration("a:",
                 EnergyProvider.of("grid", "Grid_Power", ProviderRole.GRID), DeclarationOrigin.CONTRIBUTED));
     }

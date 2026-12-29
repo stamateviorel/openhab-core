@@ -125,10 +125,10 @@ public class ShadowModeDemonstrationTest extends JavaTest {
         for (EnergyParticipant participant : List.of(grid, pv, battery, boiler, wallbox)) {
             source.declare("demo", participant);
         }
-        // addProvider is protected, and the registry now lives in another bundle's package
+        // addSource is protected, and the registry now lives in another bundle's package
         EnergyParticipantRegistryImpl registry = new EnergyParticipantRegistryImpl(Map.of()) {
             {
-                addProvider(source);
+                addSource(source);
             }
         };
 

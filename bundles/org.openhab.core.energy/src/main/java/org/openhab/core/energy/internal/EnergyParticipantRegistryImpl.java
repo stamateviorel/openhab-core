@@ -17,41 +17,43 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Stream;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.core.common.registry.AbstractRegistry;
-import org.openhab.core.common.registry.Provider;
+import org.openhab.core.energy.DeclarationProblem;
 import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyParticipant;
 import org.openhab.core.energy.EnergyParticipantRegistry;
 import org.openhab.core.energy.EnergyProvider;
+import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.DeclarationSnapshot;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
-import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Modified;
+import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Aggregates every {@link EnergyParticipantSource} into one view of the site's participants.
+ * Merges what every {@link EnergyParticipantSource} states into one view of the site's participants.
+ * <p>
+ * It holds no lock: every call asks the sources for their snapshots, and the last result is used again when they
+ * handed out what it was made of.
  *
  * @author Stamate Viorel - Initial contribution
  */
 @NonNullByDefault
 @Component(immediate = true, service = EnergyParticipantRegistry.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
-public class EnergyParticipantRegistryImpl extends
-        AbstractRegistry<ParticipantDeclaration, String, EnergyParticipantSource> implements EnergyParticipantRegistry {
+public class EnergyParticipantRegistryImpl implements EnergyParticipantRegistry {
 
     /** The configuration key listing the source ids to use. */
     public static final String CONFIG_SOURCES = "declarationSources";
@@ -68,122 +70,65 @@ public class EnergyParticipantRegistryImpl extends
             .thenComparing(Comparator.comparingInt(ParticipantDeclaration::serviceRanking).reversed())
             .thenComparing(ParticipantDeclaration::sourceId);
 
-    /**
-     * The sources themselves, kept because a block is a statement a source makes without a declaration to carry it, and
-     * {@link AbstractRegistry} hands a registry only the elements.
-     */
-    private final Set<EnergyParticipantSource> sources = ConcurrentHashMap.newKeySet();
+    private final List<AskedSource> sources = new CopyOnWriteArrayList<>();
 
     private volatile List<String> enabledSources = List.of();
 
-    /** Bumped on every change to the declarations or the enabled sources, which is what invalidates the resolution. */
-    private final AtomicLong generation = new AtomicLong();
+    private volatile Resolution resolution = new Resolution(List.of(), List.of(), Map.of());
 
-    private volatile @Nullable Resolution resolution;
+    /** What one enabled source answered, with what decides how much its answer counts. */
+    private record Answer(String sourceId, DeclarationOrigin origin, int serviceRanking, DeclarationSnapshot snapshot) {
+    }
 
-    /**
-     * The effective declaration per participant id in id order, valid for one generation of the declarations and one
-     * state of the blocks, which sources change without a declaration change.
-     */
-    private record Resolution(long generation, Map<String, Set<String>> blocks,
+    /** The answers of the sources, every declaration in them, and the effective ones by participant id in id order. */
+    private record Resolution(List<Answer> answers, List<ParticipantDeclaration> declarations,
             Map<String, ParticipantDeclaration> effective) {
     }
 
     /** Creates the registry. */
     @Activate
     public EnergyParticipantRegistryImpl(Map<String, @Nullable Object> configuration) {
-        super(EnergyParticipantSource.class);
         applyConfiguration(configuration);
     }
 
-    /** Starts tracking {@link EnergyParticipantSource} providers once OSGi has activated the component. */
-    @Activate
-    protected void activate(ComponentContext componentContext) {
-        super.activate(componentContext.getBundleContext());
-    }
-
-    @Override
-    @Deactivate
-    protected void deactivate() {
-        super.deactivate();
-    }
-
-    /**
-     * Applies a changed configuration. Listeners are told about every declaration that the changed list of enabled
-     * sources makes visible or hides.
-     */
+    /** Applies a changed configuration, which the next call uses. */
     @Modified
     protected void modified(Map<String, @Nullable Object> configuration) {
-        List<String> before = enabledSources;
-        Collection<ParticipantDeclaration> visibleBefore = getAll();
         applyConfiguration(configuration);
-        if (before.equals(enabledSources)) {
+    }
+
+    @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+    protected void addSource(EnergyParticipantSource source) {
+        AskedSource asked = new AskedSource(source);
+        String sourceId = asked.sourceId();
+        if (sourceId.isEmpty() || sourceId.indexOf(':') >= 0) {
+            logger.warn("Energy participant source id '{}' is blank or holds a colon, {} is ignored", sourceId,
+                    source.getClass().getName());
             return;
         }
-        Map<String, ParticipantDeclaration> visibleAfter = new TreeMap<>();
-        getAll().forEach(declaration -> visibleAfter.put(declaration.getUID(), declaration));
-        for (ParticipantDeclaration declaration : visibleBefore) {
-            if (visibleAfter.remove(declaration.getUID()) == null) {
-                super.notifyListenersAboutRemovedElement(declaration);
+        synchronized (sources) {
+            if (sources.stream().anyMatch(known -> known.sourceId().equals(sourceId))) {
+                logger.warn(
+                        "Energy participant source id '{}' is in use already, {} is ignored until it registers again",
+                        sourceId, source.getClass().getName());
+                return;
             }
-        }
-        visibleAfter.values().forEach(super::notifyListenersAboutAddedElement);
-    }
-
-    /**
-     * Returns the declarations of the enabled sources. A source the site turned off in the configuration is not part of
-     * the registry, so its declarations are neither listed nor resolved.
-     */
-    @Override
-    public Collection<ParticipantDeclaration> getAll() {
-        return super.getAll().stream().filter(declaration -> isEnabled(declaration.sourceId()))
-                .sorted(Comparator.comparing(ParticipantDeclaration::getUID)).toList();
-    }
-
-    @Override
-    public @Nullable ParticipantDeclaration get(String key) {
-        ParticipantDeclaration declaration = super.get(key);
-        return declaration != null && isEnabled(declaration.sourceId()) ? declaration : null;
-    }
-
-    @Override
-    public Stream<ParticipantDeclaration> stream() {
-        return getAll().stream();
-    }
-
-    @Override
-    protected void notifyListenersAboutAddedElement(ParticipantDeclaration element) {
-        generation.incrementAndGet();
-        if (isEnabled(element.sourceId())) {
-            super.notifyListenersAboutAddedElement(element);
+            sources.add(asked);
         }
     }
 
-    @Override
-    protected void notifyListenersAboutRemovedElement(ParticipantDeclaration element) {
-        generation.incrementAndGet();
-        if (isEnabled(element.sourceId())) {
-            super.notifyListenersAboutRemovedElement(element);
-        }
-    }
-
-    @Override
-    protected void notifyListenersAboutUpdatedElement(ParticipantDeclaration oldElement,
-            ParticipantDeclaration element) {
-        generation.incrementAndGet();
-        if (isEnabled(element.sourceId())) {
-            super.notifyListenersAboutUpdatedElement(oldElement, element);
-        }
+    protected void removeSource(EnergyParticipantSource source) {
+        sources.removeIf(known -> known.isAsking(source));
     }
 
     @Override
     public Collection<EnergyParticipant> getParticipants() {
-        return resolve().values().stream().map(ParticipantDeclaration::participant).toList();
+        return resolve().effective().values().stream().map(ParticipantDeclaration::participant).toList();
     }
 
     @Override
     public @Nullable EnergyParticipant getParticipant(String participantId) {
-        ParticipantDeclaration declaration = resolve().get(participantId);
+        ParticipantDeclaration declaration = getEffectiveDeclaration(participantId);
         return declaration == null ? null : declaration.participant();
     }
 
@@ -200,8 +145,13 @@ public class EnergyParticipantRegistryImpl extends
     }
 
     @Override
+    public Collection<ParticipantDeclaration> getAll() {
+        return resolve().declarations();
+    }
+
+    @Override
     public @Nullable ParticipantDeclaration getEffectiveDeclaration(String participantId) {
-        return resolve().get(participantId);
+        return resolve().effective().get(participantId);
     }
 
     @Override
@@ -211,65 +161,33 @@ public class EnergyParticipantRegistryImpl extends
     }
 
     @Override
-    protected void addProvider(Provider<ParticipantDeclaration> provider) {
-        if (provider instanceof EnergyParticipantSource source) {
-            String sourceId = idOf(source);
-            synchronized (sources) {
-                if (sources.stream().anyMatch(known -> idOf(known).equals(sourceId))) {
-                    logger.warn(
-                            "Energy participant source id '{}' is in use already, {} is ignored until it registers again",
-                            sourceId, source.getClass().getName());
-                    return;
-                }
-                sources.add(source);
-            }
-            generation.incrementAndGet();
-        }
-        super.addProvider(provider);
+    public List<DeclarationProblem> getProblems() {
+        return sources.stream().flatMap(source -> source.ask().snapshot().problems().stream())
+                .sorted(Comparator.comparing(DeclarationProblem::itemName)).toList();
     }
 
-    @Override
-    protected void removeProvider(Provider<ParticipantDeclaration> provider) {
-        if (provider instanceof EnergyParticipantSource source) {
-            if (!sources.remove(source)) {
-                return;
-            }
-            generation.incrementAndGet();
+    /** Asks the enabled sources and resolves their answers, unless they are the ones resolved last. */
+    private Resolution resolve() {
+        List<String> enabled = enabledSources;
+        List<Answer> answers = sources.stream()
+                .filter(source -> enabled.isEmpty() || enabled.contains(source.sourceId())).map(AskedSource::ask)
+                .toList();
+        Resolution current = resolution;
+        if (!current.answers().equals(answers)) {
+            current = resolve(answers);
+            resolution = current;
         }
-        super.removeProvider(provider);
+        return current;
     }
 
-    /** Returns the effective declarations by participant id, resolving only when something changed. */
-    private Map<String, ParticipantDeclaration> resolve() {
-        long current = generation.get();
-        Map<String, Set<String>> blocks = currentBlocks();
-        Resolution cached = resolution;
-        if (cached != null && cached.generation() == current && cached.blocks().equals(blocks)) {
-            return cached.effective();
-        }
-        Resolution fresh = new Resolution(current, blocks, resolveNow(blocks));
-        resolution = fresh;
-        return fresh.effective();
-    }
-
-    /** The blocks every enabled source holds right now, by source id. */
-    private Map<String, Set<String>> currentBlocks() {
-        Map<String, Set<String>> blocks = new TreeMap<>();
-        for (EnergyParticipantSource source : sources) {
-            Set<String> blocked = source.getBlockedParticipants();
-            String sourceId = idOf(source);
-            if (isEnabled(sourceId) && !blocked.isEmpty()) {
-                // Copied: a source that hands out its live set would otherwise never differ from the cached blocks.
-                blocks.put(sourceId, Set.copyOf(blocked));
-            }
-        }
-        return blocks;
-    }
-
-    /** Resolves the declarations into at most one per participant id. */
-    private Map<String, ParticipantDeclaration> resolveNow(Map<String, Set<String>> blocks) {
+    private Resolution resolve(List<Answer> answers) {
+        List<ParticipantDeclaration> declarations = answers.stream()
+                .flatMap(answer -> answer.snapshot().participants().stream()
+                        .map(participant -> new ParticipantDeclaration(answer.sourceId(), participant, answer.origin(),
+                                answer.serviceRanking())))
+                .sorted(Comparator.comparing(ParticipantDeclaration::getUID)).toList();
         Map<String, ParticipantDeclaration> effective = new TreeMap<>();
-        for (ParticipantDeclaration declaration : getAll()) {
+        for (ParticipantDeclaration declaration : declarations) {
             ParticipantDeclaration incumbent = effective.get(declaration.participantId());
             if (incumbent == null) {
                 effective.put(declaration.participantId(), declaration);
@@ -282,28 +200,23 @@ public class EnergyParticipantRegistryImpl extends
                         declaration.participantId(), incumbent.sourceId(), declaration.sourceId());
             }
         }
-        applyBlocks(effective, blocks);
-        return Collections.unmodifiableMap(effective);
+        answers.forEach(answer -> applyBlocks(effective, answer));
+        return new Resolution(answers, declarations, Collections.unmodifiableMap(effective));
     }
 
     /**
-     * Removes every identity a source has a declaration for and cannot read, unless the statement that survived
+     * Removes every participant a source has a declaration for and cannot read, unless the declaration that survived
      * precedence is strictly more authoritative than the block.
      */
-    private void applyBlocks(Map<String, ParticipantDeclaration> effective, Map<String, Set<String>> blocks) {
-        for (EnergyParticipantSource source : sources) {
-            String sourceId = idOf(source);
-            for (String participantId : blocks.getOrDefault(sourceId, Set.of())) {
-                ParticipantDeclaration incumbent = effective.get(participantId);
-                if (incumbent == null || outranks(incumbent, source)) {
-                    continue;
-                }
-                effective.remove(participantId);
-                logger.debug(
-                        "Participant '{}' is blocked: source '{}' has a declaration for it that it cannot read, and "
-                                + "no lower-ranked statement takes its place",
-                        participantId, sourceId);
+    private void applyBlocks(Map<String, ParticipantDeclaration> effective, Answer answer) {
+        for (String participantId : answer.snapshot().blocked().keySet()) {
+            ParticipantDeclaration incumbent = effective.get(participantId);
+            if (incumbent == null || outranks(incumbent, answer)) {
+                continue;
             }
+            effective.remove(participantId);
+            logger.debug("Participant '{}' is blocked: source '{}' has a declaration for it that it cannot read, and "
+                    + "no lower-ranked statement takes its place", participantId, answer.sourceId());
         }
     }
 
@@ -311,23 +224,55 @@ public class EnergyParticipantRegistryImpl extends
      * Tells whether a declaration is strictly more authoritative than a source, and therefore survives that source's
      * block.
      */
-    private static boolean outranks(ParticipantDeclaration declaration, EnergyParticipantSource source) {
-        int byOrigin = Integer.compare(declaration.origin().rank(), source.getOrigin().rank());
-        return byOrigin != 0 ? byOrigin > 0 : declaration.serviceRanking() > source.getServiceRanking();
-    }
-
-    /** The id of a source as its declarations carry it, which is without surrounding whitespace. */
-    private static String idOf(EnergyParticipantSource source) {
-        return source.getSourceId().trim();
-    }
-
-    private boolean isEnabled(String sourceId) {
-        return enabledSources.isEmpty() || enabledSources.contains(sourceId);
+    private static boolean outranks(ParticipantDeclaration declaration, Answer blocking) {
+        int byOrigin = Integer.compare(declaration.origin().rank(), blocking.origin().rank());
+        return byOrigin != 0 ? byOrigin > 0 : declaration.serviceRanking() > blocking.serviceRanking();
     }
 
     private void applyConfiguration(Map<String, @Nullable Object> configuration) {
         enabledSources = ConfigLists.toList(configuration.get(CONFIG_SOURCES));
-        generation.incrementAndGet();
         logger.debug("Energy declaration sources: {}", enabledSources.isEmpty() ? "all" : enabledSources);
+    }
+
+    /** One source and what it answered last, which stands in while it fails to answer. */
+    private final class AskedSource {
+
+        private final EnergyParticipantSource source;
+        private final String sourceId;
+        private volatile Answer last;
+        private volatile boolean failing;
+
+        AskedSource(EnergyParticipantSource source) {
+            this.source = source;
+            this.sourceId = source.getSourceId().trim();
+            this.last = new Answer(sourceId, source.getOrigin(), source.getServiceRanking(), DeclarationSnapshot.EMPTY);
+        }
+
+        String sourceId() {
+            return sourceId;
+        }
+
+        boolean isAsking(EnergyParticipantSource other) {
+            return source.equals(other);
+        }
+
+        Answer ask() {
+            Answer previous = last;
+            try {
+                DeclarationSnapshot snapshot = Objects.requireNonNull(source.getSnapshot(), "no snapshot");
+                failing = false;
+                if (!previous.snapshot().equals(snapshot)) {
+                    previous = new Answer(sourceId, previous.origin(), previous.serviceRanking(), snapshot);
+                    last = previous;
+                }
+            } catch (RuntimeException e) {
+                if (!failing) {
+                    failing = true;
+                    logger.warn("Energy participant source '{}' failed, what it said before stays: {}", sourceId,
+                            e.getMessage(), e);
+                }
+            }
+            return previous;
+        }
     }
 }

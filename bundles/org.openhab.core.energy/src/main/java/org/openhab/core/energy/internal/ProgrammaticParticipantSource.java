@@ -17,14 +17,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.Objects;
+import java.util.TreeMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.EnergyParticipant;
-import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.DeclarationSnapshot;
 import org.openhab.core.energy.spi.EnergyParticipantContributor;
 import org.openhab.core.energy.spi.EnergyParticipantSource;
 import org.osgi.service.component.annotations.Component;
@@ -39,8 +38,7 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 @Component(immediate = true, service = { EnergyParticipantSource.class, EnergyParticipantContributor.class })
-public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSource
-        implements EnergyParticipantContributor {
+public class ProgrammaticParticipantSource implements EnergyParticipantSource, EnergyParticipantContributor {
 
     /** The id under which this source is enabled and ordered in the registry configuration. */
     public static final String SOURCE_ID = "programmatic";
@@ -49,71 +47,63 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
 
     /**
      * Every statement made about a participant, by participant id and then by contributor id ascending, so that the
-     * first entry of the inner map is the effective one.
+     * first entry of the inner map is the effective one. No inner map is empty. Guarded by this.
      */
-    private final Map<String, NavigableMap<String, EnergyParticipant>> statementsByParticipantId = new ConcurrentHashMap<>();
+    private final Map<String, NavigableMap<String, EnergyParticipant>> statementsByParticipantId = new TreeMap<>();
 
-    /** Creates the source. */
-    public ProgrammaticParticipantSource() {
-        super(SOURCE_ID, DeclarationOrigin.CONTRIBUTED);
-    }
+    private volatile DeclarationSnapshot snapshot = DeclarationSnapshot.EMPTY;
 
     /** Withdraws every contribution, so that stopping the framework does not leave participants behind. */
     @Deactivate
-    protected void deactivate() {
-        atomically(() -> {
-            withdrawAll();
-            statementsByParticipantId.clear();
-        });
+    protected synchronized void deactivate() {
+        statementsByParticipantId.clear();
+        publish();
     }
 
     @Override
-    public boolean declare(String contributorId, EnergyParticipant participant) {
+    public String getSourceId() {
+        return SOURCE_ID;
+    }
+
+    @Override
+    public DeclarationSnapshot getSnapshot() {
+        return snapshot;
+    }
+
+    @Override
+    public synchronized boolean declare(String contributorId, EnergyParticipant participant) {
         String contributor = requireContributorId(contributorId);
-        return atomicallyCompute(() -> {
-            NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId
-                    .computeIfAbsent(participant.id(), id -> new ConcurrentSkipListMap<>());
-            if (statements != null) {
-                statements.put(contributor, participant);
-            }
-            logger.debug("Contributor '{}' declares energy participant '{}'", contributor, participant.id());
-            return publishEffective(participant.id()).filter(contributor::equals).isPresent();
-        });
+        NavigableMap<String, EnergyParticipant> statements = Objects
+                .requireNonNull(statementsByParticipantId.computeIfAbsent(participant.id(), id -> new TreeMap<>()));
+        statements.put(contributor, participant);
+        publish();
+        logger.debug("Contributor '{}' declares energy participant '{}'", contributor, participant.id());
+        return contributor.equals(statements.firstKey());
     }
 
     @Override
-    public boolean withdraw(String contributorId, String participantId) {
-        String contributor = requireContributorId(contributorId);
-        return atomicallyCompute(() -> {
-            NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
-            if (statements == null || statements.remove(contributor) == null) {
-                return false;
-            }
-            if (statements.isEmpty()) {
-                statementsByParticipantId.remove(participantId);
-                withdraw(participantId);
-            } else {
-                publishEffective(participantId);
-            }
-            return true;
-        });
+    public synchronized boolean withdraw(String contributorId, String participantId) {
+        boolean withdrawn = remove(requireContributorId(contributorId), participantId);
+        publish();
+        return withdrawn;
     }
 
     @Override
-    public int withdrawAll(String contributorId) {
+    public synchronized int withdrawAll(String contributorId) {
         String contributor = requireContributorId(contributorId);
         int count = 0;
         for (String participantId : List.copyOf(statementsByParticipantId.keySet())) {
-            if (withdraw(contributor, participantId)) {
+            if (remove(contributor, participantId)) {
                 count++;
             }
         }
+        publish();
         logger.debug("Contributor '{}' withdrew {} energy participants", contributor, count);
         return count;
     }
 
     @Override
-    public Collection<EnergyParticipant> getContributions(String contributorId) {
+    public synchronized Collection<EnergyParticipant> getContributions(String contributorId) {
         String contributor = requireContributorId(contributorId);
         Collection<EnergyParticipant> contributions = new ArrayList<>();
         for (NavigableMap<String, EnergyParticipant> statements : statementsByParticipantId.values()) {
@@ -128,26 +118,30 @@ public class ProgrammaticParticipantSource extends AbstractEnergyParticipantSour
     /** Returns the contributor whose statement about a participant is the effective one. */
     @Nullable
     String getContributor(String participantId) {
-        NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
-        Map.Entry<String, EnergyParticipant> first = statements == null ? null : statements.firstEntry();
-        return first == null ? null : first.getKey();
+        List<String> contributors = getContributors(participantId);
+        return contributors.isEmpty() ? null : contributors.getFirst();
     }
 
     /** Returns every contributor that has made a statement about a participant, effective one first. */
-    List<String> getContributors(String participantId) {
+    synchronized List<String> getContributors(String participantId) {
         NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
         return statements == null ? List.of() : List.copyOf(statements.keySet());
     }
 
-    /** Publishes the effective statement about a participant to the registry. */
-    private Optional<String> publishEffective(String participantId) {
+    private boolean remove(String contributor, String participantId) {
         NavigableMap<String, EnergyParticipant> statements = statementsByParticipantId.get(participantId);
-        if (statements == null || statements.isEmpty()) {
-            return Optional.empty();
+        if (statements == null || statements.remove(contributor) == null) {
+            return false;
         }
-        Map.Entry<String, EnergyParticipant> effective = statements.firstEntry();
-        declare(effective.getValue());
-        return Optional.of(effective.getKey());
+        if (statements.isEmpty()) {
+            statementsByParticipantId.remove(participantId);
+        }
+        return true;
+    }
+
+    private void publish() {
+        snapshot = new DeclarationSnapshot(statementsByParticipantId.values().stream()
+                .map(statements -> statements.firstEntry().getValue()).toList(), Map.of());
     }
 
     private static String requireContributorId(String contributorId) {
