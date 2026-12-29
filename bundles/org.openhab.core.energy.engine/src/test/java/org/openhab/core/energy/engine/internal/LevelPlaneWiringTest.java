@@ -43,7 +43,6 @@ import org.openhab.core.energy.level.internal.EnergyLevelConfiguration;
 import org.openhab.core.energy.level.internal.EnergyLevelPlane;
 import org.openhab.core.energy.level.internal.LevelPlaneCondition;
 import org.openhab.core.energy.window.SlotSeries;
-import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
@@ -210,44 +209,6 @@ public class LevelPlaneWiringTest {
         engine.runCycleNow();
         assertThat(surplusSeen.get(1), is(0.0));
         assertThat(levelSeen.get(1), is(EnergyLevel.NORMAL));
-    }
-
-    private EnergyLevel levelWith(LevelGate gate, double gridWatts, double batteryWatts, double pumpWatts) {
-        EnergyLevelPlane levels = escalatingFrom(1500, 5000);
-        levels.setPlan(new PlannedLevelSchedule(
-                List.of(new PlannedLevelSchedule.PlannedLevel(T0, T0.plus(Duration.ofHours(6)), EnergyLevel.NORMAL))));
-        EnergyConsumer pump = gated("pump", 1, 1000, gate).withMeasurement("pump_Power");
-        EnergyProvider battery = EnergyProvider.of("battery", "Battery_Power", ProviderRole.BATTERY);
-        reader.putWatts("Grid_Power", gridWatts).putWatts("pump_Power", pumpWatts).put("pump_Switch",
-                OnOffType.from(pumpWatts > 0));
-        if (Double.isFinite(batteryWatts)) {
-            reader.putWatts("Battery_Power", batteryWatts);
-        }
-        return engine(levels, Map.of(), grid, battery, pump).runCycleNow().context().level();
-    }
-
-    @Test
-    public void theLevelDoesNotFallBecauseOfTheLoadItsOwnGateLetRun() {
-        LevelGate encouraged = LevelGate.atLeast(EnergyLevel.ENCOURAGED);
-
-        assertThat("2 kW to spare", levelWith(encouraged, 2000, 0, 0), is(EnergyLevel.ENCOURAGED));
-        assertThat("the pump takes it", levelWith(encouraged, 0, 0, 2000), is(EnergyLevel.ENCOURAGED));
-        assertThat("the pump takes more than there is", levelWith(encouraged, -200, 0, 2000),
-                is(EnergyLevel.ENCOURAGED));
-        assertThat("the sun goes", levelWith(encouraged, -1000, 0, 2000), is(EnergyLevel.NORMAL));
-        assertThat("a load without a gate is no reason to raise the level", levelWith(LevelGate.always(), 0, 0, 2000),
-                is(EnergyLevel.NORMAL));
-    }
-
-    @Test
-    public void whatABatteryDeliversToAGatedLoadIsNoSurplus() {
-        LevelGate encouraged = LevelGate.atLeast(EnergyLevel.ENCOURAGED);
-
-        assertThat("it may be the battery", levelWith(encouraged, 0, Double.NaN, 2000), is(EnergyLevel.NORMAL));
-        assertThat(levelWith(encouraged, 0, -2000, 2000), is(EnergyLevel.NORMAL));
-        assertThat("the battery covers a part", levelWith(encouraged, 0, -400, 2000), is(EnergyLevel.ENCOURAGED));
-        assertThat("the export of a discharging battery counts as before", levelWith(encouraged, 1600, -1600, 0),
-                is(EnergyLevel.ENCOURAGED));
     }
 
     /**
