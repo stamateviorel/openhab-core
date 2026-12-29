@@ -23,12 +23,11 @@ import org.openhab.core.energy.spi.ParticipantDeclaration;
  * The single place to ask which energy participants exist. The answer changes when a declaration does and nobody is
  * told, so ask again instead of keeping it.
  * <p>
- * The {@code getParticipants()} family returns the effective participants, one per id, resolved by origin rank, then
- * the
- * ranking the source states ({@link org.openhab.core.energy.spi.EnergyParticipantSource#getServiceRanking()}), then
- * source id; the OSGi {@code service.ranking} property is not read. A source can also block an id whose declaration it
- * cannot read. A source the site did not enable is not part of the registry: its declarations are neither listed nor
- * resolved.
+ * The {@code getParticipants()} family returns the effective participants, one per id. They are resolved by origin
+ * rank, then by the ranking the source states
+ * ({@link org.openhab.core.energy.spi.EnergyParticipantSource#getServiceRanking()}), then by source id; the OSGi
+ * {@code service.ranking} property is not read. A source can also block an id whose declaration it cannot read. A
+ * source the site did not enable is not part of the registry: its declarations are neither listed nor resolved.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
