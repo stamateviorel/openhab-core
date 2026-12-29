@@ -53,6 +53,7 @@ import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.support.BatterySettings;
 import org.openhab.core.energy.engine.support.CapacitySettings;
+import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.EngineOwnedAlgorithm;
 import org.openhab.core.energy.engine.support.EngineProhibitions;
 import org.openhab.core.energy.engine.support.EngineUnits;
@@ -79,8 +80,9 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * the difference first and then limits flexible loads, lowest priority first, for the rest of the slot. A limit is
  * carried into the next slot, and is lifted at the start of a slot whose budget has room for what the load was
  * limited by. A load limited by more than a whole slot allows would never be lifted that way, so it is lifted once in a
- * slot, as soon as what is left of the budget carries it until the slot ends. With the action set to observe it only
- * tracks and reports.
+ * slot, as soon as what is left of the budget carries it until the slot ends. One that has to run for longer than that
+ * once it is started stays limited, says so, and leaves the budget to the loads after it. With the action set to
+ * observe it only tracks and reports.
  *
  * <p>
  * A new peak costs money and trips no fuse, so a limit is sent on the rung of the level gates: a device protection and
@@ -131,6 +133,8 @@ public class CapacityTariffAlgorithm
     private final Map<String, Cap> caps = new LinkedHashMap<>();
     /** The loads larger than the line that were lifted in this slot. */
     private final Set<String> lifted = new HashSet<>();
+    /** The loads no part of this slot carries, with how long they run at least once they are started. */
+    private final Map<String, Duration> noPart = new HashMap<>();
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -276,33 +280,37 @@ public class CapacityTariffAlgorithm
             if (newSlot) {
                 capsSlot = slot;
                 lifted.clear();
+                noPart.clear();
             }
             Duration left = slot == null ? Duration.ZERO
                     : Duration.between(context.timestamp(), slot.plus(current.slotLength()));
-            release(context, exportW - excess, threshold.getAsDouble(), newSlot, left);
+            release(context, current, overridden, exportW - excess, threshold.getAsDouble(), newSlot, left);
             if (excess > EngineUnits.EPSILON) {
                 limit(context, current, excess, tracked, overridden);
             }
-            return caps.values().stream().map(Cap::decision).toList();
+            return caps.values().stream().map(Cap::decision).map(this::explained).toList();
         }
     }
 
     /**
      * Lifts limits, the most important load first, as far as there is room. At the start of a slot a load needs room
-     * for what it was limited by. One that does not fit stays limited, and so does every load after it: lifting them
-     * all would only have them limited again a moment later.
+     * for what it was limited by. One that does not fit stays limited, and so does every load after it: they would use
+     * the room it waits for.
      *
      * <p>
      * A load that was limited by more than the whole line can only run for a part of a slot, or at a lower setpoint. It
      * may also be lifted later in a slot, once in each, while enough of the slot is left for it to run. A setpoint load
-     * that stands still then needs room for its minimum only.
+     * that stands still then needs room for its minimum only. Where no part of the slot carries it for the time it has
+     * to run, it waits for nothing in this slot and the loads after it are looked at. Since they may take the room it
+     * would need later, what they draw counts as room for it: they are limited again when it starts.
      *
      * @param room how much more the site may draw until the slot ends, what it exports included
      * @param line the slot average the loads are held under
      * @param newSlot whether this is the first cycle of a slot
      * @param left how long the slot still lasts
      */
-    private void release(EnergyContext context, double room, double line, boolean newSlot, Duration left) {
+    private void release(EnergyContext context, CapacitySettings current, Set<String> overridden, double room,
+            double line, boolean newSlot, Duration left) {
         List<String> ranked = new ArrayList<>(caps.keySet());
         ranked.sort(Comparator.<String> comparingInt(
                 id -> context.participant(id).map(state -> state.participant().priority()).orElse(Integer.MAX_VALUE))
@@ -315,22 +323,62 @@ public class CapacityTariffAlgorithm
                 return;
             }
             boolean oversized = cap.shedWatts() > line;
-            if (!newSlot && (!oversized || lifted.contains(id) || left.compareTo(shortestRun(state)) < 0)) {
+            if (!newSlot && (!oversized || lifted.contains(id))) {
                 return;
             }
+            double available = oversized ? free + lessImportantWatts(context, current, overridden, state) : free;
             double needed = cap.shedWatts();
-            if (oversized && needed > free) {
+            if (oversized && needed > available) {
                 needed = Math.min(needed, wattsToRun(state).orElse(needed));
             }
-            if (needed > free) {
+            Duration shortest = shortestRun(state);
+            boolean tooLate = !newSlot && left.compareTo(shortest) < 0;
+            // while nothing else changes, the room grows as the slot runs out, and their product stays the same
+            if (oversized
+                    && (tooLate || needed > available && needed * shortest.toMillis() > available * left.toMillis())) {
+                if (newSlot) {
+                    noPart.put(id, shortest);
+                }
+                continue;
+            }
+            if (needed > available) {
                 return;
             }
             if (oversized) {
                 lifted.add(id);
+                noPart.remove(id);
             }
             free -= needed;
             caps.remove(id);
         }
+    }
+
+    /** Adds to a limit that it will not end by itself, where that is so. */
+    private Decision explained(Decision limit) {
+        Duration shortest = noPart.get(limit.participantId());
+        return shortest == null ? limit
+                : limit.withReason(limit.reason() + "; once started it runs for at least "
+                        + Durations.describe(shortest)
+                        + ", for which a slot has no room, so it stays limited until the site exports or draws less");
+    }
+
+    /** What the running loads that are less important than the given one draw and could be made to give up. */
+    private double lessImportantWatts(EnergyContext context, CapacitySettings current, Set<String> overridden,
+            ParticipantState important) {
+        PowerEstimator estimator = new PowerEstimator(steering.nominalVoltage());
+        double watts = 0;
+        for (ParticipantState state : context.consumers()) {
+            if (state.participant().priority() <= important.participant().priority()
+                    || !mayLimit(state, current, overridden) || state.commandPending()) {
+                continue;
+            }
+            double draw = estimator.currentDrawWatts(state);
+            Optional<ControlAction> action = shed(context, state, draw, estimator);
+            if (action.isPresent()) {
+                watts += Math.max(0, draw - estimator.loadWatts(state, action.get()).orElse(draw));
+            }
+        }
+        return watts;
     }
 
     /** The minimum of a setpoint load that stands still: once lifted it is lowered to what fits. */

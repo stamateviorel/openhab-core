@@ -19,7 +19,9 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
@@ -335,6 +337,106 @@ public class CapacityTariffAlgorithmTest {
         assertThat(algorithm.evaluate(site(8, 9000, boiler(true))), hasSize(1));
         assertThat(algorithm.evaluate(site(9, 0, boiler(false))), hasSize(1));
         assertThat(algorithm.evaluate(site(14, 0, boiler(false))), hasSize(1));
+    }
+
+    /** Switched loads that always want to run, on a site of which nothing else is steered, in cycles of a minute. */
+    private static final class Loads {
+
+        private final CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
+        private final List<EnergyConsumer> loads = new ArrayList<>();
+        private final Map<String, Double> ratedWatts = new HashMap<>();
+        private final Set<String> running = new HashSet<>();
+        private final Map<String, Instant> changedAt = new HashMap<>();
+        private final Map<String, Integer> minutesOn = new HashMap<>();
+        private final Map<String, String> reasons = new HashMap<>();
+        private int minute;
+        private double slotWh;
+        private double highestSlotWatts;
+
+        Loads add(String id, int priority, double watts, int minOnMinutes) {
+            loads.add(
+                    EnergyConsumer.of(id, id + "_Switch", new SimpleProfile(null, new QuantityType<>(watts, Units.WATT),
+                            Duration.ofMinutes(minOnMinutes), null, null, null, LevelGate.always()), priority));
+            ratedWatts.put(id, watts);
+            running.add(id);
+            changedAt.put(id, T0.minus(Duration.ofHours(1)));
+            return this;
+        }
+
+        /** Runs the site on and counts afresh. */
+        Loads run(int minutes, double houseWatts) {
+            minutesOn.clear();
+            highestSlotWatts = 0;
+            for (int end = minute + minutes; minute < end; minute++) {
+                double grid = houseWatts;
+                List<ParticipantState> states = new ArrayList<>();
+                for (EnergyConsumer load : loads) {
+                    boolean on = running.contains(load.id());
+                    if (on) {
+                        grid += ratedWatts.getOrDefault(load.id(), 0.0);
+                        minutesOn.merge(load.id(), 1, Integer::sum);
+                    }
+                    states.add(ParticipantState.of(load).withReportedState(on ? "ON" : "OFF")
+                            .withLastChangedAt(changedAt.getOrDefault(load.id(), T0)));
+                }
+                List<Decision> decisions = algorithm
+                        .evaluate(site(minute, grid, states.toArray(ParticipantState[]::new)));
+                slotWh += Math.max(0, grid) / 60;
+                if (minute % 15 == 14) {
+                    highestSlotWatts = Math.max(highestSlotWatts, slotWh * 4);
+                    slotWh = 0;
+                }
+                reasons.clear();
+                decisions.forEach(decision -> reasons.put(decision.participantId(), decision.reason()));
+                for (EnergyConsumer load : loads) {
+                    boolean limited = reasons.containsKey(load.id());
+                    if (limited ? running.remove(load.id()) : running.add(load.id())) {
+                        changedAt.put(load.id(), at(minute));
+                    }
+                }
+            }
+            return this;
+        }
+
+        int on(String id) {
+            return minutesOn.getOrDefault(id, 0);
+        }
+    }
+
+    private static final int DAY = 24 * 60;
+
+    @Test
+    public void aLoadThatNoSlotCarriesForItsMinimumOnTimeDoesNotKeepASmallerOneOff() {
+        for (int minOn : new int[] { 10, 20 }) {
+            Loads site = new Loads().add("pump", 10, 3000, minOn).add("boiler", 50, 1500, 0).run(DAY, 400);
+
+            // 9 minutes of 3000 W is all a slot has to spare
+            assertThat(site.on("pump"), is(lessThan(5)));
+            assertThat(site.reasons, hasEntry(is("pump"), containsString("at least " + minOn + " min")));
+            assertThat(site.on("boiler"), is(greaterThan(DAY - 60)));
+            assertThat(site.highestSlotWatts, is(lessThanOrEqualTo(2500.0)));
+        }
+    }
+
+    @Test
+    public void aLoadThatWasPassedOverComesBackBeforeTheOneThatTookItsRoom() {
+        Loads site = new Loads().add("pump", 10, 3000, 20).add("boiler", 50, 1500, 0).run(120, 400);
+
+        // the house exports 1000 W now, which carries the pump but not both
+        site.run(DAY, -1000);
+
+        assertThat(site.on("pump"), is(greaterThan(DAY - 60)));
+        assertThat(site.on("boiler"), is(lessThan(60)));
+        assertThat(site.highestSlotWatts, is(lessThanOrEqualTo(2500.0)));
+    }
+
+    @Test
+    public void aLoadThatWaitsForTheRestOfASlotKeepsItsRoom() {
+        Loads site = new Loads().add("pump", 10, 3000, 5).add("boiler", 50, 1500, 0).run(DAY, 400);
+
+        assertThat(site.on("pump"), is(greaterThan(DAY / 2)));
+        assertThat(site.on("boiler"), is(lessThan(5)));
+        assertThat(site.highestSlotWatts, is(lessThanOrEqualTo(2500.0)));
     }
 
     @Test
