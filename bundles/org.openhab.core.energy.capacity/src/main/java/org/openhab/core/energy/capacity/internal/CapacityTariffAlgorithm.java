@@ -139,6 +139,10 @@ public class CapacityTariffAlgorithm
     private @Nullable Instant capsSlot;
     private final Map<String, Cap> caps = new LinkedHashMap<>();
     private @Nullable Instant limitedAt;
+    /** The import when a load was limited last. */
+    private double limitedImportW;
+    /** What the last limits take off that import. */
+    private double limitedW;
     private @Nullable Instant releasedAt;
     /** What the site draws once the last released loads have started. */
     private double expectedW;
@@ -300,14 +304,14 @@ public class CapacityTariffAlgorithm
                 runs.clear();
             }
             double spare = spareDischargeWatts(context, overridden);
-            double excess = importW - site.allowed() - spare;
-            if (slot != null && settled(limitedAt, now)) {
+            double excess = importW - site.allowed() - spare - unseenWatts(now);
+            if (slot != null) {
                 if (excess > EngineUnits.EPSILON) {
                     limit(site, excess, context.consumers(),
                             "this metering slot would set a new demand peak above "
                                     + format(tracked.fee().billedPeakW())
                                     + " W, so the least important load is limited until a slot has room for it again");
-                } else {
+                } else if (settled(limitedAt, now)) {
                     release(site, spare, seconds(Duration.between(now, slot.plus(current.slotLength()))));
                 }
             }
@@ -321,6 +325,16 @@ public class CapacityTariffAlgorithm
 
     private static boolean settled(@Nullable Instant changedAt, Instant now) {
         return changedAt == null || Duration.between(changedAt, now).compareTo(SETTLE) >= 0;
+    }
+
+    /**
+     * What the last limits took off that a late grid reading does not show yet. A reading that moved by more than the
+     * margin is not taken as late: a missed jump of the house costs more than a load that is limited too early.
+     */
+    private double unseenWatts(Instant now) {
+        Instant limited = limitedAt;
+        return limited != null && Duration.between(limited, now).compareTo(CYCLE) < 0
+                && Math.abs(importW - limitedImportW) < Math.min(limitedW / 2, settings.shedMarginW()) ? limitedW : 0;
     }
 
     /**
@@ -643,6 +657,8 @@ public class CapacityTariffAlgorithm
                         .thenComparing(site.byImportance().reversed()))
                 .toList();
         Map<String, Cap> before = new HashMap<>(caps);
+        Instant now = site.context().timestamp();
+        double taken = unseenWatts(now);
         double remaining = watts;
         for (int stage = 1; stage <= 2 && remaining > EngineUnits.EPSILON; stage++) {
             for (ParticipantState state : candidates) {
@@ -671,7 +687,10 @@ public class CapacityTariffAlgorithm
                 caps.put(state.id(),
                         new Cap(decision(site, state, action.get(), watts, reason), after, unlimited - after));
                 if (cap == null || !cap.decision().action().equals(action.get())) {
-                    limitedAt = site.context().timestamp();
+                    limitedAt = now;
+                    limitedImportW = importW;
+                    taken += draw - after;
+                    limitedW = taken;
                 }
             }
         }

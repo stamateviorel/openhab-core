@@ -81,7 +81,11 @@ public class CapacityTariffAlgorithmTest {
     }
 
     private static EnergyContext site(int minutes, double importWatts, ParticipantState... states) {
-        EnergyContext.Builder builder = EnergyContext.builder(at(minutes), EnergyLevel.NORMAL).gridWatts(-importWatts);
+        return site(at(minutes), importWatts, states);
+    }
+
+    private static EnergyContext site(Instant at, double importWatts, ParticipantState... states) {
+        EnergyContext.Builder builder = EnergyContext.builder(at, EnergyLevel.NORMAL).gridWatts(-importWatts);
         for (ParticipantState state : states) {
             builder.participant(state);
         }
@@ -281,6 +285,39 @@ public class CapacityTariffAlgorithmTest {
         fiveKilowattPeak(algorithm);
 
         assertThat(algorithm.evaluate(site(15, 8000, charging(16))), hasSize(1));
+    }
+
+    private static ParticipantState leastImportantHeater(boolean on) {
+        return ParticipantState.of(simple("spare", 50, 1500)).withReportedState(on ? "ON" : "OFF");
+    }
+
+    @Test
+    public void aLargeJumpRightAfterASmallLimitIsLimitedAtOnce() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        algorithm.evaluate(site(15, 4600, boiler(true), leastImportantHeater(true)));
+        List<Decision> small = algorithm.evaluate(site(24, 5400, boiler(true), leastImportantHeater(true)));
+        assertThat(small, hasSize(1));
+        assertThat(small.get(0).participantId(), is("spare"));
+
+        // the heater is off, and the house draws 3000 W more
+        List<Decision> large = algorithm
+                .evaluate(site(at(24).plusSeconds(30), 6900, boiler(true), leastImportantHeater(false)));
+
+        assertThat(large, hasSize(2));
+    }
+
+    @Test
+    public void aGridReadingThatDoesNotShowALimitYetLimitsNothingElse() {
+        CapacityTariffAlgorithm algorithm = algorithm(Map.of());
+        fiveKilowattPeak(algorithm);
+        algorithm.evaluate(site(15, 4600, boiler(true), leastImportantHeater(true)));
+        assertThat(algorithm.evaluate(site(24, 5400, boiler(true), leastImportantHeater(true))), hasSize(1));
+
+        assertThat(algorithm.evaluate(site(at(24).plusSeconds(15), 5450, boiler(true), leastImportantHeater(false))),
+                hasSize(1));
+        // a reading that has not moved for a minute is what the site draws
+        assertThat(algorithm.evaluate(site(25, 5450, boiler(true), leastImportantHeater(false))), hasSize(2));
     }
 
     private static ParticipantState boiler(boolean on) {
