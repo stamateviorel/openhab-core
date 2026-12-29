@@ -34,6 +34,7 @@ import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.spi.DeclarationOrigin;
+import org.openhab.core.energy.spi.DeclarationSnapshot;
 import org.openhab.core.energy.spi.ParticipantDeclaration;
 
 /**
@@ -230,6 +231,24 @@ public class ProgrammaticParticipantSourceTest {
             changing.set(false);
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    public void theSnapshotStaysTheSameWhileNothingEffectiveChanges() {
+        source.declare(BINDING, POOL_PUMP);
+        DeclarationSnapshot before = source.getSnapshot();
+
+        source.declare(BINDING, EnergyConsumer.of("pool", "Pool_Pump", SimpleProfile.plain(), 3));
+        source.declare(SCRIPT, POOL_PUMP_REVISED);
+        source.withdraw(SCRIPT, "pool");
+        source.withdraw(BINDING, "grid");
+        source.withdrawAll(SCRIPT);
+
+        assertThat(source.getSnapshot(), is(sameInstance(before)));
+
+        source.declare(BINDING, POOL_PUMP_REVISED);
+
+        assertThat(source.getSnapshot().participants(), contains(POOL_PUMP_REVISED));
     }
 
     @Test

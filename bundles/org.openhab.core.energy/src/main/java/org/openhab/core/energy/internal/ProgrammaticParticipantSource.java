@@ -140,8 +140,11 @@ public class ProgrammaticParticipantSource implements EnergyParticipantSource, E
     }
 
     private void publish() {
-        snapshot = new DeclarationSnapshot(statementsByParticipantId.values().stream()
+        DeclarationSnapshot current = new DeclarationSnapshot(statementsByParticipantId.values().stream()
                 .map(statements -> statements.firstEntry().getValue()).toList(), Map.of());
+        if (!snapshot.equals(current)) {
+            snapshot = current;
+        }
     }
 
     private static String requireContributorId(String contributorId) {
