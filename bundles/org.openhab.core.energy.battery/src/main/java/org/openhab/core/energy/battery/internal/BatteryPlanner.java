@@ -148,6 +148,11 @@ final class BatteryPlanner {
                         true, true, false, allowance, true);
     }
 
+    /** Returns the discharge the budget of the site needs and nothing more, for a battery an override holds. */
+    Plan planForBudget(Input input) {
+        return keepBudget(input, new Plan(input.maxWatts(), "an override holds the battery", false));
+    }
+
     /**
      * Returns the highest setpoint the budget of the site accepts, infinite without a budget. It is never below what
      * the battery can do: its largest discharge, or no charge when it cannot discharge.

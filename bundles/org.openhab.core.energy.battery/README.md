@@ -18,6 +18,7 @@ A change of the setpoint waits for the configured step and minimum interval. Wha
 A setpoint that the control Item does not show, because it was lost or because the device rounds or clamps it, is sent again once the minimum interval has passed. That repetition gives way to an override.
 What the power budget needs does not: while the site would import more than its budget without the battery, the setpoint is held at or below what the budget accepts.
 An override that asks for at least that discharge stands, and any other one has to wait until the site fits its budget without the battery.
+While an override holds the battery, the budget takes no more discharge than it needs, and a charge the override asked for is only cut back.
 
 When the readings are unusable for too long, and when the engine stops steering, the battery is sent back to neutral instead of being left on its last setpoint.
 

@@ -293,15 +293,20 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             BatteryPlanner planner = new BatteryPlanner(current);
             BatteryPlanner.Plan plan = planner.plan(input);
             double fuse = planner.fuseWatts(input);
+            OptionalDouble forced = forcedWatts(battery.id());
+            // said only when it changes, what the fuse needs would be replaced by an override a cycle later
+            boolean claimed = fuse <= 0 && forced.orElse(Double.POSITIVE_INFINITY) > fuse + EngineUnits.EPSILON;
+            if (claimed && forced.isPresent() && plan.watts() < fuse) {
+                // the rest of the plan is not what the override asked for
+                plan = planner.planForBudget(input);
+            }
             observeReported(state, context.timestamp(), current);
             double running = setpointInForce(state, battery);
-            boolean needed = fuseNeeds(battery.id(), running, fuse);
+            boolean needed = fuseNeeds(battery.id(), running, fuse, forced.isPresent());
             Optional<BatteryWriteGuard.Admitted> admitted = needed
                     ? guard.admitForFuse(battery.id(), plan, running, state.commandPending(), context.timestamp(),
                             current)
                     : guard.admit(battery.id(), plan, context.timestamp(), current);
-            // said only when it changes, what the fuse needs would be replaced by an override a cycle later
-            boolean claimed = fuse <= 0 && !overrideSuffices(battery.id(), fuse);
             if (admitted.isEmpty() && !claimed) {
                 continue;
             }
@@ -316,20 +321,25 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
 
     /**
      * Tells whether the budget of the site needs the plan now, whatever the reason of the plan is: the setpoint in
-     * force is above what the budget accepts. A charge that something else asked for is left to the engine, which trims
-     * it in every cycle.
+     * force is above what the budget accepts. A charge that an override asked for is left to the engine, which trims it
+     * in every cycle.
      */
-    private boolean fuseNeeds(String id, double running, double fuse) {
+    private boolean fuseNeeds(String id, double running, double fuse, boolean overridden) {
         Double sent = guard.lastWatts(id);
-        return running > fuse + EngineUnits.EPSILON && (fuse <= 0 || sent != null && sent > fuse + EngineUnits.EPSILON);
+        return running > fuse + EngineUnits.EPSILON
+                && (fuse <= 0 || !overridden && sent != null && sent > fuse + EngineUnits.EPSILON);
     }
 
-    /** Tells whether an override asks for at least the discharge the fuse needs. */
-    private boolean overrideSuffices(String id, double fuse) {
+    /** Returns the setpoint an override asks for, empty when none holds the battery. */
+    private OptionalDouble forcedWatts(String id) {
         EnergyOverrides service = overrides;
-        return service != null && service.overrides().stream().anyMatch(info -> id.equals(info.participantId())
-                && info.action() instanceof ControlAction.SetPower power
-                && EngineUnits.watts(power.power()).orElse(Double.POSITIVE_INFINITY) <= fuse + EngineUnits.EPSILON);
+        if (service == null) {
+            return OptionalDouble.empty();
+        }
+        return service.overrides().stream().filter(info -> id.equals(info.participantId()))
+                .map(info -> info.action() instanceof ControlAction.SetPower power ? EngineUnits.watts(power.power())
+                        : OptionalDouble.empty())
+                .filter(OptionalDouble::isPresent).mapToDouble(OptionalDouble::getAsDouble).min();
     }
 
     /**

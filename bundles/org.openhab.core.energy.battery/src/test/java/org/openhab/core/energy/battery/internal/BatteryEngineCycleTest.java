@@ -236,7 +236,7 @@ public class BatteryEngineCycleTest {
 
         site.run(2, cycle -> 40000);
 
-        assertThat(site.setpoint, is(-5000.0));
+        assertThat(site.setpoint, is(-3930.0));
         assertThat(site.cyclesOverBudget, is(0));
     }
 
@@ -246,7 +246,30 @@ public class BatteryEngineCycleTest {
         site.force(0);
         site.run(30, cycle -> 40000);
 
-        assertThat(site.setpoint, is(-5000.0));
+        assertThat(site.setpoint, is(-3930.0));
+        assertThat(site.cyclesOverBudget, is(0));
+    }
+
+    @Test
+    public void anOverrideNearTheBudgetIsMovedNoMoreThanTheFuseNeeds() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 80);
+        site.force(0);
+        site.run(2, cycle -> 30000);
+
+        // the line is at 36070 W
+        assertThat(site.run(10, cycle -> cycle % 2 == 0 ? 36200 : 36000),
+                everyItem(both(greaterThanOrEqualTo(-130.0)).and(lessThanOrEqualTo(0.0))));
+        assertThat(site.cyclesOverBudget, is(0));
+    }
+
+    @Test
+    public void aChargeAnOverrideAsksForIsTrimmedAndNotTurnedIntoADischarge() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 80);
+        site.run(2, cycle -> -3000);
+        site.force(3200);
+        site.run(2, cycle -> -3000);
+
+        assertThat(site.run(10, cycle -> 34000), contains(2570.0));
         assertThat(site.cyclesOverBudget, is(0));
     }
 
