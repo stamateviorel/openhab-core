@@ -206,6 +206,38 @@ class SolarForecastCorrectorTest {
     }
 
     @Test
+    public void whatIsProducedAfterTheForecastHasEndedIsCountedButNotLearnedFrom() {
+        // the last run of the source ends at 13:00, in the middle of the production
+        double[] watts = new double[13];
+        Arrays.fill(watts, 8, 13, 1000);
+        ForecastSeries ended = ForecastSeries.of(ForecastRole.SOLAR_PRODUCTION, "old", Units.WATT, DAY,
+                SlotSeries.hourly(DAY, watts));
+        MutableClock clock = new MutableClock(DAY);
+        ForecastRegistryImpl registry = ForecastRegistryImpl.withClock(clock, Map.of());
+        registry.addForecastSeriesSource(ForecastFixtures.source("old", ForecastRole.SOLAR_PRODUCTION, ended, 0));
+        SolarForecastCorrection correction = learned(0.6);
+        SolarForecastCorrector corrector = new SolarForecastCorrector(correction);
+        corrector.setForecastRegistry(registry);
+        corrector.setTimeZoneProvider(() -> ZoneOffset.UTC);
+        Instant tomorrow = DAY.plus(Duration.ofDays(1));
+        for (; clock.instant().isBefore(tomorrow); clock.advance(Duration.ofMinutes(1))) {
+            long hour = Duration.between(DAY, clock.instant()).toHours();
+            corrector.observe(clock.instant(), hour >= 8 && hour < 16 ? 600.0 : 0.0);
+        }
+
+        SolarForecastDTO evening = Objects.requireNonNull(corrector.summary());
+        assertThat(evening.todayActualKwh, is(closeTo(4.8, 0.02)));
+        assertThat(evening.factor, is(closeTo(0.6, 0.01)));
+
+        registry.addForecastSeriesSource(
+                ForecastFixtures.source("new", ForecastRole.SOLAR_PRODUCTION, forecast(tomorrow), 1));
+        SolarForecastDTO morning = Objects.requireNonNull(corrector.observe(clock.instant(), 0.0));
+        assertThat(morning.learnedFactor, is(closeTo(0.6, 0.005)));
+        assertThat("a new day starts from nothing", morning.todayActualKwh, is(0.0));
+        assertThat("the day counts, its forecast was watched to the end", morning.learnedDays, is(6));
+    }
+
+    @Test
     public void withoutAForecastThereIsNoSummary() {
         SolarForecastCorrector corrector = corrector(new SolarForecastCorrection(), null);
 

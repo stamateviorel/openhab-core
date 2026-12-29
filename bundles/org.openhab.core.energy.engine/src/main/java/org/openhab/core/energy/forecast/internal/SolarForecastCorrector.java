@@ -146,6 +146,7 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
     /**
      * Takes in what the panels produce at a moment, against the raw forecast for it. A forecast that covered a part
      * of today and has ended is still what today is measured against, so the figures of the day last until midnight.
+     * What is produced after its end counts in those figures, but nothing is learned from it.
      *
      * @param now the moment
      * @param pvWatts the measured solar production, {@code null} when there is no usable reading
@@ -163,7 +164,9 @@ public class SolarForecastCorrector implements CorrectedSolarForecast {
         ForecastSeries series = forecast.get();
         Instant tomorrow = midnight.plus(Duration.ofDays(1));
         double day = ForecastEnergy.kilowattHours(series, midnight, tomorrow);
-        double watts = ForecastEnergy.kilowattHours(series, now, now.plusSeconds(60)) * 60_000;
+        double watts = series.values().end().isAfter(now)
+                ? ForecastEnergy.kilowattHours(series, now, now.plusSeconds(60)) * 60_000
+                : Double.NaN;
         // a source that drops the hours behind it only holds the rest of the day; the watched part is added back
         double wholeDay = Math.max(day,
                 correction.forecastKwh(now, timeZone) + ForecastEnergy.kilowattHours(series, now, tomorrow));

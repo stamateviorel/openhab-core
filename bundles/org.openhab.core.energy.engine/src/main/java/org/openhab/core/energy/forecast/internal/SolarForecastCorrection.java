@@ -55,7 +55,10 @@ public final class SolarForecastCorrection {
         public double learned = 1;
         public int days;
         public @Nullable String day;
+        /** What was produced while there was a forecast to compare it with. */
         public double actualKwh;
+        /** What was produced after the forecast had ended, which says nothing about the forecast. */
+        public double actualAfterForecastKwh;
         public double forecastKwh;
         public double forecastDayKwh;
         public double peakWatts;
@@ -85,7 +88,7 @@ public final class SolarForecastCorrection {
      *
      * @param now the moment
      * @param actualWatts the measured solar production, {@code null} when unknown
-     * @param forecastWatts the forecast solar power at this moment
+     * @param forecastWatts the forecast solar power at this moment, NaN when the forecast has ended
      * @param forecastDayKwh the forecast solar energy of the whole day, as the forecast says now
      * @return whether the state is worth saving: a day was completed or a new hour began
      */
@@ -101,6 +104,7 @@ public final class SolarForecastCorrection {
             }
             state.day = today;
             state.actualKwh = 0;
+            state.actualAfterForecastKwh = 0;
             state.forecastKwh = 0;
             state.forecastDayKwh = 0;
             lastSeen = null;
@@ -112,8 +116,13 @@ public final class SolarForecastCorrection {
             Duration gap = Duration.between(previous, now);
             if (!gap.isNegative() && gap.compareTo(LONGEST_GAP) <= 0) {
                 double hours = gap.toMillis() / 3_600_000.0;
-                state.actualKwh += Math.max(0, lastActual) * hours / 1000;
-                state.forecastKwh += Math.max(0, lastForecast) * hours / 1000;
+                double produced = Math.max(0, lastActual) * hours / 1000;
+                if (Double.isNaN(lastForecast)) {
+                    state.actualAfterForecastKwh += produced;
+                } else {
+                    state.actualKwh += produced;
+                    state.forecastKwh += Math.max(0, lastForecast) * hours / 1000;
+                }
                 if (actualWatts != null) {
                     // held over two readings in a row, so that a single spike of a meter does not become the peak
                     state.peakWatts = Math.max(state.peakWatts, Math.min(lastActual, actualWatts));
@@ -151,7 +160,9 @@ public final class SolarForecastCorrection {
 
     /** Returns the solar energy measured so far on the day of a moment, in kWh. */
     public double actualKwh(Instant at, ZoneId zone) {
-        return LocalDate.ofInstant(at, zone).toString().equals(state.day) ? state.actualKwh : 0;
+        return LocalDate.ofInstant(at, zone).toString().equals(state.day)
+                ? state.actualKwh + state.actualAfterForecastKwh
+                : 0;
     }
 
     /** Returns the solar energy the forecast gave for the day of a moment up to the last observation, in kWh. */
