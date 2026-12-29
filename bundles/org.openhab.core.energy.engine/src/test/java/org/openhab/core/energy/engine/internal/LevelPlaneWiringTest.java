@@ -239,6 +239,46 @@ public class LevelPlaneWiringTest {
                 is(EnergyLevel.NORMAL));
     }
 
+    /** A pump of 2 kW behind a gate, on a site that reaches overcapacity at 4 kW, with a reading per cycle. */
+    private List<EnergyLevel> levels(double[][] gridAndPumpWatts) {
+        EnergyLevelPlane levels = escalatingFrom(1500, 4000);
+        levels.setPlan(new PlannedLevelSchedule(
+                List.of(new PlannedLevelSchedule.PlannedLevel(T0, T0.plus(Duration.ofHours(6)), EnergyLevel.NORMAL))));
+        EnergyConsumer pump = gated("pump", 1, 2000, LevelGate.atLeast(EnergyLevel.ENCOURAGED))
+                .withMeasurement("pump_Power");
+        EnergyEngine engine = engine(levels, Map.of(), grid, pump);
+        List<EnergyLevel> seen = new ArrayList<>();
+        for (double[] readings : gridAndPumpWatts) {
+            reader.putWatts("Grid_Power", readings[0]).putWatts("pump_Power", readings[1]).put("pump_Switch",
+                    OnOffType.from(readings[1] > 0));
+            seen.add(engine.runCycleNow().context().level());
+        }
+        return seen;
+    }
+
+    @Test
+    public void aGridMeterThatIsBehindDoesNotRaiseTheLevelForTheLoadThatStarted() {
+        // the export of the second cycle is still that of before the start
+        assertThat(levels(new double[][] { { 2100, 0 }, { 2100, 2000 }, { 100, 2000 }, { 100, 2000 } }),
+                everyItem(is(EnergyLevel.ENCOURAGED)));
+        assertThat("nor when the engine starts at that very moment", levels(new double[][] { { 2100, 2000 } }),
+                contains(EnergyLevel.ENCOURAGED));
+    }
+
+    @Test
+    public void theLevelThatWasReachedIsHeldAndOnlyAnExportRaisesIt() {
+        assertThat("the sun goes and comes back",
+                levels(new double[][] { { 4500, 0 }, { 2500, 2000 }, { -1000, 2000 }, { 2500, 2000 } }),
+                contains(EnergyLevel.OVERCAPACITY, EnergyLevel.OVERCAPACITY, EnergyLevel.NORMAL,
+                        EnergyLevel.OVERCAPACITY));
+        assertThat("the sun gets stronger", levels(new double[][] { { 2100, 0 }, { 2600, 2000 }, { 4000, 2000 } }),
+                contains(EnergyLevel.ENCOURAGED, EnergyLevel.ENCOURAGED, EnergyLevel.OVERCAPACITY));
+        assertThat("a new start is held at its own level",
+                levels(new double[][] { { 4500, 0 }, { 2500, 2000 }, { 2100, 0 }, { 2100, 2000 } }),
+                contains(EnergyLevel.OVERCAPACITY, EnergyLevel.OVERCAPACITY, EnergyLevel.ENCOURAGED,
+                        EnergyLevel.ENCOURAGED));
+    }
+
     @Test
     public void whatABatteryDeliversToAGatedLoadIsNoSurplus() {
         LevelGate encouraged = LevelGate.atLeast(EnergyLevel.ENCOURAGED);

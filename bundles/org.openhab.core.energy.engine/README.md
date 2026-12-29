@@ -48,6 +48,7 @@ Everything else is done for it, the same for every algorithm:
 1. A decision for a device marked hands-off is dropped.
 1. A decision that would start a device is dropped while its level gate is closed or its readiness interlock is open.
    When spare solar raises the level, the measured draw of a device behind such a gate counts as spare again, so the level does not fall because of the device it started.
+   It only holds the level that was reached; to raise it further takes that much export.
 1. An on/off device that declares a minimum on or off time is kept in its state until that time has passed, by a protection decision that outranks every optimization.
 1. What does not fit the fuse, a phase or a limit set from outside is trimmed or dropped.
    An increase whose power cannot be derived from the declaration, such as a mode without a declared draw, is dropped while such a limit is declared, unless a device protection asks for it.

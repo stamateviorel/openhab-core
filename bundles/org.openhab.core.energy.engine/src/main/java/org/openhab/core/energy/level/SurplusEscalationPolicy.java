@@ -27,8 +27,9 @@ import org.openhab.core.library.types.QuantityType;
  * Raises the planned level of the current slot as live site surplus rises. A policy only ever raises a level.
  * <p>
  * Surplus here is the site's grid export plus the battery charging that could be reclaimed, in watts and never below
- * zero. The measured draw of a load that runs behind a level gate is counted back, so that the level does not fall
- * because of the load it started.
+ * zero. While a load runs behind a level gate, the policy is also asked with its measured draw counted back. That
+ * answer
+ * only holds the level that was reached, so that the level does not fall because of the load it started.
  * <p>
  * The graded policy reaches {@code ENCOURAGED} at {@code encouragedFrom} and {@code OVERCAPACITY} at
  * {@code overcapacityFrom}. There is no default threshold: a site that declares none gets {@link #unconfigured()}.
