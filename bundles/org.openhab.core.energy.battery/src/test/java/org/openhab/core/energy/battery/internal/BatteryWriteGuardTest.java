@@ -47,7 +47,7 @@ public class BatteryWriteGuardTest {
     }
 
     private static BatteryPlanner.Plan cappedCharge(double watts) {
-        return new BatteryPlanner.Plan(watts, "test", true, false, true, 5000, Double.NaN);
+        return new BatteryPlanner.Plan(watts, "test", true, false, true, 5000, false);
     }
 
     private static Instant after(int seconds) {

@@ -88,6 +88,7 @@ public class BatteryEngineCycleTest {
         private final BatteryAlgorithm algorithm;
         private final double soc;
         private double setpoint;
+        private int cyclesOverBudget;
 
         Site(Map<String, Object> configuration, Map<String, Object> batterySettings, double soc) {
             this.soc = soc;
@@ -120,19 +121,22 @@ public class BatteryEngineCycleTest {
                 int sent = sink.dispatched().size();
                 engine.runCycleNow();
                 List<Decision> all = sink.dispatched();
-                double commanded = all.size() > sent ? watts(all.getLast()) : setpoint;
+                double commanded = all.size() > sent && all.getLast().action() instanceof ControlAction.SetPower power
+                        ? power.power().doubleValue()
+                        : setpoint;
                 if (commanded != setpoint) {
                     setpoint = commanded;
                     changes.add(commanded);
                 }
+                if (houseLoadOfCycle.applyAsDouble(cycle) + setpoint > BUDGET) {
+                    cyclesOverBudget++;
+                }
             }
             return changes;
         }
-
-        private static double watts(Decision decision) {
-            return ((ControlAction.SetPower) decision.action()).power().doubleValue();
-        }
     }
+
+    private static final double BUDGET = 36570;
 
     private static final Map<String, Object> RESERVE = Map.of("batteryReserveSoc", 40, "batterySetpointStep", 500,
             "batterySetpointInterval", 300);
@@ -157,6 +161,62 @@ public class BatteryEngineCycleTest {
         site.overrides.release("battery");
 
         assertThat(site.run(10, cycle -> 1000), contains(0.0));
+    }
+
+    @Test
+    public void anUnchangedPlanTheFuseNeedsStandsAgainstAnOverride() {
+        for (double load : new double[] { 38000, 40000 }) {
+            Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 38);
+            site.force(0);
+
+            // the override wins one cycle, before the battery algorithm sees that its setpoint was replaced
+            List<Double> changes = site.run(30, cycle -> load);
+            double needed = Math.max(-5000, 36070 - load);
+            assertThat(changes, contains(needed, 0.0, needed));
+            // and once the site fits its budget again the override has its way
+            assertThat(site.run(10, cycle -> 1000), contains(0.0));
+        }
+    }
+
+    @Test
+    public void aPlanTheFuseNeedsIsNotWrittenInEveryCycle() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 38);
+        site.force(0);
+        site.run(30, cycle -> 40000);
+
+        assertThat(sink.dispatched().stream().filter(decision -> decision.action() instanceof ControlAction.SetPower)
+                .toList(), hasSize(3));
+    }
+
+    @Test
+    public void aSelfConsumptionTheFuseNeedsStandsAgainstAnOverride() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 80);
+        site.force(0);
+        site.run(30, cycle -> 40000);
+
+        assertThat(site.setpoint, is(-5000.0));
+        assertThat(site.cyclesOverBudget, is(1));
+    }
+
+    @Test
+    public void anOverrideThatDischargesMoreThanTheFuseNeedsStands() {
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), RESERVE, 38);
+        site.run(1, cycle -> 38000);
+        site.force(-4000);
+
+        assertThat(site.run(30, cycle -> 38000), contains(-4000.0));
+    }
+
+    @Test
+    public void whatTheFeeAsksForDoesNotHideWhatTheFuseNeeds() {
+        ImportAllowance allowance = mock(ImportAllowance.class);
+        when(allowance.allowedImportWatts(any())).thenReturn(OptionalDouble.of(10000));
+        Site site = new Site(Map.of("shadow", false, "budget", BUDGET), GRID_CHARGE, 60);
+        site.algorithm.setImportAllowance(allowance);
+        site.force(-1000);
+        site.run(20, cycle -> cycle < 40 ? 37000 : 38500);
+
+        assertThat(site.cyclesOverBudget, is(0));
     }
 
     private static final Map<String, Object> GRID_CHARGE = Map.of("batteryStrategy", "price-aware", "batteryCapacity",

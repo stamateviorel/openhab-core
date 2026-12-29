@@ -49,19 +49,13 @@ final class BatteryPlanner {
      * @param shaving whether the plan discharges to keep the site's import inside its budget or the capacity allowance
      * @param chargeCapped whether a charge was cut back for either of the two
      * @param limitWatts the budget or the allowance that shaped the plan, NaN when neither did
-     * @param fuseWatts the highest setpoint the budget of the site still accepts, when it is the allowance that shaped
-     *            the plan; NaN when it is not
+     * @param forFee whether it was the allowance
      */
     record Plan(double watts, String reason, boolean protective, boolean shaving, boolean chargeCapped,
-            double limitWatts, double fuseWatts) {
+            double limitWatts, boolean forFee) {
 
         Plan(double watts, String reason, boolean protective) {
-            this(watts, reason, protective, false, false, Double.NaN, Double.NaN);
-        }
-
-        /** Tells whether the fuse asks for this plan while the given setpoint is in force, and not only the fee. */
-        boolean protectsFuse(double running) {
-            return Double.isNaN(fuseWatts) || running > fuseWatts + EngineUnits.EPSILON;
+            this(watts, reason, protective, false, false, Double.NaN, false);
         }
     }
 
@@ -111,26 +105,21 @@ final class BatteryPlanner {
      * state of charge that cannot be read stop it.
      */
     private Plan keepBudget(Input input, Plan plan) {
-        double room = fuseRoom(input);
-        if (Double.isInfinite(room)) {
+        double most = fuseWatts(input);
+        if (plan.watts() <= most + EngineUnits.EPSILON) {
             return plan;
         }
         double budget = input.importBudgetWatts().getAsDouble();
-        Double soc = input.soc();
-        if (room >= 0 || (soc == null ? input.socDeclared() : soc <= 0)) {
-            double most = Math.max(0, room);
-            return plan.watts() <= most + EngineUnits.EPSILON ? plan
-                    : new Plan(most, plan.reason() + "; the budget of " + format(budget) + " W less "
-                            + format(settings.shaveMargin()) + " W leaves " + format(most) + " W to charge with", true,
-                            false, true, budget, Double.NaN);
+        if (most >= 0) {
+            return new Plan(
+                    most, plan.reason() + "; the budget of " + format(budget) + " W less "
+                            + format(settings.shaveMargin()) + " W leaves " + format(most) + " W to charge with",
+                    true, false, true, budget, false);
         }
-        double target = Math.max(input.minWatts(), room);
-        return plan.watts() <= target ? plan
-                : new Plan(target,
-                        plan.reason() + "; site import would be " + format(importWithoutBattery(input)) + " W, within "
-                                + format(settings.shaveMargin()) + " W of the budget of " + format(budget)
-                                + " W, discharging",
-                        true, true, false, budget, Double.NaN);
+        return new Plan(most,
+                plan.reason() + "; site import would be " + format(importWithoutBattery(input)) + " W, within "
+                        + format(settings.shaveMargin()) + " W of the budget of " + format(budget) + " W, discharging",
+                true, true, false, budget, false);
     }
 
     /**
@@ -150,23 +139,29 @@ final class BatteryPlanner {
             return plan.watts() <= most + EngineUnits.EPSILON ? plan
                     : new Plan(most,
                             plan.reason() + "; the capacity tariff leaves " + format(most) + " W to charge with", true,
-                            false, true, allowance, fuseRoom(input));
+                            false, true, allowance, true);
         }
         return plan.watts() <= target ? plan
                 : new Plan(target,
                         plan.reason() + "; site import would be " + format(importWithoutBattery(input))
                                 + " W, above the " + format(allowance) + " W the capacity tariff leaves, discharging",
-                        true, true, false, allowance, fuseRoom(input));
+                        true, true, false, allowance, true);
     }
 
-    /** The highest setpoint the budget of the site leaves the battery, infinite without a budget. */
-    private double fuseRoom(Input input) {
+    /**
+     * Returns the highest setpoint the budget of the site accepts, infinite without a budget. It is never below what
+     * the battery can do: its largest discharge, or no charge when it cannot discharge.
+     */
+    double fuseWatts(Input input) {
         if (input.importBudgetWatts().isEmpty()) {
             return Double.POSITIVE_INFINITY;
         }
         // a budget smaller than the margin puts the line at no import, not at an export
-        return Math.max(0, input.importBudgetWatts().getAsDouble() - settings.shaveMargin())
+        double room = Math.max(0, input.importBudgetWatts().getAsDouble() - settings.shaveMargin())
                 - importWithoutBattery(input);
+        Double soc = input.soc();
+        boolean empty = soc == null ? input.socDeclared() : soc <= 0;
+        return Math.max(empty ? 0 : input.minWatts(), room);
     }
 
     /**

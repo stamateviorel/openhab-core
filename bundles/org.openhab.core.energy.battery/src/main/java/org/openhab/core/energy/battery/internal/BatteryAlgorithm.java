@@ -97,6 +97,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
     private final Map<String, Instant> readingLostSince = new ConcurrentHashMap<>();
     private final Map<String, Snapshot> plans = new ConcurrentHashMap<>();
     private final Set<String> notSteerable = ConcurrentHashMap.newKeySet();
+    /** The batteries that something else sent to a setpoint the fuse does not accept. */
+    private final Set<String> overruled = ConcurrentHashMap.newKeySet();
 
     private volatile BatterySettings settings;
     private volatile Supplier<Optional<SlotSeries>> prices = Optional::empty;
@@ -240,6 +242,7 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
         plans.keySet().retainAll(ids);
         readingLostSince.keySet().retainAll(ids);
         notSteerable.retainAll(ids);
+        overruled.retainAll(ids);
         if (gridWatts.isEmpty() || context.measurementsStale()) {
             return unusableReadings(context, current);
         }
@@ -276,15 +279,43 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             BatteryPlanner.Input input = new BatteryPlanner.Input(gridWatts.getAsDouble(), state.measuredWatts(),
                     minWatts, maxWatts, state.stateOfCharge(), battery.hasStateOfCharge(), reserve, price,
                     context.limits().totalBudgetWatts(), capacityAllowance(context));
-            BatteryPlanner.Plan plan = new BatteryPlanner(current).plan(input);
+            BatteryPlanner planner = new BatteryPlanner(current);
+            BatteryPlanner.Plan plan = planner.plan(input);
+            double fuse = planner.fuseWatts(input);
             observeReported(state, context.timestamp(), current);
             double running = setpointInForce(state, battery);
-            guard.admit(battery.id(), plan, context.timestamp(), current)
-                    .ifPresent(admitted -> decisions.add(
-                            detailOf(plan, input).applyTo(new Decision(battery.id(), ControlAction.watts(plan.watts()),
-                                    ID, battery.priority(), kindOf(admitted, running), plan.reason()))));
+            boolean standing = standsAgainstOthers(battery.id(), running, fuse);
+            Optional<BatteryWriteGuard.Admitted> admitted = guard.admit(battery.id(), plan, context.timestamp(),
+                    current);
+            if (admitted.isEmpty() && !standing) {
+                continue;
+            }
+            // what is in force already is held and not written again
+            ControlAction action = admitted.isPresent() || running > fuse + EngineUnits.EPSILON
+                    ? ControlAction.watts(plan.watts())
+                    : ControlAction.hold();
+            DecisionKind kind = standing ? DecisionKind.ELECTRICAL_LIMIT : kindOf(admitted.get(), running, fuse);
+            decisions.add(detailOf(plan, input)
+                    .applyTo(new Decision(battery.id(), action, ID, battery.priority(), kind, plan.reason())));
         }
         return decisions;
+    }
+
+    /**
+     * Tells whether the fuse needs the battery and something else, such as an override, has put its setpoint above
+     * what the fuse accepts since the last one was sent from here. The plan then stands in every cycle until the site
+     * fits its budget without the battery: said only when it changes, it would be replaced again a cycle later.
+     */
+    private boolean standsAgainstOthers(String id, double running, double fuse) {
+        if (fuse > 0) {
+            overruled.remove(id);
+            return false;
+        }
+        Double sent = guard.lastWatts(id);
+        if (sent != null && running > Math.max(sent, fuse) + EngineUnits.EPSILON) {
+            overruled.add(id);
+        }
+        return overruled.contains(id);
     }
 
     /**
@@ -357,8 +388,9 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
      *
      * @param admitted the plan
      * @param running the setpoint in force in watts, positive charging
+     * @param fuse the highest setpoint the budget of the site accepts
      */
-    private static DecisionKind kindOf(BatteryWriteGuard.Admitted admitted, double running) {
+    private static DecisionKind kindOf(BatteryWriteGuard.Admitted admitted, double running, double fuse) {
         if (admitted.repeated()) {
             return DecisionKind.OPTIMIZATION;
         }
@@ -367,7 +399,8 @@ public class BatteryAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, 
             return DecisionKind.OPTIMIZATION;
         }
         if (plan.shaving() || plan.chargeCapped()) {
-            return plan.protectsFuse(running) ? DecisionKind.ELECTRICAL_LIMIT : DecisionKind.LEVEL_GATE;
+            return !plan.forFee() || running > fuse + EngineUnits.EPSILON ? DecisionKind.ELECTRICAL_LIMIT
+                    : DecisionKind.LEVEL_GATE;
         }
         return plan.protective() ? DecisionKind.DEVICE_PROTECTION : DecisionKind.OPTIMIZATION;
     }

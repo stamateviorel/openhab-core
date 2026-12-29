@@ -15,6 +15,7 @@ To plan ahead it uses the price series, the solar forecast as corrected by what 
 What it intends is shown in the plan (`/rest/energy/plan`).
 
 A setpoint that the control Item does not show is sent again once the minimum interval has passed. That repetition gives way to an override.
+What the power budget needs does not: while the site would import more than its budget without the battery, an override cannot put the battery above what the budget accepts for longer than one cycle.
 
 When the readings are unusable for too long, and when the engine stops steering, the battery is sent back to neutral instead of being left on its last setpoint.
 
