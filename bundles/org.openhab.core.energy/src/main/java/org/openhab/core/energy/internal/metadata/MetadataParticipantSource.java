@@ -225,10 +225,10 @@ public class MetadataParticipantSource implements EnergyParticipantSource, Regis
 
     private boolean isCurrent(MetadataKey key, @Nullable Metadata metadata) {
         Metadata current = metadataRegistry.get(key);
-        if (current == null || metadata == null) {
-            return current == null && metadata == null;
+        if (current == null) {
+            return metadata == null;
         }
-        return current.getValue().equals(metadata.getValue())
+        return metadata != null && current.getValue().equals(metadata.getValue())
                 && current.getConfiguration().equals(metadata.getConfiguration());
     }
 
