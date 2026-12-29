@@ -30,7 +30,10 @@ import org.openhab.core.energy.EnergyParticipant;
  * @param blocked the participant ids the source has a declaration for that it cannot read, each with the name of the
  *            Item that carries the declaration, or the id again for a source that cannot tell. The registry leaves
  *            such a participant out instead of promoting a less authoritative declaration.
- * @param problems what is wrong with the declarations of the source
+ * @param problems what is wrong with the declarations of the source. The registry lists them
+ *            ({@link org.openhab.core.energy.EnergyParticipantRegistry#getProblems()}) and the console command
+ *            {@code energy problems} prints the refused ones. The config status, and with it the reason the REST API
+ *            gives for a blocked participant, knows the problems of the Item metadata only.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
