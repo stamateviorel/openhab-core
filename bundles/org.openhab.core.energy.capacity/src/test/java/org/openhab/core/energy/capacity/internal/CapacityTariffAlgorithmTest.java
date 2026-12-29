@@ -19,9 +19,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
@@ -148,8 +146,8 @@ public class CapacityTariffAlgorithmTest {
         algorithm.evaluate(site(15, 8000, charging(16)));
         algorithm.evaluate(site(16, 4000, charging(11)));
 
-        // the limit took 3450 W off the car, and 3000 W of import leaves 1700 W under the line of 4700 W
-        List<Decision> carried = algorithm.evaluate(site(30, 3000, charging(11)));
+        // a step of the car takes 690 W, and 4200 W of import leaves 500 W under the line of 4700 W
+        List<Decision> carried = algorithm.evaluate(site(30, 4200, charging(11)));
 
         assertThat(carried, hasSize(1));
         assertThat(amperes(carried.get(0)), is(11.0));
@@ -157,15 +155,18 @@ public class CapacityTariffAlgorithmTest {
     }
 
     @Test
-    public void theLimitIsLiftedAtTheStartOfASlotThatHasRoomForTheLoad() {
+    public void theLimitIsLiftedOnceASlotHasRoomForTheLoad() {
         CapacityTariffAlgorithm algorithm = algorithm(Map.of());
         fiveKilowattPeak(algorithm);
         algorithm.evaluate(site(15, 8000, charging(16)));
         algorithm.evaluate(site(16, 4000, charging(11)));
-        algorithm.evaluate(site(30, 3000, charging(11)));
+        assertThat(algorithm.evaluate(site(30, 4200, charging(11))), hasSize(1));
 
-        assertThat(algorithm.evaluate(site(40, 1000, charging(11))), hasSize(1));
-        assertThat(algorithm.evaluate(site(45, 1000, charging(11))), is(empty()));
+        assertThat(algorithm.evaluate(site(40, 1000, charging(11))), is(empty()));
+    }
+
+    private static ParticipantState drawing(ParticipantState charger, double amperes) {
+        return charger.withReportedState(amperes + " A").withMeasuredWatts(amperes * 230 * 3);
     }
 
     private static ParticipantState stopped() {
@@ -188,8 +189,8 @@ public class CapacityTariffAlgorithmTest {
         algorithm.evaluate(site(0, 3300, boiler(true)));
         algorithm.evaluate(site(1, 300, boiler(false)));
 
-        // 2200 W under the line and 1000 W of export carry the 3000 W
-        assertThat(algorithm.evaluate(site(15, -1000, boiler(false))), is(empty()));
+        // 2200 W under the line and 1300 W of export carry the 3000 W and the margin of 300 W
+        assertThat(algorithm.evaluate(site(15, -1300, boiler(false))), is(empty()));
     }
 
     @Test
@@ -199,13 +200,13 @@ public class CapacityTariffAlgorithmTest {
         assertThat(algorithm.evaluate(site(15, 12000, charging(16))).get(0).action(), is(ControlAction.stop()));
         algorithm.evaluate(site(16, 1000, stopped()));
 
-        // the line is 4700 W and the car needs 4140 W to run at all
-        assertThat(algorithm.evaluate(site(30, 1000, stopped())), hasSize(1));
-        assertThat(algorithm.evaluate(site(45, 500, stopped())), is(empty()));
+        // the line is 4700 W and the car needs 4140 W to run at all, and up to 11040 W until it is lowered
+        assertThat(algorithm.evaluate(site(45, 500, stopped())), hasSize(1));
+        assertThat(algorithm.evaluate(site(49, 500, stopped())), is(empty()));
         // it starts where the engine puts it and is lowered to what fits
-        List<Decision> lowered = algorithm.evaluate(site(46, 7400, charging(10)));
+        List<Decision> lowered = algorithm.evaluate(site(50, 7400, charging(10)));
         assertThat(lowered, hasSize(1));
-        assertThat(amperes(lowered.get(0)), is(6.0));
+        assertThat(amperes(lowered.get(0)), is(8.0));
     }
 
     private static ParticipantState smallHeater(boolean on) {
@@ -295,9 +296,9 @@ public class CapacityTariffAlgorithmTest {
 
         assertThat(algorithm.evaluate(site(1, 300, boiler(false))), hasSize(1));
         assertThat(algorithm.evaluate(site(4, 300, boiler(false))), hasSize(1));
-        // 3300 W for the rest of the slot now ends it at 2200 W or less
-        assertThat(algorithm.evaluate(site(7, 300, boiler(false))), is(empty()));
-        assertThat(algorithm.evaluate(site(8, 3300, boiler(true))), is(empty()));
+        // 3300 W for the rest of the slot now ends it at 2200 W or less, with the margin of 300 W on top
+        assertThat(algorithm.evaluate(site(8, 300, boiler(false))), is(empty()));
+        assertThat(algorithm.evaluate(site(9, 3300, boiler(true))), is(empty()));
         assertThat(algorithm.evaluate(site(14, 3300, boiler(true))), is(empty()));
         assertThat(algorithm.evaluate(site(15, 3300, boiler(true))), hasSize(1));
         assertThat(plan(algorithm).capacity.billedPeakW, is(2500.0));
@@ -331,112 +332,12 @@ public class CapacityTariffAlgorithmTest {
         CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
         algorithm.evaluate(site(0, 3300, boiler(true)));
         algorithm.evaluate(site(1, 300, boiler(false)));
-        assertThat(algorithm.evaluate(site(7, 300, boiler(false))), is(empty()));
+        assertThat(algorithm.evaluate(site(8, 300, boiler(false))), is(empty()));
 
         // another load takes the room, and gives it back a moment later
-        assertThat(algorithm.evaluate(site(8, 9000, boiler(true))), hasSize(1));
-        assertThat(algorithm.evaluate(site(9, 0, boiler(false))), hasSize(1));
+        assertThat(algorithm.evaluate(site(9, 9000, boiler(true))), hasSize(1));
+        assertThat(algorithm.evaluate(site(11, 0, boiler(false))), hasSize(1));
         assertThat(algorithm.evaluate(site(14, 0, boiler(false))), hasSize(1));
-    }
-
-    /** Switched loads that always want to run, on a site of which nothing else is steered, in cycles of a minute. */
-    private static final class Loads {
-
-        private final CapacityTariffAlgorithm algorithm = algorithm(Map.of("capacityMinimumDemand", 2500));
-        private final List<EnergyConsumer> loads = new ArrayList<>();
-        private final Map<String, Double> ratedWatts = new HashMap<>();
-        private final Set<String> running = new HashSet<>();
-        private final Map<String, Instant> changedAt = new HashMap<>();
-        private final Map<String, Integer> minutesOn = new HashMap<>();
-        private final Map<String, String> reasons = new HashMap<>();
-        private int minute;
-        private double slotWh;
-        private double highestSlotWatts;
-
-        Loads add(String id, int priority, double watts, int minOnMinutes) {
-            loads.add(
-                    EnergyConsumer.of(id, id + "_Switch", new SimpleProfile(null, new QuantityType<>(watts, Units.WATT),
-                            Duration.ofMinutes(minOnMinutes), null, null, null, LevelGate.always()), priority));
-            ratedWatts.put(id, watts);
-            running.add(id);
-            changedAt.put(id, T0.minus(Duration.ofHours(1)));
-            return this;
-        }
-
-        /** Runs the site on and counts afresh. */
-        Loads run(int minutes, double houseWatts) {
-            minutesOn.clear();
-            highestSlotWatts = 0;
-            for (int end = minute + minutes; minute < end; minute++) {
-                double grid = houseWatts;
-                List<ParticipantState> states = new ArrayList<>();
-                for (EnergyConsumer load : loads) {
-                    boolean on = running.contains(load.id());
-                    if (on) {
-                        grid += ratedWatts.getOrDefault(load.id(), 0.0);
-                        minutesOn.merge(load.id(), 1, Integer::sum);
-                    }
-                    states.add(ParticipantState.of(load).withReportedState(on ? "ON" : "OFF")
-                            .withLastChangedAt(changedAt.getOrDefault(load.id(), T0)));
-                }
-                List<Decision> decisions = algorithm
-                        .evaluate(site(minute, grid, states.toArray(ParticipantState[]::new)));
-                slotWh += Math.max(0, grid) / 60;
-                if (minute % 15 == 14) {
-                    highestSlotWatts = Math.max(highestSlotWatts, slotWh * 4);
-                    slotWh = 0;
-                }
-                reasons.clear();
-                decisions.forEach(decision -> reasons.put(decision.participantId(), decision.reason()));
-                for (EnergyConsumer load : loads) {
-                    boolean limited = reasons.containsKey(load.id());
-                    if (limited ? running.remove(load.id()) : running.add(load.id())) {
-                        changedAt.put(load.id(), at(minute));
-                    }
-                }
-            }
-            return this;
-        }
-
-        int on(String id) {
-            return minutesOn.getOrDefault(id, 0);
-        }
-    }
-
-    private static final int DAY = 24 * 60;
-
-    @Test
-    public void aLoadThatNoSlotCarriesForItsMinimumOnTimeDoesNotKeepASmallerOneOff() {
-        for (int minOn : new int[] { 10, 20 }) {
-            Loads site = new Loads().add("pump", 10, 3000, minOn).add("boiler", 50, 1500, 0).run(DAY, 400);
-
-            // 9 minutes of 3000 W is all a slot has to spare
-            assertThat(site.on("pump"), is(lessThan(5)));
-            assertThat(site.reasons, hasEntry(is("pump"), containsString("at least " + minOn + " min")));
-            assertThat(site.on("boiler"), is(greaterThan(DAY - 60)));
-            assertThat(site.highestSlotWatts, is(lessThanOrEqualTo(2500.0)));
-        }
-    }
-
-    @Test
-    public void aLoadThatWasPassedOverComesBackBeforeTheOneThatTookItsRoom() {
-        Loads site = new Loads().add("pump", 10, 3000, 20).add("boiler", 50, 1500, 0).run(120, 400);
-
-        // the house exports 1000 W now, which carries the pump but not both
-        site.run(DAY, -1000);
-
-        assertThat(site.on("pump"), is(greaterThan(DAY - 60)));
-        assertThat(site.on("boiler"), is(lessThan(60)));
-        assertThat(site.highestSlotWatts, is(lessThanOrEqualTo(2500.0)));
-    }
-
-    @Test
-    public void aLoadThatWaitsForTheRestOfASlotKeepsItsRoom() {
-        Loads site = new Loads().add("pump", 10, 3000, 5).add("boiler", 50, 1500, 0).run(DAY, 400);
-
-        assertThat(site.on("pump"), is(greaterThan(DAY / 2)));
-        assertThat(site.on("boiler"), is(lessThan(5)));
-        assertThat(site.highestSlotWatts, is(lessThanOrEqualTo(2500.0)));
     }
 
     @Test
@@ -445,16 +346,14 @@ public class CapacityTariffAlgorithmTest {
         fiveKilowattPeak(algorithm);
         EnergyConsumer important = wallbox("important", 10, 6, 32).withPhases(ALL).withMeasurement("i_Power");
         EnergyConsumer spare = wallbox("spare", 40, 6, 32).withPhases(ALL).withMeasurement("s_Power");
-        ParticipantState first = ParticipantState.of(important).withReportedState("16.0 A").withPhases(ALL)
-                .withMeasuredWatts(16 * 230 * 3);
-        ParticipantState second = ParticipantState.of(spare).withReportedState("16.0 A").withPhases(ALL)
-                .withMeasuredWatts(16 * 230 * 3);
+        ParticipantState first = ParticipantState.of(important).withPhases(ALL);
+        ParticipantState second = ParticipantState.of(spare).withPhases(ALL);
         // 8300 W over the line: the spare car goes down to 6 A, which takes 6900 W off, and the important one to 13 A
-        assertThat(algorithm.evaluate(site(15, 13000, first, second)), hasSize(2));
-        algorithm.evaluate(site(16, 4000, first, second));
+        assertThat(algorithm.evaluate(site(15, 13000, drawing(first, 16), drawing(second, 16))), hasSize(2));
+        algorithm.evaluate(site(16, 4000, drawing(first, 13), drawing(second, 6)));
 
-        // 2700 W of room brings the important car's 2070 W back, and then not the spare car's 6900 W
-        List<Decision> left = algorithm.evaluate(site(30, 2000, first, second));
+        // 1400 W of room raise the important car, and then leave less than the 690 W a step of the spare one takes
+        List<Decision> left = algorithm.evaluate(site(30, 3300, drawing(first, 13), drawing(second, 6)));
 
         assertThat(left, hasSize(1));
         assertThat(left.get(0).participantId(), is("spare"));

@@ -6,8 +6,16 @@ It adds the grid import up over each metering interval, keeps the peaks of the b
 
 What it does when the interval in progress would end above the peak that is already billed is the site's choice (`capacityAction`):
 
-- `limit`, the default: the battery carries the difference first, then the flexible loads are limited, the least important first, until the interval ends. A limit is carried into the next interval while that has no room for the load, so that a load is not released and limited again every interval. What the site exports counts as room. A load that is larger than a whole interval allows runs for the part of each interval that fits, or at the lowest setpoint that does. One whose minimum on time is longer than that part stays off until the site exports or draws less, or until the longest off time it declares has passed; the reason of the limit says so, and less important loads that fit are released in its place. Programs with a deadline are planned so that their own rated power, added up, stays under the peak; what the rest of the house draws at that time is not counted in that plan. Loads the user put in fast mode are left alone unless the site says otherwise.
+- `limit`, the default: the battery carries the difference first, then the flexible loads are limited, the least important first. Programs with a deadline are planned so that their own rated power, added up, stays under the peak; what the rest of the house draws at that time is not counted in that plan. Loads the user put in fast mode are left alone unless the site says otherwise.
 - `observe`: it only tracks and reports. Nothing is limited.
+
+A limited load is released again when an interval has room for it, the most important load first; of equally important ones, the smaller goes first:
+
+- One that fits beside the rest of the site runs on. What the site exports counts as room, and so does what less important loads draw: they are limited in its place. A load with a setpoint is raised to what fits.
+- One that does not fit runs at the end of every interval its minimum off time allows, for a fifth of the interval or its minimum on time at the least. Only as many less important loads are limited as that part takes, so a smaller load that fits beside it keeps running.
+- One that has no room for even that stays off until the site exports or draws less, or until the longest off time it declares has passed. The reason of the limit says so, and no other load waits for it.
+
+A load is released once in an interval at most, and its minimum on and off times are kept.
 
 A new peak costs money and trips no fuse, so a limit gives way to a protection the device declares and to an override of a rule.
 What a rule holds is left as it is, and the next load is limited in its place.

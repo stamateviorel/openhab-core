@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,9 +39,9 @@ import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.EnergyConstants;
-import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.ModeControllableProfile;
+import org.openhab.core.energy.PowerProfile;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
@@ -53,7 +54,6 @@ import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.support.BatterySettings;
 import org.openhab.core.energy.engine.support.CapacitySettings;
-import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.EngineOwnedAlgorithm;
 import org.openhab.core.energy.engine.support.EngineProhibitions;
 import org.openhab.core.energy.engine.support.EngineUnits;
@@ -77,12 +77,10 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 /**
  * Keeps the site from setting a new demand peak under a capacity tariff. It integrates the grid import over each
  * metering slot, and when the slot in progress would close above the period's billed peak it lets the battery carry
- * the difference first and then limits flexible loads, lowest priority first, for the rest of the slot. A limit is
- * carried into the next slot, and is lifted at the start of a slot whose budget has room for what the load was
- * limited by. A load limited by more than a whole slot allows would never be lifted that way, so it is lifted once in a
- * slot, as soon as what is left of the budget carries it until the slot ends. One that has to run for longer than that
- * once it is started stays limited, says so, and leaves the budget to the loads after it. With the action set to
- * observe it only tracks and reports.
+ * the difference first and then limits flexible loads, lowest priority first. A limit lasts until a slot has room for
+ * the load again: for good, or for the shortest run at the end of every slot, see {@link #release}. A load that no slot
+ * has room for stays limited, says so, and keeps no other load waiting. With the action set to observe it only tracks
+ * and reports.
  *
  * <p>
  * A new peak costs money and trips no fuse, so a limit is sent on the rung of the level gates: a device protection and
@@ -111,6 +109,15 @@ public class CapacityTariffAlgorithm
     static final String STORAGE_NAME = "org.openhab.core.energy.capacity";
     static final String STATE_KEY = "period";
 
+    /** The longest time between two cycles the energy of a run is reckoned with. */
+    private static final Duration CYCLE = Duration.ofMinutes(1);
+
+    /** How long the readings may take to show what a limit or a release changed. */
+    private static final Duration SETTLE = Duration.ofMinutes(2);
+
+    /** What a sum of energies may be off by, in watt-seconds. */
+    private static final double ROUNDING = 1e-3;
+
     private final Object lock = new Object();
 
     private volatile CapacitySettings settings;
@@ -131,10 +138,18 @@ public class CapacityTariffAlgorithm
     private List<Double> committed = List.of();
     private @Nullable Instant capsSlot;
     private final Map<String, Cap> caps = new LinkedHashMap<>();
-    /** The loads larger than the line that were lifted in this slot. */
-    private final Set<String> lifted = new HashSet<>();
-    /** The loads no part of this slot carries, with how long they run at least once they are started. */
-    private final Map<String, Duration> noPart = new HashMap<>();
+    private @Nullable Instant limitedAt;
+    private @Nullable Instant releasedAt;
+    /** What the site draws once the last released loads have started. */
+    private double expectedW;
+    /** The loads that were released in this slot. */
+    private final Set<String> released = new HashSet<>();
+    /** The limited loads that not even a part of a whole slot has room for. */
+    private final Set<String> noRoom = new HashSet<>();
+    /** The loads that run to the end of this slot only, with the energy of their share in watt-seconds. */
+    private final Map<String, Double> runs = new HashMap<>();
+    /** The loads whose run ended with the previous slot. */
+    private final Set<String> overdue = new HashSet<>();
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -269,136 +284,192 @@ public class CapacityTariffAlgorithm
                 caps.clear();
                 return List.of();
             }
-            double allowed = tracked.allowedDrawW(threshold.getAsDouble());
             Set<String> overridden = overridden();
-            double excess = importW - allowed - spareDischargeWatts(context, overridden);
             // a load that may not be limited any more, or that nothing would start, needs no limit
             caps.keySet().removeIf(id -> context.participant(id)
                     .filter(state -> mayLimit(state, current, overridden) && state.ready()).isEmpty());
+            Site site = new Site(context, current, overridden, new PowerEstimator(steering.nominalVoltage()), tracked,
+                    threshold.getAsDouble(), tracked.allowedDrawW(threshold.getAsDouble()));
+            Instant now = context.timestamp();
             Instant slot = tracked.slotStart();
-            boolean newSlot = slot == null || !slot.equals(capsSlot);
-            if (newSlot) {
+            if (slot == null || !slot.equals(capsSlot)) {
                 capsSlot = slot;
-                lifted.clear();
-                noPart.clear();
+                released.clear();
+                overdue.clear();
+                overdue.addAll(runs.keySet());
+                runs.clear();
             }
-            Duration left = slot == null ? Duration.ZERO
-                    : Duration.between(context.timestamp(), slot.plus(current.slotLength()));
-            release(context, current, overridden, exportW - excess, threshold.getAsDouble(), newSlot, left);
-            if (excess > EngineUnits.EPSILON) {
-                limit(context, current, excess, tracked, overridden);
+            double spare = spareDischargeWatts(context, overridden);
+            double excess = importW - site.allowed() - spare;
+            if (slot != null && settled(limitedAt, now)) {
+                if (excess > EngineUnits.EPSILON) {
+                    limit(site, excess, context.consumers(),
+                            "this metering slot would set a new demand peak above "
+                                    + format(tracked.fee().billedPeakW())
+                                    + " W, so the least important load is limited until a slot has room for it again");
+                } else {
+                    release(site, spare, seconds(Duration.between(now, slot.plus(current.slotLength()))));
+                }
             }
             return caps.values().stream().map(Cap::decision).map(this::explained).toList();
         }
     }
 
+    private static double seconds(Duration duration) {
+        return duration.toMillis() / 1000.0;
+    }
+
+    private static boolean settled(@Nullable Instant changedAt, Instant now) {
+        return changedAt == null || Duration.between(changedAt, now).compareTo(SETTLE) >= 0;
+    }
+
     /**
-     * Lifts limits, the most important load first, as far as there is room. At the start of a slot a load needs room
-     * for what it was limited by. One that does not fit stays limited, and so does every load after it: they would use
-     * the room it waits for.
+     * Releases limited loads, each once in a slot at most. Every load gets its share of a slot, the most important
+     * first:
+     * <ul>
+     * <li>room for good, if it fits beside the rest. What running loads that are less important draw counts as room,
+     * since they are limited again when this one starts;
+     * <li>or else the shortest run that is long enough, at the end of every slot. As many less important loads are
+     * limited as it takes to keep it free;
+     * <li>or else nothing, and the loads after it are not kept waiting.
+     * </ul>
+     * What nobody has a share in makes the runs longer.
      *
-     * <p>
-     * A load that was limited by more than the whole line can only run for a part of a slot, or at a lower setpoint. It
-     * may also be lifted later in a slot, once in each, while enough of the slot is left for it to run. A setpoint load
-     * that stands still then needs room for its minimum only. Where no part of the slot carries it for the time it has
-     * to run, it waits for nothing in this slot and the loads after it are looked at. Since they may take the room it
-     * would need later, what they draw counts as room for it: they are limited again when it starts.
-     *
-     * @param room how much more the site may draw until the slot ends, what it exports included
-     * @param line the slot average the loads are held under
-     * @param newSlot whether this is the first cycle of a slot
-     * @param left how long the slot still lasts
+     * @param battery what the batteries can discharge in addition, in watts
+     * @param left how long the slot still lasts, in seconds
      */
-    private void release(EnergyContext context, CapacitySettings current, Set<String> overridden, double room,
-            double line, boolean newSlot, Duration left) {
-        List<String> ranked = new ArrayList<>(caps.keySet());
-        ranked.sort(Comparator.<String> comparingInt(
-                id -> context.participant(id).map(state -> state.participant().priority()).orElse(Integer.MAX_VALUE))
-                .thenComparing(Comparator.naturalOrder()));
-        double free = room + EngineUnits.EPSILON;
-        for (String id : ranked) {
-            Cap cap = caps.get(id);
-            ParticipantState state = context.participant(id).orElse(null);
-            if (cap == null || state == null) {
-                return;
-            }
-            boolean oversized = cap.shedWatts() > line;
-            if (!newSlot && (!oversized || lifted.contains(id))) {
-                return;
-            }
-            double available = oversized ? free + lessImportantWatts(context, current, overridden, state) : free;
-            double needed = cap.shedWatts();
-            if (oversized && needed > available) {
-                needed = Math.min(needed, wattsToRun(state).orElse(needed));
-            }
-            Duration shortest = shortestRun(state);
-            boolean tooLate = !newSlot && left.compareTo(shortest) < 0;
-            // while nothing else changes, the room grows as the slot runs out, and their product stays the same
-            if (oversized
-                    && (tooLate || needed > available && needed * shortest.toMillis() > available * left.toMillis())) {
-                if (newSlot) {
-                    noPart.put(id, shortest);
-                }
+    private void release(Site site, double battery, double left) {
+        double slot = site.settings().slotLength().toSeconds();
+        double whole = site.line() * slot + ROUNDING;
+        double net = importW - exportW;
+        if (!settled(releasedAt, site.context().timestamp())) {
+            net = Math.max(net, expectedW);
+        }
+        double running = runs.keySet().stream().map(site.context()::participant).flatMap(Optional::stream)
+                .mapToDouble(site::draw).sum();
+        double steady = net - running;
+        double shared = runs.values().stream().mapToDouble(Double::doubleValue).sum();
+        double waiting = 0;
+        noRoom.clear();
+        List<Share> shares = new ArrayList<>();
+        for (ParticipantState state : caps.keySet().stream().map(site.context()::participant).flatMap(Optional::stream)
+                .sorted(site.byImportance()).toList()) {
+            Need need = need(site, state, caps.get(state.id()));
+            if (need == null || need.waitSeconds() > 0 && left - need.waitSeconds() < need.shortestSeconds()) {
+                // it does not follow its limit yet, or its minimum off time leaves this slot to the others
                 continue;
             }
-            if (needed > available) {
-                return;
+            double others = steady - lessImportantWatts(site, state, need.start());
+            double run = need.shortestSeconds() + CYCLE.toSeconds();
+            // the next cycle, which ends a run, comes a while after the slot has ended
+            double late = need.watts() * CYCLE.toSeconds();
+            if (need.energy(others, battery, slot, slot) + shared <= whole) {
+                shares.add(new Share(state.id(), need, others, 0));
+                steady += need.watts();
+            } else if (need.start() && need.energy(others, battery, run, slot) + late + shared <= whole) {
+                double excess = (need.energy(steady, battery, run, slot) + late + shared - whole) / slot;
+                if (importW > 0 && excess > EngineUnits.EPSILON) {
+                    limit(site, excess,
+                            site.context().consumers().stream()
+                                    .filter(other -> site.byImportance().compare(state, other) < 0).toList(),
+                            "a part of this metering slot is kept for '" + state.id() + "', which is more important");
+                    steady -= excess;
+                }
+                double energy = need.energy(0, 0, run, run);
+                shares.add(new Share(state.id(), need, 0, energy));
+                shared += energy + late;
+                if (!released.contains(state.id()) && left >= need.shortestSeconds()) {
+                    waiting += energy;
+                }
+            } else if (need.start()) {
+                noRoom.add(state.id());
             }
-            if (oversized) {
-                lifted.add(id);
-                noPart.remove(id);
+        }
+        for (Share share : shares) {
+            Need need = share.need();
+            boolean part = share.energy() > 0;
+            if (released.contains(share.id()) || need.waitSeconds() > 0 || part && left < need.shortestSeconds()) {
+                continue;
             }
-            free -= needed;
-            caps.remove(id);
+            double others = running + (part ? steady : share.others());
+            double free = site.allowed() * left + ROUNDING - waiting + share.energy();
+            // the margin keeps the next small change of the draw from limiting it again at once
+            if (need.energy(others, battery, left, left) <= free
+                    && (need.energy(others + site.settings().shedMarginW(), battery, left, left) <= free
+                            || part && left < need.shortestSeconds() + CYCLE.toSeconds())) {
+                caps.remove(share.id());
+                released.add(share.id());
+                releasedAt = site.context().timestamp();
+                if (part) {
+                    runs.put(share.id(), share.energy() + need.watts() * CYCLE.toSeconds());
+                    running += need.watts();
+                    waiting -= share.energy();
+                }
+                expectedW = steady + running;
+                site.tracker().expect(expectedW);
+            }
         }
     }
 
     /** Adds to a limit that it will not end by itself, where that is so. */
     private Decision explained(Decision limit) {
-        Duration shortest = noPart.get(limit.participantId());
-        return shortest == null ? limit
-                : limit.withReason(limit.reason() + "; once started it runs for at least "
-                        + Durations.describe(shortest)
-                        + ", for which a slot has no room, so it stays limited until the site exports or draws less");
+        return noRoom.contains(limit.participantId())
+                ? limit.withReason(limit.reason() + "; a slot has no room for even the shortest run of this load beside"
+                        + " the rest, so it stays limited until the site exports or draws less")
+                : limit;
     }
 
-    /** What the running loads that are less important than the given one draw and could be made to give up. */
-    private double lessImportantWatts(EnergyContext context, CapacitySettings current, Set<String> overridden,
-            ParticipantState important) {
-        PowerEstimator estimator = new PowerEstimator(steering.nominalVoltage());
+    /** What the running loads that are less important than the given one draw and would have to give up for it. */
+    private double lessImportantWatts(Site site, ParticipantState important, boolean start) {
         double watts = 0;
-        for (ParticipantState state : context.consumers()) {
-            if (state.participant().priority() <= important.participant().priority()
-                    || !mayLimit(state, current, overridden) || state.commandPending()) {
-                continue;
-            }
-            double draw = estimator.currentDrawWatts(state);
-            Optional<ControlAction> action = shed(context, state, draw, estimator);
-            if (action.isPresent()) {
-                watts += Math.max(0, draw - estimator.loadWatts(state, action.get()).orElse(draw));
+        for (ParticipantState state : site.context().consumers()) {
+            if (site.byImportance().compare(important, state) < 0 && !state.commandPending()
+                    && !runs.containsKey(state.id()) && mayLimit(state, site.settings(), site.overridden())) {
+                double draw = site.draw(state);
+                Optional<ControlAction> action = start ? shed(site, state) : Optional.empty();
+                double after = action.isPresent() ? site.estimator().loadWatts(state, action.get()).orElse(draw)
+                        : site.estimator().minimumLoadWatts(state).orElse(draw);
+                watts += Math.max(0, draw - after);
             }
         }
         return watts;
     }
 
-    /** The minimum of a setpoint load that stands still: once lifted it is lowered to what fits. */
-    private OptionalDouble wattsToRun(ParticipantState state) {
-        PowerEstimator estimator = new PowerEstimator(steering.nominalVoltage());
-        OptionalDouble minimum = estimator.minimumLoadWatts(state);
-        return minimum.isPresent() && estimator.currentDrawWatts(state) < minimum.getAsDouble() - EngineUnits.EPSILON
-                ? minimum
-                : OptionalDouble.empty();
-    }
-
     /**
-     * The shortest rest of a slot a load is lifted for: a fifth of the slot, and the minimum on time of a switched
-     * load, which would otherwise carry it into the next slot.
+     * What a limited load needs to be released. A setpoint load does not have to get back all it was limited by: it is
+     * lowered again to what fits, so one that stands still needs its minimum and one that runs a single step. Until
+     * it is lowered it may draw all of it.
      */
-    private Duration shortestRun(ParticipantState state) {
-        Duration shortest = settings.slotLength().dividedBy(5);
-        Duration minOn = state.consumer().map(EnergyConsumer::profile).filter(SimpleProfile.class::isInstance)
-                .map(SimpleProfile.class::cast).map(SimpleProfile::minOn).orElse(null);
-        return minOn != null && minOn.compareTo(shortest) > 0 ? minOn : shortest;
+    private @Nullable Need need(Site site, ParticipantState state, @Nullable Cap cap) {
+        if (cap == null || site.draw(state) > cap.heldWatts() + cap.shedWatts() / 2) {
+            return null;
+        }
+        double watts = cap.shedWatts();
+        double wait = 0;
+        double shortest = site.settings().slotLength().dividedBy(5).toSeconds();
+        PowerProfile profile = state.consumer().orElseThrow().profile();
+        if (profile instanceof ControllableProfile controllable) {
+            double minimum = site.estimator().minimumLoadWatts(state).orElse(watts);
+            if (site.draw(state) < minimum - EngineUnits.EPSILON) {
+                watts = Math.min(watts, minimum);
+            } else {
+                watts = Math.min(watts,
+                        controllable.isCurrentBased() ? steering.currentStep() * site.estimator().wattsPerAmpere(state)
+                                : steering.powerStep());
+                shortest = Double.POSITIVE_INFINITY;
+            }
+        } else if (profile instanceof SimpleProfile simple) {
+            Duration minOn = simple.minOn();
+            Duration minOff = simple.minOff();
+            if (minOn != null) {
+                shortest = Math.max(shortest, minOn.toSeconds());
+            }
+            Duration off = state.protectionElapsed(site.context().timestamp()).orElse(null);
+            if (minOff != null && off != null) {
+                wait = Math.max(0, seconds(minOff.minus(off)));
+            }
+        }
+        return new Need(watts, cap.shedWatts() - watts, shortest, wait);
     }
 
     @Override
@@ -563,34 +634,29 @@ public class CapacityTariffAlgorithm
         return mode != ChargeMode.OFF && (current.limitFast() || mode != ChargeMode.FAST);
     }
 
-    private void limit(EnergyContext context, CapacitySettings current, double excess, CapacityTracker tracked,
-            Set<String> overridden) {
-        PowerEstimator estimator = new PowerEstimator(steering.nominalVoltage());
-        List<ParticipantState> candidates = new ArrayList<>();
-        for (ParticipantState state : context.consumers()) {
-            if (mayLimit(state, current, overridden) && !state.commandPending()
-                    && estimator.currentDrawWatts(state) > EngineUnits.EPSILON) {
-                candidates.add(state);
-            }
-        }
-        // the least important load first, and of equal ones the largest
-        candidates.sort(Comparator.<ParticipantState> comparingInt(state -> -state.participant().priority())
-                .thenComparingDouble(state -> -estimator.currentDrawWatts(state)).thenComparing(ParticipantState::id));
+    /** Takes power off loads, the least important first: setpoint loads are lowered before any load is switched off. */
+    private void limit(Site site, double watts, Collection<ParticipantState> loads, String reason) {
+        List<ParticipantState> candidates = loads.stream()
+                .filter(state -> mayLimit(state, site.settings(), site.overridden()) && !state.commandPending()
+                        && site.draw(state) > EngineUnits.EPSILON)
+                .sorted(Comparator.<ParticipantState, Boolean> comparing(state -> !overdue.contains(state.id()))
+                        .thenComparing(site.byImportance().reversed()))
+                .toList();
         Map<String, Cap> before = new HashMap<>(caps);
-        double remaining = excess;
+        double remaining = watts;
         for (int stage = 1; stage <= 2 && remaining > EngineUnits.EPSILON; stage++) {
             for (ParticipantState state : candidates) {
                 if (remaining <= EngineUnits.EPSILON) {
                     break;
                 }
-                double draw = estimator.currentDrawWatts(state);
+                double draw = site.draw(state);
                 Optional<ControlAction> action = stage == 1
-                        ? estimator.lower(state, draw, remaining, steering).map(PowerEstimator.Lowered::action)
-                        : shed(context, state, draw, estimator);
+                        ? site.estimator().lower(state, draw, remaining, steering).map(PowerEstimator.Lowered::action)
+                        : shed(site, state);
                 if (action.isEmpty()) {
                     continue;
                 }
-                double after = estimator.loadWatts(state, action.get()).orElse(draw);
+                double after = site.estimator().loadWatts(state, action.get()).orElse(draw);
                 if (after >= draw - EngineUnits.EPSILON) {
                     continue;
                 }
@@ -600,43 +666,101 @@ public class CapacityTariffAlgorithm
                 // is off
                 double unlimited = cap == null ? draw
                         : Math.max(draw, cap.shedWatts() + Math.min(draw, cap.heldWatts()));
+                overdue.remove(state.id());
+                runs.remove(state.id());
                 caps.put(state.id(),
-                        new Cap(decision(state, action.get(), excess, tracked, current), after, unlimited - after));
+                        new Cap(decision(site, state, action.get(), watts, reason), after, unlimited - after));
+                if (cap == null || !cap.decision().action().equals(action.get())) {
+                    limitedAt = site.context().timestamp();
+                }
             }
         }
     }
 
     /** Stops or switches off a load that cannot be lowered any further. */
-    private Optional<ControlAction> shed(EnergyContext context, ParticipantState state, double draw,
-            PowerEstimator estimator) {
-        EnergyConsumer consumer = state.consumer().orElseThrow();
-        return switch (consumer.profile()) {
+    private static Optional<ControlAction> shed(Site site, ParticipantState state) {
+        return switch (state.consumer().orElseThrow().profile()) {
             // a charger declared to hold its minimum keeps charging there; the next slot brings a new budget
             case ControllableProfile profile ->
                 EngineProhibitions.stopsBelowMinimum(state, profile) ? Optional.of(ControlAction.stop())
                         : Optional.empty();
             case SimpleProfile profile ->
-                EngineProhibitions.protectionHolding(state, context).isPresent() ? Optional.empty()
+                EngineProhibitions.protectionHolding(state, site.context()).isPresent() ? Optional.empty()
                         : Optional.of(ControlAction.off());
             case ModeControllableProfile modes -> Optional.of(ControlAction.mode(modes.mostRestricted()));
             default -> Optional.empty();
         };
     }
 
-    private Decision decision(ParticipantState state, ControlAction action, double excess, CapacityTracker tracked,
-            CapacitySettings current) {
-        double billed = tracked.fee().billedPeakW();
-        return new Decision(state.id(), action, ID, PRIORITY, DecisionKind.LEVEL_GATE,
-                "this metering slot would set a new demand peak above " + format(billed)
-                        + " W, so the least important load is limited until a slot has room for it again")
-                .withReasonCode(ReasonCodes.CAPACITY_LIMIT,
-                        Map.of("excessW", ReasonCodes.round(excess), "billedPeakW", ReasonCodes.round(billed),
-                                "projectionW", ReasonCodes.round(tracked.projectionW()), "thresholdW",
-                                ReasonCodes.round(threshold(tracked, current))));
+    private static Decision decision(Site site, ParticipantState state, ControlAction action, double excess,
+            String reason) {
+        CapacityTracker tracked = site.tracker();
+        return new Decision(state.id(), action, ID, PRIORITY, DecisionKind.LEVEL_GATE, reason).withReasonCode(
+                ReasonCodes.CAPACITY_LIMIT,
+                Map.of("excessW", ReasonCodes.round(excess), "billedPeakW",
+                        ReasonCodes.round(tracked.fee().billedPeakW()), "projectionW",
+                        ReasonCodes.round(tracked.projectionW()), "thresholdW", ReasonCodes.round(site.line())));
     }
 
     private static String format(double watts) {
         return String.format(Locale.ROOT, "%.0f", watts);
+    }
+
+    /**
+     * The site in one cycle.
+     *
+     * @param line the slot average that loads are held under, in watts
+     * @param allowed what may be drawn on average until the slot ends to stay under the line, in watts
+     */
+    private record Site(EnergyContext context, CapacitySettings settings, Set<String> overridden,
+            PowerEstimator estimator, CapacityTracker tracker, double line, double allowed) {
+
+        double draw(ParticipantState state) {
+            return estimator.currentDrawWatts(state);
+        }
+
+        /** The most important load first, and of equal ones the smaller, whichever of them runs now. */
+        Comparator<ParticipantState> byImportance() {
+            return Comparator.<ParticipantState> comparingInt(state -> state.participant().priority())
+                    .thenComparingDouble(state -> estimator.ratedLoadWatts(state).orElse(Double.MAX_VALUE))
+                    .thenComparing(ParticipantState::id);
+        }
+    }
+
+    /**
+     * What a limited load needs to be released.
+     *
+     * @param watts what it needs to draw more than now
+     * @param overshootWatts what it may draw on top of that until it is lowered again
+     * @param shortestSeconds how long it has to be able to run, infinite for a load that runs already
+     * @param waitSeconds how long its minimum off time still lasts
+     */
+    private record Need(double watts, double overshootWatts, double shortestSeconds, double waitSeconds) {
+
+        /** Tells whether the load stands still. */
+        boolean start() {
+            return Double.isFinite(shortestSeconds);
+        }
+
+        /**
+         * Returns what the site imports over a span at the end of which the load runs, in watt-seconds.
+         *
+         * @param others what the rest of the site draws, negative while it exports
+         * @param battery what the batteries can take off that while the load runs
+         */
+        double energy(double others, double battery, double run, double span) {
+            return Math.max(0, others - battery + watts) * run + Math.max(0, others) * (span - run)
+                    + overshootWatts * SETTLE.toSeconds();
+        }
+    }
+
+    /**
+     * What a limited load gets of a slot.
+     *
+     * @param others what the site draws beside it, for a load that fits for good
+     * @param energy what its run takes in watt-seconds, 0 for a load that fits for good
+     */
+    private record Share(String id, Need need, double others, double energy) {
     }
 
     /**

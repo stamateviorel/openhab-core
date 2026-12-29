@@ -84,6 +84,15 @@ class CapacityTracker {
         lastW = magnitude;
     }
 
+    /**
+     * Counts with more import than was read last until the next reading, since a load has just been released.
+     *
+     * @param importW the import from now on in watts
+     */
+    void expect(double importW) {
+        lastW = Math.max(lastW, importW);
+    }
+
     /** Commits the slot in progress as it ends, its last reading held until then, unless its start was not seen. */
     private void closeSlot(Instant start, Instant previous) {
         if (!startSeen) {
