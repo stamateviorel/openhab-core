@@ -36,6 +36,9 @@ class CapacityTracker {
     private @Nullable Instant lastAt;
     private @Nullable YearMonth period;
     private double lastW;
+    /** What is drawn once {@link #lastW} has held for a while. */
+    private double laterW;
+    private double lastHoldsSeconds;
     private double accumulatedWattSeconds;
     private boolean startSeen;
 
@@ -79,18 +82,36 @@ class CapacityTracker {
             beginSlot(at, magnitude, follows(at, start));
             return;
         }
-        accumulatedWattSeconds += lastW * secondsBetween(previous, at);
+        accumulatedWattSeconds += drawnSince(previous, at);
         lastAt = at;
-        lastW = magnitude;
+        expect(magnitude);
     }
 
     /**
-     * Counts with more import than was read last until the next reading, since a load has just been released.
+     * Counts with another import than was read last until the next reading, since a load has just been released.
      *
-     * @param importW the import from now on in watts
+     * @param watts the import from now on in watts, negative for an export
      */
-    void expect(double importW) {
-        lastW = Math.max(lastW, importW);
+    void expect(double watts) {
+        lastW = Math.max(0, watts);
+        laterW = lastW;
+    }
+
+    /**
+     * Counts with less import than was read last until the next reading, since a load has just been limited.
+     *
+     * @param watts the import in watts once the limit has taken effect
+     * @param seconds how long that may take
+     */
+    void expectAfter(double watts, double seconds) {
+        laterW = Math.max(0, watts);
+        lastHoldsSeconds = seconds;
+    }
+
+    private double drawnSince(Instant previous, Instant at) {
+        double seconds = secondsBetween(previous, at);
+        double holds = Math.min(seconds, lastHoldsSeconds);
+        return lastW * holds + laterW * (seconds - holds);
     }
 
     /** Commits the slot in progress as it ends, its last reading held until then, unless its start was not seen. */
@@ -98,7 +119,7 @@ class CapacityTracker {
         if (!startSeen) {
             return;
         }
-        accumulatedWattSeconds += lastW * secondsBetween(previous, start.plus(slots.slotLength()));
+        accumulatedWattSeconds += drawnSince(previous, start.plus(slots.slotLength()));
         fee.commit(accumulatedWattSeconds / slots.slotLength().toSeconds());
     }
 
@@ -119,8 +140,7 @@ class CapacityTracker {
             return lastW;
         }
         Instant end = start.plus(slots.slotLength());
-        double remaining = secondsBetween(previous, end);
-        return (accumulatedWattSeconds + lastW * remaining) / slots.slotLength().toSeconds();
+        return (accumulatedWattSeconds + drawnSince(previous, end)) / slots.slotLength().toSeconds();
     }
 
     /**
@@ -180,7 +200,7 @@ class CapacityTracker {
         Instant start = slots.startOf(at);
         slotStart = start;
         lastAt = at;
-        lastW = magnitude;
+        expect(magnitude);
         accumulatedWattSeconds = magnitude * secondsBetween(start, at);
         startSeen = continued || !at.isAfter(start);
     }

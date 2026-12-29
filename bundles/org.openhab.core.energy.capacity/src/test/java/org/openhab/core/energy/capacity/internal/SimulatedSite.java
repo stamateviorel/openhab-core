@@ -53,7 +53,7 @@ final class SimulatedSite {
 
     static final int SLOT_MINUTES = 15;
 
-    /** The demand billed at the least, so the peak every slot has to stay at or under. */
+    /** The demand billed at the least unless a test says otherwise, so the peak every slot has to stay at or under. */
     static final double PEAK = 2500;
 
     /** What the loads are held under: the peak less the default margin. */
@@ -74,7 +74,7 @@ final class SimulatedSite {
     private double lastHouse;
 
     /** The highest slot average so far, which the month is billed for in any case. */
-    private double billed = PEAK;
+    private double billed;
 
     /** The slot averages since the last call of {@link #run}. */
     final List<Double> slots = new ArrayList<>();
@@ -93,12 +93,17 @@ final class SimulatedSite {
      * @param meterLag how many seconds the grid meter is behind the loads
      */
     SimulatedSite(int shortestCycle, int longestCycle, int meterLag) {
+        this(PEAK, shortestCycle, longestCycle, meterLag);
+    }
+
+    SimulatedSite(double peak, int shortestCycle, int longestCycle, int meterLag) {
+        billed = peak;
         this.shortestCycle = shortestCycle;
         this.longestCycle = longestCycle;
         this.meterLag = meterLag;
         algorithm = new CapacityTariffAlgorithm(
                 CapacitySettings
-                        .fromProperties(Map.of("capacityTariff", "monthly-peak", "capacityMinimumDemand", PEAK)),
+                        .fromProperties(Map.of("capacityTariff", "monthly-peak", "capacityMinimumDemand", peak)),
                 SteeringSettings.defaults(), BatterySettings.defaults());
         algorithm.setZone(ZoneOffset.UTC);
     }
@@ -118,8 +123,12 @@ final class SimulatedSite {
 
     /** Adds a single-phase charger that is charging at its maximum. */
     SimulatedSite withCharger(String id, int priority, double minAmperes, double maxAmperes) {
-        loads.add(
-                new Load(wallbox(id, priority, minAmperes, maxAmperes).withPhases(Set.of(1)), maxAmperes * 230, 0, 0));
+        return withCharger(id, priority, minAmperes, maxAmperes, Set.of(1));
+    }
+
+    SimulatedSite withCharger(String id, int priority, double minAmperes, double maxAmperes, Set<Integer> phases) {
+        loads.add(new Load(wallbox(id, priority, minAmperes, maxAmperes).withPhases(phases),
+                maxAmperes * 230 * phases.size(), 0, 0));
         return this;
     }
 
@@ -230,7 +239,12 @@ final class SimulatedSite {
         private ParticipantState state() {
             ParticipantState state = ParticipantState.of(consumer).withLastChangedAt(T0.plusSeconds(changedAt));
             return consumer.profile() instanceof SimpleProfile ? state.withReportedState(drawn > 0 ? "ON" : "OFF")
-                    : state.withReportedState(drawn / 230 + " A").withPhases(Set.of(1)).withMeasuredWatts(drawn);
+                    : state.withReportedState(drawn / wattsPerAmpere() + " A").withPhases(consumer.phases())
+                            .withMeasuredWatts(drawn);
+        }
+
+        private double wattsPerAmpere() {
+            return 230 * consumer.phases().size();
         }
 
         /** Tells whether its minimum on time keeps it running. */
@@ -241,7 +255,8 @@ final class SimulatedSite {
         private void apply(@Nullable Decision limit) {
             reason = limit == null ? null : limit.reason();
             double wanted = limit == null ? watts
-                    : limit.action() instanceof ControlAction.SetCurrent current ? current.current().doubleValue() * 230
+                    : limit.action() instanceof ControlAction.SetCurrent current
+                            ? current.current().doubleValue() * wattsPerAmpere()
                             : 0;
             boolean switched = wanted > 0 != drawn > 0;
             if (!switched || second - changedAt >= (drawn > 0 ? minOnSeconds : minOffSeconds)) {

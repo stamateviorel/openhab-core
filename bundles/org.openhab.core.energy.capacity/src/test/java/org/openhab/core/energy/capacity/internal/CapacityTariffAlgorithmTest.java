@@ -207,10 +207,10 @@ public class CapacityTariffAlgorithmTest {
         // the line is 4700 W and the car needs 4140 W to run at all, and up to 11040 W until it is lowered
         assertThat(algorithm.evaluate(site(45, 500, stopped())), hasSize(1));
         assertThat(algorithm.evaluate(site(49, 500, stopped())), is(empty()));
-        // it starts where the engine puts it and is lowered to what fits
+        // it starts where the engine puts it and is lowered to what fits once a minute at full power is counted
         List<Decision> lowered = algorithm.evaluate(site(50, 7400, charging(10)));
         assertThat(lowered, hasSize(1));
-        assertThat(amperes(lowered.get(0)), is(8.0));
+        assertThat(amperes(lowered.get(0)), is(7.0));
     }
 
     private static ParticipantState smallHeater(boolean on) {

@@ -115,6 +115,9 @@ public class CapacityTariffAlgorithm
     /** How long the readings may take to show what a limit or a release changed. */
     private static final Duration SETTLE = Duration.ofMinutes(2);
 
+    /** How long a load and the grid meter may take to follow a limit. */
+    private static final Duration REACTION = Duration.ofSeconds(30);
+
     /** What a sum of energies may be off by, in watt-seconds. */
     private static final double ROUNDING = 1e-3;
 
@@ -139,11 +142,12 @@ public class CapacityTariffAlgorithm
     private @Nullable Instant capsSlot;
     private final Map<String, Cap> caps = new LinkedHashMap<>();
     private @Nullable Instant limitedAt;
-    /** The import when a load was limited last. */
-    private double limitedImportW;
-    /** What the last limits take off that import. */
-    private double limitedW;
     private @Nullable Instant releasedAt;
+    private @Nullable Instant changedAt;
+    /** The import when a load was limited or released last. */
+    private double changedImportW;
+    /** What that adds to this import, negative for a limit. */
+    private double changeW;
     /** What the site draws once the last released loads have started. */
     private double expectedW;
     /** The loads that were released in this slot. */
@@ -304,15 +308,23 @@ public class CapacityTariffAlgorithm
                 runs.clear();
             }
             double spare = spareDischargeWatts(context, overridden);
-            double excess = importW - site.allowed() - spare - unseenWatts(now);
+            double drawn = importW - spare + Math.min(0, unseenWatts(now));
+            double excess = drawn - site.allowed();
             if (slot != null) {
+                double left = seconds(Duration.between(now, slot.plus(current.slotLength())));
                 if (excess > EngineUnits.EPSILON) {
-                    limit(site, excess, context.consumers(),
+                    // what is drawn until the limit takes effect has to be made up for in the rest of the slot
+                    double reaction = REACTION.toSeconds();
+                    limit(site, excess * left / Math.max(reaction, left - reaction), context.consumers(), true,
                             "this metering slot would set a new demand peak above "
                                     + format(tracked.fee().billedPeakW())
                                     + " W, so the least important load is limited until a slot has room for it again");
+                } else if (left <= CYCLE.toSeconds() && drawn - site.line() > EngineUnits.EPSILON) {
+                    // a setpoint that filled this slot would take the next one's room until the next cycle
+                    limit(site, drawn - site.line(), context.consumers(), false,
+                            "the next metering slot has no room for what was left of this one");
                 } else if (settled(limitedAt, now)) {
-                    release(site, spare, seconds(Duration.between(now, slot.plus(current.slotLength()))));
+                    release(site, spare, left);
                 }
             }
             return caps.values().stream().map(Cap::decision).map(this::explained).toList();
@@ -328,13 +340,28 @@ public class CapacityTariffAlgorithm
     }
 
     /**
-     * What the last limits took off that a late grid reading does not show yet. A reading that moved by more than the
-     * margin is not taken as late: a missed jump of the house costs more than a load that is limited too early.
+     * What the last limits and releases changed that a late grid reading does not show yet. A reading that moved by
+     * more than the margin is not taken as late: a missed jump of the house costs more than a load that is limited too
+     * early.
      */
     private double unseenWatts(Instant now) {
-        Instant limited = limitedAt;
-        return limited != null && Duration.between(limited, now).compareTo(CYCLE) < 0
-                && Math.abs(importW - limitedImportW) < Math.min(limitedW / 2, settings.shedMarginW()) ? limitedW : 0;
+        Instant changed = changedAt;
+        return changed != null && Duration.between(changed, now).compareTo(CYCLE) < 0
+                && Math.abs(importW - changedImportW) <= Math.min(Math.abs(changeW) / 2, settings.shedMarginW())
+                        ? changeW
+                        : 0;
+    }
+
+    /** Counts with what a limit, a negative number, or a release changes until a reading shows it. */
+    private void expect(CapacityTracker tracked, Instant now, double watts) {
+        changeW = unseenWatts(now) + watts;
+        changedAt = now;
+        changedImportW = importW;
+        if (watts > 0) {
+            tracked.expect(importW - exportW + changeW);
+        } else {
+            tracked.expectAfter(importW - exportW + changeW, REACTION.toSeconds());
+        }
     }
 
     /**
@@ -374,25 +401,33 @@ public class CapacityTariffAlgorithm
                 continue;
             }
             double others = steady - lessImportantWatts(site, state, need.start());
-            double run = need.shortestSeconds() + CYCLE.toSeconds();
+            double shortest = need.shortestSeconds();
+            double run = shortest + CYCLE.toSeconds();
             // the next cycle, which ends a run, comes a while after the slot has ended
             double late = need.watts() * CYCLE.toSeconds();
-            if (need.energy(others, battery, slot, slot) + shared <= whole) {
-                shares.add(new Share(state.id(), need, others, 0));
-                steady += need.watts();
-            } else if (need.start() && need.energy(others, battery, run, slot) + late + shared <= whole) {
-                double excess = (need.energy(steady, battery, run, slot) + late + shared - whole) / slot;
-                if (importW > 0 && excess > EngineUnits.EPSILON) {
-                    limit(site, excess,
-                            site.context().consumers().stream()
-                                    .filter(other -> site.byImportance().compare(state, other) < 0).toList(),
-                            "a part of this metering slot is kept for '" + state.id() + "', which is more important");
-                    steady -= excess;
+            double taken = need.overshoot() + shared;
+            if (need.energy(others, battery, slot, slot) + shared <= whole
+                    && (!need.savesUp() || need.energy(others, battery, run, slot) + site.settings().shedMarginW() * run
+                            + taken <= whole)) {
+                double saved = 0;
+                // it starts at any setpoint, and the slot has to carry that until it is lowered
+                if (need.savesUp() && !released.contains(state.id()) && left >= shortest) {
+                    saved = need.overshoot();
+                    waiting += saved;
+                    shared += saved;
+                    double excess = (need.energy(steady, battery, slot, slot) + taken - whole) / slot;
+                    others = Math.max(others, steady - limitLessImportant(site, state, excess));
+                    steady = others;
                 }
-                double energy = need.energy(0, 0, run, run);
-                shares.add(new Share(state.id(), need, 0, energy));
+                shares.add(new Share(state.id(), need, others, 0, saved));
+                steady += need.watts();
+            } else if (need.start() && need.energy(others, battery, run, slot) + late + taken <= whole) {
+                double excess = (need.energy(steady, battery, run, slot) + late + taken - whole) / slot;
+                steady -= importW > 0 ? limitLessImportant(site, state, excess) : 0;
+                double energy = need.energy(0, 0, run, run) + need.overshoot();
+                shares.add(new Share(state.id(), need, 0, energy, energy));
                 shared += energy + late;
-                if (!released.contains(state.id()) && left >= need.shortestSeconds()) {
+                if (!released.contains(state.id()) && left >= shortest) {
                     waiting += energy;
                 }
             } else if (need.start()) {
@@ -402,11 +437,13 @@ public class CapacityTariffAlgorithm
         for (Share share : shares) {
             Need need = share.need();
             boolean part = share.energy() > 0;
-            if (released.contains(share.id()) || need.waitSeconds() > 0 || part && left < need.shortestSeconds()) {
+            if (released.contains(share.id()) || need.waitSeconds() > 0
+                    || (part || need.savesUp()) && left < need.shortestSeconds()
+                    || !need.start() && left <= CYCLE.toSeconds()) {
                 continue;
             }
             double others = running + (part ? steady : share.others());
-            double free = site.allowed() * left + ROUNDING - waiting + share.energy();
+            double free = site.allowed() * left + ROUNDING - waiting + share.reserved() - need.overshoot();
             // the margin keeps the next small change of the draw from limiting it again at once
             if (need.energy(others, battery, left, left) <= free
                     && (need.energy(others + site.settings().shedMarginW(), battery, left, left) <= free
@@ -417,12 +454,28 @@ public class CapacityTariffAlgorithm
                 if (part) {
                     runs.put(share.id(), share.energy() + need.watts() * CYCLE.toSeconds());
                     running += need.watts();
-                    waiting -= share.energy();
                 }
+                waiting -= share.reserved();
                 expectedW = steady + running;
-                site.tracker().expect(expectedW);
+                expect(site.tracker(), site.context().timestamp(), need.watts() + need.overshootWatts());
             }
         }
+    }
+
+    /**
+     * Takes power off the loads that are less important than the given one, to keep a part of the slot for it.
+     *
+     * @return what is taken off
+     */
+    private double limitLessImportant(Site site, ParticipantState important, double watts) {
+        if (watts > EngineUnits.EPSILON) {
+            limit(site, watts,
+                    site.context().consumers().stream()
+                            .filter(other -> site.byImportance().compare(important, other) < 0).toList(),
+                    true, "a part of this metering slot is kept for '" + important.id() + "', which is more important");
+            return watts;
+        }
+        return 0;
     }
 
     /** Adds to a limit that it will not end by itself, where that is so. */
@@ -439,7 +492,9 @@ public class CapacityTariffAlgorithm
         for (ParticipantState state : site.context().consumers()) {
             if (site.byImportance().compare(important, state) < 0 && !state.commandPending()
                     && !runs.containsKey(state.id()) && mayLimit(state, site.settings(), site.overridden())) {
-                double draw = site.draw(state);
+                Cap cap = caps.get(state.id());
+                // what was limited in this cycle still draws
+                double draw = cap == null ? site.draw(state) : Math.min(site.draw(state), cap.heldWatts());
                 Optional<ControlAction> action = start ? shed(site, state) : Optional.empty();
                 double after = action.isPresent() ? site.estimator().loadWatts(state, action.get()).orElse(draw)
                         : site.estimator().minimumLoadWatts(state).orElse(draw);
@@ -539,6 +594,10 @@ public class CapacityTariffAlgorithm
         importW = Math.max(0, -grid.getAsDouble());
         exportW = Math.max(0, grid.getAsDouble());
         tracked.observe(context.timestamp(), importW);
+        double unseen = unseenWatts(context.timestamp());
+        if (unseen > 0) {
+            tracked.expect(importW - exportW + unseen);
+        }
         observedAt = context.timestamp();
         save(tracked);
         return tracked;
@@ -648,8 +707,12 @@ public class CapacityTariffAlgorithm
         return mode != ChargeMode.OFF && (current.limitFast() || mode != ChargeMode.FAST);
     }
 
-    /** Takes power off loads, the least important first: setpoint loads are lowered before any load is switched off. */
-    private void limit(Site site, double watts, Collection<ParticipantState> loads, String reason) {
+    /**
+     * Takes power off loads, the least important first: setpoint loads are lowered before any load is switched off.
+     *
+     * @param stop whether loads may be stopped if lowering them is not enough
+     */
+    private void limit(Site site, double watts, Collection<ParticipantState> loads, boolean stop, String reason) {
         List<ParticipantState> candidates = loads.stream()
                 .filter(state -> mayLimit(state, site.settings(), site.overridden()) && !state.commandPending()
                         && site.draw(state) > EngineUnits.EPSILON)
@@ -657,10 +720,9 @@ public class CapacityTariffAlgorithm
                         .thenComparing(site.byImportance().reversed()))
                 .toList();
         Map<String, Cap> before = new HashMap<>(caps);
-        Instant now = site.context().timestamp();
-        double taken = unseenWatts(now);
+        double taken = 0;
         double remaining = watts;
-        for (int stage = 1; stage <= 2 && remaining > EngineUnits.EPSILON; stage++) {
+        for (int stage = 1; stage <= (stop ? 2 : 1) && remaining > EngineUnits.EPSILON; stage++) {
             for (ParticipantState state : candidates) {
                 if (remaining <= EngineUnits.EPSILON) {
                     break;
@@ -687,12 +749,13 @@ public class CapacityTariffAlgorithm
                 caps.put(state.id(),
                         new Cap(decision(site, state, action.get(), watts, reason), after, unlimited - after));
                 if (cap == null || !cap.decision().action().equals(action.get())) {
-                    limitedAt = now;
-                    limitedImportW = importW;
                     taken += draw - after;
-                    limitedW = taken;
                 }
             }
+        }
+        if (taken > 0) {
+            limitedAt = site.context().timestamp();
+            expect(site.tracker(), site.context().timestamp(), -taken);
         }
     }
 
@@ -768,8 +831,17 @@ public class CapacityTariffAlgorithm
          * @param battery what the batteries can take off that while the load runs
          */
         double energy(double others, double battery, double run, double span) {
-            return Math.max(0, others - battery + watts) * run + Math.max(0, others) * (span - run)
-                    + overshootWatts * SETTLE.toSeconds();
+            return Math.max(0, others - battery + watts) * run + Math.max(0, others) * (span - run);
+        }
+
+        /** Returns what it may draw too much in the slot it is released in, in watt-seconds. */
+        double overshoot() {
+            return overshootWatts * CYCLE.plus(REACTION).toSeconds();
+        }
+
+        /** Tells whether the slot it starts in has to have room for more than what it needs from then on. */
+        boolean savesUp() {
+            return start() && overshootWatts > EngineUnits.EPSILON;
         }
     }
 
@@ -778,8 +850,9 @@ public class CapacityTariffAlgorithm
      *
      * @param others what the site draws beside it, for a load that fits for good
      * @param energy what its run takes in watt-seconds, 0 for a load that fits for good
+     * @param reserved what no other load may use until this one has started, in watt-seconds
      */
-    private record Share(String id, Need need, double others, double energy) {
+    private record Share(String id, Need need, double others, double energy, double reserved) {
     }
 
     /**

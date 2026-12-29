@@ -11,7 +11,7 @@ What it does when the interval in progress would end above the peak that is alre
 
 A limited load is released again when an interval has room for it, the most important load first; of equally important ones, the smaller goes first:
 
-- One that fits beside the rest of the site runs on. What the site exports counts as room, and so does what less important loads draw: they are limited in its place. A load with a setpoint is raised to what fits.
+- One that fits beside the rest of the site runs on. What the site exports counts as room, and so does what less important loads draw: they are limited in its place. A load with a setpoint is raised to what fits. It may start at its full power, so it starts in an interval that has room for that until it is lowered; less important loads that take this room are limited first.
 - One that does not fit runs at the end of every interval its minimum off time allows, for a fifth of the interval or its minimum on time at the least. Only as many less important loads are limited as that part takes, so a smaller load that fits beside it keeps running.
 - One that has no room for even that stays off until the site exports or draws less, or until the longest off time it declares has passed. The reason of the limit says so, and no other load waits for it.
 

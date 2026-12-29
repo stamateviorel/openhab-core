@@ -164,6 +164,20 @@ public class CapacityTariffTest {
         assertThat(tracker.fee().billedPeakW(), closeTo(1000, 1.0));
     }
 
+    /** What was read last counts for the time a limit takes, and what is left after it from then on. */
+    @Test
+    public void aLimitCountsOnceItHasTakenEffect() {
+        CapacityTracker tracker = belgianTracker(0);
+        tracker.observe(Instant.parse("2026-09-25T05:00:00Z"), -9000);
+        tracker.expectAfter(3000, 30);
+        assertThat(tracker.projectionW(), closeTo(3200, 0.5));
+
+        tracker.observe(Instant.parse("2026-09-25T05:01:00Z"), -3000);
+        tracker.observe(Instant.parse("2026-09-25T05:15:00Z"), -3000);
+
+        assertThat(tracker.fee().billedPeakW(), closeTo(3200, 0.5));
+    }
+
     /** A new billing month discards the old month's peak rather than carrying it. */
     @Test
     public void aNewMonthStartsItsOwnPeak() {
