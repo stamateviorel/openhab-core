@@ -15,6 +15,7 @@ package org.openhab.core.io.rest.core.internal.backup;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
@@ -27,12 +28,15 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
 
@@ -70,6 +74,8 @@ class RestorePreparation {
     private static final String NAME = "name";
     private static final String ERROR = "error";
     private static final String BACKUPS_FOLDER = "backupsFolder";
+
+    private static final int MAX_REPORTED_FOLDERS = 5;
 
     private static final Pattern VERSION_PATTERN = Pattern.compile("(\\d+)\\.(\\d+)(?:\\.(\\d+))?.*");
 
@@ -113,6 +119,7 @@ class RestorePreparation {
             Set<String> excludedUserdata) throws IOException {
         checkVersion(backupVersion);
         String backups = getBackupsEntry(backupsFolder);
+        checkFolders(backups, excludedUserdata);
         if (!deleteFiles()) {
             throw new IOException("The previous restore has not been finished. Restart openHAB to continue it");
         }
@@ -232,6 +239,49 @@ class RestorePreparation {
             }
         }
         return null;
+    }
+
+    /**
+     * Checks that all replaced folders are writable, because otherwise they can neither be moved nor deleted. This is
+     * often not the case if they have been created by another user.
+     */
+    private void checkFolders(@Nullable String backups, Set<String> excludedUserdata) throws IOException {
+        List<Path> folders = new ArrayList<>();
+        for (Path root : new Path[] { confFolder, userdataFolder }) {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(@NonNullByDefault({}) Path dir,
+                        @NonNullByDefault({}) BasicFileAttributes attrs) {
+                    if (root.equals(dir.getParent())) {
+                        String name = dir.getFileName().toString();
+                        if (name.startsWith(".") || (root.equals(userdataFolder) && excludedUserdata.contains(name))
+                                || ((root.equals(confFolder) ? "conf/" : "userdata/") + name).equals(backups)) {
+                            return FileVisitResult.SKIP_SUBTREE;
+                        }
+                    }
+                    if (!Files.isWritable(dir)) {
+                        folders.add(dir);
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(@NonNullByDefault({}) Path file,
+                        @NonNullByDefault({}) IOException e) {
+                    if (e instanceof AccessDeniedException) {
+                        folders.add(file);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        }
+        if (!folders.isEmpty()) {
+            String names = folders.stream().limit(MAX_REPORTED_FOLDERS).map(Path::toString)
+                    .collect(Collectors.joining(", "));
+            throw new IOException("openHAB has no permission to replace " + names
+                    + (folders.size() > MAX_REPORTED_FOLDERS ? ", ..." : ""));
+        }
     }
 
     private void checkVersion(String backupVersion) throws IOException {

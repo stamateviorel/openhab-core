@@ -272,6 +272,7 @@ public class RestorePreparationTest {
         assertNotNull(backup);
         String name = backup.name();
         assertNotNull(name);
+        Files.setPosixFilePermissions(conf.resolve("items"), PosixFilePermissions.fromString("rwxr-x---"));
 
         Job job = restore(name);
 
@@ -284,7 +285,39 @@ public class RestorePreparationTest {
         assertEquals("rwx------", getPermissions(userdata.resolve(".restore")));
         assertEquals(Files.getLastModifiedTime(script).toInstant().getEpochSecond() / 2,
                 Files.getLastModifiedTime(unpacked.resolve("scripts/run.sh")).toInstant().getEpochSecond() / 2);
-        Files.setPosixFilePermissions(conf.resolve("items"), PosixFilePermissions.fromString("rwxr-x---"));
+    }
+
+    @Test
+    public void restoreIsRefusedIfFolderCannotBeReplaced() throws IOException {
+        assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        writeBackup("5.4.0", Map.of("conf/items/demo.items", "backup", "userdata/uuid", "backup"));
+        Path readOnly = conf.resolve("scripts/shared");
+        Path unreadable = userdata.resolve("addon");
+        Path kept = userdata.resolve("cache/addon");
+        for (Path folder : List.of(readOnly, unreadable, kept)) {
+            write(folder.resolve("file"), "current");
+        }
+        Files.setPosixFilePermissions(readOnly, PosixFilePermissions.fromString("r-xr-xr-x"));
+        Files.setPosixFilePermissions(unreadable, PosixFilePermissions.fromString("---------"));
+        Files.setPosixFilePermissions(kept, PosixFilePermissions.fromString("---------"));
+        try {
+            // Root is allowed to do everything.
+            assumeTrue(!Files.isWritable(readOnly));
+
+            Job job = restore(BACKUP);
+
+            assertEquals(BackupService.State.FAILED, job.state());
+            assertEquals("openHAB has no permission to replace " + readOnly + ", " + unreadable, job.error());
+            assertNothingPrepared();
+        } finally {
+            for (Path folder : List.of(readOnly, unreadable, kept)) {
+                Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
+            }
+        }
+
+        Job job = restore(BACKUP);
+
+        assertEquals(BackupService.State.COMPLETED, job.state(), job.error());
     }
 
     private static String getPermissions(Path file) throws IOException {
