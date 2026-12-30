@@ -23,6 +23,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -33,9 +34,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +47,9 @@ import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -105,7 +110,7 @@ public class BackupServiceTest {
             return task;
         });
         return new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor,
-                cronScheduler);
+                cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class));
     }
 
     private static void write(Path file, String content) throws IOException {
@@ -321,7 +326,7 @@ public class BackupServiceTest {
         ExecutorService executor = mock(ExecutorService.class);
         when(executor.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException());
         BackupService rejectingService = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0",
-                executor, cronScheduler);
+                executor, cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class));
 
         assertThrows(RejectedExecutionException.class, () -> rejectingService.start(false));
         assertNull(rejectingService.getJob());
@@ -393,7 +398,7 @@ public class BackupServiceTest {
     public void automaticBackupsAreOffByDefault() {
         service.modified(Map.of());
 
-        verifyNoInteractions(cronScheduler);
+        verifyNoInteractions(cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class));
         assertNull(service.getNextAutomaticBackup());
     }
 
@@ -444,7 +449,7 @@ public class BackupServiceTest {
         ExecutorService executor = mock(ExecutorService.class);
         when(executor.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException());
         BackupService rejectingService = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0",
-                executor, cronScheduler);
+                executor, cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class));
         rejectingService.modified(Map.of("automatic", true));
         ArgumentCaptor<SchedulerRunnable> runnable = ArgumentCaptor.forClass(SchedulerRunnable.class);
         verify(cronScheduler).schedule(runnable.capture(), eq("0 0 3 * * ?"));
@@ -567,5 +572,47 @@ public class BackupServiceTest {
         assertEquals(404, resource.deleteBackup("../outside.zip").getStatus());
         assertEquals(404, resource.downloadBackup(outside.toString()).getStatus());
         assertTrue(Files.exists(outside));
+    }
+
+    private int upload(String name, byte[] content) throws IOException {
+        return new BackupResource(service).uploadBackup(name, new ByteArrayInputStream(content)).getStatus();
+    }
+
+    @Test
+    public void backupCanBeUploaded() throws IOException {
+        Path archive = getArchive(createBackup());
+        byte[] content = Files.readAllBytes(archive);
+        Instant created = Files.getLastModifiedTime(archive).toInstant();
+
+        assertEquals(409, upload(archive.getFileName().toString(), content));
+        Files.delete(archive);
+        assertEquals(201, upload("my backup (1).zip", content));
+
+        List<Backup> backups = service.getBackups();
+        assertEquals(1, backups.size());
+        assertEquals("my backup (1).zip", backups.getFirst().name());
+        assertTrue(Duration.between(backups.getFirst().created(), created).abs().toSeconds() <= 2);
+        assertArrayEquals(content, Files.readAllBytes(service.getBackupFile("my backup (1).zip").orElseThrow()));
+    }
+
+    @Test
+    public void invalidUploadsAreRefused() throws IOException {
+        byte[] content = Files.readAllBytes(getArchive(createBackup()));
+        for (String name : List.of("../evil.zip", "a/b.zip", "a\\b.zip", ".hidden.zip", "backup.txt", ".zip", "",
+                "a:b.zip")) {
+            assertEquals(400, upload(name, content), name);
+        }
+        ByteArrayOutputStream otherZip = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(otherZip)) {
+            zip.putNextEntry(new ZipEntry("file"));
+        }
+        assertEquals(400, upload("other.zip", otherZip.toByteArray()));
+        assertEquals(400, upload("text.zip", "no zip".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(400, upload("empty.zip", new byte[0]));
+        assertEquals(400, upload("cut.zip", Arrays.copyOf(content, content.length / 2)));
+
+        try (Stream<Path> files = Files.list(service.getBackupsFolder())) {
+            assertEquals(1, files.count());
+        }
     }
 }

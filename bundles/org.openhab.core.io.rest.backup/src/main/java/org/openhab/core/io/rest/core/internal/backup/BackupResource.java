@@ -13,6 +13,7 @@
 package org.openhab.core.io.rest.core.internal.backup;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.security.SecureRandom;
@@ -34,6 +35,8 @@ import org.openhab.core.io.rest.core.internal.backup.BackupService.Job;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDTO;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDownloadDTO;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupJobDTO;
+import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupRestoreDTO;
+import org.openhab.core.io.rest.core.internal.backup.RestorePreparation.Restore;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -49,17 +52,22 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -127,6 +135,9 @@ public class BackupResource implements RESTResource {
         } catch (IOException e) {
             logger.debug("Cannot determine the disk space of '{}': {}", folder, e.toString());
         }
+        dto.restoreSupported = backupService.getRestorePreparation().isSupported();
+        dto.restartSupported = backupService.isRestartSupported();
+        dto.restore = map(backupService.getRestorePreparation().getRestore());
         dto.backups = backupService.getBackups().stream().map(BackupResource::map).toList();
         return JSONResponse.createResponse(Status.OK, dto, null);
     }
@@ -141,6 +152,26 @@ public class BackupResource implements RESTResource {
             return JSONResponse.createErrorResponse(Status.CONFLICT, "A backup is already being created");
         }
         return JSONResponse.createResponse(Status.ACCEPTED, null, null);
+    }
+
+    @PUT
+    @Path("/{name}")
+    @Consumes(MEDIA_TYPE_ZIP)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "uploadBackup", summary = "Adds a backup from a file.", requestBody = @RequestBody(required = true, content = @Content(mediaType = MEDIA_TYPE_ZIP, schema = @Schema(type = "string", format = "binary"))), responses = {
+            @ApiResponse(responseCode = "201", description = "Created"),
+            @ApiResponse(responseCode = "400", description = "The name or the file is not valid"),
+            @ApiResponse(responseCode = "409", description = "A backup with that name already exists") })
+    public Response uploadBackup(@PathParam("name") @Parameter(description = "backup name") String name,
+            @Parameter(hidden = true) InputStream content) throws IOException {
+        try {
+            if (!backupService.upload(name, content)) {
+                return JSONResponse.createErrorResponse(Status.CONFLICT, "Backup '" + name + "' already exists");
+            }
+        } catch (IllegalArgumentException e) {
+            return JSONResponse.createErrorResponse(Status.BAD_REQUEST, e.getMessage());
+        }
+        return JSONResponse.createResponse(Status.CREATED, null, null);
     }
 
     @GET
@@ -215,6 +246,41 @@ public class BackupResource implements RESTResource {
         return Response.ok(null, MediaType.TEXT_PLAIN).build();
     }
 
+    @POST
+    @Path("/{name}/restore")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "restoreBackup", summary = "Prepares restoring a backup, which replaces the configuration and user data at the next start, and restarts openHAB if that is possible.", responses = {
+            @ApiResponse(responseCode = "202", description = "Accepted, the restore is prepared in the background."),
+            @ApiResponse(responseCode = "404", description = "Backup not found"),
+            @ApiResponse(responseCode = "409", description = "Another job is running or the installation does not support restoring backups.") })
+    public Response restoreBackup(@PathParam("name") @Parameter(description = "backup name") String name,
+            @QueryParam("backupCurrentState") @DefaultValue("true") @Parameter(description = "whether the current state is backed up before") boolean backupCurrentState)
+            throws IOException {
+        if (!backupService.getRestorePreparation().isSupported()) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT,
+                    "This installation does not support restoring backups");
+        }
+        if (backupService.getBackupFile(name).isEmpty()) {
+            return backupNotFound(name);
+        }
+        if (!backupService.startRestore(name, backupCurrentState)) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT, "A backup is already being created or restored");
+        }
+        return JSONResponse.createResponse(Status.ACCEPTED, null, null);
+    }
+
+    @DELETE
+    @Path("/restore")
+    @Operation(operationId = "cancelBackupRestore", summary = "Cancels a restore that waits for the next start.", responses = {
+            @ApiResponse(responseCode = "200", description = "OK"),
+            @ApiResponse(responseCode = "404", description = "No restore is waiting") })
+    public Response cancelRestore() throws IOException {
+        if (!backupService.cancelRestore()) {
+            return JSONResponse.createErrorResponse(Status.NOT_FOUND, "No restore is waiting for the next start");
+        }
+        return Response.ok(null, MediaType.TEXT_PLAIN).build();
+    }
+
     private static Response backupNotFound(String name) {
         return JSONResponse.createErrorResponse(Status.NOT_FOUND, "Backup '" + name + "' does not exist");
     }
@@ -226,6 +292,17 @@ public class BackupResource implements RESTResource {
         dto.size = backup.size();
         dto.version = backup.version();
         dto.automatic = backup.automatic();
+        return dto;
+    }
+
+    private static @Nullable BackupRestoreDTO map(@Nullable Restore restore) {
+        if (restore == null) {
+            return null;
+        }
+        BackupRestoreDTO dto = new BackupRestoreDTO();
+        dto.state = restore.state();
+        dto.name = restore.name();
+        dto.error = restore.error();
         return dto;
     }
 
