@@ -190,8 +190,9 @@ public class AbstractStorageBasedTypeProviderTest {
                 Arguments.of(ChannelGroupType.class, AbstractStorageBasedTypeProvider.ChannelGroupTypeEntity.class, -1),
                 Arguments.of(ChannelGroupDefinition.class,
                         AbstractStorageBasedTypeProvider.ChannelGroupDefinitionEntity.class, 0),
+                // the format pattern constant of StateDescriptionFragmentImpl is not stored
                 Arguments.of(StateDescriptionFragmentImpl.class,
-                        AbstractStorageBasedTypeProvider.StateDescriptionFragmentEntity.class, 0));
+                        AbstractStorageBasedTypeProvider.StateDescriptionFragmentEntity.class, -1));
     }
 
     private void assertChannelDefinition(ChannelDefinition actual, ChannelDefinition expected) {
