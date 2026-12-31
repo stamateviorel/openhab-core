@@ -112,6 +112,68 @@ public class StateDescriptionFragmentImplTest {
     }
 
     @Test
+    public void mergeFragmentWithDimensionlessUnits() {
+        StateDescriptionFragmentImpl userFragment = new StateDescriptionFragmentImpl();
+        userFragment.setPattern("%.0f %%");
+
+        StateDescriptionFragmentImpl channelFragment = new StateDescriptionFragmentImpl();
+        channelFragment.setPattern("%.2f one");
+        channelFragment.setMinimum(BigDecimal.ZERO);
+        channelFragment.setMaximum(BigDecimal.ONE);
+        channelFragment.setStep(new BigDecimal("0.01"));
+
+        userFragment.merge(channelFragment);
+        assertThat(userFragment.getMinimum(), is(BigDecimal.ZERO));
+        assertThat(userFragment.getMaximum(), is(new BigDecimal(100)));
+        assertThat(userFragment.getStep(), is(BigDecimal.ONE));
+    }
+
+    @Test
+    public void mergeFragmentWithInvertibleUnitsAndIntegerPattern() {
+        StateDescriptionFragmentImpl userFragment = new StateDescriptionFragmentImpl();
+        userFragment.setPattern("%d K");
+
+        StateDescriptionFragmentImpl channelFragment = new StateDescriptionFragmentImpl();
+        channelFragment.setPattern("%d mired");
+        channelFragment.setMinimum(new BigDecimal(153));
+        channelFragment.setMaximum(new BigDecimal(400));
+
+        userFragment.merge(channelFragment);
+        assertThat(userFragment.getMinimum(), is(new BigDecimal(2500)));
+        assertThat(userFragment.getMaximum(), is(new BigDecimal(6536)));
+    }
+
+    @Test
+    public void mergeFragmentWithInvertibleUnitsAndZeroBound() {
+        StateDescriptionFragmentImpl userFragment = new StateDescriptionFragmentImpl();
+        userFragment.setPattern("%.0f K");
+
+        StateDescriptionFragmentImpl channelFragment = new StateDescriptionFragmentImpl();
+        channelFragment.setPattern("%.0f mired");
+        channelFragment.setMinimum(BigDecimal.ZERO);
+        channelFragment.setMaximum(new BigDecimal(500));
+
+        userFragment.merge(channelFragment);
+        assertThat(userFragment.getMinimum(), is(new BigDecimal(2000)));
+        assertThat(userFragment.getMaximum(), is(nullValue()));
+    }
+
+    @Test
+    public void mergeFragmentWithoutUnitKeepsBounds() {
+        StateDescriptionFragmentImpl userFragment = new StateDescriptionFragmentImpl();
+        userFragment.setPattern("%.0f %unit%");
+
+        StateDescriptionFragmentImpl channelFragment = new StateDescriptionFragmentImpl();
+        channelFragment.setPattern("%.0f °C");
+        channelFragment.setMinimum(BigDecimal.ZERO);
+        channelFragment.setMaximum(new BigDecimal(100));
+
+        userFragment.merge(channelFragment);
+        assertThat(userFragment.getMinimum(), is(BigDecimal.ZERO));
+        assertThat(userFragment.getMaximum(), is(new BigDecimal(100)));
+    }
+
+    @Test
     @SuppressWarnings("null")
     public void toStateDescription() {
         StateDescription stateDescription = source.toStateDescription();

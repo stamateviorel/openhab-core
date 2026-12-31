@@ -17,6 +17,7 @@ import java.math.RoundingMode;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.measure.Unit;
@@ -36,8 +37,9 @@ import org.openhab.core.types.util.UnitUtils;
  */
 @NonNullByDefault
 public class StateDescriptionFragmentImpl implements StateDescriptionFragment {
-    private static final Pattern PATTERN_PRECISION_PATTERN = Pattern.compile("%[-#+ ,\\(<0-9$]*.(\\d+)[eEf]");
-    private static final String INTEGER_FORMAT_TYPE = "d";
+    // %[argument_index$][flags][width][.precision]conversion, see java.util.Formatter
+    private static final Pattern NUMBER_FORMAT_PATTERN = Pattern
+            .compile("%(?:\\d+\\$|<)?[-#+ 0,(]*\\d*(?:\\.(?<precision>\\d+))?(?<conversion>[df])");
 
     private static class StateDescriptionImpl extends StateDescription {
         StateDescriptionImpl(@Nullable BigDecimal minimum, @Nullable BigDecimal maximum, @Nullable BigDecimal step,
@@ -188,113 +190,23 @@ public class StateDescriptionFragmentImpl implements StateDescriptionFragment {
      * @return this instance with the fields merged.
      */
     public StateDescriptionFragment merge(StateDescriptionFragment fragment) {
-        String newPattern = fragment.getPattern();
-        // Do unit conversions if possible.
-        // Example:
-        // The GenericItemProvider sets a pattern of ° F, but no min, max, or step.
-        // The ChannelStateDescriptionProvider sets a pattern of ° C, min of 0, max of 100, step of 0.5
-        // The latter is lower priority, so gets merged into the former.
-        // We want to construct a final description with a pattern of ° F, min of 32, max of 212, and step of 0.9
-        //
-        // In other words, we keep the user's overridden unit, but convert the bounds provided by the
-        // channel (that is describing the bounds in terms of its unit) to the user's preferred unit.
-        boolean skipStep = false;
-        if (pattern != null && newPattern != null) {
-            Unit<?> oldUnit = UnitUtils.parseUnit(pattern);
-            Unit<?> newUnit = UnitUtils.parseUnit(newPattern);
-            if (oldUnit != null && newUnit != null && !oldUnit.equals(newUnit)
-                    && (oldUnit.isCompatible(newUnit) || oldUnit.inverse().isCompatible(newUnit))) {
-                BigDecimal newValue, bd;
-                QuantityType<?> qt;
-                // when inverting, min and max will swap
-                if (oldUnit.inverse().isCompatible(newUnit)) {
-                    // It's highly likely that an invertible unit conversion will end up with a very long decimal
-                    // So use the format to round min/max to what we're going to display.
-                    Integer scale = null;
-                    var m = PATTERN_PRECISION_PATTERN.matcher(pattern);
-                    if (m.find()) {
-                        String precision = m.group(1);
-                        if (precision != null) {
-                            scale = Integer.valueOf(precision);
-                        } else if (m.group(2).equals(INTEGER_FORMAT_TYPE)) {
-                            scale = 0;
-                        }
-                    }
-
-                    bd = minimum;
-                    if (bd == null && (newValue = fragment.getMaximum()) != null) {
-                        qt = new QuantityType<>(newValue, newUnit).toInvertibleUnit(oldUnit);
-                        if (qt != null) {
-                            minimum = bd = qt.toBigDecimal();
-                            if (bd.scale() > 0) {
-                                minimum = bd = bd.stripTrailingZeros();
-                            }
-                            if (scale != null && bd.scale() > scale) {
-                                minimum = bd.setScale(scale, RoundingMode.FLOOR);
-                            }
-                        }
-                    }
-                    bd = maximum;
-                    if (bd == null && (newValue = fragment.getMinimum()) != null) {
-                        qt = new QuantityType<>(newValue, newUnit).toInvertibleUnit(oldUnit);
-                        if (qt != null) {
-                            maximum = bd = qt.toBigDecimal();
-                            if (bd.scale() > 0) {
-                                maximum = bd = bd.stripTrailingZeros();
-                            }
-                            if (scale != null && bd.scale() > scale) {
-                                maximum = bd.setScale(scale, RoundingMode.CEILING);
-                            }
-                        }
-                    }
-
-                    // Invertible units cannot have a linear relationship, so just leave step blank.
-                    // Make sure it doesn't get overwritten below with a non-sensical value
-                    skipStep = true;
-                } else {
-                    bd = minimum;
-                    if (bd == null && (newValue = fragment.getMinimum()) != null) {
-                        qt = new QuantityType<>(newValue, newUnit).toInvertibleUnit(oldUnit);
-                        if (qt != null) {
-                            minimum = bd = qt.toBigDecimal();
-                            if (bd.scale() > 0) {
-                                minimum = bd.stripTrailingZeros();
-                            }
-                        }
-                    }
-                    bd = maximum;
-                    if (bd == null && (newValue = fragment.getMaximum()) != null) {
-                        qt = new QuantityType<>(newValue, newUnit).toInvertibleUnit(oldUnit);
-                        if (qt != null) {
-                            maximum = bd = qt.toBigDecimal();
-                            if (bd.scale() > 0) {
-                                maximum = bd.stripTrailingZeros();
-                            }
-                        }
-                    }
-                    bd = step;
-                    if (bd == null && (newValue = fragment.getStep()) != null) {
-                        @SuppressWarnings({ "rawtypes", "unchecked" })
-                        QuantityType<?> qt2 = new QuantityType(newValue, newUnit).toUnitRelative(oldUnit);
-                        if (qt2 != null) {
-                            step = bd = qt2.toBigDecimal();
-                            if (bd.scale() > 0) {
-                                step = bd.stripTrailingZeros();
-                            }
-                        }
-                    }
-                }
+        // The bounds of the fragment are given in the unit of its own pattern. If this instance already has a pattern
+        // with
+        // another unit, e.g. °F set by the user while the channel uses °C, convert them, so that they fit to the
+        // pattern.
+        Unit<?> targetUnit = UnitUtils.parseUnit(pattern);
+        Unit<?> sourceUnit = UnitUtils.parseUnit(fragment.getPattern());
+        if (targetUnit != null && sourceUnit != null && !targetUnit.equals(sourceUnit)) {
+            // Dimensionless units are also compatible with their own inverse, so this has to be checked first.
+            if (targetUnit.isCompatible(sourceUnit)) {
+                mergeConvertedBounds(fragment, sourceUnit, targetUnit);
+            } else if (targetUnit.inverse().isCompatible(sourceUnit)) {
+                mergeInvertedBounds(fragment, sourceUnit, targetUnit);
+            } else {
+                mergeBounds(fragment);
             }
-        }
-
-        if (minimum == null) {
-            minimum = fragment.getMinimum();
-        }
-        if (maximum == null) {
-            maximum = fragment.getMaximum();
-        }
-        if (step == null && !skipStep) {
-            step = fragment.getStep();
+        } else {
+            mergeBounds(fragment);
         }
         if (pattern == null) {
             pattern = fragment.getPattern();
@@ -307,6 +219,94 @@ public class StateDescriptionFragmentImpl implements StateDescriptionFragment {
             options = fragment.getOptions();
         }
         return this;
+    }
+
+    private void mergeBounds(StateDescriptionFragment fragment) {
+        if (minimum == null) {
+            minimum = fragment.getMinimum();
+        }
+        if (maximum == null) {
+            maximum = fragment.getMaximum();
+        }
+        if (step == null) {
+            step = fragment.getStep();
+        }
+    }
+
+    private void mergeConvertedBounds(StateDescriptionFragment fragment, Unit<?> sourceUnit, Unit<?> targetUnit) {
+        if (minimum == null) {
+            minimum = convert(fragment.getMinimum(), sourceUnit, targetUnit, false);
+        }
+        if (maximum == null) {
+            maximum = convert(fragment.getMaximum(), sourceUnit, targetUnit, false);
+        }
+        if (step == null) {
+            step = convert(fragment.getStep(), sourceUnit, targetUnit, true);
+        }
+    }
+
+    /**
+     * Merge bounds between units like K and mired. Minimum and maximum are swapped by the inversion. The step is left
+     * out, because it is not constant in the inverted unit.
+     */
+    private void mergeInvertedBounds(StateDescriptionFragment fragment, Unit<?> sourceUnit, Unit<?> targetUnit) {
+        Integer scale = getDisplayedScale(pattern);
+        if (minimum == null) {
+            minimum = round(invert(fragment.getMaximum(), sourceUnit, targetUnit), scale, RoundingMode.FLOOR);
+        }
+        if (maximum == null) {
+            maximum = round(invert(fragment.getMinimum(), sourceUnit, targetUnit), scale, RoundingMode.CEILING);
+        }
+    }
+
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    private static @Nullable BigDecimal convert(@Nullable BigDecimal value, Unit<?> sourceUnit, Unit<?> targetUnit,
+            boolean relative) {
+        if (value == null) {
+            return null;
+        }
+        QuantityType source = new QuantityType(value, sourceUnit);
+        QuantityType<?> converted = relative ? source.toUnitRelative(targetUnit) : source.toUnit(targetUnit);
+        return converted == null ? null : normalize(converted.toBigDecimal());
+    }
+
+    private static @Nullable BigDecimal invert(@Nullable BigDecimal value, Unit<?> sourceUnit, Unit<?> targetUnit) {
+        if (value == null || value.signum() == 0) {
+            // zero has no inverse, so there is no bound
+            return null;
+        }
+        QuantityType<?> inverted = new QuantityType<>(value, sourceUnit).toInvertibleUnit(targetUnit);
+        return inverted == null ? null : normalize(inverted.toBigDecimal());
+    }
+
+    /**
+     * Remove trailing zeros of the fraction, but do not turn 100 into 1E+2.
+     */
+    private static BigDecimal normalize(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
+    }
+
+    private static @Nullable BigDecimal round(@Nullable BigDecimal value, @Nullable Integer scale, RoundingMode mode) {
+        return value == null || scale == null || value.scale() <= scale ? value : value.setScale(scale, mode);
+    }
+
+    /**
+     * Get the number of decimals that are displayed with the given pattern, {@code null} if it is not known.
+     */
+    private static @Nullable Integer getDisplayedScale(@Nullable String pattern) {
+        if (pattern == null) {
+            return null;
+        }
+        Matcher matcher = NUMBER_FORMAT_PATTERN.matcher(pattern);
+        if (!matcher.find()) {
+            return null;
+        }
+        String precision = matcher.group("precision");
+        if (precision != null) {
+            return Integer.valueOf(precision);
+        }
+        return "d".equals(matcher.group("conversion")) ? 0 : null;
     }
 
     @Override
