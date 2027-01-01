@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.Month;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -345,6 +346,19 @@ public class PriceDataScenarioTest {
     /**
      * A night tariff that wraps midnight is one period, not two, and the wrap is asserted at both ends.
      */
+    @Test
+    public void aWeekdayNightPeriodNeedsAWeekendPeriodForTheNightAfterFriday() {
+        TariffPeriod night = new TariffPeriod("night", Set.of(), EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
+                LocalTime.of(22, 0), LocalTime.of(7, 0), -0.10);
+
+        ZonedDateTime saturdayOne = ZonedDateTime.of(2023, 1, 14, 1, 0, 0, 0, HELSINKI);
+
+        TariffPeriod weekend = new TariffPeriod("weekend", Set.of(), EnumSet.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+                LocalTime.MIDNIGHT, LocalTime.MIDNIGHT, -0.10);
+        assertThat("the days are those of the calendar, also past midnight", night.applies(saturdayOne), is(false));
+        assertThat(weekend.applies(saturdayOne), is(true));
+    }
+
     @Test
     public void aTariffPeriodMayWrapMidnight() {
         TariffPeriod night = new TariffPeriod("night", Set.of(), Set.of(), LocalTime.of(22, 0), LocalTime.of(7, 0),
