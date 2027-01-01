@@ -151,6 +151,12 @@ public class EnergyPriceRegistryImpl implements EnergyPriceRegistry {
     }
 
     @Override
+    public boolean isConsumptionPriceFixed() {
+        List<PriceRole> parts = composition.isEmpty() ? List.of(PriceRole.CONSUMPTION) : composition;
+        return parts.stream().allMatch(role -> sourceFor(role).filter(EnergyPriceSource::isFixed).isPresent());
+    }
+
+    @Override
     public Optional<EnergyPriceSeries> feedInPrice() {
         return seriesFor(PriceRole.FEED_IN);
     }

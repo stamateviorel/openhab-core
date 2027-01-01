@@ -209,6 +209,11 @@ public class GridPriceSource implements EnergyPriceSource {
     }
 
     @Override
+    public boolean isFixed() {
+        return configuration.item() == null && configuration.fixedPrice() != null;
+    }
+
+    @Override
     public Optional<EnergyPriceSeries> getSeries() {
         GridPriceConfiguration active = configuration;
         String item = active.item();

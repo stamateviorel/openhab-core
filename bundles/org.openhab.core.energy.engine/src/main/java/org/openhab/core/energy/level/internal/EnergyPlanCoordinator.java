@@ -14,6 +14,7 @@ package org.openhab.core.energy.level.internal;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -226,10 +227,19 @@ public class EnergyPlanCoordinator implements ObjectiveRanking {
         if (EnergyLevelPlane.isFlat(series.get())) {
             found.add(PlanDerivationCondition.SERIES_FLAT);
         }
-        PlannedLevelSchedule schedule = levelPlane.derivePlan(series.get());
+        boolean fixedTariff = series.equals(inputs.consumptionPriceSeries()) && priceRegistry.isConsumptionPriceFixed();
+        PlannedLevelSchedule schedule = fixedTariff ? defaultLevels(series.get()) : levelPlane.derivePlan(series.get());
         logger.debug("Derived a level plan of {} slots from the {} objective", schedule.size(),
                 resolution.effectiveId().orElse("unresolved"));
         return Optional.of(schedule);
+    }
+
+    // a contract's day and night price says when to run a load, not that some hours are to be kept free of it
+    private PlannedLevelSchedule defaultLevels(SlotSeries series) {
+        PlannedLevelSchedule schedule = LevelSchedules.build(series,
+                Collections.nCopies(series.size(), EnergyLevelPlane.LEVEL_OUTSIDE_PLAN));
+        levelPlane.setPlan(schedule);
+        return schedule;
     }
 
     private Optional<EnergyPriceSeries> effectiveConsumptionPrice(Set<PlanDerivationCondition> found) {

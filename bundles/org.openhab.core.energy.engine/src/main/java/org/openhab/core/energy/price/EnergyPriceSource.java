@@ -35,6 +35,16 @@ public interface EnergyPriceSource extends EnergySeriesSource<EnergyPriceSeries>
     PriceRole getRole();
 
     /**
+     * Returns whether the prices are a contract's fixed tariff rather than a published series. Such prices place loads
+     * in the cheaper hours but do not move the energy level.
+     *
+     * @return {@code true} for a fixed tariff
+     */
+    default boolean isFixed() {
+        return false;
+    }
+
+    /**
      * Returns the prices this source currently has.
      *
      * @return the series, or empty when the source has nothing to offer (not a fault)

@@ -61,6 +61,15 @@ public interface EnergyPriceRegistry {
     EnergyPriceSeries effectiveConsumptionPrice() throws PriceCompositionException;
 
     /**
+     * Returns whether every source the effective consumption price is made of is a fixed tariff.
+     *
+     * @return {@code true} if no part of the price is a published series
+     */
+    default boolean isConsumptionPriceFixed() {
+        return false;
+    }
+
+    /**
      * Returns the feed-in price.
      *
      * @return the feed-in series, or empty when nothing publishes one
