@@ -556,7 +556,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
         /** Takes a consumer in as a load that can give way, as one that is finishing a command, or not at all. */
         private void enter(ParticipantState state) {
-            double measured = state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : 0;
+            double measured = state.hasMeasurement() ? estimator.explainedLoadWatts(state) : 0;
             if (measured > 0 && !state.phases().isEmpty()) {
                 // a phase filed without its import is put together again from what the snapshot took out of it
                 estimator.phaseShares(measured, state, budgeted).forEach((phase, share) -> {

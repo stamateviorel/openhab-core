@@ -435,6 +435,43 @@ public class ElectricalLimitFloorTest {
                 not(hasItem(ControlAction.amperes(32))));
     }
 
+    private static EnergyContext.Builder threePhasesOf25A(double first, double others) {
+        return context(EnergyLevel.NORMAL)
+                .limits(ElectricalLimits.unlimited().withPhaseWatts(1, 5750).withPhaseWatts(2, 5750).withPhaseWatts(3,
+                        5750))
+                .uncontrolledWatts(0).uncontrolledPhaseWatts(1, first).uncontrolledPhaseWatts(2, others)
+                .uncontrolledPhaseWatts(3, others).measuredPhase(1).measuredPhase(2).measuredPhase(3);
+    }
+
+    @Test
+    public void aCarWithoutDeclaredPhasesIsNotRaisedOnADrawItsMeterStillShows() {
+        // turned down from 20 A to 7 A: the first phase reads 1000 W, an oven of 3000 W and the 1610 W of the car
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
+                .withReportedState("7 A").withMeasuredWatts(13800);
+        EnergyContext context = threePhasesOf25A(5610, 2610).participant(car).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(32), TEST_ALGORITHM, 1)));
+
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(7)));
+    }
+
+    @Test
+    public void aPhaseThatReadsLessThanACarWithoutDeclaredPhasesDrawsIsNotCountedBelowZero() {
+        // the sun carries most of the car on every phase
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
+                .withReportedState("16 A").withMeasuredWatts(11040);
+        EnergyContext context = threePhasesOf25A(1000, 1000).participant(car).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(32), TEST_ALGORITHM, 1)));
+
+        // no more than the fuse of a phase carries
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(25)));
+    }
+
     @Test
     public void aRaiseIsTrimmedAtWhatAnAmpereOfTheCarReallyDraws() {
         // at 241 V a car at 21 A draws 15183 W, 723 W for every ampere

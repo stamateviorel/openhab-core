@@ -47,6 +47,7 @@ import org.openhab.core.energy.engine.ProtectionHistory;
 import org.openhab.core.energy.engine.StaleReading;
 import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.EngineUnits;
+import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
@@ -326,10 +327,11 @@ public class EnergyContextFactory {
                 measured = OptionalDouble.empty();
             }
         }
+        ParticipantState state = consumerState(consumer, measured, phases, pending, site.now, site.gaps);
         if (measured.isPresent()) {
-            site.steered(Math.max(0, measured.getAsDouble()), phases);
+            site.steered(new PowerEstimator(site.request.nominalVoltage()).explainedLoadWatts(state), phases);
         }
-        return consumerState(consumer, measured, phases, pending, site.now, site.gaps);
+        return state;
     }
 
     private void readReserve(EnergyContext.Builder builder, List<ParticipantState> states, SiteReadings site) {

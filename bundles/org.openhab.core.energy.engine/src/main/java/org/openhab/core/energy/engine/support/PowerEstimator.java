@@ -61,6 +61,9 @@ public class PowerEstimator {
     /** The phase count assumed for a current whose phases are not known. */
     static final int WORST_CASE_PHASES = 3;
 
+    /** How far the mains voltage may be above its nominal value. */
+    public static final double MAINS_TOLERANCE = 1.1;
+
     /**
      * Returns the number of phases the participant draws on: the declared ones, three for a
      * current-steered consumer that declares none, one otherwise.
@@ -237,6 +240,23 @@ public class PowerEstimator {
     /** Returns the load the participant is drawing right now, as far as the snapshot knows. */
     public double currentLoadWatts(ParticipantState state) {
         return state.hasMeasurement() ? sign(state.participant()) * state.measuredWatts() : 0;
+    }
+
+    /**
+     * Returns the part of a consumer's measured draw that its setpoint explains: no more than the setpoint it reports
+     * stands for with the mains at the top of its tolerance. A meter that lags behind a setpoint that was lowered
+     * shows a draw that is gone, and what is left in a grid reading once that is taken out would pass for free.
+     */
+    public double explainedLoadWatts(ParticipantState state) {
+        double measured = Math.max(0, currentLoadWatts(state));
+        if (!(state.participant() instanceof EnergyConsumer consumer)
+                || !(consumer.profile() instanceof ControllableProfile profile)) {
+            return measured;
+        }
+        OptionalDouble reported = EngineProhibitions.reportedSetpoint(state, profile);
+        double perUnit = profile.isCurrentBased() ? wattsPerAmpere(state) : 1;
+        return reported.isEmpty() ? measured
+                : Math.min(measured, Math.max(0, reported.getAsDouble()) * perUnit * MAINS_TOLERANCE);
     }
 
     /**

@@ -93,9 +93,6 @@ public class ElectricalLimitFloor {
 
     private static final double ROUNDING_TOLERANCE = 1e-6;
 
-    /** How far the mains voltage may be above its nominal value. */
-    private static final double MAINS_TOLERANCE = 1.1;
-
     private final Logger logger = LoggerFactory.getLogger(ElectricalLimitFloor.class);
 
     private final PowerEstimator estimator;
@@ -438,9 +435,8 @@ public class ElectricalLimitFloor {
                 && consumer.profile() instanceof ControllableProfile profile
                         ? EngineProhibitions.reportedSetpoint(state, profile).orElse(0)
                         : 0;
-        double wattsPerAmpere = state.hasMeasurement() && reported > ROUNDING_TOLERANCE
-                ? Math.max(nominal, Math.min(state.measuredWatts() / reported, MAINS_TOLERANCE * nominal))
-                : nominal;
+        double wattsPerAmpere = state.hasMeasurement() && reported > ROUNDING_TOLERANCE ? Math.max(nominal,
+                Math.min(state.measuredWatts() / reported, PowerEstimator.MAINS_TOLERANCE * nominal)) : nominal;
         double amperes = roundDown(allowedWatts / wattsPerAmpere, currentStep);
         OptionalDouble minimum = estimator.minimumLoadWatts(state);
         if (minimum.isPresent() && amperes * wattsPerAmpere < minimum.getAsDouble() - ROUNDING_TOLERANCE) {
@@ -594,12 +590,12 @@ public class ElectricalLimitFloor {
         }
 
         /**
-         * Books a consumer before the first decision: its measured draw where the snapshot
-         * subtracted it, phase by phase as it was subtracted, and anything above that as a load of
+         * Books a consumer before the first decision: the part of its measured draw the snapshot
+         * subtracted, phase by phase as it was subtracted, and anything above that as a load of
          * its own.
          */
         private void prebook(ParticipantState state, double watts) {
-            double subtracted = state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : 0;
+            double subtracted = state.hasMeasurement() ? estimator.explainedLoadWatts(state) : 0;
             double total = Math.max(watts, subtracted);
             if (total <= 0) {
                 return;
@@ -654,21 +650,22 @@ public class ElectricalLimitFloor {
                 if (budget.isPresent()) {
                     double used = phaseUsed.getOrDefault(share.getKey(), 0.0)
                             - own.phases().getOrDefault(share.getKey(), 0.0) - inReading(state, share.getKey());
-                    allowed = Math.min(allowed, (budget.getAsDouble() - used) / share.getValue());
+                    allowed = Math.min(allowed, (budget.getAsDouble() - Math.max(0, used)) / share.getValue());
                 }
             }
             return allowed;
         }
 
         /**
-         * Returns what the reading of a phase already holds of a participant that declares no phases: its measured
-         * draw at the share it is booked with, nothing on a phase without a reading.
+         * Returns what the reading of a phase already holds of a participant that declares no phases: the part of
+         * its measured draw its setpoint explains, at the share it is booked with, nothing on a phase without a
+         * reading.
          */
         private double inReading(ParticipantState state, int phase) {
             if (!state.phases().isEmpty() || !state.hasMeasurement() || !read.contains(phase)) {
                 return 0;
             }
-            return Math.max(0, estimator.currentLoadWatts(state)) / estimator.phaseCount(state);
+            return estimator.explainedLoadWatts(state) / estimator.phaseCount(state);
         }
 
         /** Books what a decision will draw, in place of whatever the participant was booked for. */

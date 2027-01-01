@@ -378,6 +378,31 @@ public class EnergyEngineCycleTest {
     }
 
     @Test
+    public void aCarWhoseOwnMeterLagsIsNotRaisedIntoAnOverloadedPhase() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withMeasurement("Car_Power").withChargeMode(ChargeMode.FAST,
+                null);
+        EnergyEngine engine = engine(Map.of("shadow", false, "phaseCurrentLimit", 25),
+                grid.withPhaseItems(Map.of(1, "Grid_L1", 2, "Grid_L2", 3, "Grid_L3")), car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(new ControllableSurplusAlgorithm(SurplusAllocation.withSettings(instantSwitching())));
+
+        double amperes = 7;
+        for (int minute = 0; minute < 10; minute++) {
+            // 1000 W on every phase and an oven of 3000 W on the first; the car was turned down from 20 A to 7 A,
+            // and its own meter shows that only after five minutes
+            double onAPhase = 1000 + amperes * 230;
+            reader.putWatts("Grid_L1", -onAPhase - 3000).putWatts("Grid_L2", -onAPhase).putWatts("Grid_L3", -onAPhase)
+                    .putWatts("Grid_Power", -3 * onAPhase - 3000)
+                    .putWatts("Car_Power", minute < 5 ? 13800 : amperes * 690)
+                    .put("car_Current", new QuantityType<>(amperes, Units.AMPERE));
+            engine.runCycleNow();
+            amperes = lastCurrent(amperes);
+            assertThat(amperes, is(7.0));
+            clock.advance(Duration.ofSeconds(60));
+        }
+    }
+
+    @Test
     public void aChargerThatHoldsItsMinimumChargesAgainAfterTheCookingThatStoppedIt() {
         EnergyConsumer car = holdingWallbox("car", 1, 6, 16).withPhases(Set.of(1)).withMeasurement("Car_Power");
         EnergyEngine engine = engine(Map.of("shadow", false, "budget", 8000), grid, car);

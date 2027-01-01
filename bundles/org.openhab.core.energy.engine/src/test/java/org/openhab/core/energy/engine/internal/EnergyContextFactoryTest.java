@@ -80,6 +80,20 @@ public class EnergyContextFactoryTest {
     }
 
     @Test
+    public void aCarIsTakenOutOfTheReadingsForNoMoreThanItsSetpointExplains() {
+        // the car was turned down from 20 A to 7 A, and its own meter still shows the 13800 W it drew
+        reader.putWatts("Grid_Power", -10830).putWatts("Grid_L1", -5610).putWatts("Grid_L2", -2610)
+                .putWatts("Grid_L3", -2610).putWatts("EV_Power", 13800)
+                .put("ev_Current", new QuantityType<>(7, Units.AMPERE));
+
+        EnergyContext context = snapshot(PHASES, null, phasedGrid, ev);
+
+        // 7 A on three phases is 5313 W with the mains at the top of its tolerance, 1771 W on a phase
+        assertThat(context.uncontrolledPhaseWatts(1), is(closeTo(3839, 0.5)));
+        assertThat(context.uncontrolledLoadWatts(), is(closeTo(5517, 0.5)));
+    }
+
+    @Test
     public void theImportOfAPhaseIsFiledAsItWasReadWhateverTheMeasuredConsumersDraw() {
         // the sun delivers part of what the car draws on every phase
         reader.putWatts("Grid_Power", -3000).putWatts("Grid_L1", -1500).putWatts("Grid_L2", -1500)
