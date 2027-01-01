@@ -57,6 +57,7 @@ public class BackupsDTO {
         public String lastBackup;
         public Instant lastUpload;
         public String error;
+        public Instant nextAutomaticBackup;
     }
 
     @Schema(name = "BackupDestinationAuthorization")

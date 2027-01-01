@@ -76,7 +76,8 @@ public class BackupDestinationsTest {
     }
 
     private void uploadAutomatic(String name, int keep) {
-        destinations.uploadAutomatic(Path.of(name), keep);
+        destinations.getAll()
+                .forEach(destination -> destinations.uploadAutomatic(destination.getId(), Path.of(name), keep));
         runTasks();
     }
 
@@ -164,13 +165,14 @@ public class BackupDestinationsTest {
 
         verify(unused, never()).upload(any());
         verify(revoked, never()).upload(any());
-        assertNull(getStatus("unused").error());
+        assertNotNull(getStatus("unused").error());
+        assertDoesNotThrow(() -> destinations.uploadAutomatic("removed", Path.of("1.zip"), 1));
         assertNotNull(getStatus("revoked").error());
     }
 
     @Test
     public void onlyOneUploadPerDestinationRunsAtATime() throws IOException {
-        destinations.uploadAutomatic(Path.of("1.zip"), 1);
+        destinations.uploadAutomatic("nas", Path.of("1.zip"), 1);
         assertEquals("1.zip", getStatus("nas").uploading());
         assertFalse(destinations.upload(nas, Path.of("2.zip")));
 

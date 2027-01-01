@@ -35,12 +35,14 @@ import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,6 +59,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
@@ -105,18 +108,33 @@ public class BackupService {
     record Job(State state, @Nullable String name, @Nullable String error, List<String> skippedFiles) {
     }
 
+    enum Frequency {
+        OFF,
+        DAILY,
+        WEEKLY,
+        MONTHLY,
+        CUSTOM
+    }
+
+    private record Plan(ScheduledCompletableFuture<?> schedule, int keep) {
+    }
+
     private record Source(Path path, BasicFileAttributes attributes) {
     }
 
     static final String CONFIGURATION_PID = "org.openhab.backup";
     static final String CONFIG_URI = "system:backup";
 
-    static final String CONFIG_AUTOMATIC = "automatic";
+    /** The place for the backups on this server, for which the names of the settings have no prefix. */
+    static final String LOCAL = "";
+
+    static final String CONFIG_FREQUENCY = "frequency";
+    static final String CONFIG_TIME = "time";
     static final String CONFIG_SCHEDULE = "schedule";
     static final String CONFIG_KEEP = "keep";
-    static final String CONFIG_KEEP_COPIES = "keepCopies";
-    private static final String DEFAULT_SCHEDULE = "0 0 3 * * ?";
-    private static final int DEFAULT_KEEP = 7;
+    static final String DEFAULT_TIME = "03:00";
+    static final int DEFAULT_KEEP = 7;
+    private static final int RETRY_DELAY_SECONDS = 60;
     /** Leaves clients the time to get to know that the restore has been prepared. */
     private static final int RESTART_DELAY_SECONDS = 5;
 
@@ -152,9 +170,11 @@ public class BackupService {
     private final ScheduledExecutorService scheduler;
     private final BackupDestinations destinations;
 
-    private @Nullable ScheduledCompletableFuture<?> schedule;
+    private final Map<String, Plan> plans = new HashMap<>();
+    /** The places that wait for the next automatic backup. Places that are due at the same time share one backup. */
+    private final Set<String> duePlaces = new HashSet<>();
     private int keep = DEFAULT_KEEP;
-    private int keepCopies = DEFAULT_KEEP;
+    private @Nullable Future<?> retry;
     private @Nullable Job job;
     private @Nullable Future<?> future;
     private @Nullable Future<?> restart;
@@ -196,26 +216,81 @@ public class BackupService {
 
     @Modified
     synchronized void modified(Map<String, Object> config) {
-        cancelSchedule();
-        keep = Math.max(1, ConfigParser.valueAsOrElse(config.get(CONFIG_KEEP), Integer.class, DEFAULT_KEEP));
-        keepCopies = Math.max(1,
-                ConfigParser.valueAsOrElse(config.get(CONFIG_KEEP_COPIES), Integer.class, DEFAULT_KEEP));
-        if (!ConfigParser.valueAsOrElse(config.get(CONFIG_AUTOMATIC), Boolean.class, false)) {
-            return;
-        }
-        String expression = ConfigParser.valueAsOrElse(config.get(CONFIG_SCHEDULE), String.class, DEFAULT_SCHEDULE);
+        cancelPlans();
+        keep = getKeep(config, LOCAL);
+        String suffix = getConfigName("x", CONFIG_FREQUENCY).substring(1);
+        Stream.concat(Stream.of(LOCAL),
+                config.keySet().stream().filter(name -> name.length() > suffix.length() && name.endsWith(suffix))
+                        .map(name -> name.substring(0, name.length() - suffix.length())))
+                .forEach(place -> schedulePlan(config, place));
+    }
+
+    private void schedulePlan(Map<String, Object> config, String place) {
         try {
-            schedule = cronScheduler.schedule(this::startAutomatic, expression);
+            String expression = getCronExpression(config, place);
+            if (expression != null) {
+                plans.put(place, new Plan(cronScheduler.schedule(() -> startAutomatic(place), expression),
+                        getKeep(config, place)));
+            }
         } catch (RuntimeException e) {
-            logger.warn("No automatic backups are created, because the schedule '{}' is invalid: {}", expression,
-                    e.getMessage());
+            logger.warn("No automatic backups are created for {}, because the settings are invalid: {}",
+                    place.isEmpty() ? "this server" : "'" + place + "'", e.getMessage());
         }
     }
 
-    private void startAutomatic() {
+    /**
+     * Returns the name of a setting for a place, such as {@code smbFrequency}.
+     */
+    static String getConfigName(String place, String name) {
+        return place.isEmpty() ? name : place + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    private static String getText(Map<String, Object> config, String place, String name, String defaultValue) {
+        String value = ConfigParser.valueAsOrElse(config.get(getConfigName(place, name)), String.class, "").trim();
+        return value.isEmpty() ? defaultValue : value;
+    }
+
+    private static int getKeep(Map<String, Object> config, String place) {
+        return Math.max(1,
+                ConfigParser.valueAsOrElse(config.get(getConfigName(place, CONFIG_KEEP)), Integer.class, DEFAULT_KEEP));
+    }
+
+    private static @Nullable String getCronExpression(Map<String, Object> config, String place) {
+        LocalTime time = LocalTime.parse(getText(config, place, CONFIG_TIME, DEFAULT_TIME));
+        String prefix = "0 " + time.getMinute() + " " + time.getHour() + " ";
+        return switch (Frequency.valueOf(getText(config, place, CONFIG_FREQUENCY, Frequency.OFF.name()))) {
+            case OFF -> null;
+            case DAILY -> prefix + "* * ?";
+            case WEEKLY -> prefix + "? * MON";
+            case MONTHLY -> prefix + "1 * ?";
+            case CUSTOM -> {
+                String expression = getText(config, place, CONFIG_SCHEDULE, "");
+                if (expression.isEmpty()) {
+                    throw new IllegalArgumentException("The schedule is missing");
+                }
+                yield expression;
+            }
+        };
+    }
+
+    private void startAutomatic(String place) {
+        synchronized (this) {
+            duePlaces.add(place);
+        }
+        startDueBackup();
+    }
+
+    private synchronized void startDueBackup() {
+        if (duePlaces.isEmpty()) {
+            return;
+        }
         try {
             if (!start(true)) {
-                logger.info("Skipped an automatic backup, because a backup is already being created");
+                // An automatic backup that is being created is used for this place as well.
+                Future<?> retry = this.retry;
+                if (retry == null || retry.isDone()) {
+                    this.retry = scheduler.schedule(this::retryDueBackup, RETRY_DELAY_SECONDS, TimeUnit.SECONDS);
+                }
             }
         } catch (RuntimeException e) {
             // The scheduler does not run a job again after it has thrown an exception.
@@ -223,25 +298,38 @@ public class BackupService {
         }
     }
 
-    private void cancelSchedule() {
-        ScheduledCompletableFuture<?> schedule = this.schedule;
-        if (schedule != null) {
-            schedule.cancel(false);
-            this.schedule = null;
-        }
+    private synchronized void retryDueBackup() {
+        retry = null;
+        startDueBackup();
+    }
+
+    private synchronized Set<String> takeDuePlaces() {
+        Set<String> places = Set.copyOf(duePlaces);
+        duePlaces.clear();
+        return places;
+    }
+
+    private void cancelPlans() {
+        plans.values().forEach(plan -> plan.schedule().cancel(false));
+        plans.clear();
+        duePlaces.clear();
     }
 
     /**
-     * Returns the time of the next automatic backup or {@code null} if automatic backups are turned off.
+     * Returns the time of the next automatic backup for a place or {@code null} if there are none for it.
      */
-    synchronized @Nullable Instant getNextAutomaticBackup() {
-        ScheduledCompletableFuture<?> schedule = this.schedule;
-        return schedule == null ? null : schedule.getScheduledTime().toInstant();
+    synchronized @Nullable Instant getNextAutomaticBackup(String place) {
+        Plan plan = plans.get(place);
+        return plan == null ? null : plan.schedule().getScheduledTime().toInstant();
     }
 
     @Deactivate
     synchronized void deactivate() {
-        cancelSchedule();
+        cancelPlans();
+        Future<?> retry = this.retry;
+        if (retry != null) {
+            retry.cancel(false);
+        }
         Future<?> future = this.future;
         if (future != null) {
             future.cancel(true);
@@ -260,11 +348,18 @@ public class BackupService {
      */
     boolean start(boolean automatic) {
         return start(() -> {
-            Job job = create(automatic);
-            if (automatic) {
-                uploadAutomaticBackup(job);
-                deleteOldAutomaticBackups();
+            if (!automatic) {
+                return create(false);
             }
+            Set<String> places;
+            Job job;
+            try {
+                job = create(true);
+            } finally {
+                places = takeDuePlaces();
+            }
+            uploadAutomaticBackup(job, places);
+            deleteOldAutomaticBackups();
             return job;
         });
     }
@@ -373,14 +468,20 @@ public class BackupService {
         }
     }
 
-    private void uploadAutomaticBackup(Job job) throws IOException {
+    private void uploadAutomaticBackup(Job job, Set<String> places) throws IOException {
         String name = job.name();
-        if (name != null) {
-            int keepCopies;
+        if (name == null) {
+            return;
+        }
+        Path file = getBackupsFolder().resolve(name);
+        for (String place : places) {
+            Plan plan;
             synchronized (this) {
-                keepCopies = this.keepCopies;
+                plan = plans.get(place);
             }
-            destinations.uploadAutomatic(getBackupsFolder().resolve(name), keepCopies);
+            if (!LOCAL.equals(place) && plan != null) {
+                destinations.uploadAutomatic(place, file, plan.keep());
+            }
         }
     }
 

@@ -17,10 +17,12 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
@@ -42,6 +44,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
@@ -85,6 +88,7 @@ public class BackupServiceTest {
     private @TempDir @NonNullByDefault({}) Path root;
     private @NonNullByDefault({}) Path conf;
     private @NonNullByDefault({}) Path userdata;
+    private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
     private @NonNullByDefault({}) BackupService service;
 
     private final CronScheduler cronScheduler = mock(CronScheduler.class);
@@ -111,7 +115,7 @@ public class BackupServiceTest {
             return task;
         });
         return new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor,
-                cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class), destinations);
+                cronScheduler, scheduler, mock(Restarter.class), destinations);
     }
 
     private static void write(Path file, String content) throws IOException {
@@ -399,49 +403,105 @@ public class BackupServiceTest {
     public void automaticBackupsAreOffByDefault() {
         service.modified(Map.of());
 
-        verifyNoInteractions(cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class));
-        assertNull(service.getNextAutomaticBackup());
+        verifyNoInteractions(cronScheduler);
+        assertNull(service.getNextAutomaticBackup(BackupService.LOCAL));
     }
 
     @Test
-    public void scheduleFollowsTheConfiguration() {
+    public void plansFollowTheConfiguration() {
         ScheduledCompletableFuture<?> nightly = mockSchedule("0 0 3 * * ?");
-        ScheduledCompletableFuture<?> weekly = mockSchedule("0 0 4 ? * SUN");
+        ScheduledCompletableFuture<?> weekly = mockSchedule("0 30 4 ? * MON");
+        ScheduledCompletableFuture<?> monthly = mockSchedule("0 15 22 1 * ?");
+        ScheduledCompletableFuture<?> custom = mockSchedule("0 0 4 ? * SUN");
 
-        service.modified(Map.of("automatic", true));
-        assertEquals(Instant.parse("2026-12-27T03:00:00Z"), service.getNextAutomaticBackup());
+        service.modified(Map.of("frequency", "DAILY", "nasFrequency", "MONTHLY", "nasTime", "22:15", "offFrequency",
+                "OFF", "ftpFrequency", "CUSTOM", "ftpSchedule", "0 0 4 ? * SUN"));
+        assertEquals(Instant.parse("2026-12-27T03:00:00Z"), service.getNextAutomaticBackup(BackupService.LOCAL));
+        assertNotNull(service.getNextAutomaticBackup("nas"));
+        assertNotNull(service.getNextAutomaticBackup("ftp"));
+        assertNull(service.getNextAutomaticBackup("off"));
 
-        service.modified(Map.of("automatic", "true", "schedule", "0 0 4 ? * SUN"));
+        service.modified(Map.of("frequency", "WEEKLY", "time", "04:30:00"));
         verify(nightly).cancel(false);
+        verify(monthly).cancel(false);
+        verify(custom).cancel(false);
+        assertNull(service.getNextAutomaticBackup("nas"));
 
         service.deactivate();
         verify(weekly).cancel(false);
-        assertNull(service.getNextAutomaticBackup());
+        assertNull(service.getNextAutomaticBackup(BackupService.LOCAL));
     }
 
     @Test
-    public void invalidScheduleTurnsAutomaticBackupsOff() {
+    public void invalidPlanDoesNotAffectOthers() {
+        mockSchedule("0 0 3 * * ?");
         when(cronScheduler.schedule(any(SchedulerRunnable.class), eq("x"))).thenThrow(new IllegalArgumentException());
 
-        service.modified(Map.of("automatic", true, "schedule", "x"));
+        service.modified(Map.of("frequency", "CUSTOM", "schedule", "x", "aFrequency", "CUSTOM", "bFrequency", "DAILY",
+                "bTime", "25:00", "cFrequency", "SOMETIMES", "nasFrequency", "DAILY"));
 
-        assertNull(service.getNextAutomaticBackup());
+        assertNull(service.getNextAutomaticBackup(BackupService.LOCAL));
+        List.of("a", "b", "c").forEach(place -> assertNull(service.getNextAutomaticBackup(place)));
+        assertNotNull(service.getNextAutomaticBackup("nas"));
+    }
+
+    private SchedulerRunnable getRunnable(String expression) {
+        ArgumentCaptor<SchedulerRunnable> runnable = ArgumentCaptor.forClass(SchedulerRunnable.class);
+        verify(cronScheduler).schedule(runnable.capture(), eq(expression));
+        return runnable.getValue();
     }
 
     @Test
-    public void scheduledRunCreatesAnAutomaticBackup() throws Exception {
+    public void placesThatAreDueAtTheSameTimeShareABackup() throws Exception {
         mockSchedule("0 0 3 * * ?");
-        service.modified(Map.of("automatic", true));
-        ArgumentCaptor<SchedulerRunnable> runnable = ArgumentCaptor.forClass(SchedulerRunnable.class);
-        verify(cronScheduler).schedule(runnable.capture(), eq("0 0 3 * * ?"));
+        mockSchedule("0 0 3 1 * ?");
+        service.modified(Map.of("frequency", "DAILY", "nasFrequency", "MONTHLY", "nasKeep", BigDecimal.valueOf(3)));
 
-        runnable.getValue().run();
-        runnable.getValue().run();
+        getRunnable("0 0 3 * * ?").run();
+        getRunnable("0 0 3 1 * ?").run();
         runPendingJob();
 
         List<Backup> backups = service.getBackups();
         assertEquals(1, backups.size());
         assertTrue(backups.get(0).automatic());
+        verify(destinations).uploadAutomatic("nas", service.getBackupFile(backups.get(0).name()).orElseThrow(), 3);
+        verifyNoMoreInteractions(destinations);
+
+        // Nothing is left to do for the retry.
+        ArgumentCaptor<Runnable> retry = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).schedule(retry.capture(), anyLong(), any());
+        retry.getValue().run();
+        assertEquals(State.COMPLETED, Objects.requireNonNull(service.getJob()).state());
+    }
+
+    @Test
+    public void automaticBackupWaitsForAnotherJob() throws Exception {
+        mockSchedule("0 0 3 1 * ?");
+        service.modified(Map.of("nasFrequency", "MONTHLY"));
+        assertTrue(service.start(false));
+
+        getRunnable("0 0 3 1 * ?").run();
+        runPendingJob();
+        verifyNoInteractions(destinations);
+        ArgumentCaptor<Runnable> retry = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).schedule(retry.capture(), anyLong(), any());
+        retry.getValue().run();
+        runPendingJob();
+
+        verify(destinations).uploadAutomatic(eq("nas"), any(), eq(7));
+    }
+
+    @Test
+    public void localBackupsAreNotCopied() throws Exception {
+        mockSchedule("0 0 3 * * ?");
+        mockSchedule("0 0 3 1 * ?");
+        service.modified(Map.of("frequency", "DAILY", "nasFrequency", "MONTHLY"));
+
+        getRunnable("0 0 3 * * ?").run();
+        runPendingJob();
+
+        assertEquals(1, service.getBackups().size());
+        verifyNoInteractions(destinations);
     }
 
     @Test
@@ -450,12 +510,10 @@ public class BackupServiceTest {
         ExecutorService executor = mock(ExecutorService.class);
         when(executor.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException());
         BackupService rejectingService = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0",
-                executor, cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class), destinations);
-        rejectingService.modified(Map.of("automatic", true));
-        ArgumentCaptor<SchedulerRunnable> runnable = ArgumentCaptor.forClass(SchedulerRunnable.class);
-        verify(cronScheduler).schedule(runnable.capture(), eq("0 0 3 * * ?"));
+                executor, cronScheduler, scheduler, mock(Restarter.class), destinations);
+        rejectingService.modified(Map.of("frequency", "DAILY"));
 
-        assertDoesNotThrow(() -> runnable.getValue().run());
+        assertDoesNotThrow(() -> getRunnable("0 0 3 * * ?").run());
     }
 
     @Test
@@ -476,17 +534,6 @@ public class BackupServiceTest {
         assertEquals(Set.of(String.valueOf(newest), "manual.zip", "3.zip", "2.zip"),
                 service.getBackups().stream().map(Backup::name).collect(Collectors.toSet()));
         assertTrue(Files.exists(folder.resolve("other.zip")));
-    }
-
-    @Test
-    public void onlyAutomaticBackupsAreCopiedToTheDestinations() throws IOException {
-        service.modified(Map.of("keepCopies", BigDecimal.valueOf(3)));
-        createBackup(false);
-        verifyNoInteractions(destinations);
-
-        Path archive = getArchive(createBackup(true));
-
-        verify(destinations).uploadAutomatic(archive, 3);
     }
 
     @Test

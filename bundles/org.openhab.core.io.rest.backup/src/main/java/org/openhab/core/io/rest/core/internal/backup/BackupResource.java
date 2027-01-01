@@ -129,7 +129,7 @@ public class BackupResource implements RESTResource {
         // The job is read first, so that a backup reported as completed is always in the list.
         dto.job = map(backupService.getJob());
         java.nio.file.Path folder = backupService.getBackupsFolder();
-        dto.nextAutomaticBackup = backupService.getNextAutomaticBackup();
+        dto.nextAutomaticBackup = backupService.getNextAutomaticBackup(BackupService.LOCAL);
         dto.folder = folder.toString();
         try {
             FileStore fileStore = Files.getFileStore(folder);
@@ -141,7 +141,7 @@ public class BackupResource implements RESTResource {
         dto.restoreSupported = backupService.getRestorePreparation().isSupported();
         dto.restartSupported = backupService.isRestartSupported();
         dto.restore = map(backupService.getRestorePreparation().getRestore());
-        dto.destinations = backupService.getDestinations().getStatus().stream().map(BackupResource::map).toList();
+        dto.destinations = backupService.getDestinations().getStatus().stream().map(this::map).toList();
         dto.backups = backupService.getBackups().stream().map(BackupResource::map).toList();
         return JSONResponse.createResponse(Status.OK, dto, null);
     }
@@ -352,7 +352,7 @@ public class BackupResource implements RESTResource {
         return JSONResponse.createErrorResponse(Status.NOT_FOUND, "Destination '" + id + "' does not exist");
     }
 
-    private static BackupDestinationDTO map(BackupDestinations.Status status) {
+    private BackupDestinationDTO map(BackupDestinations.Status status) {
         BackupDestinationDTO dto = new BackupDestinationDTO();
         dto.id = status.destination().getId();
         dto.label = status.destination().getLabel();
@@ -362,6 +362,7 @@ public class BackupResource implements RESTResource {
         dto.lastBackup = status.lastBackup();
         dto.lastUpload = status.lastUpload();
         dto.error = status.error();
+        dto.nextAutomaticBackup = backupService.getNextAutomaticBackup(status.destination().getId());
         return dto;
     }
 

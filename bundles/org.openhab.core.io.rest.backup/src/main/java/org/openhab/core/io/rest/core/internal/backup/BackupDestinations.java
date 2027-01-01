@@ -42,7 +42,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Copies backups to all {@link BackupDestination}s and deletes old copies there.
+ * Copies backups to {@link BackupDestination}s and deletes old copies there.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -112,38 +112,46 @@ public class BackupDestinations {
     }
 
     synchronized List<Status> getStatus() {
-        return destinations.values().stream().sorted(Comparator.comparing(BackupDestination::getLabel))
-                .map(destination -> {
-                    History history = getHistory(destination);
-                    Upload upload = uploads.get(destination.getId());
-                    return new Status(destination, upload == null ? null : upload.name(), history.lastBackup,
-                            history.lastUpload == 0 ? null : Instant.ofEpochMilli(history.lastUpload),
-                            upload == null ? history.error : null);
-                }).toList();
+        return getAll().stream().map(destination -> {
+            History history = getHistory(destination);
+            Upload upload = uploads.get(destination.getId());
+            return new Status(destination, upload == null ? null : upload.name(), history.lastBackup,
+                    history.lastUpload == 0 ? null : Instant.ofEpochMilli(history.lastUpload),
+                    upload == null ? history.error : null);
+        }).toList();
     }
 
     /**
-     * Copies an automatic backup to all destinations that have been set up.
-     *
-     * @param keep the number of automatic backups that are kept at each destination
+     * Returns the destinations in the order in which they are shown.
      */
-    void uploadAutomatic(Path file, int keep) {
-        for (BackupDestination destination : destinations.values()) {
-            try {
-                switch (destination.getState()) {
-                    case NOT_CONFIGURED -> {
-                    }
-                    case AUTHORIZATION_REQUIRED -> reject(destination, file, "The access is not allowed");
-                    case READY -> {
-                        if (!start(destination, file, keep)) {
-                            reject(destination, file, "The previous upload was still running");
-                        }
+    List<BackupDestination> getAll() {
+        return destinations.values().stream().sorted(Comparator.comparing(BackupDestination::getLabel)).toList();
+    }
+
+    /**
+     * Copies an automatic backup to a destination.
+     *
+     * @param keep the number of automatic backups that are kept there
+     */
+    void uploadAutomatic(String id, Path file, int keep) {
+        BackupDestination destination = destinations.get(id);
+        if (destination == null) {
+            logger.warn("Did not copy backup '{}' to '{}': The add-on is not installed", file.getFileName(), id);
+            return;
+        }
+        try {
+            switch (destination.getState()) {
+                case NOT_CONFIGURED -> reject(destination, file, "The settings are missing");
+                case AUTHORIZATION_REQUIRED -> reject(destination, file, "The access is not allowed");
+                case READY -> {
+                    if (!start(destination, file, keep)) {
+                        reject(destination, file, "The previous upload was still running");
                     }
                 }
-            } catch (RuntimeException e) {
-                // One destination must not prevent the copies at the others.
-                reject(destination, file, e.toString());
             }
+        } catch (RuntimeException e) {
+            // One destination must not prevent the copies at the others.
+            reject(destination, file, e.toString());
         }
     }
 
