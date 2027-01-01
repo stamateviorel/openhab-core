@@ -452,7 +452,14 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         return ranked.flatMap(series -> sunWhereTied(series, solarForecast))
                 .flatMap(sun -> bestWindow(Optional.of(sun), "solar forecast", program, now, deadline))
                 .map(Window::asSunOverTie).or(() -> bestWindow(ranked, "objective ranking", program, now, deadline))
-                .or(() -> bestWindow(read(solarForecast), "solar forecast", program, now, deadline));
+                .or(() -> bestWindow(read(solarForecast).filter(solar -> !saysNothing(solar, now, deadline)),
+                        "solar forecast", program, now, deadline));
+    }
+
+    /** Tells whether a forecast shows no sun to come and also stops more than a day short of the deadline. */
+    private static boolean saysNothing(SlotSeries solar, Instant now, Instant deadline) {
+        return solar.end().plus(Duration.ofDays(1)).isBefore(deadline)
+                && solar.slots().stream().noneMatch(slot -> slot.end().isAfter(now) && slot.value() > 0);
     }
 
     /** Reads the forecast. A source is arbitrary code: one that fails counts as none, and the engine reports it. */

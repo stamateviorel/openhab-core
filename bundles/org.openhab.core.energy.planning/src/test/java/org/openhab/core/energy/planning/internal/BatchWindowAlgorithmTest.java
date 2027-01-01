@@ -308,6 +308,40 @@ public class BatchWindowAlgorithmTest {
         assertThat(decisions, is(empty()));
     }
 
+    /** A deadline two days off and a forecast that ends tonight: the hours after it count as dark. */
+    private static ParticipantState dueInTwoDays() {
+        return off(dishwasher(Deadline.at(at(48))));
+    }
+
+    @Test
+    public void aShortForecastWithSunStillPlacesAProgramThatIsDueDaysLater() {
+        ranking = onePrice();
+        solar = SlotSeries.hourly(T0, 0, 5000, 5000).withSense(SeriesSense.HIGHER_IS_BETTER);
+        ParticipantState state = dueInTwoDays();
+
+        assertThat(evaluate(at(0), 0, state), is(empty()));
+        assertThat(evaluate(at(1), 0, state), hasSize(1));
+    }
+
+    @Test
+    public void withOnePriceAShortForecastWithoutSunIsAsGoodAsNone() {
+        ranking = onePrice();
+        solar = SlotSeries.hourly(T0, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+
+        assertThat(evaluate(at(0), 0, dueInTwoDays()), hasSize(1));
+    }
+
+    @Test
+    public void withoutARankingAShortForecastWithoutSunIsAsGoodAsNone() {
+        solar = SlotSeries.hourly(T0, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+        ParticipantState state = dueInTwoDays();
+
+        assertThat(evaluate(at(0), 0, state), is(empty()));
+
+        // nothing places it, so surplus that covers it starts it
+        assertThat(evaluate(at(0), 2000, state), hasSize(1));
+    }
+
     @Test
     public void theForecastIsNotAskedForWhileThePricesDiffer() {
         AtomicInteger reads = new AtomicInteger();

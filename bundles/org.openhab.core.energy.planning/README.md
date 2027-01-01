@@ -11,6 +11,7 @@ Adds two algorithms to the energy engine for devices that cannot simply follow t
 Where every hour before the deadline has the same value, as with a fixed price, the solar forecast picks the window and the hours.
 A program then does not wait for a forecast hour when spare solar measured now already covers it.
 Without an objective a program is placed on the solar forecast and a demand is run as late as still delivers it.
+Time the forecast does not cover counts as dark, but a forecast that shows no sun and stops more than a day before the deadline places nothing.
 Under a capacity tariff that limits loads, programs with a deadline are also placed so that their rated power, added up, stays under the billed peak.
 Only the programs are counted in that: what the rest of the house draws in those hours is not, and a program that is above the peak by itself takes its best window as if there were no limit.
 Both algorithms show what they intend in the plan (`/rest/energy/plan`).
