@@ -38,6 +38,7 @@ import org.openhab.core.energy.price.EnergyPriceSeries;
 import org.openhab.core.energy.price.EnergyPriceUnits;
 import org.openhab.core.energy.price.PriceDirection;
 import org.openhab.core.energy.price.PriceRole;
+import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.items.Item;
 import org.openhab.core.library.dimension.Currency;
@@ -299,6 +300,34 @@ public class GridPriceSourceTest {
         assertThat(series.end(), is(NOW.plus(Duration.ofHours(48))));
         assertThat(series.direction(), is(PriceDirection.CONSUMPTION));
         assertThat(series.currency(), is(EnergyPriceUnits.currency("EUR")));
+    }
+
+    @Test
+    public void aFixedPriceWithANightTariffPricesTheHoursToCome() {
+        Map<String, Object> configuration = Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30,
+                GridPriceSource.CONFIG_CURRENCY, "EUR", GridPriceSource.CONFIG_TARIFF_PERIODS,
+                List.of("night;;;22:00;07:00;-0.10"));
+
+        SlotSeries prices = flat(configuration).getSeries().orElseThrow().values();
+
+        for (int hour = 0; hour < 48; hour++) {
+            // the test starts at midnight in the site's zone
+            boolean night = hour % 24 < 7 || hour % 24 >= 22;
+            int index = prices.indexAt(NOW.plus(Duration.ofHours(hour))).orElseThrow();
+            assertThat("hour " + hour, prices.valueAt(index), is(closeTo(night ? 0.20 : 0.30, 1e-9)));
+        }
+    }
+
+    @Test
+    public void aFixedPriceWithATariffReachesTheLongestHorizon() {
+        Map<String, Object> configuration = Map.of(GridPriceSource.CONFIG_FIXED_PRICE, 0.30,
+                GridPriceSource.CONFIG_CURRENCY, "EUR", GridPriceSource.CONFIG_TARIFF_PERIODS,
+                List.of("night;;;22:00;07:00;-0.10"), GridPriceSource.CONFIG_HORIZON_HOURS,
+                GridPriceSource.MAX_HORIZON_HOURS);
+
+        EnergyPriceSeries series = flat(configuration).getSeries().orElseThrow();
+
+        assertThat(series.end(), is(NOW.plus(Duration.ofHours(GridPriceSource.MAX_HORIZON_HOURS))));
     }
 
     @Test

@@ -110,7 +110,8 @@ public class GridPriceSource implements EnergyPriceSource {
             CONFIG_TARIFF_DEFAULT, CONFIG_PIPELINE, CONFIG_FIXED_PRICE, CONFIG_FEED_IN_ITEM, CONFIG_FEED_IN_FIXED_PRICE,
             CONFIG_FEED_IN_VAT_PERCENT, CONFIG_FEED_IN_FIXED_FEE, CONFIG_FEED_IN_SCALE);
 
-    static final Duration FLAT_LOOKBACK = Duration.ofDays(400);
+    /** Short enough that a tariff calendar, which renders 400 days at most, still takes the longest horizon on top. */
+    static final Duration FLAT_LOOKBACK = Duration.ofDays(390);
 
     private static final Map<String, String> FEED_IN_KEYS = Map.of(CONFIG_FEED_IN_ITEM, CONFIG_ITEM,
             CONFIG_FEED_IN_FIXED_PRICE, CONFIG_FIXED_PRICE, CONFIG_FEED_IN_VAT_PERCENT, CONFIG_VAT_PERCENT,
