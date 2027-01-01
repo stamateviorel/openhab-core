@@ -381,7 +381,10 @@ public final class SurplusWalk {
             List<Decision> decisions, QuantityType<Power> onThreshold, double thresholdWatts) {
         EnergyConsumer consumer = claim.consumer();
         Instant now = context.timestamp();
-        memory.seen(consumer.id(), claim.running());
+        // an Item that is unknown for a cycle says nothing about the load: that is no switch
+        if (claim.state().reportedState() != null) {
+            memory.seen(consumer.id(), claim.running());
+        }
         if (available >= thresholdWatts) {
             Duration covered = memory.coveredFor(consumer.id(), now);
             if (claim.running()) {

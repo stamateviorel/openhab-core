@@ -26,7 +26,8 @@ import org.eclipse.jdt.annotation.Nullable;
  * covered it, so that a consumer declared to stop below its minimum is stopped and started again
  * only after the configured delays. It is kept in memory only: after a restart a shortfall or a
  * cover is timed from the first cycle that sees it again, which delays a stop or a start by at most
- * one delay. An on/off consumer seen switched since the previous cycle, by anyone, is timed afresh.
+ * one delay. An on/off consumer seen switched since the last cycle that reported its state, by anyone, is timed
+ * afresh.
  *
  * @author Stamate Viorel - Initial contribution
  */

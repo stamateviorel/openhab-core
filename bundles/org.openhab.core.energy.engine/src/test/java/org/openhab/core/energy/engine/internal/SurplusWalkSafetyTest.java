@@ -175,6 +175,24 @@ public class SurplusWalkSafetyTest {
     }
 
     @Test
+    public void aSwitchItemThatIsUnknownForACycleDoesNotRestartTheSwitchOffDelay() {
+        SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
+        EnergyConsumer boiler = ratedBoiler("boiler", 1);
+        ParticipantState on = ParticipantState.of(boiler).withReportedState("ON").withMeasuredWatts(3000);
+        ParticipantState unknown = ParticipantState.of(boiler);
+
+        // its plug drops out every fourth minute while the site imports
+        for (int minute = 0; minute < 5; minute++) {
+            ParticipantState state = minute % 4 == 3 ? unknown : on;
+            assertThat(onOff.evaluate(at(T0.plus(Duration.ofMinutes(minute)), -2000, state)), is(empty()));
+        }
+        List<Decision> off = onOff.evaluate(at(T0.plus(Duration.ofMinutes(5)), -2000, on));
+        assertThat(off, hasSize(1));
+        assertThat(off.get(0).action(), is(ControlAction.off()));
+    }
+
+    @Test
     public void aDemandRunStartsTheSwitchOffDelayAfresh() {
         SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
