@@ -16,6 +16,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
@@ -25,6 +26,7 @@ import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.LevelGate;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
@@ -175,7 +177,7 @@ public class PhaseOverloadAlgorithmTest {
     }
 
     @Test
-    public void anOnOffLoadIsSwitchedOffWhenReducingIsNotEnoughUnlessItsProtectionHoldsIt() {
+    public void anOnOffLoadIsSwitchedOffWhenReducingIsNotEnough() {
         EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Switch", SimpleProfile.switchingAt(500), 10)
                 .withPhases(Set.of(1)).withMeasurement("Heater_Power");
         ParticipantState running = ParticipantState.of(heater).withReportedState("ON").withPhases(Set.of(1))
@@ -187,6 +189,69 @@ public class PhaseOverloadAlgorithmTest {
 
         assertThat(decisions, hasSize(1));
         assertThat(decisions.get(0).action(), is(ControlAction.off()));
+    }
+
+    /** A load on phase 1 that is two minutes into its minimum on time of fifteen. */
+    private static ParticipantState held(String id, int priority, double watts) {
+        SimpleProfile profile = new SimpleProfile(null, null, Duration.ofMinutes(15), null, null, null,
+                LevelGate.always());
+        EnergyConsumer consumer = EnergyConsumer.of(id, id + "_Switch", profile, priority).withPhases(Set.of(1))
+                .withMeasurement(id + "_Power");
+        return ParticipantState.of(consumer).withReportedState("ON").withPhases(Set.of(1)).withMeasuredWatts(watts)
+                .withLastChangedAt(T0.minus(Duration.ofMinutes(2)));
+    }
+
+    private static EnergyContext.Builder firstPhase(double otherWatts) {
+        return context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofAmperesPerPhase(32, 230, 3)).gridWatts(0)
+                .uncontrolledPhaseWatts(1, otherWatts).measuredPhase(1);
+    }
+
+    @Test
+    public void aLoadInItsMinimumOnTimeIsKeptWhileAnUnprotectedOneCanStillBeStopped() {
+        EnergyConsumer car = car("car", Set.of(1));
+
+        // 4300 + 1380 + 3000 W is 1320 W over, and stopping the car takes 1380 W off
+        List<Decision> decisions = algorithm
+                .evaluate(firstPhase(4300).participant(charging(car, 6)).participant(held("heater", 50, 3000)).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("car"));
+        assertThat(decisions.get(0).action(), is(ControlAction.stop()));
+    }
+
+    @Test
+    public void aLoadInItsMinimumOnTimeIsSwitchedOffLastWhenNothingElseIsLeft() {
+        EnergyConsumer car = car("car", Set.of(1));
+
+        List<Decision> decisions = algorithm
+                .evaluate(firstPhase(6000).participant(charging(car, 6)).participant(held("heater", 50, 3000)).build());
+
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("car", "heater"));
+        Decision last = decisions.get(1);
+        assertThat(last.action(), is(ControlAction.off()));
+        assertThat(last.kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(last.reason(), containsString("minimum on time is cut short to protect the fuse"));
+    }
+
+    @Test
+    public void theLeastImportantLoadInItsMinimumOnTimeGoesFirstAndOnlyAsManyAsNeeded() {
+        List<Decision> decisions = algorithm.evaluate(firstPhase(3000).participant(held("first", 1, 3000))
+                .participant(held("second", 2, 1000)).participant(held("third", 3, 1500)).build());
+
+        // 1140 W over: the 1500 W of the least important one is enough
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("third"));
+    }
+
+    @Test
+    public void aLoadInItsMinimumOnTimeIsKeptWhileAReductionIsStillOnItsWay() {
+        EnergyConsumer car = car("car", Set.of(1));
+        ParticipantState reduced = charging(car, 20).withPendingCommand(ControlAction.amperes(6));
+
+        List<Decision> decisions = algorithm
+                .evaluate(firstPhase(2000).participant(reduced).participant(held("heater", 50, 3000)).build());
+
+        assertThat(decisions, is(empty()));
     }
 
     @Test

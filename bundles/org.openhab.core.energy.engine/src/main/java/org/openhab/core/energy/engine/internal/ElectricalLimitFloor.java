@@ -56,7 +56,8 @@ import org.slf4j.LoggerFactory;
  * participant is sent to its floor: a Simple load is switched off unless a device protection holds
  * it, a setpoint consumer is stopped or held at its minimum as it declares, a mode consumer drops to
  * its most restricted mode. A decision that raises the draw or keeps it is then deferred; one that
- * lowers it is never deferred, since refusing it would leave the higher draw in place. A running
+ * lowers it is never deferred, since refusing it would leave the higher draw in place: that is how
+ * {@link PhaseOverloadAlgorithm} switches a protected load off when nothing else is left to shed. A running
  * program and a hands-off consumer are never touched, and their draw is booked first.
  *
  * <p>

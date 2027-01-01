@@ -49,6 +49,7 @@ import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
+import org.openhab.core.energy.engine.support.SteeringSettings;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
@@ -271,6 +272,41 @@ public class EnergyEngineCycleTest {
         clock.advance(Duration.ofSeconds(30));
         assertThat(engine.runCycleNow().applied(), hasSize(1));
         assertThat(sink.dispatched(), hasSize(2));
+    }
+
+    @Test
+    public void aMinimumOnTimeIsCutShortForTheFuseAndTheMinimumOffTimeThenHolds() {
+        SimpleProfile profile = new SimpleProfile(new QuantityType<Power>(3000, Units.WATT), null,
+                Duration.ofMinutes(15), null, Duration.ofMinutes(10), null, LevelGate.always());
+        EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Switch", profile, 1).withPhases(Set.of(1))
+                .withMeasurement("Heater_Power");
+        reader.putWatts("Grid_Power", -8000).putWatts("Grid_L1", -8000).putWatts("Heater_Power", 3000)
+                .put("Heater_Switch", OnOffType.ON);
+        reader.putLastChange("Heater_Switch", T0.minus(Duration.ofMinutes(2)));
+        EnergyEngine engine = engine(Map.of("shadow", false, "phaseBudgets", "1:5750"),
+                grid.withPhaseItems(Map.of(1, "Grid_L1")), heater);
+        engine.addAlgorithm(new DeviceProtectionAlgorithm());
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.registerAlgorithm("script", 1,
+                context -> List.of(Decision.of("heater", ControlAction.on(), "script", 1)));
+
+        engine.runCycleNow();
+
+        assertThat(sink.dispatched(), hasSize(1));
+        assertThat(sink.dispatched().get(0).action(), is(ControlAction.off()));
+
+        reader.putWatts("Grid_Power", 0).putWatts("Grid_L1", 0).putWatts("Heater_Power", 0).put("Heater_Switch",
+                OnOffType.OFF);
+        reader.putLastChange("Heater_Switch", T0);
+        clock.advance(Duration.ofMinutes(5));
+        engine.runCycleNow();
+
+        assertThat(sink.dispatched().stream().map(Decision::action).toList(), everyItem(is(ControlAction.off())));
+
+        clock.advance(Duration.ofMinutes(6));
+        engine.runCycleNow();
+
+        assertThat(sink.dispatched().getLast().action(), is(ControlAction.on()));
     }
 
     @Test

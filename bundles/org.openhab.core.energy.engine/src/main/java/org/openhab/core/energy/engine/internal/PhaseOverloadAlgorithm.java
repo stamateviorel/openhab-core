@@ -50,10 +50,10 @@ import org.osgi.service.component.annotations.Modified;
  * Brings a phase back under its budget when what is measured on it already exceeds it, which no increase the floor
  * refuses can do. The load of a phase is the grid reading of that phase, so only a phase with a reading of its own is
  * judged. The consumer drawing most on the overloaded phase is reduced first, down to its minimum; if the phase is
- * still over, the largest are then stopped or switched off, a load held by a device protection excepted. A consumer
- * that is hands-off or a program that is running is never touched, and one whose last command is not yet
- * acknowledged is left to finish. Its decisions are electrical limits, the strongest rung, so a charge mode does not
- * outbid them.
+ * still over, the largest are then stopped or switched off. A load inside its minimum on time is switched off only when
+ * that is not enough either, the least important first. A consumer that is hands-off or a program that is running is
+ * never touched, and one whose last command is not yet acknowledged is left to finish. Its decisions are electrical
+ * limits, the strongest rung, so neither a charge mode nor a device protection outbids them.
  * <p>
  * A load without a measurement is already in the reading of the phase and is judged on what it reports setting.
  *
@@ -65,6 +65,13 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "phase-overload";
+
+    private static final Comparator<Load> LARGEST_FIRST = Comparator.<Load> comparingDouble(load -> -load.draw())
+            .thenComparing(load -> load.state().id());
+
+    private static final Comparator<Load> LEAST_IMPORTANT_FIRST = Comparator
+            .<Load> comparingInt(load -> -load.state().consumer().map(EnergyConsumer::priority).orElse(0))
+            .thenComparing(LARGEST_FIRST);
 
     private volatile SteeringSettings settings;
 
@@ -144,23 +151,29 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         }
 
         List<Decision> decisions = new ArrayList<>();
-        for (int stage = 1; stage <= 2; stage++) {
+        for (int stage = 1; stage <= 3; stage++) {
+            boolean lastResort = stage == 3;
+            if (lastResort) {
+                bookReductionsUnderWay(context, used, estimator, budgeted);
+            }
             for (Integer phase : overloaded(used, budgets)) {
                 List<Load> onPhase = new ArrayList<>(loads);
                 onPhase.removeIf(load -> load.draw() <= EngineUnits.EPSILON);
                 onPhase.removeIf(
                         load -> estimator.phaseShares(1, load.state(), budgeted).getOrDefault(phase, 0.0) <= 0);
-                onPhase.sort(Comparator.<Load> comparingDouble(load -> -load.draw())
-                        .thenComparing(load -> load.state().id()));
+                onPhase.removeIf(load -> lastResort && load.heldBy(context).isEmpty());
+                onPhase.sort(lastResort ? LEAST_IMPORTANT_FIRST : LARGEST_FIRST);
                 for (Load load : onPhase) {
                     double excess = excessOf(used, budgets, phase);
                     if (excess <= EngineUnits.EPSILON) {
                         break;
                     }
-                    Optional<Decision> decision = stage == 1
-                            ? reduce(load, phase, excess, budgets.getOrDefault(phase, 0.0), estimator, budgeted,
-                                    current)
-                            : shed(context, load, estimator);
+                    Optional<Decision> decision = switch (stage) {
+                        case 1 ->
+                            reduce(load, phase, excess, budgets.getOrDefault(phase, 0.0), estimator, budgeted, current);
+                        case 2 -> shed(context, load, estimator);
+                        default -> shedHeld(context, load, phase, excess);
+                    };
                     if (decision.isEmpty()) {
                         continue;
                     }
@@ -174,6 +187,24 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             }
         }
         return decisions;
+    }
+
+    /**
+     * Takes off what the commands that are still on their way will take off. Without it the last resort would cut a
+     * minimum on time short for an excess that is about to go.
+     */
+    private static void bookReductionsUnderWay(EnergyContext context, Map<Integer, Double> used,
+            PowerEstimator estimator, Set<Integer> budgeted) {
+        for (ParticipantState state : context.consumers()) {
+            ControlAction pending = state.pendingCommand();
+            if (pending == null || EngineProhibitions.isExemptFromShedding(state)) {
+                continue;
+            }
+            double draw = state.hasMeasurement() ? Math.max(0, state.measuredWatts())
+                    : estimator.currentDrawWatts(state);
+            double after = estimator.loadWatts(state, pending).orElse(draw);
+            book(used, estimator, state, Math.min(0, after - draw), budgeted);
+        }
     }
 
     private static List<Integer> overloaded(Map<Integer, Double> used, Map<Integer, Double> budgets) {
@@ -230,7 +261,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         switch (consumer.profile()) {
             case ControllableProfile profile -> action = ControlAction.stop();
             case SimpleProfile profile -> {
-                if (EngineProhibitions.protectionHolding(state, context).isPresent()) {
+                if (load.heldBy(context).isPresent()) {
                     return Optional.empty();
                 }
                 action = ControlAction.off();
@@ -247,6 +278,16 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         }
         return Optional.of(decision(state, action, "a phase is still over its budget with everything at its minimum")
                 .withReasonCode(ReasonCodes.PHASE_OVERLOAD_SHED, Map.of("loadW", ReasonCodes.round(load.draw()))));
+    }
+
+    /** Switches off a load inside its minimum on time, which a tripped fuse would cut short as well. */
+    private static Optional<Decision> shedHeld(EnergyContext context, Load load, int phase, double excess) {
+        return load.heldBy(context).map(held -> decision(load.state(), ControlAction.off(),
+                "phase " + phase + " is still over its budget by " + format(excess)
+                        + " W with everything else at its minimum or off, so its minimum on time is cut short to "
+                        + "protect the fuse: " + held)
+                .withReasonCode(ReasonCodes.OVERLOAD_MIN_ON_CUT,
+                        Map.of("excessW", ReasonCodes.round(excess), "loadW", ReasonCodes.round(load.draw()))));
     }
 
     private static Decision decision(ParticipantState state, ControlAction action, String reason) {
@@ -271,6 +312,11 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
         ParticipantState state() {
             return state;
+        }
+
+        /** Returns why the minimum on time of this load keeps it on, empty when it does not. */
+        Optional<String> heldBy(EnergyContext context) {
+            return EngineProhibitions.protectionHolding(state, context);
         }
 
         double draw() {

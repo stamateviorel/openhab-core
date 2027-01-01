@@ -42,6 +42,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.energy.engine.support.ReasonCodes;
+import org.openhab.core.energy.engine.support.SteeringSettings;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 
@@ -361,7 +362,7 @@ public class ElectricalLimitFloorTest {
      * backwards would cut a compressor's run short every time the site got busy.
      */
     @Test
-    public void aProtectionHoldsALoadTheOverloadWouldOtherwiseShed() {
+    public void aProtectionHoldsALoadUntilTheOverloadSwitchesItOffAsALastResort() {
         EnergyConsumer compressor = EnergyConsumer.of("compressor", "Compressor_Switch",
                 new SimpleProfile(new QuantityType<Power>(9000, Units.WATT), null, Duration.ofMinutes(15), null, null,
                         null, LevelGate.always()),
@@ -377,6 +378,16 @@ public class ElectricalLimitFloorTest {
         assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
         // no switch-off was admitted in its place: the protection outranks the deferral
         assertThat(result.admitted(), is(empty()));
+
+        // the reading of the phase carries the load, which declares no phase
+        EnergyContext measured = context(EnergyLevel.NORMAL)
+                .limits(ElectricalLimits.unlimited().withPhaseWatts(1, 3000)).uncontrolledWatts(0)
+                .uncontrolledPhaseWatts(1, 9000).measuredPhase(1).participant(context.consumers().getFirst()).build();
+        List<Decision> overload = new PhaseOverloadAlgorithm(SteeringSettings.defaults()).evaluate(measured);
+        ElectricalLimitFloor.Result shed = floor().apply(measured, overload);
+
+        assertThat(shed.admitted(), hasSize(1));
+        assertThat(shed.admitted().get(0).decision().action(), is(ControlAction.off()));
     }
 
     /**
