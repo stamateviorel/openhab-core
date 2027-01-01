@@ -328,6 +328,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         } else {
             logger.trace("Skipping an energy cycle: the master stop is engaged");
         }
+        algorithmSet.ofType(ForgetsOnStop.class).forEach(ForgetsOnStop::engineStopped);
         neutralizeBatteries("master stop");
         CycleOutcome halted = new CycleOutcome(EnergyContext.builder(clock.instant(), EnergyLevel.NORMAL).build(),
                 List.of(), gate.isShadow(), true);
@@ -474,6 +475,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                 return;
             }
             pipeline.acknowledgements().reset();
+            algorithmSet.ofType(ForgetsOnStop.class).forEach(ForgetsOnStop::engineStopped);
             neutralizeBatteries("master stop");
         } finally {
             if (locked) {

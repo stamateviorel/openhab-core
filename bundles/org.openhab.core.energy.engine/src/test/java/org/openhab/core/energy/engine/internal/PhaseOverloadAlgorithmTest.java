@@ -18,6 +18,8 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Set;
 
@@ -238,12 +240,12 @@ public class PhaseOverloadAlgorithmTest {
     public void aLoadInItsMinimumOnTimeIsSwitchedOffLastWhenNothingElseIsLeft() {
         EnergyConsumer car = car("car", Set.of(1));
 
-        List<Decision> decisions = algorithm
-                .evaluate(firstPhase(6000).participant(charging(car, 6)).participant(held("heater", 50, 3000)).build());
+        List<Decision> decisions = steps(
+                firstPhase(6000).participant(charging(car, 6)).participant(held("heater", 50, 3000)).build());
 
         assertThat(decisions.stream().map(Decision::participantId).toList(), contains("car"));
 
-        decisions = algorithm.evaluate(firstPhaseAt(T0.plusSeconds(120), 6000).participant(charging(car, 0))
+        decisions = steps(firstPhaseAt(T0.plusSeconds(120), 6000).participant(charging(car, 0))
                 .participant(held("heater", 50, 3000)).build());
 
         assertThat(decisions.stream().map(Decision::participantId).toList(), contains("heater"));
@@ -321,14 +323,14 @@ public class PhaseOverloadAlgorithmTest {
     public void theTotalBudgetShedsALoadInItsMinimumOnTimeLast() {
         EnergyConsumer car = car("car", ALL);
 
-        List<Decision> decisions = algorithm.evaluate(
+        List<Decision> decisions = steps(
                 totalOnly(T0, 2000, 8000).participant(charging(car, 6)).participant(held("heater", 50, 3000)).build());
 
         assertThat(decisions, hasSize(1));
         assertThat(decisions.get(0).participantId(), is("car"));
         assertThat(decisions.get(0).action(), is(ControlAction.stop()));
 
-        decisions = algorithm.evaluate(totalOnly(T0.plusSeconds(120), 2000, 3860).participant(charging(car, 0))
+        decisions = steps(totalOnly(T0.plusSeconds(120), 2000, 3860).participant(charging(car, 0))
                 .participant(held("heater", 50, 3000)).build());
 
         assertThat(decisions, hasSize(1));
@@ -343,12 +345,12 @@ public class PhaseOverloadAlgorithmTest {
         EnergyConsumer onSecond = car("two", Set.of(2));
         EnergyContext context = context(EnergyLevel.NORMAL)
                 .limits(ElectricalLimits.ofWatts(11000).withPhaseWatts(1, 5750).withPhaseWatts(2, 5750))
-                .gridWatts(-12000).uncontrolledPhaseWatts(1, 2000).uncontrolledPhaseWatts(2, 400).measuredPhase(1)
+                .gridWatts(-12100).uncontrolledPhaseWatts(1, 2000).uncontrolledPhaseWatts(2, 400).measuredPhase(1)
                 .measuredPhase(2).participant(charging(onFirst, 20)).participant(charging(onSecond, 20)).build();
 
         List<Decision> decisions = algorithm.evaluate(context);
 
-        // phase 1 is 850 W over and the site 1000 W: 16 A instead of 20 A on phase 1 takes 920 W off, the rest is small
+        // phase 1 is 850 W over and the site 1100 W: 16 A instead of 20 A on phase 1 takes 920 W off, the rest is small
         assertThat(decisions.stream().map(Decision::participantId).toList(), contains("one", "two"));
         assertThat(amperes(decisions.get(0)), is(16.0));
         assertThat(amperes(decisions.get(1)), is(19.0));
@@ -497,26 +499,24 @@ public class PhaseOverloadAlgorithmTest {
     public void aReadingThatIsNoNewerThanTheLastDecisionIsNotJudgedAgain() {
         Instant read = T0.minusSeconds(10);
 
-        List<Decision> decisions = algorithm.evaluate(boilerAndCar(T0, 12000, true).gridReadAt(read).build());
+        List<Decision> decisions = steps(boilerAndCar(T0, 12000, true).gridReadAt(read).build());
         assertThat(decisions.stream().map(Decision::participantId).toList(), contains("boiler"));
 
         // the boiler is off and the grid reading has not been renewed
-        assertThat(algorithm.evaluate(boilerAndCar(T0.plusSeconds(60), 12000, false).gridReadAt(read).build()),
-                is(empty()));
+        assertThat(steps(boilerAndCar(T0.plusSeconds(60), 12000, false).gridReadAt(read).build()), is(empty()));
 
         // a reading taken after the switch still shows 2000 W too much
-        decisions = algorithm
-                .evaluate(boilerAndCar(T0.plusSeconds(120), 12000, false).gridReadAt(T0.plusSeconds(100)).build());
+        decisions = steps(boilerAndCar(T0.plusSeconds(120), 12000, false).gridReadAt(T0.plusSeconds(100)).build());
         assertThat(decisions.stream().map(Decision::participantId).toList(), contains("car"));
     }
 
     @Test
     public void withoutReadingTimesTheResponseWaitsForTheMeterToSettle() {
-        assertThat(algorithm.evaluate(boilerAndCar(T0, 12000, true).build()), hasSize(1));
+        assertThat(steps(boilerAndCar(T0, 12000, true).build()), hasSize(1));
 
-        assertThat(algorithm.evaluate(boilerAndCar(T0.plusSeconds(60), 12000, false).build()), is(empty()));
+        assertThat(steps(boilerAndCar(T0.plusSeconds(60), 12000, false).build()), is(empty()));
 
-        assertThat(algorithm.evaluate(boilerAndCar(T0.plusSeconds(120), 12000, false).build()), hasSize(1));
+        assertThat(steps(boilerAndCar(T0.plusSeconds(120), 12000, false).build()), hasSize(1));
     }
 
     @Test
@@ -640,6 +640,113 @@ public class PhaseOverloadAlgorithmTest {
                 .participant(held("small", 50, 200)).participant(held("large", 10, 3000)).build());
 
         assertThat(decisions.stream().map(Decision::participantId).toList(), contains("large"));
+    }
+
+    /** What the response asks of the loads, leaving out what it only keeps off. */
+    private List<Decision> steps(EnergyContext context) {
+        return algorithm.evaluate(context).stream()
+                .filter(decision -> !(decision.action() instanceof ControlAction.Hold)).toList();
+    }
+
+    private static String clock(Instant at) {
+        return DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(at);
+    }
+
+    private List<Decision> boilerOff(int afterSeconds) {
+        return algorithm.evaluate(totalOnly(T0.plusSeconds(afterSeconds), 10000, 8000)
+                .participant(running("boiler", 20, 0).withReportedState("OFF")).build());
+    }
+
+    @Test
+    public void aLoadSwitchedOffForTheFuseIsKeptOffForFiveMinutesAndSaysWhy() {
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0, 10000, 11000).participant(running("boiler", 20, 3000)).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.off()));
+
+        for (int seconds = 60; seconds < 300; seconds += 60) {
+            decisions = boilerOff(seconds);
+            assertThat(decisions, hasSize(1));
+            assertThat(decisions.get(0).action(), is(ControlAction.hold()));
+            assertThat(decisions.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+            assertThat(decisions.get(0).reason(), is("switched off for the fuse at " + clock(T0)
+                    + ", not restarted before " + clock(T0.plusSeconds(300))));
+        }
+
+        assertThat(boilerOff(300), is(empty()));
+    }
+
+    @Test
+    public void aStoppedCarIsKeptStoppedForFiveMinutes() {
+        EnergyConsumer car = car("car", ALL);
+        assertThat(
+                algorithm.evaluate(totalOnly(T0, 10000, 14500).participant(charging(car, 6)).build()).get(0).action(),
+                is(ControlAction.stop()));
+
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0.plusSeconds(120), 10000, 9000).participant(charging(car, 0)).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.hold()));
+        assertThat(decisions.get(0).reason(), startsWith("stopped for the fuse at " + clock(T0)));
+    }
+
+    @Test
+    public void aLoadThatWasOnlyTurnedDownIsNotKept() {
+        EnergyConsumer car = car("car", ALL);
+        assertThat(algorithm.evaluate(totalOnly(T0, 10000, 11000).participant(charging(car, 16)).build()), hasSize(1));
+
+        assertThat(
+                algorithm.evaluate(totalOnly(T0.plusSeconds(120), 10000, 9000).participant(charging(car, 14)).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void theRestartWaitEndsWhenTheDeviceDisappearsAndWhenTheEngineIsStopped() {
+        algorithm.evaluate(totalOnly(T0, 10000, 11000).participant(running("boiler", 20, 3000)).build());
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(60), 10000, 8000).build()), is(empty()));
+        assertThat(boilerOff(120), is(empty()));
+
+        PhaseOverloadAlgorithm stopped = new PhaseOverloadAlgorithm(SteeringSettings.defaults());
+        stopped.evaluate(totalOnly(T0, 10000, 11000).participant(running("boiler", 20, 3000)).build());
+        stopped.engineStopped();
+        assertThat(stopped.evaluate(totalOnly(T0.plusSeconds(60), 10000, 8000)
+                .participant(running("boiler", 20, 0).withReportedState("OFF")).build()), is(empty()));
+    }
+
+    @Test
+    public void aStopOfTheEngineStartsTheBatteryWaitOver() {
+        assertThat(withBattery(12300), is(empty()));
+        algorithm.engineStopped();
+
+        assertThat(withBattery(12300), is(empty()));
+        assertThat(withBattery(12300), hasSize(1));
+    }
+
+    @Test
+    public void aSmallExcessOfTheTotalBudgetIsNoOverload() {
+        // under one percent of 10000 W
+        assertThat(algorithm.evaluate(totalOnly(T0, 10000, 10090).participant(running("boiler", 20, 3000)).build()),
+                is(empty()));
+        assertThat(algorithm.evaluate(totalOnly(T0, 10000, 10110).participant(running("boiler", 20, 3000)).build()),
+                hasSize(1));
+    }
+
+    @Test
+    public void onASmallBudgetTheExcessThatIsNoOverloadIsFiftyWatts() {
+        assertThat(algorithm.evaluate(totalOnly(T0, 3000, 3040).participant(running("boiler", 20, 2000)).build()),
+                is(empty()));
+        assertThat(algorithm.evaluate(totalOnly(T0, 3000, 3060).participant(running("boiler", 20, 2000)).build()),
+                hasSize(1));
+    }
+
+    @Test
+    public void aPhaseHasNoSuchMargin() {
+        // 7360 W is the budget of the phase
+        assertThat(
+                algorithm.evaluate(
+                        firstPhase(4380).participant(running("boiler", 20, 3000).withPhases(Set.of(1))).build()),
+                hasSize(1));
     }
 
     @Test

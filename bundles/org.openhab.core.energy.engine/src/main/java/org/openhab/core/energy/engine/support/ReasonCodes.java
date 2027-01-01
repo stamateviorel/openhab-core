@@ -92,6 +92,8 @@ public final class ReasonCodes {
     public static final String OVERLOAD_MIN_ON_CUT = "OVERLOAD_MIN_ON_CUT";
     /** Nothing else is left to shed for an overload, so a charger that holds its minimum is stopped. */
     public static final String OVERLOAD_HOLD_STOP = "OVERLOAD_HOLD_STOP";
+    /** A load the overload response stopped or switched off is kept from starting again for a while. */
+    public static final String OVERLOAD_RESTART_WAIT = "OVERLOAD_RESTART_WAIT";
     /** This metering slot would set a new demand peak, so the least important load is limited until it ends. */
     public static final String CAPACITY_LIMIT = "CAPACITY_LIMIT";
 

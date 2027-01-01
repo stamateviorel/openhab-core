@@ -14,6 +14,8 @@ package org.openhab.core.energy.engine.internal;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -80,7 +82,7 @@ import org.osgi.service.component.annotations.Modified;
  */
 @NonNullByDefault
 @Component(service = EnergyAlgorithm.class, configurationPid = EnergyConstants.CONFIGURATION_PID, configurationPolicy = ConfigurationPolicy.OPTIONAL)
-public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm {
+public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgorithm, ForgetsOnStop {
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "phase-overload";
@@ -94,6 +96,13 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     /** How long an excess has to last before a minimum on time or a charger that holds its minimum is cut. */
     private static final Duration LASTING = Duration.ofSeconds(60);
 
+    /** How long a load this response stopped or switched off is kept from starting again. */
+    private static final Duration RESTART_WAIT = Duration.ofMinutes(5);
+
+    /** The excess of the total budget that is no overload yet: this share of the budget, and at least this much. */
+    private static final double SITE_MARGIN_SHARE = 0.01;
+    private static final double SITE_MARGIN_WATTS = 50;
+
     private static final Comparator<Load> LARGEST_FIRST = Comparator.<Load> comparingDouble(load -> -load.draw)
             .thenComparing(load -> load.state.id());
 
@@ -101,6 +110,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             .<Load> comparingInt(load -> -load.consumer.priority()).thenComparing(LARGEST_FIRST);
 
     private final Map<Integer, Seen> overSince = new HashMap<>();
+    private final Map<String, Shed> shedAt = new TreeMap<>();
     private volatile SteeringSettings settings;
     private @Nullable Instant decidedAt;
 
@@ -140,14 +150,24 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     }
 
     @Override
+    public synchronized void engineStopped() {
+        overSince.clear();
+        shedAt.clear();
+        decidedAt = null;
+    }
+
+    @Override
     public synchronized List<Decision> evaluate(EnergyContext context) {
+        Instant now = context.timestamp();
+        shedAt.keySet().retainAll(context.participants().keySet());
+        shedAt.values().removeIf(shed -> !now.isBefore(shed.at().plus(RESTART_WAIT)));
         if (context.measurementsStale()) {
             // a stale reading is the safe state's business, and it floors everything already
             overSince.clear();
             return List.of();
         }
         if (!showsTheLastDecision(context)) {
-            return List.of();
+            return keptOff(context);
         }
         Books books = new Books(context, settings);
         Set<Integer> lasting = noteExcess(context, books);
@@ -155,10 +175,48 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         books.turnDown();
         books.switchOff();
         books.lastResort(lasting);
-        if (!books.decisions.isEmpty()) {
-            decidedAt = context.timestamp();
+        for (Decision decision : books.decisions) {
+            decidedAt = now;
+            if (decision.action() instanceof ControlAction.Stop) {
+                shedAt.put(decision.participantId(), new Shed(now, "stopped"));
+            } else if (decision.action() instanceof ControlAction.Switch) {
+                shedAt.put(decision.participantId(), new Shed(now, "switched off"));
+            }
         }
-        return List.copyOf(books.decisions);
+        List<Decision> decisions = new ArrayList<>(books.decisions);
+        decisions.addAll(keptOff(context));
+        return List.copyOf(decisions);
+    }
+
+    /**
+     * Keeps what this response stopped or switched off as it is until the restart wait is over, so that an algorithm
+     * that wants the load on does not bring the overload back the next minute. A device that runs again without a
+     * command on its way was started by someone, and is judged like any other.
+     */
+    private List<Decision> keptOff(EnergyContext context) {
+        DateTimeFormatter clock = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
+        List<Decision> kept = new ArrayList<>();
+        shedAt.forEach((id, shed) -> {
+            ParticipantState state = context.participants().get(id);
+            if (state == null || shed.at().equals(context.timestamp()) || !state.commandPending() && runs(state)) {
+                return;
+            }
+            String from = clock.format(shed.at());
+            String until = clock.format(shed.at().plus(RESTART_WAIT));
+            kept.add(decision(state, ControlAction.hold(),
+                    shed.how() + " for the fuse at " + from + ", not restarted before " + until)
+                    .withReasonCode(ReasonCodes.OVERLOAD_RESTART_WAIT, Map.of("at", from, "until", until)));
+        });
+        return kept;
+    }
+
+    /** Tells whether a consumer reports that it is on, or a setpoint above zero. */
+    private static boolean runs(ParticipantState state) {
+        return state.consumer()
+                .map(consumer -> consumer.profile() instanceof ControllableProfile profile
+                        ? EngineProhibitions.reportedSetpoint(state, profile).orElse(0) > EngineUnits.EPSILON
+                        : state.isReportedOn())
+                .orElse(false);
     }
 
     /**
@@ -242,6 +300,15 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         }
     }
 
+    /**
+     * A load this response stopped or switched off.
+     *
+     * @param at when
+     * @param how the word for it in the reason: stopped or switched off
+     */
+    private record Shed(Instant at, String how) {
+    }
+
     /** One thing asked of a load: the decision, the draw it leaves and, for a setpoint, the setpoint it sets. */
     private record Step(Decision decision, double after, double setpoint) {
     }
@@ -321,7 +388,15 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
         /** Tells whether the reading of a budget is above it. */
         private boolean readsOver(int key) {
-            return read.getOrDefault(key, 0.0) > budgets.getOrDefault(key, 0.0) + EngineUnits.EPSILON;
+            return read.getOrDefault(key, 0.0) - budgets.getOrDefault(key, 0.0) > margin(key);
+        }
+
+        /**
+         * Returns the excess that is no overload: a small share of the total budget, nothing to speak of on a phase.
+         */
+        private double margin(int key) {
+            return key == SITE ? Math.max(SITE_MARGIN_SHARE * budgets.getOrDefault(SITE, 0.0), SITE_MARGIN_WATTS)
+                    : EngineUnits.EPSILON;
         }
 
         private void leaveOut(int key) {
@@ -361,7 +436,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             for (Taken cut : cuts) {
                 book(cut.load().state, cut.watts());
                 if (budgets.keySet().stream()
-                        .anyMatch(key -> shareOn(key, cut.load().state) > 0 && excessOf(key) > EngineUnits.EPSILON)) {
+                        .anyMatch(key -> shareOn(key, cut.load().state) > 0 && excessOf(key) > margin(key))) {
                     book(cut.load().state, -cut.watts());
                     continue;
                 }
@@ -385,7 +460,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                         .toList();
                 for (Load load : onIt) {
                     double excess = excessOf(key);
-                    if (excess <= EngineUnits.EPSILON) {
+                    if (excess <= margin(key)) {
                         break;
                     }
                     stage.stepFor(load, key, excess).ifPresent(step -> taken.add(take(load, step)));
@@ -407,7 +482,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         }
 
         private List<Integer> overloaded() {
-            return budgets.keySet().stream().filter(key -> excessOf(key) > EngineUnits.EPSILON)
+            return budgets.keySet().stream().filter(key -> excessOf(key) > margin(key))
                     .sorted(Comparator.<Integer, Boolean> comparing(key -> key == SITE)
                             .thenComparingDouble(key -> -excessOf(key)).thenComparing(key -> key))
                     .toList();

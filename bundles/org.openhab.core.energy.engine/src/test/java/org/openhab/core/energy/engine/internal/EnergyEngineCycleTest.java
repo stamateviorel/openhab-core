@@ -37,6 +37,7 @@ import javax.measure.quantity.Power;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.config.core.status.ConfigStatusMessage;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
@@ -208,6 +209,33 @@ public class EnergyEngineCycleTest {
         // 1040 W off 11040 W is 14 A on three phases
         assertThat(sink.dispatched(), hasSize(1));
         assertThat(sink.dispatched().get(0).action(), is(ControlAction.amperes(14)));
+    }
+
+    @Test
+    public void aBoilerSwitchedOffForTheFuseIsNotSwitchedOnAgainTheNextMinute() {
+        EnergyConsumer boiler = simple("boiler", 2, 2000).withMeasurement("Boiler_Power")
+                .withChargeMode(ChargeMode.FAST, null);
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 10000), grid, boiler);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(instantSurplus());
+        // the boiler draws 200 W more than it declares, next to 8000 W of house load
+        reader.putWatts("Grid_Power", -10200).putWatts("Boiler_Power", 2200).put("boiler_Switch", OnOffType.ON);
+
+        engine.runCycleNow();
+        assertThat(commands(), contains(ControlAction.off()));
+
+        reader.putWatts("Grid_Power", -8000).putWatts("Boiler_Power", 0).put("boiler_Switch", OnOffType.OFF);
+        for (int cycle = 0; cycle < 4; cycle++) {
+            clock.advance(Duration.ofSeconds(60));
+            CycleOutcome outcome = engine.runCycleNow();
+            assertThat(outcome.outcomes().stream().map(made -> made.decision().reason()).toList(),
+                    hasItem(startsWith("switched off for the fuse at")));
+        }
+        assertThat(commands(), contains(ControlAction.off()));
+
+        clock.advance(Duration.ofSeconds(60));
+        engine.runCycleNow();
+        assertThat(commands(), contains(ControlAction.off(), ControlAction.on()));
     }
 
     @Test
