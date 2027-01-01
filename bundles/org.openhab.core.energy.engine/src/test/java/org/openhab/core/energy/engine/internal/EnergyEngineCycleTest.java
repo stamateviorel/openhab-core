@@ -210,6 +210,34 @@ public class EnergyEngineCycleTest {
         assertThat(sink.dispatched().get(0).action(), is(ControlAction.amperes(14)));
     }
 
+    @Test
+    public void aCarWithoutDeclaredPhasesSettlesOnOneCurrentWhereEveryPhaseIsRead() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withMeasurement("Car_Power");
+        EnergyEngine engine = engine(Map.of("shadow", false, "phaseCurrentLimit", 25),
+                grid.withPhaseItems(Map.of(1, "Grid_L1", 2, "Grid_L2", 3, "Grid_L3")), car);
+        engine.registerAlgorithm("fast", 1,
+                context -> List.of(Decision.of("car", ControlAction.amperes(32), "fast", 1)));
+
+        double amperes = 16;
+        for (int cycle = 0; cycle < 6; cycle++) {
+            // 1000 W of other load on every phase, and the car on all three
+            reader.putWatts("Grid_Power", -3000 - amperes * 690).putWatts("Car_Power", amperes * 690).put("car_Current",
+                    new QuantityType<>(amperes, Units.AMPERE));
+            for (int phase = 1; phase <= 3; phase++) {
+                reader.putWatts("Grid_L" + phase, -1000 - amperes * 230);
+            }
+            engine.runCycleNow();
+            amperes = sink.dispatched().getLast().action() instanceof ControlAction.SetCurrent sent
+                    ? sent.current().doubleValue()
+                    : 0;
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        // 4750 W is free on every phase next to the other load, 20 A
+        assertThat(sink.dispatched().stream().map(Decision::action).distinct().toList(),
+                contains(ControlAction.amperes(20)));
+    }
+
     /**
      * The master stop halts the whole engine, not just its writes: a cycle started while it is engaged takes no
      * snapshot, invokes no algorithm and therefore produces no decision at all. Releasing it resumes normal

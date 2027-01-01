@@ -233,6 +233,64 @@ public class ElectricalLimitLedgerTest {
         assertThat(result.admitted(), is(empty()));
     }
 
+    private static EnergyContext.Builder threePhasesOf25AmpsWithoutReadings() {
+        EnergyContext.Builder builder = context(EnergyLevel.NORMAL)
+                .limits(ElectricalLimits.ofAmperesPerPhase(25, 230, 3)).uncontrolledWatts(500);
+        for (int phase = 1; phase <= 3; phase++) {
+            builder.uncontrolledPhaseWatts(phase, 500);
+        }
+        return builder;
+    }
+
+    @Test
+    public void aChargingBatteryWithoutPhasesDoesNotFillEveryPhase() {
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 16)).withPhases(Set.of(1, 2, 3))
+                .withReportedState("0 A");
+        EnergyContext context = threePhasesOf25AmpsWithoutReadings()
+                .participant(ParticipantState.of(steeredBattery()).withMeasuredWatts(5000)).participant(car).build();
+
+        ElectricalLimitFloor.Result result = floor.apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(7), TEST_ALGORITHM, 1)));
+
+        // three phases share the 5000 W the battery charges with, so 1610 W more fits on each
+        assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(7)));
+    }
+
+    @Test
+    public void aRunningDeviceWithoutPhasesDoesNotFillEveryPhase() {
+        ParticipantState heatPump = ParticipantState.of(simple("heatpump", 2, 6000).withMeasurement("HeatPump_Power"))
+                .withReportedState("ON").withMeasuredWatts(6000);
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 16)).withPhases(Set.of(1, 2, 3))
+                .withReportedState("0 A");
+        EnergyContext context = threePhasesOf25AmpsWithoutReadings().participant(heatPump).participant(car).build();
+
+        ElectricalLimitFloor.Result result = floor.apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(7), TEST_ALGORITHM, 1)));
+
+        assertThat(result.rejected(), is(empty()));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(7)));
+    }
+
+    @Test
+    public void aCarWithoutPhasesDoesNotCompeteWithItsOwnDrawOnAPhaseThatIsRead() {
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
+                .withReportedState("16 A").withMeasuredWatts(11040);
+        EnergyContext.Builder builder = context(EnergyLevel.NORMAL)
+                .limits(ElectricalLimits.ofAmperesPerPhase(25, 230, 3)).uncontrolledWatts(3000).participant(car);
+        for (int phase = 1; phase <= 3; phase++) {
+            // 1000 W of other load and a third of the car
+            builder.uncontrolledPhaseWatts(phase, 4680).measuredPhase(phase);
+        }
+
+        ElectricalLimitFloor.Result result = floor.apply(builder.build(),
+                List.of(Decision.of("ev", ControlAction.amperes(32), TEST_ALGORITHM, 1)));
+
+        // 4750 W is free on every phase next to the other load, 20 A
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(20)));
+    }
+
     @Test
     public void aCommandStillInFlightIsBooked() {
         EnergyConsumer boiler = simple("boiler", 2, 3000);

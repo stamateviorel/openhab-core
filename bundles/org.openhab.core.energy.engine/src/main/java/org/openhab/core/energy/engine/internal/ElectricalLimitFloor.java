@@ -74,7 +74,8 @@ import org.slf4j.LoggerFactory;
  * participant's booking only where it books more, so it never frees headroom. A
  * consumer is booked at the larger of its declared figure and its live measurement, a provider at
  * its declared figure but never below zero. A
- * participant that declares no phases is booked on every budgeted phase. While a safety input is
+ * participant that declares no phases is booked on every budgeted phase, less what the reading of a
+ * phase already shows of it. While a safety input is
  * stale every increase is deferred except a device-protection decision, because a stale reading is
  * an unknown rather than a known overload. Watts are site load under the sign convention of
  * {@link SignConvention}.
@@ -489,6 +490,7 @@ public class ElectricalLimitFloor {
 
         private final ElectricalLimits limits;
         private final Set<Integer> budgeted;
+        private final Set<Integer> read;
         private final Map<Integer, Double> phaseUsed = new HashMap<>();
         private final List<String> exempt = new ArrayList<>();
         private final Map<String, Booking> booked = new HashMap<>();
@@ -498,6 +500,7 @@ public class ElectricalLimitFloor {
         private Ledger(EnergyContext context) {
             limits = context.limits();
             budgeted = limits.phaseBudgets().keySet();
+            read = context.measuredPhases();
             totalUsed = context.uncontrolledLoadWatts();
             for (Integer phase : budgeted) {
                 phaseUsed.put(phase, context.uncontrolledPhaseWatts(phase));
@@ -593,17 +596,30 @@ public class ElectricalLimitFloor {
                 OptionalDouble budget = limits.phaseBudgetWatts(share.getKey());
                 if (budget.isPresent()) {
                     double used = phaseUsed.getOrDefault(share.getKey(), 0.0)
-                            - own.phases().getOrDefault(share.getKey(), 0.0);
+                            - own.phases().getOrDefault(share.getKey(), 0.0) - inReading(state, share.getKey());
                     allowed = Math.min(allowed, (budget.getAsDouble() - used) / share.getValue());
                 }
             }
             return allowed;
         }
 
+        /**
+         * Returns what the reading of a phase already holds of a participant that declares no phases: its measured
+         * draw at the share it is booked with, nothing on a phase without a reading.
+         */
+        private double inReading(ParticipantState state, int phase) {
+            if (!state.phases().isEmpty() || !state.hasMeasurement() || !read.contains(phase)) {
+                return 0;
+            }
+            return Math.max(0, estimator.currentLoadWatts(state)) / estimator.phaseCount(state);
+        }
+
         /** Books what a decision will draw, in place of whatever the participant was booked for. */
         private void commit(double watts, ParticipantState state) {
             release(state);
-            place(state, new Booking(watts, estimator.phaseShares(watts, state, budgeted)));
+            Map<Integer, Double> phases = estimator.phaseShares(watts, state, budgeted);
+            phases.replaceAll((phase, share) -> Math.max(0, share - inReading(state, phase)));
+            place(state, new Booking(watts, phases));
         }
 
         private void place(ParticipantState state, Booking booking) {
