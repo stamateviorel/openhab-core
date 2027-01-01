@@ -88,6 +88,7 @@ public class BackupServiceTest {
     private @NonNullByDefault({}) BackupService service;
 
     private final CronScheduler cronScheduler = mock(CronScheduler.class);
+    private final BackupDestinations destinations = mock(BackupDestinations.class);
     private @Nullable Runnable pendingJob;
 
     @BeforeEach
@@ -110,7 +111,7 @@ public class BackupServiceTest {
             return task;
         });
         return new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor,
-                cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class));
+                cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class), destinations);
     }
 
     private static void write(Path file, String content) throws IOException {
@@ -326,7 +327,7 @@ public class BackupServiceTest {
         ExecutorService executor = mock(ExecutorService.class);
         when(executor.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException());
         BackupService rejectingService = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0",
-                executor, cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class));
+                executor, cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class), destinations);
 
         assertThrows(RejectedExecutionException.class, () -> rejectingService.start(false));
         assertNull(rejectingService.getJob());
@@ -449,7 +450,7 @@ public class BackupServiceTest {
         ExecutorService executor = mock(ExecutorService.class);
         when(executor.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException());
         BackupService rejectingService = new BackupService(conf, userdata, root.resolve("runtime"), null, "5.4.0",
-                executor, cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class));
+                executor, cronScheduler, mock(ScheduledExecutorService.class), mock(Restarter.class), destinations);
         rejectingService.modified(Map.of("automatic", true));
         ArgumentCaptor<SchedulerRunnable> runnable = ArgumentCaptor.forClass(SchedulerRunnable.class);
         verify(cronScheduler).schedule(runnable.capture(), eq("0 0 3 * * ?"));
@@ -475,6 +476,17 @@ public class BackupServiceTest {
         assertEquals(Set.of(String.valueOf(newest), "manual.zip", "3.zip", "2.zip"),
                 service.getBackups().stream().map(Backup::name).collect(Collectors.toSet()));
         assertTrue(Files.exists(folder.resolve("other.zip")));
+    }
+
+    @Test
+    public void onlyAutomaticBackupsAreCopiedToTheDestinations() throws IOException {
+        service.modified(Map.of("keepCopies", BigDecimal.valueOf(3)));
+        createBackup(false);
+        verifyNoInteractions(destinations);
+
+        Path archive = getArchive(createBackup(true));
+
+        verify(destinations).uploadAutomatic(archive, 3);
     }
 
     @Test

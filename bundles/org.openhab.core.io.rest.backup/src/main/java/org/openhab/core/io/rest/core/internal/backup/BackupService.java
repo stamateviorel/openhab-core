@@ -114,6 +114,7 @@ public class BackupService {
     static final String CONFIG_AUTOMATIC = "automatic";
     static final String CONFIG_SCHEDULE = "schedule";
     static final String CONFIG_KEEP = "keep";
+    static final String CONFIG_KEEP_COPIES = "keepCopies";
     private static final String DEFAULT_SCHEDULE = "0 0 3 * * ?";
     private static final int DEFAULT_KEEP = 7;
     /** Leaves clients the time to get to know that the restore has been prepared. */
@@ -149,21 +150,23 @@ public class BackupService {
     private final RestorePreparation restorePreparation;
     private final Restarter restarter;
     private final ScheduledExecutorService scheduler;
+    private final BackupDestinations destinations;
 
     private @Nullable ScheduledCompletableFuture<?> schedule;
     private int keep = DEFAULT_KEEP;
+    private int keepCopies = DEFAULT_KEEP;
     private @Nullable Job job;
     private @Nullable Future<?> future;
     private @Nullable Future<?> restart;
 
     @Activate
     public BackupService(BundleContext bundleContext, @Reference CronScheduler cronScheduler,
-            Map<String, Object> config) {
+            @Reference BackupDestinations destinations, Map<String, Object> config) {
         this(Path.of(OpenHAB.getConfigFolder()), Path.of(OpenHAB.getUserDataFolder()),
                 Path.of(OpenHAB.getRuntimeFolder()), System.getenv(BACKUPS_DIR_ENV), OpenHAB.getVersion(),
                 ThreadPoolManager.getPool("backup"), cronScheduler,
                 ThreadPoolManager.getScheduledPool(ThreadPoolManager.THREAD_POOL_NAME_COMMON),
-                new Restarter(bundleContext.getBundle(Constants.SYSTEM_BUNDLE_ID), System.getenv()));
+                new Restarter(bundleContext.getBundle(Constants.SYSTEM_BUNDLE_ID), System.getenv()), destinations);
         modified(config);
         executor.execute(() -> {
             try {
@@ -177,7 +180,7 @@ public class BackupService {
 
     BackupService(Path confFolder, Path userdataFolder, Path runtimeFolder, @Nullable String configuredBackupsFolder,
             String version, ExecutorService executor, CronScheduler cronScheduler, ScheduledExecutorService scheduler,
-            Restarter restarter) {
+            Restarter restarter, BackupDestinations destinations) {
         this.confFolder = confFolder;
         this.userdataFolder = userdataFolder;
         this.runtimeFolder = runtimeFolder;
@@ -187,6 +190,7 @@ public class BackupService {
         this.cronScheduler = cronScheduler;
         this.scheduler = scheduler;
         this.restarter = restarter;
+        this.destinations = destinations;
         this.restorePreparation = new RestorePreparation(confFolder, userdataFolder, version);
     }
 
@@ -194,6 +198,8 @@ public class BackupService {
     synchronized void modified(Map<String, Object> config) {
         cancelSchedule();
         keep = Math.max(1, ConfigParser.valueAsOrElse(config.get(CONFIG_KEEP), Integer.class, DEFAULT_KEEP));
+        keepCopies = Math.max(1,
+                ConfigParser.valueAsOrElse(config.get(CONFIG_KEEP_COPIES), Integer.class, DEFAULT_KEEP));
         if (!ConfigParser.valueAsOrElse(config.get(CONFIG_AUTOMATIC), Boolean.class, false)) {
             return;
         }
@@ -256,6 +262,7 @@ public class BackupService {
         return start(() -> {
             Job job = create(automatic);
             if (automatic) {
+                uploadAutomaticBackup(job);
                 deleteOldAutomaticBackups();
             }
             return job;
@@ -364,6 +371,21 @@ public class BackupService {
                 job = finishedJob;
             }
         }
+    }
+
+    private void uploadAutomaticBackup(Job job) throws IOException {
+        String name = job.name();
+        if (name != null) {
+            int keepCopies;
+            synchronized (this) {
+                keepCopies = this.keepCopies;
+            }
+            destinations.uploadAutomatic(getBackupsFolder().resolve(name), keepCopies);
+        }
+    }
+
+    BackupDestinations getDestinations() {
+        return destinations;
     }
 
     private void deleteOldAutomaticBackups() {

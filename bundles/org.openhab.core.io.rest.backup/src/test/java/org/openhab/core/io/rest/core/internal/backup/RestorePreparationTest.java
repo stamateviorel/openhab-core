@@ -88,7 +88,7 @@ public class RestorePreparationTest {
             return task;
         });
         service = new BackupService(conf, userdata, root.resolve("runtime"), backupsFolder, "5.4.0", executor,
-                mock(CronScheduler.class), scheduler, restarter);
+                mock(CronScheduler.class), scheduler, restarter, mock(BackupDestinations.class));
     }
 
     @AfterEach

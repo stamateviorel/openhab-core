@@ -23,6 +23,11 @@
 				Backups that were created manually are never deleted.</description>
 			<default>7</default>
 		</parameter>
+		<parameter name="keepCopies" type="integer" min="1">
+			<label>Copies to Keep</label>
+			<description>The number of automatic backups that are kept at each destination outside the openHAB server.</description>
+			<default>7</default>
+		</parameter>
 	</config-description>
 
 </config-description:config-descriptions>

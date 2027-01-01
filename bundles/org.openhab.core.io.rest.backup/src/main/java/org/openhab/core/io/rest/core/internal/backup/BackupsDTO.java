@@ -15,6 +15,8 @@ package org.openhab.core.io.rest.core.internal.backup;
 import java.time.Instant;
 import java.util.List;
 
+import org.openhab.core.backup.BackupDestination;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
@@ -34,6 +36,7 @@ public class BackupsDTO {
     public boolean restoreSupported;
     public boolean restartSupported;
     public BackupRestoreDTO restore;
+    public List<BackupDestinationDTO> destinations;
 
     @Schema(name = "Backup")
     public static class BackupDTO {
@@ -42,6 +45,25 @@ public class BackupsDTO {
         public long size;
         public String version;
         public boolean automatic;
+    }
+
+    @Schema(name = "BackupDestination")
+    public static class BackupDestinationDTO {
+        public String id;
+        public String label;
+        public String configurationPID;
+        public BackupDestination.State state;
+        public String uploading;
+        public String lastBackup;
+        public Instant lastUpload;
+        public String error;
+    }
+
+    @Schema(name = "BackupDestinationAuthorization")
+    public static class BackupDestinationAuthorizationDTO {
+        public String url;
+        public String code;
+        public Instant expires;
     }
 
     @Schema(name = "BackupDownload")

@@ -28,11 +28,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.auth.Role;
+import org.openhab.core.backup.BackupDestination;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
 import org.openhab.core.io.rest.core.internal.backup.BackupService.Job;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDTO;
+import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDestinationAuthorizationDTO;
+import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDestinationDTO;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupDownloadDTO;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupJobDTO;
 import org.openhab.core.io.rest.core.internal.backup.BackupsDTO.BackupRestoreDTO;
@@ -138,6 +141,7 @@ public class BackupResource implements RESTResource {
         dto.restoreSupported = backupService.getRestorePreparation().isSupported();
         dto.restartSupported = backupService.isRestartSupported();
         dto.restore = map(backupService.getRestorePreparation().getRestore());
+        dto.destinations = backupService.getDestinations().getStatus().stream().map(BackupResource::map).toList();
         dto.backups = backupService.getBackups().stream().map(BackupResource::map).toList();
         return JSONResponse.createResponse(Status.OK, dto, null);
     }
@@ -269,6 +273,65 @@ public class BackupResource implements RESTResource {
         return JSONResponse.createResponse(Status.ACCEPTED, null, null);
     }
 
+    @POST
+    @Path("/{name}/upload")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "copyBackupToDestination", summary = "Starts copying a backup to a destination.", responses = {
+            @ApiResponse(responseCode = "202", description = "Accepted, the backup is copied in the background."),
+            @ApiResponse(responseCode = "404", description = "Backup or destination not found"),
+            @ApiResponse(responseCode = "409", description = "The destination is not ready or another upload to it is running.") })
+    public Response copyBackup(@PathParam("name") @Parameter(description = "backup name") String name,
+            @QueryParam("destination") @Parameter(description = "destination ID", required = true) @Nullable String id)
+            throws IOException {
+        Optional<java.nio.file.Path> file = backupService.getBackupFile(name);
+        if (file.isEmpty()) {
+            return backupNotFound(name);
+        }
+        BackupDestination destination = backupService.getDestinations().get(id == null ? "" : id).orElse(null);
+        if (destination == null) {
+            return destinationNotFound(id);
+        }
+        if (destination.getState() != BackupDestination.State.READY) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT, destination.getLabel() + " is not set up");
+        }
+        if (!backupService.getDestinations().upload(destination, file.get())) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT,
+                    "A backup is already being copied to " + destination.getLabel());
+        }
+        return JSONResponse.createResponse(Status.ACCEPTED, null, null);
+    }
+
+    @POST
+    @Path("/destinations/{id}/authorization")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "authorizeBackupDestination", summary = "Starts allowing the access to a destination, which the user has to confirm on the returned page.", responses = {
+            @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = BackupDestinationAuthorizationDTO.class))),
+            @ApiResponse(responseCode = "404", description = "Destination not found"),
+            @ApiResponse(responseCode = "409", description = "The destination is not configured or does not need an authorization."),
+            @ApiResponse(responseCode = "502", description = "The provider of the destination refused the request.") })
+    public Response authorizeDestination(@PathParam("id") @Parameter(description = "destination ID") String id) {
+        BackupDestination destination = backupService.getDestinations().get(id).orElse(null);
+        if (destination == null) {
+            return destinationNotFound(id);
+        }
+        if (destination.getState() == BackupDestination.State.NOT_CONFIGURED) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT, destination.getLabel() + " is not configured");
+        }
+        try {
+            BackupDestination.Authorization authorization = destination.authorize();
+            BackupDestinationAuthorizationDTO dto = new BackupDestinationAuthorizationDTO();
+            dto.url = authorization.url();
+            dto.code = authorization.code();
+            dto.expires = authorization.expires();
+            return JSONResponse.createResponse(Status.OK, dto, null);
+        } catch (UnsupportedOperationException e) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT,
+                    destination.getLabel() + " does not need an authorization");
+        } catch (IOException e) {
+            return JSONResponse.createErrorResponse(Status.BAD_GATEWAY, e.getMessage());
+        }
+    }
+
     @DELETE
     @Path("/restore")
     @Operation(operationId = "cancelBackupRestore", summary = "Cancels a restore that waits for the next start.", responses = {
@@ -283,6 +346,23 @@ public class BackupResource implements RESTResource {
 
     private static Response backupNotFound(String name) {
         return JSONResponse.createErrorResponse(Status.NOT_FOUND, "Backup '" + name + "' does not exist");
+    }
+
+    private static Response destinationNotFound(@Nullable String id) {
+        return JSONResponse.createErrorResponse(Status.NOT_FOUND, "Destination '" + id + "' does not exist");
+    }
+
+    private static BackupDestinationDTO map(BackupDestinations.Status status) {
+        BackupDestinationDTO dto = new BackupDestinationDTO();
+        dto.id = status.destination().getId();
+        dto.label = status.destination().getLabel();
+        dto.configurationPID = status.destination().getConfigurationPID();
+        dto.state = status.destination().getState();
+        dto.uploading = status.uploading();
+        dto.lastBackup = status.lastBackup();
+        dto.lastUpload = status.lastUpload();
+        dto.error = status.error();
+        return dto;
     }
 
     private static BackupDTO map(BackupService.Backup backup) {
