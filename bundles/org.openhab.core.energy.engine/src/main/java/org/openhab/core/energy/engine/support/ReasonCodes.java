@@ -90,6 +90,8 @@ public final class ReasonCodes {
     public static final String SITE_OVERLOAD_SHED = "SITE_OVERLOAD_SHED";
     /** Nothing else is left to shed for an overload, so a load is switched off inside its minimum on time. */
     public static final String OVERLOAD_MIN_ON_CUT = "OVERLOAD_MIN_ON_CUT";
+    /** Nothing else is left to shed for an overload, so a load that declares a maximum off time is switched off. */
+    public static final String OVERLOAD_MAX_OFF_CUT = "OVERLOAD_MAX_OFF_CUT";
     /** Nothing else is left to shed for an overload, so a charger that holds its minimum is stopped. */
     public static final String OVERLOAD_HOLD_STOP = "OVERLOAD_HOLD_STOP";
     /** A load the overload response stopped or switched off is kept from starting again for a while. */

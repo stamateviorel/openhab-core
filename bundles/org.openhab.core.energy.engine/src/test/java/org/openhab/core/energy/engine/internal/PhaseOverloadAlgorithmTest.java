@@ -26,6 +26,7 @@ import java.util.Set;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.BatchProfile;
+import org.openhab.core.energy.ChargeMode;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
@@ -324,14 +325,15 @@ public class PhaseOverloadAlgorithmTest {
     public void theTotalBudgetShedsALoadInItsMinimumOnTimeLast() {
         EnergyConsumer car = car("car", ALL);
 
+        // stopping the car leaves 5860 W, under a quarter too much
         List<Decision> decisions = steps(
-                totalOnly(T0, 2000, 8000).participant(charging(car, 6)).participant(held("heater", 50, 3000)).build());
+                totalOnly(T0, 5000, 10000).participant(charging(car, 6)).participant(held("heater", 50, 3000)).build());
 
         assertThat(decisions, hasSize(1));
         assertThat(decisions.get(0).participantId(), is("car"));
         assertThat(decisions.get(0).action(), is(ControlAction.stop()));
 
-        decisions = steps(totalOnly(T0.plusSeconds(120), 2000, 3860).participant(charging(car, 0))
+        decisions = steps(totalOnly(T0.plusSeconds(120), 5000, 5860).participant(charging(car, 0))
                 .participant(held("heater", 50, 3000)).build());
 
         assertThat(decisions, hasSize(1));
@@ -618,14 +620,14 @@ public class PhaseOverloadAlgorithmTest {
     @Test
     public void aMinimumOnTimeIsCutOnlyOnANewerReadingAMinuteLater() {
         Instant read = T0.minusSeconds(5);
-        assertThat(algorithm.evaluate(firstPhase(6000).gridReadAt(read).participant(held("heater", 50, 3000)).build()),
+        assertThat(
+                algorithm.evaluate(firstPhase(6000).phaseReadAt(1, read).participant(held("heater", 50, 3000)).build()),
                 is(empty()));
-        assertThat(algorithm.evaluate(
-                firstPhaseAt(T0.plusSeconds(60), 6000).gridReadAt(read).participant(held("heater", 50, 3000)).build()),
-                is(empty()));
+        assertThat(algorithm.evaluate(firstPhaseAt(T0.plusSeconds(60), 6000).phaseReadAt(1, read)
+                .participant(held("heater", 50, 3000)).build()), is(empty()));
 
         List<Decision> decisions = algorithm.evaluate(firstPhaseAt(T0.plusSeconds(120), 6000)
-                .gridReadAt(T0.plusSeconds(110)).participant(held("heater", 50, 3000)).build());
+                .phaseReadAt(1, T0.plusSeconds(110)).participant(held("heater", 50, 3000)).build());
         assertThat(decisions, hasSize(1));
         assertThat(decisions.get(0).action(), is(ControlAction.off()));
     }
@@ -860,6 +862,134 @@ public class PhaseOverloadAlgorithmTest {
                 .participant(running("boiler", 50, 3000).withPhases(Set.of(1))).build());
 
         assertThat(decisions.stream().map(Decision::participantId).toList(), contains("boiler"));
+    }
+
+    @Test
+    public void peaksWithAReadingWithinTheBudgetBetweenThemCutNoMinimumOnTime() {
+        // an oven element that is on every other minute, next to a load in its minimum on time
+        for (int seconds = 0; seconds <= 720; seconds += 60) {
+            assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(seconds), 10000, seconds % 120 == 0 ? 11000 : 9000)
+                    .participant(held("heater", 50, 3000)).build()), is(empty()));
+        }
+    }
+
+    @Test
+    public void twoShortPeaksNinetySecondsApartCutNoMinimumOnTime() {
+        for (int[] reading : new int[][] { { 0, 11000 }, { 30, 9000 }, { 60, 9000 }, { 90, 11000 } }) {
+            assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(reading[0]), 10000, reading[1])
+                    .participant(held("heater", 50, 3000)).build()), is(empty()));
+        }
+    }
+
+    @Test
+    public void whatIsLeftAQuarterOverTheBudgetCutsAMinimumOnTimeAtOnce() {
+        // 9500 W on a phase of 7360 W, and nothing else to switch off
+        List<Decision> decisions = algorithm.evaluate(firstPhase(6500).participant(held("heater", 50, 3000)).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.off()));
+        assertThat(decisions.get(0).reason(), containsString("minimum on time is cut short"));
+    }
+
+    @Test
+    public void aChargerWhoseModeKeepsItChargingIsStoppedLikeAnyOther() {
+        for (ChargeMode mode : List.of(ChargeMode.FAST, ChargeMode.MINSURPLUS)) {
+            ParticipantState car = charging(car("car", Set.of(1)), 6).withChargeMode(mode);
+
+            // 6500 + 1380 W on a phase of 7360 W
+            List<Decision> decisions = new PhaseOverloadAlgorithm(SteeringSettings.defaults())
+                    .evaluate(firstPhase(6500).participant(car).build());
+
+            assertThat(decisions, hasSize(1));
+            assertThat(decisions.get(0).action(), is(ControlAction.stop()));
+        }
+    }
+
+    @Test
+    public void aLoadThatDeclaresAMaximumOffTimeIsSwitchedOffLast() {
+        SimpleProfile profile = new SimpleProfile(null, null, null, null, null, Duration.ofHours(4),
+                LevelGate.always());
+        ParticipantState freezer = ParticipantState
+                .of(EnergyConsumer.of("freezer", "freezer_Switch", profile, 90).withMeasurement("freezer_Power"))
+                .withReportedState("ON").withMeasuredWatts(200);
+
+        // 250 W over: the freezer would do as the least important load, and the boiler goes in its place
+        List<Decision> decisions = algorithm.evaluate(
+                totalOnly(T0, 10000, 10250).participant(freezer).participant(running("boiler", 10, 3000)).build());
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("boiler"));
+
+        PhaseOverloadAlgorithm alone = new PhaseOverloadAlgorithm(SteeringSettings.defaults());
+        assertThat(alone.evaluate(totalOnly(T0, 10000, 10250).participant(freezer).build()), is(empty()));
+        decisions = alone.evaluate(totalOnly(T0.plusSeconds(60), 10000, 10250).participant(freezer).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.off()));
+        assertThat(decisions.get(0).reason(), containsString("although it declares a maximum off time"));
+    }
+
+    @Test
+    public void aWaitForANewerReadingGivesUpAfterFiveMinutes() {
+        // a meter that reports only when its value changes: the reading is three hours old and stays
+        Instant read = T0.minus(Duration.ofHours(3));
+        for (int seconds = 0; seconds < 300; seconds += 60) {
+            assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(seconds), 10000, 11000).gridReadAt(read)
+                    .participant(held("heater", 50, 3000)).build()), is(empty()));
+        }
+
+        List<Decision> decisions = algorithm.evaluate(totalOnly(T0.plusSeconds(300), 10000, 11000).gridReadAt(read)
+                .participant(held("heater", 50, 3000)).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.off()));
+    }
+
+    @Test
+    public void theBatteryWaitGivesUpOnAReadingThatIsNotRenewed() {
+        EnergyConsumer car = car("car", ALL);
+        Instant read = T0.minus(Duration.ofHours(3));
+        for (int seconds = 0; seconds < 300; seconds += 60) {
+            assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(seconds), 10000, 12300).gridReadAt(read)
+                    .participant(charging(car, 16)).participant(steeredBattery()).build()), is(empty()));
+        }
+
+        List<Decision> decisions = algorithm.evaluate(totalOnly(T0.plusSeconds(300), 10000, 12300).gridReadAt(read)
+                .participant(charging(car, 16)).participant(steeredBattery()).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(12.0));
+    }
+
+    /** A site whose first phase of 25 A is read every few seconds and whose total comes in every five minutes. */
+    private static EnergyContext.Builder fastPhaseSlowTotal(int afterSeconds, double otherWatts) {
+        Instant now = T0.plusSeconds(afterSeconds);
+        return EnergyContext.builder(now, EnergyLevel.NORMAL)
+                .limits(ElectricalLimits.ofWatts(17250).withPhaseWatts(1, 5750)).gridWatts(-6000)
+                .gridReadAt(T0.minusSeconds(100)).uncontrolledPhaseWatts(1, otherWatts).measuredPhase(1)
+                .phaseReadAt(1, now.minusSeconds(2));
+    }
+
+    @Test
+    public void aPhaseIsJudgedOnItsOwnReadingWhateverTheAgeOfTheTotal() {
+        EnergyConsumer car = car("car", Set.of(1));
+
+        // 2530 + 3450 W is 230 W over
+        List<Decision> decisions = algorithm
+                .evaluate(fastPhaseSlowTotal(0, 2530).participant(charging(car, 15)).build());
+        assertThat(amperes(decisions.get(0)), is(14.0));
+
+        // an oven adds 920 W, and the reading of the total has not been renewed
+        decisions = steps(fastPhaseSlowTotal(60, 3450).participant(charging(car, 14)).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(10.0));
+    }
+
+    @Test
+    public void aClockThatIsSetBackStartsTheWaitsOver() {
+        Instant ahead = T0.plus(Duration.ofHours(1));
+        EnergyConsumer car = car("car", ALL);
+        assertThat(algorithm.evaluate(
+                totalOnly(ahead, 10000, 12300).participant(charging(car, 16)).participant(steeredBattery()).build()),
+                is(empty()));
+
+        assertThat(withBattery(12300), is(empty()));
+        assertThat(withBattery(12300), hasSize(1));
     }
 
     @Test

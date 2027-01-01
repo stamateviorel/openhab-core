@@ -561,7 +561,7 @@ public class EnergyEngineCycleTest {
                 Duration.ofMinutes(15), null, Duration.ofMinutes(10), null, LevelGate.always());
         EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Switch", profile, 1).withPhases(Set.of(1))
                 .withMeasurement("Heater_Power");
-        reader.putWatts("Grid_Power", -8000).putWatts("Grid_L1", -8000).putWatts("Heater_Power", 3000)
+        reader.putWatts("Grid_Power", -6800).putWatts("Grid_L1", -6800).putWatts("Heater_Power", 3000)
                 .put("Heater_Switch", OnOffType.ON);
         reader.putLastChange("Heater_Switch", T0.minus(Duration.ofMinutes(2)));
         EnergyEngine engine = engine(Map.of("shadow", false, "phaseBudgets", "1:5750"),
@@ -594,6 +594,36 @@ public class EnergyEngineCycleTest {
         engine.runCycleNow();
 
         assertThat(sink.dispatched().getLast().action(), is(ControlAction.on()));
+    }
+
+    @Test
+    public void aQuietSensorOnAnotherPhaseDoesNotKeepAMinimumOnTimeFromBeingCut() {
+        SimpleProfile profile = new SimpleProfile(new QuantityType<Power>(3000, Units.WATT), null,
+                Duration.ofMinutes(15), null, null, null, LevelGate.always());
+        EnergyConsumer heater = EnergyConsumer.of("heater", "Heater_Switch", profile, 1).withPhases(Set.of(1))
+                .withMeasurement("Heater_Power");
+        reader.put("Heater_Switch", OnOffType.ON).putLastChange("Heater_Switch", T0.minus(Duration.ofMinutes(2)));
+        // the sensors report only when their value changes, and phase 3 has been steady for three hours
+        reader.putWatts("Grid_L3", -500).putLastUpdate("Grid_L3", T0.minus(Duration.ofHours(3)));
+        EnergyEngine engine = engine(Map.of("shadow", false, "phaseCurrentLimit", 25, "staleAfter", 0),
+                grid.withPhaseItems(Map.of(1, "Grid_L1", 2, "Grid_L2", 3, "Grid_L3")), heater);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+
+        double onFirstPhase = 0;
+        for (int cycle = 0; cycle < 10; cycle++) {
+            boolean on = commands().isEmpty();
+            // 3800 W of other load next to the heater on a phase of 5750 W
+            onFirstPhase = 3800 + (on ? 3000 : 0);
+            reader.putWatts("Grid_L1", -onFirstPhase).putLastUpdate("Grid_L1", clock.instant());
+            reader.putWatts("Grid_L2", -500).putLastUpdate("Grid_L2", clock.instant());
+            reader.putWatts("Grid_Power", -onFirstPhase - 1000).putLastUpdate("Grid_Power", clock.instant());
+            reader.putWatts("Heater_Power", on ? 3000 : 0).put("Heater_Switch", on ? OnOffType.ON : OnOffType.OFF);
+            engine.runCycleNow();
+            assertThat(commands(), cycle == 0 ? is(empty()) : contains(ControlAction.off()));
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        assertThat(onFirstPhase, is(3800.0));
     }
 
     @Test

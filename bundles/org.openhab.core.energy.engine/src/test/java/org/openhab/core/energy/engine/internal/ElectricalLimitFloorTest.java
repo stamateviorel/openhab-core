@@ -379,9 +379,9 @@ public class ElectricalLimitFloorTest {
         // no switch-off was admitted in its place: the protection outranks the deferral
         assertThat(result.admitted(), is(empty()));
 
-        // the reading of the phase carries the load, which declares no phase
+        // the reading of the phase carries the load, which declares no phase, and is under a quarter over its budget
         EnergyContext measured = context(EnergyLevel.NORMAL)
-                .limits(ElectricalLimits.unlimited().withPhaseWatts(1, 3000)).uncontrolledWatts(0)
+                .limits(ElectricalLimits.unlimited().withPhaseWatts(1, 8000)).uncontrolledWatts(0)
                 .uncontrolledPhaseWatts(1, 9000).measuredPhase(1).participant(context.consumers().getFirst()).build();
         PhaseOverloadAlgorithm response = new PhaseOverloadAlgorithm(SteeringSettings.defaults());
         assertThat(response.evaluate(measured), is(empty()));

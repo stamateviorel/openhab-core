@@ -162,10 +162,16 @@ public class EnergyContextFactory {
         readReserve(builder, states, site);
         boolean noGridProvider = fileTotals(builder, site);
         filePhaseLoads(builder, site);
-        Instant gridReadAt = site.gridReadAt;
-        if (gridReadAt != null && !site.gridReadAtUnknown) {
+        Instant gridReadAt = site.gridRead.known();
+        if (gridReadAt != null) {
             builder.gridReadAt(gridReadAt);
         }
+        site.phaseRead.forEach((phase, read) -> {
+            Instant at = read.known();
+            if (at != null) {
+                builder.phaseReadAt(phase, at);
+            }
+        });
 
         if (report) {
             Map<String, String> joined = new TreeMap<>();
@@ -178,6 +184,25 @@ public class EnergyContextFactory {
         return builder.measurementsStale(stale).staleReadings(site.staleReadings).build();
     }
 
+    /** When the readings one budget is judged on were last updated: the oldest counts, and one unknown leaves none. */
+    private static final class ReadTime {
+        private @Nullable Instant oldest;
+        private boolean unknown;
+
+        void note(@Nullable Instant at) {
+            Instant before = oldest;
+            unknown |= at == null;
+            if (at != null && (before == null || at.isBefore(before))) {
+                oldest = at;
+            }
+        }
+
+        @Nullable
+        Instant known() {
+            return unknown ? null : oldest;
+        }
+    }
+
     /** What one snapshot has read so far, and what it found wrong with the readings. */
     private static final class SiteReadings {
         final Instant now;
@@ -187,6 +212,8 @@ public class EnergyContextFactory {
         final List<StaleReading> leftOut = new ArrayList<>();
         final List<EnergyProvider> grids = new ArrayList<>();
         final Map<Integer, Double> steeredPhaseWatts = new HashMap<>();
+        final ReadTime gridRead = new ReadTime();
+        final Map<Integer, ReadTime> phaseRead = new TreeMap<>();
         double pvWatts;
         double otherProductionWatts;
         double batteryWatts;
@@ -196,9 +223,6 @@ public class EnergyContextFactory {
         boolean pvLeftOut;
         boolean batteryKnown;
         boolean gridKnown;
-        boolean gridReadAtUnknown;
-        @Nullable
-        Instant gridReadAt;
 
         SiteReadings(Instant now, SnapshotRequest request) {
             this.now = now;
@@ -229,13 +253,13 @@ public class EnergyContextFactory {
             }
         }
 
-        /** Notes when a grid reading was last updated: the oldest one counts, and one that is unknown leaves none. */
-        void gridRead(@Nullable Instant at) {
-            Instant oldest = gridReadAt;
-            gridReadAtUnknown |= at == null;
-            if (at != null && (oldest == null || at.isBefore(oldest))) {
-                gridReadAt = at;
+        ReadTime readOf(int phase) {
+            ReadTime read = phaseRead.get(phase);
+            if (read == null) {
+                read = new ReadTime();
+                phaseRead.put(phase, read);
             }
+            return read;
         }
 
         void steered(double draw, Set<Integer> phases) {
@@ -283,7 +307,7 @@ public class EnergyContextFactory {
             reading = OptionalDouble.empty();
         }
         if (grid && reading.isPresent()) {
-            site.gridRead(reader.lastUpdate(provider.itemName()));
+            site.gridRead.note(reader.lastUpdate(provider.itemName()));
         }
         site.provider(provider, reading);
         return providerState(provider, reading, phases, pending);
@@ -393,7 +417,7 @@ public class EnergyContextFactory {
             }
             imported -= reading.getAsDouble();
             read = true;
-            site.gridRead(reader.lastUpdate(item));
+            site.readOf(phase).note(reader.lastUpdate(item));
         }
         String currentItem = request.phaseCurrentItems().get(phase);
         if (currentItem != null) {
@@ -415,7 +439,7 @@ public class EnergyContextFactory {
                     imported = Math.max(imported, drawn);
                 }
                 read = true;
-                site.gridRead(reader.lastUpdate(currentItem));
+                site.readOf(phase).note(reader.lastUpdate(currentItem));
             }
         }
         if (!read && !stale) {

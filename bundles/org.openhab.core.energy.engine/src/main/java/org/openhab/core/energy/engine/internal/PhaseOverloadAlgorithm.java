@@ -64,9 +64,11 @@ import org.osgi.service.component.annotations.Modified;
  * sun and the battery deliver does not pass it. The phases go first, since what they take off lowers the import.
  * <p>
  * The gentlest step comes first. Setpoint loads are turned down, the largest first, never below their minimum. If that
- * is not enough, loads are stopped or switched off, the least important first. A load inside its minimum on time and a
- * charger that holds its minimum are cut last, and only for an excess that an earlier judgement saw a minute before on
- * an older reading. A switch-off or cut that turns out not to be needed is taken back, the most important load first.
+ * is not enough, loads are stopped or switched off, the least important first. A load inside its minimum on time, one
+ * that declares a maximum off time and a charger declared to hold its minimum are cut last, and only for an excess that
+ * has lasted: every judgement since one a minute ago or longer found it, on a newer reading. What is still more than a
+ * quarter over the budget after the gentler steps does not have to last. A switch-off or cut that turns out not to be
+ * needed is taken back, the most important load first.
  * <p>
  * Nothing is ever raised: a new setpoint is below the one the device reports, and a device that reports off or stopped
  * is not commanded again, whatever it still draws. A consumer that is hands-off or in shadow, a program that is running
@@ -74,10 +76,11 @@ import org.osgi.service.component.annotations.Modified;
  * that command takes off counts as gone. A device that does not follow is asked again, and nothing is counted on it
  * until it reports another state, so the next load is used.
  * <p>
- * After a decision the same reading is not judged again: the next judgement waits for a grid reading taken after the
- * devices had the time to follow, or for the meter to settle where the time of a reading is unknown. A steered battery
- * discharges to hold the import under the total budget, so loads are reduced for that budget only once the excess has
- * lasted long enough for the battery to have answered. Its decisions are electrical limits, the strongest rung, so
+ * After a decision the same reading is not judged again. Every budget is judged on its own reading: the next judgement
+ * of a budget waits for a reading of it taken after the devices had the time to follow, or for the meter to settle
+ * where the time of a reading is unknown. A steered battery discharges to hold the import under the total budget, so
+ * loads are reduced for that budget only once the excess has lasted long enough for the battery to have answered. No
+ * wait for a newer reading lasts longer than five minutes. Its decisions are electrical limits, the strongest rung, so
  * neither a charge mode nor a device protection outbids them.
  *
  * @author Stamate Viorel - Initial contribution
@@ -95,8 +98,14 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     /** How long a device, a battery and the grid meter may take to show what was asked. */
     private static final Duration RESPONSE = Duration.ofSeconds(30);
 
-    /** How long an excess has to last before a minimum on time or a charger that holds its minimum is cut. */
+    /** How long an excess has to last before a load that is protected is cut. */
     private static final Duration LASTING = Duration.ofSeconds(60);
+
+    /** The share of a budget above which what is left of an excess does not have to last. */
+    private static final double AT_ONCE_SHARE = 0.25;
+
+    /** How long a wait for a newer reading lasts at most. */
+    private static final Duration GIVE_UP = EnergyEngineConfiguration.DEFAULT_SAFETY_STALE_AFTER;
 
     /** How long a load this response stopped or switched off is kept from starting again. */
     private static final Duration RESTART_WAIT = Duration.ofMinutes(5);
@@ -112,10 +121,12 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             .<Load> comparingInt(load -> -load.consumer.priority()).thenComparing(LARGEST_FIRST);
 
     private final Map<Integer, Seen> overSince = new HashMap<>();
+    private final Map<Integer, Seen> overInARow = new HashMap<>();
     private final Map<String, Shed> shedAt = new TreeMap<>();
     private final Map<String, Asked> asked = new HashMap<>();
     private volatile SteeringSettings settings;
     private @Nullable Instant decidedAt;
+    private @Nullable Instant evaluatedAt;
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -155,6 +166,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     @Override
     public synchronized void engineStopped() {
         overSince.clear();
+        overInARow.clear();
         shedAt.clear();
         asked.clear();
         decidedAt = null;
@@ -163,18 +175,27 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     @Override
     public synchronized List<Decision> evaluate(EnergyContext context) {
         Instant now = context.timestamp();
+        Instant before = evaluatedAt;
+        if (before != null && now.isBefore(before)) {
+            // the clock was set back, and no wait may last until it has caught up
+            engineStopped();
+        }
+        evaluatedAt = now;
         shedAt.keySet().retainAll(context.participants().keySet());
         shedAt.values().removeIf(shed -> !now.isBefore(shed.at().plus(RESTART_WAIT)));
         Set<String> unanswered = unanswered(context);
         if (context.measurementsStale()) {
             // a stale reading is the safe state's business, and it floors everything already
             overSince.clear();
+            overInARow.clear();
             return List.of();
         }
-        if (!showsTheLastDecision(context)) {
-            return keptOff(context);
-        }
         Books books = new Books(context, settings, unanswered);
+        for (Integer key : List.copyOf(books.used.keySet())) {
+            if (!showsTheLastDecision(now, books.readAt(key))) {
+                books.leaveOut(key);
+            }
+        }
         Set<Integer> lasting = noteExcess(context, books);
         books.countReductionsUnderWay();
         books.turnDown();
@@ -249,48 +270,51 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     }
 
     /**
-     * Tells whether the grid reading can show what the last decision did: it was taken after the devices had the time
-     * to follow. Where the time of a reading is unknown the meter is given the time to settle, and a reading that is
-     * not renewed is judged again once it would count as too old.
+     * Tells whether the reading of a budget can show what the last decision did: it was taken after the devices had
+     * the time to follow. Where the time of a reading is unknown the meter is given the time to settle, and a reading
+     * that is not renewed is judged again once it would count as too old.
      */
-    private boolean showsTheLastDecision(EnergyContext context) {
+    private boolean showsTheLastDecision(Instant now, @Nullable Instant read) {
         Instant decided = decidedAt;
-        Instant now = context.timestamp();
-        if (decided == null || now.isBefore(decided)) {
+        if (decided == null) {
             return true;
         }
-        Instant read = context.gridReadAt();
         if (read == null) {
             return !now.isBefore(decided.plus(SurplusWalk.SWITCH_SETTLE));
         }
-        return !read.isBefore(decided.plus(RESPONSE))
-                || !now.isBefore(decided.plus(EnergyEngineConfiguration.DEFAULT_SAFETY_STALE_AFTER));
+        return !read.isBefore(decided.plus(RESPONSE)) || !now.isBefore(decided.plus(GIVE_UP));
     }
 
     /**
-     * Notes which budgets the readings exceed and returns those whose excess has lasted. An excess is forgotten once
-     * it has not been seen for the time a meter takes to settle, so a short dip does not start it over. The site is
-     * left out while a steered battery has not had the time to cover its excess.
+     * Notes which of the judged budgets their readings exceed and returns those whose excess has lasted: every
+     * judgement since a first one, a minute ago or longer, found the budget exceeded. The site is left out while a
+     * steered battery has not had the time to cover its excess; that time does not start over for a dip shorter than
+     * a meter takes to settle.
      */
     private Set<Integer> noteExcess(EnergyContext context, Books books) {
         Instant now = context.timestamp();
         Set<Integer> lasting = new HashSet<>();
         overSince.keySet().retainAll(books.budgets.keySet());
-        for (Integer key : List.copyOf(books.budgets.keySet())) {
+        overInARow.keySet().retainAll(books.budgets.keySet());
+        for (Integer key : List.copyOf(books.used.keySet())) {
+            Instant read = books.readAt(key);
             Seen before = overSince.get(key);
             if (!books.readsOver(key)) {
+                overInARow.remove(key);
                 if (before != null && !now.isBefore(before.last().plus(SurplusWalk.SWITCH_SETTLE))) {
                     overSince.remove(key);
                 }
                 continue;
             }
-            Seen seen = before == null ? new Seen(now, context.gridReadAt(), now)
-                    : new Seen(before.first(), before.readAt(), now);
+            Seen seen = before == null ? new Seen(now, read, now) : new Seen(before.first(), before.readAt(), now);
             overSince.put(key, seen);
-            if (seen.hasLasted(LASTING, context)) {
+            Seen inARow = overInARow.get(key);
+            if (inARow == null) {
+                overInARow.put(key, seen);
+            } else if (inARow.hasLasted(LASTING, now, read)) {
                 lasting.add(key);
             }
-            if (key == SITE && hasSteeredBattery(context) && !seen.hasLasted(RESPONSE, context)) {
+            if (key == SITE && hasSteeredBattery(context) && !seen.hasLasted(RESPONSE, now, read)) {
                 books.leaveOut(SITE);
             }
         }
@@ -315,17 +339,19 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
      * Since when a budget has been seen exceeded.
      *
      * @param first the first judgement that saw the excess
-     * @param readAt when the grid reading of that judgement was taken, if known
+     * @param readAt when the reading of that judgement was taken, if known
      * @param last the latest judgement that saw it
      */
     private record Seen(Instant first, @Nullable Instant readAt, Instant last) {
 
-        /** Tells whether the excess was first seen this long ago, on an older reading than the one of this cycle. */
-        boolean hasLasted(Duration time, EnergyContext context) {
+        /**
+         * Tells whether the excess was first seen this long ago, on an older reading than the one given. A reading
+         * that is not renewed counts again once it would count as too old.
+         */
+        boolean hasLasted(Duration time, Instant now, @Nullable Instant read) {
             Instant then = readAt;
-            Instant read = context.gridReadAt();
-            return !context.timestamp().isBefore(first.plus(time))
-                    && (then == null || read == null || read.isAfter(then));
+            return !now.isBefore(first.plus(time))
+                    && (then == null || read == null || read.isAfter(then) || !now.isBefore(first.plus(GIVE_UP)));
         }
     }
 
@@ -439,9 +465,14 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                     : EngineUnits.EPSILON;
         }
 
+        /** Leaves a budget out of this judgement. */
         private void leaveOut(int key) {
-            budgets.remove(key);
             used.remove(key);
+        }
+
+        /** Returns when the reading of a budget was taken, if known. */
+        private @Nullable Instant readAt(int key) {
+            return key == SITE ? context.gridReadAt() : context.phaseReadAt().get(key);
         }
 
         /**
@@ -467,13 +498,18 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         }
 
         /**
-         * Cuts what is protected, for the budgets whose excess has lasted. A budget waits while a setpoint load on it
-         * is finishing a command and can be turned down after that.
+         * Cuts what is protected, for the budgets whose excess has lasted or is still more than a quarter of the
+         * budget. A budget waits while a setpoint load on it is finishing a command and can be turned down after that.
          */
         private void lastResort(Set<Integer> lasting) {
-            giveBack(walk(LEAST_IMPORTANT_FIRST, key -> lasting.contains(key) && finishing.stream().noneMatch(
-                    state -> shareOn(key, state) > 0 && !unanswered.contains(state.id()) && canBeTurnedDown(state)),
-                    this::cut));
+            giveBack(
+                    walk(LEAST_IMPORTANT_FIRST,
+                            key -> (lasting.contains(key)
+                                    || excessOf(key) > AT_ONCE_SHARE * budgets.getOrDefault(key, 0.0))
+                                    && finishing.stream()
+                                            .noneMatch(state -> shareOn(key, state) > 0
+                                                    && !unanswered.contains(state.id()) && canBeTurnedDown(state)),
+                            this::cut));
         }
 
         /**
@@ -488,7 +524,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                     continue;
                 }
                 book(state, step.watts());
-                if (budgets.keySet().stream().anyMatch(key -> shareOn(key, state) > 0 && excessOf(key) > margin(key))) {
+                if (used.keySet().stream().anyMatch(key -> shareOn(key, state) > 0 && excessOf(key) > margin(key))) {
                     book(state, -step.watts());
                     continue;
                 }
@@ -537,7 +573,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         }
 
         private List<Integer> overloaded() {
-            return budgets.keySet().stream().filter(key -> excessOf(key) > margin(key))
+            return used.keySet().stream().filter(key -> excessOf(key) > margin(key))
                     .sorted(Comparator.<Integer, Boolean> comparing(key -> key == SITE)
                             .thenComparingDouble(key -> -excessOf(key)).thenComparing(key -> key))
                     .toList();
@@ -628,13 +664,13 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             ControlAction action;
             switch (load.consumer.profile()) {
                 case ControllableProfile profile -> {
-                    if (!EngineProhibitions.stopsBelowMinimum(load.state, profile)) {
+                    if (load.holdsItsMinimum()) {
                         return Optional.empty();
                     }
                     action = ControlAction.stop();
                 }
                 case SimpleProfile profile -> {
-                    if (load.heldBy(context).isPresent()) {
+                    if (load.heldBy(context).isPresent() || profile.maxOff() != null) {
                         return Optional.empty();
                     }
                     action = ControlAction.off();
@@ -660,8 +696,8 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         }
 
         /**
-         * Switches off a load inside its minimum on time, or stops a charger that holds its minimum, which a tripped
-         * fuse would do as well.
+         * Switches off a load inside its minimum on time or one that declares a maximum off time, or stops a charger
+         * that holds its minimum, which a tripped fuse would do as well.
          */
         private Optional<Step> cut(Load load, int key, double excess) {
             String still = (key == SITE ? "the site is still over its power budget by "
@@ -675,8 +711,12 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                         still + "its minimum on time is cut short to protect the fuse: " + held.get())
                         .withReasonCode(ReasonCodes.OVERLOAD_MIN_ON_CUT, params), 0, Double.NaN));
             }
-            if (load.consumer.profile() instanceof ControllableProfile profile
-                    && !EngineProhibitions.stopsBelowMinimum(load.state, profile)) {
+            if (load.consumer.profile() instanceof SimpleProfile profile && profile.maxOff() != null) {
+                return Optional.of(new Step(decision(load.state, ControlAction.off(),
+                        still + "it is switched off to protect the fuse although it declares a maximum off time")
+                        .withReasonCode(ReasonCodes.OVERLOAD_MAX_OFF_CUT, params), 0, Double.NaN));
+            }
+            if (load.holdsItsMinimum()) {
                 return Optional.of(new Step(decision(load.state, ControlAction.stop(),
                         still + "it is stopped to protect the fuse although it holds its minimum")
                         .withReasonCode(ReasonCodes.OVERLOAD_HOLD_STOP, params), 0, Double.NaN));
@@ -735,6 +775,15 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         boolean reportsOff() {
             return consumer.profile() instanceof SimpleProfile && state.reportedState() != null
                     && !state.isReportedOn();
+        }
+
+        /**
+         * Tells whether this is a charger declared to hold its minimum. A mode that keeps a charger charging declares
+         * nothing about the charger, and one that stops it below its minimum overrules the declaration.
+         */
+        boolean holdsItsMinimum() {
+            return consumer.profile() instanceof ControllableProfile profile && !profile.stopsBelowMinimum()
+                    && !EngineProhibitions.stopsBelowMinimum(state, profile);
         }
 
         /** Returns why the minimum on time of this load keeps it on, empty when it does not. */

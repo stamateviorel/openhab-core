@@ -93,17 +93,16 @@ public class EnergyContextFactoryTest {
     }
 
     @Test
-    public void theOldestGridReadingGivesTheTimeOfTheGridReadingsAndOneUnknownLeavesNone() {
+    public void everyGridReadingKeepsItsOwnTimeAndOneWhoseTimeIsUnknownHasNone() {
         reader.putWatts("Grid_Power", -3000).putWatts("Grid_L1", -1000).putWatts("Grid_L2", -1000)
                 .putWatts("Grid_L3", -1000).putWatts("EV_Power", 0);
         reader.putLastUpdate("Grid_Power", T0.minusSeconds(5)).putLastUpdate("Grid_L1", T0.minusSeconds(20))
                 .putLastUpdate("Grid_L2", T0.minusSeconds(8));
 
-        assertThat(snapshot(PHASES, null, phasedGrid, ev).gridReadAt(), is(nullValue()));
+        EnergyContext context = snapshot(PHASES, null, phasedGrid, ev);
 
-        reader.putLastUpdate("Grid_L3", T0.minusSeconds(8));
-        assertThat(snapshot(PHASES, null, phasedGrid, ev).gridReadAt(), is(T0.minusSeconds(20)));
-        assertThat(snapshot(ElectricalLimits.ofWatts(30000), null, grid, ev).gridReadAt(), is(T0.minusSeconds(5)));
+        assertThat(context.gridReadAt(), is(T0.minusSeconds(5)));
+        assertThat(context.phaseReadAt(), is(Map.of(1, T0.minusSeconds(20), 2, T0.minusSeconds(8))));
     }
 
     private EnergyContext limited(ElectricalLimits limits) {

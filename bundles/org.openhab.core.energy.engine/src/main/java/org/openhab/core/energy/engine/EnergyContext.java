@@ -62,10 +62,12 @@ import org.openhab.core.library.unit.Units;
  * @param staleReadings the inputs that made the measurements stale, empty when none did
  * @param phaseImport what each phase draws from the grid as its own reading gives it, never below zero; a phase
  *            without a reading has no entry
- * @param gridReadAt when the oldest of the grid readings of this snapshot was last updated, or {@code null} when
- *            that is not known for every one of them
+ * @param gridReadAt when the reading of the grid power was last updated, the oldest where there are several, or
+ *            {@code null} when that is not known for every one of them
  * @param shadowedParticipants the participants whose commands are only logged while the others are sent; empty
  *            while nothing at all is sent
+ * @param phaseReadAt when the grid reading of each phase was last updated, the oldest where a phase has several; a
+ *            phase for which that is not known has no entry
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -77,7 +79,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
         BatteryDischarge batteryDischarge, Set<Integer> measuredPhases, @Nullable Double batteryReservePercent,
         List<StaleReading> staleReadings, Map<Integer, QuantityType<Power>> phaseImport, @Nullable Instant gridReadAt,
-        Set<String> shadowedParticipants) {
+        Set<String> shadowedParticipants, Map<Integer, Instant> phaseReadAt) {
 
     /**
      * Creates a snapshot without the import of a phase, the time of the grid readings and shadowed participants.
@@ -105,7 +107,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
             List<StaleReading> staleReadings) {
         this(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad, uncontrolledPhaseLoad, participants,
                 limits, measurementsStale, batteryDischarge, measuredPhases, batteryReservePercent, staleReadings,
-                Map.of(), null, Set.of());
+                Map.of(), null, Set.of(), Map.of());
     }
 
     /**
@@ -182,6 +184,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         }
         phaseImport = Collections.unmodifiableMap(importCopy);
         shadowedParticipants = Set.copyOf(shadowedParticipants);
+        phaseReadAt = Collections.unmodifiableMap(new TreeMap<>(phaseReadAt));
         participants = Collections.unmodifiableMap(new TreeMap<>(participants));
         measuredPhases = Collections.unmodifiableSet(new TreeSet<>(measuredPhases));
         staleReadings = List.copyOf(staleReadings);
@@ -202,7 +205,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     public EnergyContext withParticipants(Map<String, ParticipantState> states) {
         return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
                 uncontrolledPhaseLoad, states, limits, measurementsStale, batteryDischarge, measuredPhases,
-                batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowedParticipants);
+                batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowedParticipants, phaseReadAt);
     }
 
     /**
@@ -214,7 +217,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     public EnergyContext withShadowedParticipants(Set<String> shadowed) {
         return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
                 uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases,
-                batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowed);
+                batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowed, phaseReadAt);
     }
 
     /**
@@ -388,6 +391,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         private List<StaleReading> staleReadings = List.of();
         private final Map<Integer, QuantityType<Power>> phaseImport = new TreeMap<>();
         private @Nullable Instant gridReadAt;
+        private final Map<Integer, Instant> phaseReadAt = new TreeMap<>();
         private Set<String> shadowedParticipants = Set.of();
 
         private Builder(Instant timestamp, EnergyLevel level) {
@@ -530,13 +534,25 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         }
 
         /**
-         * Sets when the oldest of the grid readings was last updated.
+         * Sets when the reading of the grid power was last updated.
          *
          * @param at the moment of that update
          * @return this builder
          */
         public Builder gridReadAt(Instant at) {
             gridReadAt = at;
+            return this;
+        }
+
+        /**
+         * Sets when the grid reading of a phase was last updated.
+         *
+         * @param phase the phase number, starting at 1
+         * @param at the moment of that update
+         * @return this builder
+         */
+        public Builder phaseReadAt(int phase, Instant at) {
+            phaseReadAt.put(phase, at);
             return this;
         }
 
@@ -570,7 +586,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         public EnergyContext build() {
             return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
                     uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases,
-                    batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowedParticipants);
+                    batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowedParticipants, phaseReadAt);
         }
     }
 }
