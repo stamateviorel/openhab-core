@@ -13,6 +13,7 @@
 package org.openhab.core.auth.authorization.internal;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
@@ -64,10 +65,14 @@ public class ItemPermissionEvaluator implements PermissionEvaluator {
 
     @Override
     public boolean evaluate(Collection<Permission> permissions, String resourceId, Action action) {
-        List<Selector> selectors = permissions.stream().filter(permission -> permission.action().implies(action))
-                .map(Permission::selector).toList();
-        if (selectors.stream().anyMatch(AllSelector.class::isInstance)) {
-            return true;
+        List<Selector> selectors = new ArrayList<>(permissions.size());
+        for (Permission permission : permissions) {
+            if (permission.action().implies(action)) {
+                if (permission.selector() instanceof AllSelector) {
+                    return true;
+                }
+                selectors.add(permission.selector());
+            }
         }
         if (!isCovered(selectors, resourceId)) {
             return false;
@@ -95,21 +100,21 @@ public class ItemPermissionEvaluator implements PermissionEvaluator {
     }
 
     private boolean isCovered(List<Selector> selectors, String itemName) {
-        if (selectors.stream().anyMatch(selector -> selector.matches(itemName))) {
-            return true;
-        }
         Item item = itemRegistry.get(itemName);
-        if (item == null) {
-            return false;
+        Set<String> groups = item == null ? Set.of() : getGroupsIncludingSelf(item);
+        for (Selector selector : selectors) {
+            boolean covered = switch (selector) {
+                case ByTagSelector byTag -> item != null && item.hasTag(byTag.tag());
+                case ByGroupSelector byGroup -> groups.contains(byGroup.group());
+                case ByLocationSelector byLocation ->
+                    groups.contains(byLocation.location()) && isLocation(byLocation.location());
+                default -> false;
+            };
+            if (covered || selector.matches(itemName)) {
+                return true;
+            }
         }
-        Set<String> groups = getGroupsIncludingSelf(item);
-        return selectors.stream().anyMatch(selector -> switch (selector) {
-            case ByTagSelector byTag -> item.hasTag(byTag.tag());
-            case ByGroupSelector byGroup -> groups.contains(byGroup.group());
-            case ByLocationSelector byLocation ->
-                groups.contains(byLocation.location()) && isLocation(byLocation.location());
-            default -> false;
-        });
+        return false;
     }
 
     private boolean isLocation(String itemName) {
