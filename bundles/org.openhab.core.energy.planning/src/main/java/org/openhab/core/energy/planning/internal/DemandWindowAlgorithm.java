@@ -398,11 +398,13 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         if (!Double.isNaN(worst)) {
             params.put("rankingWorstPicked", ReasonCodes.round(worst));
         }
-        if (selection.contains(index)) {
+        PlannedStarts.Start reached = starts.reached(consumer.id(), now, deadline);
+        if (reached != null || selection.contains(index)) {
             slotEnds.put(consumer.id(), series.slotAt(index).end());
             return started(consumer, now, deadline,
                     "now is among the best hours before " + deadline + " for the missing " + missing,
-                    ReasonCodes.DEMAND_BEST_SLOTS, params, picked);
+                    ReasonCodes.DEMAND_BEST_SLOTS, params,
+                    reached == null || selection.contains(index) ? picked : reached.slots());
         }
         if (state.isReportedOn() && nearlyAsGood(series, selection, index)) {
             // stopping now only moves this slot's energy to the dearest slot the plan picked, for next to no gain

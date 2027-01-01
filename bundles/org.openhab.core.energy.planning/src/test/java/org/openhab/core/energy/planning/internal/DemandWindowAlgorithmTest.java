@@ -230,6 +230,22 @@ public class DemandWindowAlgorithmTest {
     }
 
     @Test
+    public void aPlannedStartOfTheDailyEnergyIsTakenWhenTheForecastMovesAsItIsReached() {
+        ranking = SlotSeries.uniform(T0, Duration.ofHours(48), 30);
+        double[] sun = { 0, 5000, 1000, 5000, 5000 };
+        algorithm.setSolarForecast(
+                () -> Optional.of(SlotSeries.hourly(T0, sun).withSense(SeriesSense.HIGHER_IS_BETTER)));
+        ParticipantState state = off(boiler());
+        assertThat(evaluate(at(1).minusSeconds(10), state), is(empty()));
+
+        // the correction of the forecast shifts the hour that has just begun below the later ones
+        sun[1] = 4990;
+
+        assertThat(evaluate(at(1).plusSeconds(10), state), hasSize(1));
+        assertThat(evaluate(at(1).plus(Duration.ofMinutes(5)), on(boiler())), is(empty()));
+    }
+
+    @Test
     public void theForecastIsNotAskedForWhileThePricesDiffer() {
         AtomicInteger reads = new AtomicInteger();
         algorithm.setSolarForecast(() -> {

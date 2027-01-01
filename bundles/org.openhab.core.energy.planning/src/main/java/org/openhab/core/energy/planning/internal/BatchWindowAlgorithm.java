@@ -344,7 +344,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
                     ReasonCodes.PROGRAM_DEADLINE, params, List.of());
         }
         // with every hour costing the same, sun that is there now beats sun that is only forecast
-        Optional<Window> window = bestWindow(program, now, deadline)
+        Optional<Window> window = reachedWindow(program, now, deadline).or(() -> bestWindow(program, now, deadline))
                 .filter(found -> !(surplusCovers && found.sunOverTie() && found.start().isAfter(now)));
         if (window.isPresent()) {
             Instant start = window.get().start();
@@ -435,6 +435,16 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     private static boolean ranksBefore(EnergyConsumer first, EnergyConsumer second) {
         return first.priority() != second.priority() ? first.priority() < second.priority()
                 : first.id().compareTo(second.id()) < 0;
+    }
+
+    /** Returns the window planned to start about now, unless the import budget has filled up since. */
+    private Optional<Window> reachedWindow(Program program, Instant now, Instant deadline) {
+        PlannedStarts.Start planned = starts.reached(program.consumer().id(), now, deadline);
+        Budget budget = program.budget();
+        if (planned == null || budget != null && !budget.hasRoom(program.profile(), now)) {
+            return Optional.empty();
+        }
+        return Optional.of(new Window(now, String.valueOf(planned.detail().params().get("source")), false));
     }
 
     private Optional<Window> bestWindow(Program program, Instant now, Instant deadline) {
@@ -554,6 +564,12 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
      * @author Stamate Viorel - Initial contribution
      */
     private record Budget(double watts, List<Slot> held) {
+
+        /** Tells whether a run that starts at a moment still fits beside what is held. */
+        boolean hasRoom(BatchProfile profile, Instant from) {
+            SlotSeries run = new SlotSeries(List.of(new Slot(from, from.plus(profile.runtime()), 0)));
+            return heldIn(run)[0] + EngineUnits.watts(profile.ratedPower()).orElse(0) <= watts;
+        }
 
         /** Returns the watts held in each slot of a series. */
         double[] heldIn(SlotSeries series) {

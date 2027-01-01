@@ -40,6 +40,9 @@ final class PlannedStarts {
      */
     static final Duration STALE_AFTER = Duration.ofMinutes(15);
 
+    /** How long after its moment a planned start is still taken. */
+    static final Duration REACHED_WITHIN = Duration.ofMinutes(5);
+
     /**
      * One planned start.
      *
@@ -88,6 +91,19 @@ final class PlannedStarts {
     @Nullable
     Start get(String consumerId) {
         return starts.get(consumerId);
+    }
+
+    /**
+     * Returns the start that was planned for a moment which has now come, or null. It is to be taken as planned:
+     * choosing again at that very moment can move it on to a later time that is better by next to nothing.
+     */
+    @Nullable
+    Start reached(String consumerId, Instant now, Instant deadline) {
+        Start planned = starts.get(consumerId);
+        boolean due = planned != null && !planned.latest() && deadline.equals(planned.deadline())
+                && planned.start().isAfter(planned.plannedAt()) && !now.isBefore(planned.start())
+                && now.isBefore(planned.start().plus(REACHED_WITHIN));
+        return due ? planned : null;
     }
 
     void contribute(Instant now, Instant until, EnergyPlanDTO plan) {

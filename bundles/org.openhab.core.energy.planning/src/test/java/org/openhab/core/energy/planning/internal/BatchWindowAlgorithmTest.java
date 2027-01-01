@@ -264,6 +264,50 @@ public class BatchWindowAlgorithmTest {
         assertThat(decisions.get(0).participantId(), is("dish"));
     }
 
+    /** Two sunny hours around a weaker one, so a window that starts a few seconds late looks worse than the later. */
+    private static SlotSeries twoSunnyHours() {
+        return SlotSeries.hourly(T0, 0, 5000, 1000, 5000, 0, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+    }
+
+    @Test
+    public void aPlannedStartThatHasBeenReachedIsTaken() {
+        ranking = onePrice();
+        solar = twoSunnyHours();
+        ParticipantState state = off(dishwasher(BatchProfile.flat(1800, Duration.ofHours(1)), Deadline.at(DEADLINE)));
+        assertThat(evaluate(at(1).minusSeconds(10), 0, state), is(empty()));
+
+        List<Decision> decisions = evaluate(at(1).plusSeconds(10), 0, state);
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).reasonParams(), hasEntry("source", (Object) "solar forecast"));
+    }
+
+    @Test
+    public void aStartThatWasPlannedForLongAgoIsPlannedAgain() {
+        ranking = onePrice();
+        solar = twoSunnyHours();
+        ParticipantState state = off(dishwasher(BatchProfile.flat(1800, Duration.ofHours(1)), Deadline.at(DEADLINE)));
+        assertThat(evaluate(at(1).minusSeconds(10), 0, state), is(empty()));
+
+        assertThat(evaluate(at(1).plus(Duration.ofMinutes(30)), 0, state), is(empty()));
+    }
+
+    @Test
+    public void aReachedStartIsNotTakenIntoAnImportBudgetThatHasFilledUp() {
+        ranking = onePrice();
+        solar = twoSunnyHours();
+        limitPlannedImportTo(3000);
+        algorithm.evaluate(EnergyContext.builder(at(1).minusSeconds(10), EnergyLevel.NORMAL).gridWatts(0)
+                .participant(off(washer())).build());
+        ParticipantState running = ParticipantState.of(dishwasher(Deadline.at(DEADLINE))).withReportedState("ON")
+                .withLastChangedAt(at(1));
+
+        List<Decision> decisions = algorithm.evaluate(EnergyContext.builder(at(1).plusSeconds(10), EnergyLevel.NORMAL)
+                .gridWatts(0).participant(running).participant(off(washer())).build());
+
+        assertThat(decisions, is(empty()));
+    }
+
     @Test
     public void theForecastIsNotAskedForWhileThePricesDiffer() {
         AtomicInteger reads = new AtomicInteger();
