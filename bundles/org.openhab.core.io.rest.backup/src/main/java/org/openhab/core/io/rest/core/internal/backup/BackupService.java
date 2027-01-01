@@ -223,6 +223,8 @@ public class BackupService {
                 config.keySet().stream().filter(name -> name.length() > suffix.length() && name.endsWith(suffix))
                         .map(name -> name.substring(0, name.length() - suffix.length())))
                 .forEach(place -> schedulePlan(config, place));
+        // A backup that is being created is still copied to the places that it was started for.
+        duePlaces.retainAll(plans.keySet());
     }
 
     private void schedulePlan(Map<String, Object> config, String place) {
@@ -312,7 +314,6 @@ public class BackupService {
     private void cancelPlans() {
         plans.values().forEach(plan -> plan.schedule().cancel(false));
         plans.clear();
-        duePlaces.clear();
     }
 
     /**

@@ -492,6 +492,21 @@ public class BackupServiceTest {
     }
 
     @Test
+    public void changedSettingsDoNotAffectARunningBackup() throws Exception {
+        mockSchedule("0 0 3 * * ?");
+        mockSchedule("0 0 3 1 * ?");
+        service.modified(Map.of("nasFrequency", "DAILY", "ftpFrequency", "MONTHLY"));
+        getRunnable("0 0 3 * * ?").run();
+        getRunnable("0 0 3 1 * ?").run();
+
+        service.modified(Map.of("nasFrequency", "MONTHLY", "nasKeep", 2));
+        runPendingJob();
+
+        verify(destinations).uploadAutomatic(eq("nas"), any(), eq(2));
+        verifyNoMoreInteractions(destinations);
+    }
+
+    @Test
     public void localBackupsAreNotCopied() throws Exception {
         mockSchedule("0 0 3 * * ?");
         mockSchedule("0 0 3 1 * ?");
