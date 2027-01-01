@@ -16,6 +16,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -183,7 +184,7 @@ public class UserResource implements RESTResource {
         String password = data.password;
         Collection<String> roles = data.roles;
 
-        if (name == null || name.isEmpty()) {
+        if (name == null || name.isBlank()) {
             return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "A name is required.");
         }
         if (RESERVED_NAMES.contains(name) || name.chars().anyMatch(c -> UNSUPPORTED_IN_PATH.indexOf(c) >= 0)) {
@@ -227,12 +228,19 @@ public class UserResource implements RESTResource {
             @ApiResponse(responseCode = "404", description = "User not found"),
             @ApiResponse(responseCode = "409", description = "The user is the last administrator") })
     public synchronized Response updateUserRoles(@PathParam("userId") String userId, @Nullable Set<String> roles) {
+        if (roles == null) {
+            return invalidRoles();
+        }
+        if (roles.isEmpty()) {
+            return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "At least one role is required.");
+        }
+
         User user = userRegistry.get(userId);
         if (user == null) {
             return JSONResponse.createErrorResponse(Status.NOT_FOUND, "User not found: " + userId);
         }
         // a role the user already has may stay, even if it is not defined
-        if (roles == null || !areValidRoles(roles, user.getRoles())) {
+        if (!areValidRoles(roles, user.getRoles())) {
             return invalidRoles();
         }
         if (!(user instanceof ManagedUser managedUser)) {
@@ -297,6 +305,7 @@ public class UserResource implements RESTResource {
             @ApiResponse(responseCode = "200", description = "OK"),
             @ApiResponse(responseCode = "400", description = "Cannot delete own account"),
             @ApiResponse(responseCode = "404", description = "User not found"),
+            @ApiResponse(responseCode = "405", description = "User is not editable"),
             @ApiResponse(responseCode = "409", description = "The user is the last administrator") })
     public synchronized Response deleteUser(@PathParam("userId") String userId,
             @Context SecurityContext securityContext) {
@@ -314,7 +323,11 @@ public class UserResource implements RESTResource {
             return lastAdministrator();
         }
 
-        userRegistry.remove(userId);
+        // the registry only removes users of its managed provider
+        if (userRegistry.remove(userId) == null) {
+            return JSONResponse.createErrorResponse(Status.METHOD_NOT_ALLOWED,
+                    "User '" + userId + "' is not editable.");
+        }
         logger.info("Deleted user '{}'", userId);
         return Response.ok().build();
     }
@@ -349,7 +362,8 @@ public class UserResource implements RESTResource {
      * Supports optional filtering by username, sorting, and pagination.
      * When {@code pagelength} is 0 (default), all matching sessions are returned.
      *
-     * @param user optional username filter
+     * @param user optional text the user name must contain, ignoring case
+     * 
      * @param page the page number (0-based)
      * @param pagelength the number of entries per page (0 = no paging, returns all)
      * @param orderby field to sort by: user, createdTime, lastRefreshTime (default lastRefreshTime)
@@ -360,20 +374,25 @@ public class UserResource implements RESTResource {
     @Path("/sessions")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getAllUserSessions", summary = "Get all sessions across all users.", responses = {
-            @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = AdminUserSessionDTO.class)))) })
+            @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = AdminUserSessionDTO.class)))),
+            @ApiResponse(responseCode = "400", description = "The page is negative") })
     public Response getAllSessions(
-            @Parameter(description = "Filter by username.") @QueryParam("user") @Nullable String user,
+            @Parameter(description = "Only users whose name contains this text, ignoring case.") @QueryParam("user") @Nullable String user,
             @Parameter(description = "Page number of data to return. This parameter will enable paging.") @QueryParam("page") int page,
             @Parameter(description = "The length of each page.") @QueryParam("pagelength") int pagelength,
             @Parameter(description = "Order by field: user, createdTime, lastRefreshTime.") @QueryParam("orderby") @Nullable String orderby,
             @Parameter(description = "Sort direction: asc or desc.") @QueryParam("order") @Nullable String order) {
+        if (page < 0) {
+            return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "The page must not be negative.");
+        }
         Stream<AdminUserSessionDTO> sessions = userRegistry.getAll().stream()
                 .filter(AuthenticatedUser.class::isInstance).map(AuthenticatedUser.class::cast)
                 .flatMap(u -> u.getSessions().stream().map(s -> toAdminSessionDTO(u.getName(), s)));
 
         // Filter by user
         if (user != null && !user.isEmpty()) {
-            sessions = sessions.filter(s -> s.user.equals(user));
+            String part = user.toLowerCase(Locale.ROOT);
+            sessions = sessions.filter(s -> s.user.toLowerCase(Locale.ROOT).contains(part));
         }
 
         // Sort
@@ -440,7 +459,8 @@ public class UserResource implements RESTResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "revokeUserSession", summary = "Revoke a specific session for a user.", responses = {
             @ApiResponse(responseCode = "200", description = "OK"),
-            @ApiResponse(responseCode = "404", description = "User or session not found") })
+            @ApiResponse(responseCode = "404", description = "User or session not found"),
+            @ApiResponse(responseCode = "409", description = "The session ID matches more than one session") })
     public Response revokeUserSession(@PathParam("userId") String userId, @PathParam("sessionId") String sessionId) {
         User user = userRegistry.get(userId);
         if (user == null) {
@@ -450,13 +470,17 @@ public class UserResource implements RESTResource {
             return JSONResponse.createErrorResponse(Status.NOT_FOUND, "User not found: " + userId);
         }
 
-        Optional<UserSession> session = authenticatedUser.getSessions().stream()
-                .filter(s -> s.getSessionId().startsWith(sessionId + "-")).findAny();
-        if (session.isEmpty()) {
+        // the listings only show the first part of a session ID, which two sessions can share
+        List<UserSession> sessions = authenticatedUser.getSessions().stream()
+                .filter(s -> s.getSessionId().startsWith(sessionId + "-")).toList();
+        if (sessions.isEmpty()) {
             return JSONResponse.createErrorResponse(Status.NOT_FOUND, "Session not found: " + sessionId);
         }
-
-        userRegistry.removeUserSession(user, session.get());
+        if (sessions.size() > 1) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT,
+                    "The session ID " + sessionId + " matches more than one session.");
+        }
+        userRegistry.removeUserSession(user, sessions.getFirst());
         logger.info("Revoked session '{}' for user '{}'", sessionId, userId);
         return Response.ok().build();
     }
@@ -469,7 +493,8 @@ public class UserResource implements RESTResource {
      * Supports optional filtering by username, sorting, and pagination.
      * When {@code pagelength} is 0 (default), all matching tokens are returned.
      *
-     * @param user optional username filter
+     * @param user optional text the user name must contain, ignoring case
+     * 
      * @param page the page number (0-based)
      * @param pagelength the number of entries per page (0 = no paging, returns all)
      * @param orderby field to sort by: user, name, createdTime (default createdTime)
@@ -480,20 +505,25 @@ public class UserResource implements RESTResource {
     @Path("/apitokens")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getAllUserApiTokens", summary = "Get all API tokens across all users.", responses = {
-            @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = AdminUserApiTokenDTO.class)))) })
+            @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = AdminUserApiTokenDTO.class)))),
+            @ApiResponse(responseCode = "400", description = "The page is negative") })
     public Response getAllApiTokens(
-            @Parameter(description = "Filter by username.") @QueryParam("user") @Nullable String user,
+            @Parameter(description = "Only users whose name contains this text, ignoring case.") @QueryParam("user") @Nullable String user,
             @Parameter(description = "Page number of data to return. This parameter will enable paging.") @QueryParam("page") int page,
             @Parameter(description = "The length of each page.") @QueryParam("pagelength") int pagelength,
             @Parameter(description = "Order by field: user, name, createdTime.") @QueryParam("orderby") @Nullable String orderby,
             @Parameter(description = "Sort direction: asc or desc.") @QueryParam("order") @Nullable String order) {
+        if (page < 0) {
+            return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "The page must not be negative.");
+        }
         Stream<AdminUserApiTokenDTO> tokens = userRegistry.getAll().stream().filter(AuthenticatedUser.class::isInstance)
                 .map(AuthenticatedUser.class::cast)
                 .flatMap(u -> u.getApiTokens().stream().map(t -> toAdminApiTokenDTO(u.getName(), t)));
 
         // Filter by user
         if (user != null && !user.isEmpty()) {
-            tokens = tokens.filter(t -> t.user.equals(user));
+            String part = user.toLowerCase(Locale.ROOT);
+            tokens = tokens.filter(t -> t.user.toLowerCase(Locale.ROOT).contains(part));
         }
 
         // Sort
