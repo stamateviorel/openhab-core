@@ -85,7 +85,8 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * no ranking, and where the ranking has one value all through that time, as with a fixed price. The
  * program starts when that window starts now, or at the latest start that still finishes by the
  * deadline; surplus covering its rated power starts it before that only where no window can be
- * placed. Without a deadline it starts on surplus or after the maximum wait.
+ * placed, or where the forecast chose the window because every hour costs the same. Without a deadline it starts on
+ * surplus or after the maximum wait.
  * <p>
  * Where an import allowance gives a planned import, the programs with a deadline are placed so that
  * their rated power, added up, stays under it. Only the programs are set against it: what the rest
@@ -342,7 +343,9 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
             return started(id, now, deadline, "it has to start now to finish by " + deadline,
                     ReasonCodes.PROGRAM_DEADLINE, params, List.of());
         }
-        Optional<Window> window = bestWindow(program, now, deadline);
+        // with every hour costing the same, sun that is there now beats sun that is only forecast
+        Optional<Window> window = bestWindow(program, now, deadline)
+                .filter(found -> !(surplusCovers && found.sunOverTie() && found.start().isAfter(now)));
         if (window.isPresent()) {
             Instant start = window.get().start();
             params.put("source", window.get().source());
@@ -364,8 +367,9 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
                     ReasonCodes.PROGRAM_BEST_WINDOW, params, run);
         }
         if (surplusCovers) {
+            // its run holds the import budget against the programs placed after it in this cycle
             return started(id, now, deadline, "the surplus covers its rated power of " + profile.ratedPower(),
-                    ReasonCodes.PROGRAM_SURPLUS, params, List.of());
+                    ReasonCodes.PROGRAM_SURPLUS, params, List.of(new Slot(now, now.plus(profile.runtime()), 0)));
         }
         starts.plan(id,
                 new PlannedStarts.Start(now, latestStart, true, deadline,
@@ -437,7 +441,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         Optional<SlotSeries> ranked = ranking.get().flatMap(series -> between(series, now, deadline));
         return ranked.flatMap(series -> sunWhereTied(series, solarForecast))
                 .flatMap(sun -> bestWindow(Optional.of(sun), "solar forecast", program, now, deadline))
-                .or(() -> bestWindow(ranked, "objective ranking", program, now, deadline))
+                .map(Window::asSunOverTie).or(() -> bestWindow(ranked, "objective ranking", program, now, deadline))
                 .or(() -> bestWindow(read(solarForecast), "solar forecast", program, now, deadline));
     }
 
@@ -470,7 +474,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
         if (!selection.isComplete() || selection.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new Window(series.slotAt(selection.indices().getFirst()).start(), name));
+        return Optional.of(new Window(series.slotAt(selection.indices().getFirst()).start(), name, false));
     }
 
     /**
@@ -569,8 +573,14 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     /**
      * The start of the best window and the series it was chosen on.
      *
+     * @param sunOverTie whether the sun chose it because every hour costs the same
+     *
      * @author Stamate Viorel - Initial contribution
      */
-    private record Window(Instant start, String source) {
+    private record Window(Instant start, String source, boolean sunOverTie) {
+
+        Window asSunOverTie() {
+            return new Window(start, source, true);
+        }
     }
 }

@@ -8,6 +8,8 @@ Adds two algorithms to the energy engine for devices that cannot simply follow t
 | `demand-window` | an on/off device that has to deliver an amount of energy by a deadline every day, like a boiler | counts what the device already drew since the previous deadline, also on spare solar, and runs what is missing in the best slots before the next one. The count is kept over a restart. |
 
 "Best" follows the objective the site chose: cheapest, most self-consumed or least carbon.
+Where every hour before the deadline has the same value, as with a fixed price, the solar forecast picks the window and the hours.
+A program then does not wait for a forecast hour when spare solar measured now already covers it.
 Without an objective a program is placed on the solar forecast and a demand is run as late as still delivers it.
 Under a capacity tariff that limits loads, programs with a deadline are also placed so that their rated power, added up, stays under the billed peak.
 Only the programs are counted in that: what the rest of the house draws in those hours is not, and a program that is above the peak by itself takes its best window as if there were no limit.

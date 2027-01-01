@@ -233,6 +233,38 @@ public class BatchWindowAlgorithmTest {
     }
 
     @Test
+    public void withOnePriceSurplusThatIsThereNowStartsTheProgramBeforeTheSunnyWindow() {
+        ranking = onePrice();
+        solar = SlotSeries.hourly(T0, 0, 0, 0, 5000, 6000, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+
+        List<Decision> decisions = evaluate(at(0), 2000, off(dishwasher(Deadline.at(DEADLINE))));
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).reasonCode(), is(ReasonCodes.PROGRAM_SURPLUS));
+    }
+
+    @Test
+    public void pricesThatDifferStillWaitForTheCheapWindowWhenTheSurplusCoversTheProgram() {
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 30, 30);
+
+        assertThat(evaluate(at(0), 2000, off(dishwasher(Deadline.at(DEADLINE)))), is(empty()));
+    }
+
+    @Test
+    public void aProgramStartedOnSurplusBeforeItsSunnyWindowHoldsItsHoursOfTheImportBudget() {
+        ranking = onePrice();
+        solar = SlotSeries.hourly(T0, 4000, 4000, 0, 6000, 0, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+        limitPlannedImportTo(3000);
+        EnergyConsumer shortRun = dishwasher(BatchProfile.flat(1800, Duration.ofHours(1)), Deadline.at(DEADLINE));
+
+        List<Decision> decisions = algorithm.evaluate(EnergyContext.builder(at(0), EnergyLevel.NORMAL).gridWatts(1800)
+                .participant(off(shortRun)).participant(off(washer())).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("dish"));
+    }
+
+    @Test
     public void theForecastIsNotAskedForWhileThePricesDiffer() {
         AtomicInteger reads = new AtomicInteger();
         algorithm.setSeriesSources(() -> Optional.ofNullable(ranking), () -> {
