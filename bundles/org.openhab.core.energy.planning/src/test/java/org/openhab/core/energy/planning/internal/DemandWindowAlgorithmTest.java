@@ -246,6 +246,33 @@ public class DemandWindowAlgorithmTest {
     }
 
     @Test
+    public void hoursTheSunChoseAreReportedAsTheSolarForecasts() {
+        ranking = SlotSeries.uniform(T0, Duration.ofHours(48), 30);
+        algorithm.setSolarForecast(
+                () -> Optional.of(SlotSeries.hourly(T0, 0, 0, 5000, 6000).withSense(SeriesSense.HIGHER_IS_BETTER)));
+
+        evaluate(at(0), off(boiler()));
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(at(0), at(36), plan);
+        assertThat(plan.starts.get(0).reason, containsString("on the solar forecast"));
+        assertThat(plan.starts.get(0).reasonParams, hasEntry("source", (Object) "solar forecast"));
+
+        List<Decision> decisions = evaluate(at(2), off(boiler()));
+        assertThat(decisions.get(0).reason(), containsString("on the solar forecast"));
+        assertThat(decisions.get(0).reasonParams(), hasEntry("source", (Object) "solar forecast"));
+    }
+
+    @Test
+    public void hoursThePricesChoseAreReportedAsTheObjectiveRankings() {
+        ranking = SlotSeries.hourly(T0, prices(24, 3, 4));
+
+        List<Decision> decisions = evaluate(at(3), off(boiler()));
+
+        assertThat(decisions.get(0).reason(), not(containsString("solar")));
+        assertThat(decisions.get(0).reasonParams(), hasEntry("source", (Object) "objective ranking"));
+    }
+
+    @Test
     public void theForecastIsNotAskedForWhileThePricesDiffer() {
         AtomicInteger reads = new AtomicInteger();
         algorithm.setSolarForecast(() -> {

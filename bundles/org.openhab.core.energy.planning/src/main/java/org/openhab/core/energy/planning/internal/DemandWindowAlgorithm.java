@@ -392,6 +392,8 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         }
         int index = current.getAsInt();
         List<Slot> picked = picked(series, selection);
+        params.put("source", sun.isPresent() ? "solar forecast" : "objective ranking");
+        String chosenBy = sun.isPresent() ? " on the solar forecast" : "";
         // the figures are the ranking's, which has one value all through where the sun chose
         params.put("rankingNow", ReasonCodes.round(sun.isPresent() ? ranked.valueAt(0) : series.valueAt(index)));
         double worst = sun.isPresent() ? ranked.valueAt(0) : worstPicked(series, selection);
@@ -402,7 +404,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         if (reached != null || selection.contains(index)) {
             slotEnds.put(consumer.id(), series.slotAt(index).end());
             return started(consumer, now, deadline,
-                    "now is among the best hours before " + deadline + " for the missing " + missing,
+                    "now is among the best hours before " + deadline + chosenBy + " for the missing " + missing,
                     ReasonCodes.DEMAND_BEST_SLOTS, params,
                     reached == null || selection.contains(index) ? picked : reached.slots());
         }
@@ -411,13 +413,13 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
             slotEnds.put(consumer.id(), series.slotAt(index).end());
             return started(
                     consumer, now, deadline, "it keeps running: now is nearly as good as the best hours before "
-                            + deadline + " for the missing " + missing,
+                            + deadline + chosenBy + " for the missing " + missing,
                     ReasonCodes.DEMAND_NEARLY_AS_GOOD, params, picked);
         }
         Instant first = picked.isEmpty() ? latestStart : picked.getFirst().start();
         starts.plan(consumer.id(),
                 new PlannedStarts.Start(now, first, false, deadline,
-                        "planned in the best hours before " + deadline + " for the missing " + missing,
+                        "planned in the best hours before " + deadline + chosenBy + " for the missing " + missing,
                         new ReasonDetail(ReasonCodes.DEMAND_BEST_SLOTS, params), picked));
         return Optional.empty();
     }
