@@ -298,6 +298,25 @@ public class EnergyEngineCycleTest {
     }
 
     @Test
+    public void aMasterStopEndsTheWaitOfALoadSwitchedOffForTheFuse() {
+        EnergyConsumer boiler = simple("boiler", 2, 2000).withMeasurement("Boiler_Power")
+                .withChargeMode(ChargeMode.FAST, null);
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 10000), grid, boiler);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(instantSurplus());
+        reader.putWatts("Grid_Power", -10200).putWatts("Boiler_Power", 2200).put("boiler_Switch", OnOffType.ON);
+        engine.runCycleNow();
+        reader.putWatts("Grid_Power", -8000).putWatts("Boiler_Power", 0).put("boiler_Switch", OnOffType.OFF);
+
+        engine.setStopped(true);
+        engine.setStopped(false);
+        clock.advance(Duration.ofSeconds(60));
+        engine.runCycleNow();
+
+        assertThat(commands(), contains(ControlAction.off(), ControlAction.on()));
+    }
+
+    @Test
     public void aCarWithoutDeclaredPhasesSettlesOnOneCurrentWhereEveryPhaseIsRead() {
         EnergyConsumer car = wallbox("car", 1, 6, 32).withMeasurement("Car_Power");
         EnergyEngine engine = engine(Map.of("shadow", false, "phaseCurrentLimit", 25),
