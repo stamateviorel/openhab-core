@@ -28,6 +28,8 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.auth.AuthenticatedUser;
 import org.openhab.core.auth.ManagedUser;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.RoleDefinition;
+import org.openhab.core.auth.RoleRegistry;
 import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserApiToken;
 import org.openhab.core.auth.UserRegistry;
@@ -113,14 +115,16 @@ public class UserResource implements RESTResource {
     private static final Set<String> RESERVED_NAMES = Set.of(".", "..", "apitokens", "sessions");
     private static final String UNSUPPORTED_IN_PATH = "/\\%";
 
-    /** The set of valid role names that can be assigned to users */
-    private static final Set<String> VALID_ROLES = Set.of(Role.ADMIN, Role.USER);
+    /** Held while roles are checked and assigned, so that a role is not deleted in between. */
+    static final Object ROLE_ASSIGNMENT_LOCK = new Object();
 
     private final UserRegistry userRegistry;
+    private final RoleRegistry roleRegistry;
 
     @Activate
-    public UserResource(final @Reference UserRegistry userRegistry) {
+    public UserResource(final @Reference UserRegistry userRegistry, final @Reference RoleRegistry roleRegistry) {
         this.userRegistry = userRegistry;
+        this.roleRegistry = roleRegistry;
     }
 
     // --- User CRUD endpoints ---
@@ -162,7 +166,7 @@ public class UserResource implements RESTResource {
     /**
      * Creates a new user with the given name, password, and roles.
      * <p>
-     * The roles must be valid framework roles ({@link Role#ADMIN} or {@link Role#USER}).
+     * The roles must be defined in the {@link RoleRegistry}.
      * Returns 409 if a user with the given name already exists.
      *
      * @param data the {@link CreateUserDTO} containing name, password, and roles
@@ -195,20 +199,22 @@ public class UserResource implements RESTResource {
         if (roles == null || roles.isEmpty()) {
             return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "At least one role is required.");
         }
-        if (!areValidRoles(roles)) {
-            return invalidRoles();
-        }
-
         if (userRegistry.get(name) != null) {
             return JSONResponse.createErrorResponse(Status.CONFLICT, "A user with name '" + name + "' already exists.");
         }
 
         User newUser;
-        try {
-            newUser = userRegistry.register(name, password, new HashSet<>(roles));
-        } catch (IllegalArgumentException e) {
-            // the name was registered in the meantime, e.g. by a request that ran at the same time
-            return JSONResponse.createErrorResponse(Status.CONFLICT, "A user with name '" + name + "' already exists.");
+        synchronized (ROLE_ASSIGNMENT_LOCK) {
+            if (!areValidRoles(roles, Set.of())) {
+                return invalidRoles();
+            }
+            try {
+                newUser = userRegistry.register(name, password, new HashSet<>(roles));
+            } catch (IllegalArgumentException e) {
+                // the name was registered in the meantime, e.g. by a request that ran at the same time
+                return JSONResponse.createErrorResponse(Status.CONFLICT,
+                        "A user with name '" + name + "' already exists.");
+            }
         }
         logger.info("Created user '{}'", name);
         return JSONResponse.createResponse(Status.CREATED, new UserDTO(newUser), null);
@@ -217,7 +223,7 @@ public class UserResource implements RESTResource {
     /**
      * Replaces all roles of a user with the provided set of roles.
      * <p>
-     * The roles must be valid framework roles ({@link Role#ADMIN} or {@link Role#USER}).
+     * The roles must be defined in the {@link RoleRegistry}.
      *
      * @param userId the username of the user to update
      * @param roles the new set of roles to assign
@@ -233,10 +239,7 @@ public class UserResource implements RESTResource {
             @ApiResponse(responseCode = "404", description = "User not found"),
             @ApiResponse(responseCode = "409", description = "The user is the last administrator, or was changed in the meantime") })
     public synchronized Response updateUserRoles(@PathParam("userId") String userId, @Nullable Set<String> roles) {
-        if (roles == null || !areValidRoles(roles)) {
-            return invalidRoles();
-        }
-        if (roles.isEmpty()) {
+        if (roles == null || roles.isEmpty()) {
             return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "At least one role is required.");
         }
 
@@ -253,12 +256,18 @@ public class UserResource implements RESTResource {
             return lastAdministrator();
         }
 
-        managedUser.setRoles(new HashSet<>(roles));
-        // The registry only stores its current record of the user, so a record read before the user was removed, or
-        // removed and added again, is not stored.
-        if (userRegistry.update(managedUser) == null) {
-            return JSONResponse.createErrorResponse(Status.CONFLICT,
-                    "The user was changed in the meantime, try again: " + userId);
+        synchronized (ROLE_ASSIGNMENT_LOCK) {
+            // a role the user already has may stay, even if it is not defined
+            if (!areValidRoles(roles, rolesOf(user))) {
+                return invalidRoles();
+            }
+            managedUser.setRoles(new HashSet<>(roles));
+            // The registry only stores its current record of the user, so a record read before the user was removed, or
+            // removed and added again, is not stored.
+            if (userRegistry.update(managedUser) == null) {
+                return JSONResponse.createErrorResponse(Status.CONFLICT,
+                        "The user was changed in the meantime, try again: " + userId);
+            }
         }
         logger.info("Updated roles for user '{}' to {}", userId, roles);
         return JSONResponse.createResponse(Status.OK, new UserDTO(managedUser), null);
@@ -339,20 +348,31 @@ public class UserResource implements RESTResource {
         return Response.ok().build();
     }
 
-    private static boolean areValidRoles(Collection<String> roles) {
-        return roles.stream().noneMatch(Objects::isNull) && VALID_ROLES.containsAll(roles);
+    private boolean areValidRoles(Collection<String> roles, Set<String> currentRoles) {
+        return roles.stream().noneMatch(Objects::isNull)
+                && roles.stream().allMatch(role -> currentRoles.contains(role) || roleRegistry.get(role) != null);
     }
 
-    private static Response invalidRoles() {
-        return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "Invalid roles. Allowed values: " + VALID_ROLES);
+    private Response invalidRoles() {
+        return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "Invalid roles. Allowed values: "
+                + roleRegistry.getAll().stream().map(RoleDefinition::getName).sorted().toList());
     }
 
     /**
      * Checks whether nobody could manage users anymore without this user.
      */
     private boolean isLastAdministrator(User user) {
-        return user.getRoles().contains(Role.ADMIN) && userRegistry.getAll().stream()
-                .noneMatch(other -> !other.getName().equals(user.getName()) && other.getRoles().contains(Role.ADMIN));
+        return rolesOf(user).contains(Role.ADMIN) && userRegistry.getAll().stream()
+                .noneMatch(other -> !other.getName().equals(user.getName()) && rolesOf(other).contains(Role.ADMIN));
+    }
+
+    /**
+     * Gets the roles of a user. They are missing if the stored user has none.
+     */
+    @SuppressWarnings({ "null", "unused" })
+    static Set<String> rolesOf(User user) {
+        Set<String> roles = user.getRoles();
+        return roles == null ? Set.of() : roles;
     }
 
     private static Response lastAdministrator() {
