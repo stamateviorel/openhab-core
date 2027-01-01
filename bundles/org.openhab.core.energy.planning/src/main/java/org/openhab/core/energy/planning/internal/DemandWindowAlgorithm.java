@@ -381,7 +381,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
             return Optional.empty();
         }
         Duration inCovered = needed.minus(uncovered);
-        Optional<SlotSeries> sun = BatchWindowAlgorithm.sunWhereTied(ranked, solarForecast.get());
+        Optional<SlotSeries> sun = BatchWindowAlgorithm.sunWhereTied(ranked, solarForecast);
         SlotSeries series = sun.orElse(ranked);
         WindowSelection selection = SelectionStrategy.bestSlots().select(series, WindowRequest.ofDuration(inCovered));
         OptionalInt current = series.indexAt(now);

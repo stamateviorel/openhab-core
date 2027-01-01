@@ -435,11 +435,19 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
 
     private Optional<Window> bestWindow(Program program, Instant now, Instant deadline) {
         Optional<SlotSeries> ranked = ranking.get().flatMap(series -> between(series, now, deadline));
-        Optional<SlotSeries> solar = solarForecast.get();
-        return ranked.flatMap(series -> sunWhereTied(series, solar))
+        return ranked.flatMap(series -> sunWhereTied(series, solarForecast))
                 .flatMap(sun -> bestWindow(Optional.of(sun), "solar forecast", program, now, deadline))
                 .or(() -> bestWindow(ranked, "objective ranking", program, now, deadline))
-                .or(() -> bestWindow(solar, "solar forecast", program, now, deadline));
+                .or(() -> bestWindow(read(solarForecast), "solar forecast", program, now, deadline));
+    }
+
+    /** Reads the forecast. A source is arbitrary code: one that fails counts as none, and the engine reports it. */
+    private static Optional<SlotSeries> read(Supplier<Optional<SlotSeries>> forecast) {
+        try {
+            return forecast.get();
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
     }
 
     private static Optional<Window> bestWindow(Optional<SlotSeries> source, String name, Program program, Instant now,
@@ -486,11 +494,11 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
      * before another. Time the forecast says nothing about counts as dark. Empty when the ranking tells the time
      * apart, and when the sun does not.
      */
-    static Optional<SlotSeries> sunWhereTied(SlotSeries ranked, Optional<SlotSeries> solar) {
+    static Optional<SlotSeries> sunWhereTied(SlotSeries ranked, Supplier<Optional<SlotSeries>> forecast) {
         if (!isFlat(ranked)) {
             return Optional.empty();
         }
-        return solar.flatMap(series -> between(series, ranked.start(), ranked.end()))
+        return read(forecast).flatMap(series -> between(series, ranked.start(), ranked.end()))
                 .map(sun -> withDarkGaps(sun, ranked.start(), ranked.end())).filter(sun -> !isFlat(sun));
     }
 

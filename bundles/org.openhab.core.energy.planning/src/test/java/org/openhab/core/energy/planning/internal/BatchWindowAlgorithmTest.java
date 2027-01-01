@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -229,6 +230,35 @@ public class BatchWindowAlgorithmTest {
 
         assertThat(evaluate(at(5), 0, state), is(empty()));
         assertThat(evaluate(at(6), 0, state), hasSize(1));
+    }
+
+    @Test
+    public void theForecastIsNotAskedForWhileThePricesDiffer() {
+        AtomicInteger reads = new AtomicInteger();
+        algorithm.setSeriesSources(() -> Optional.ofNullable(ranking), () -> {
+            reads.incrementAndGet();
+            return Optional.empty();
+        });
+        ranking = SlotSeries.hourly(T0, 30, 30, 30, 5, 5, 30, 30, 30);
+
+        evaluate(at(0), 0, off(dishwasher(Deadline.at(DEADLINE))));
+
+        assertThat(reads.get(), is(0));
+    }
+
+    @Test
+    public void aForecastSourceThatFailsCountsAsNoForecast() {
+        algorithm.setSeriesSources(() -> Optional.ofNullable(ranking), () -> {
+            throw new IllegalStateException("broken");
+        });
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        // nothing ranks the hours: it waits for its latest start
+        assertThat(evaluate(at(0), 0, state), is(empty()));
+        assertThat(evaluate(at(6), 0, state), hasSize(1));
+
+        ranking = onePrice();
+        assertThat(evaluate(at(0), 0, off(dishwasher(Deadline.at(DEADLINE)))), hasSize(1));
     }
 
     @Test

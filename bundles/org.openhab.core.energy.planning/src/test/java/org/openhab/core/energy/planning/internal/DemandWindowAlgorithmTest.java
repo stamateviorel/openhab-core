@@ -22,6 +22,7 @@ import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -226,6 +227,30 @@ public class DemandWindowAlgorithmTest {
                 () -> Optional.of(SlotSeries.hourly(T0, 6000, 6000).withSense(SeriesSense.HIGHER_IS_BETTER)));
 
         assertThat(evaluate(at(18), off(boiler())), hasSize(1));
+    }
+
+    @Test
+    public void theForecastIsNotAskedForWhileThePricesDiffer() {
+        AtomicInteger reads = new AtomicInteger();
+        algorithm.setSolarForecast(() -> {
+            reads.incrementAndGet();
+            return Optional.empty();
+        });
+        ranking = SlotSeries.hourly(T0, prices(24, 3, 4));
+
+        evaluate(at(0), off(boiler()));
+
+        assertThat(reads.get(), is(0));
+    }
+
+    @Test
+    public void aForecastSourceThatFailsCountsAsNoForecast() {
+        algorithm.setSolarForecast(() -> {
+            throw new IllegalStateException("broken");
+        });
+        ranking = SlotSeries.uniform(T0, Duration.ofHours(48), 30);
+
+        assertThat(evaluate(at(0), off(boiler())), hasSize(1));
     }
 
     @Test
