@@ -292,9 +292,113 @@ public class EnergyEngineCycleTest {
         }
         assertThat(commands(), contains(ControlAction.off()));
 
+        // the wait is over, and the house uses 300 W less, so that the 2200 W of the boiler fit
         clock.advance(Duration.ofSeconds(60));
+        reader.putWatts("Grid_Power", -7700);
         engine.runCycleNow();
         assertThat(commands(), contains(ControlAction.off(), ControlAction.on()));
+    }
+
+    @Test
+    public void aBoilerThatDrawsMoreThanItsRatingIsNotSwitchedOnAndOffAllDay() {
+        EnergyConsumer boiler = simple("boiler", 2, 2000).withMeasurement("Boiler_Power")
+                .withChargeMode(ChargeMode.FAST, null);
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 10000), grid, boiler);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(instantSurplus());
+
+        boolean on = true;
+        int starts = 0;
+        for (int minute = 0; minute < 30; minute++) {
+            // the boiler draws 200 W more than it declares, and fits next to the house load every other minute only
+            double house = minute % 2 == 0 ? 8000 : 7700;
+            reader.putWatts("Grid_Power", -house - (on ? 2200 : 0)).putWatts("Boiler_Power", on ? 2200 : 0)
+                    .put("boiler_Switch", on ? OnOffType.ON : OnOffType.OFF);
+            int sent = commands().size();
+            engine.runCycleNow();
+            for (ControlAction command : commands().subList(sent, commands().size())) {
+                on = ControlAction.on().equals(command);
+                starts += on ? 1 : 0;
+            }
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        assertThat(starts, is(2));
+        assertThat(on, is(false));
+    }
+
+    private EnergyEngine fastCarOnABudgetOf17250() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power")
+                .withChargeMode(ChargeMode.FAST, null);
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 17250), grid, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(new ControllableSurplusAlgorithm(SurplusAllocation.withSettings(instantSwitching())));
+        return engine;
+    }
+
+    @Test
+    public void aCarInFastModeDoesNotSwingWhereTheMainsIsAboveItsNominalVoltage() {
+        EnergyEngine engine = fastCarOnABudgetOf17250();
+
+        double amperes = 22;
+        for (int minute = 0; minute < 15; minute++) {
+            // 1700 W of other load, and 241 V on every phase of the car
+            reader.putWatts("Grid_Power", -1700 - amperes * 723).putWatts("Car_Power", amperes * 723).put("car_Current",
+                    new QuantityType<>(amperes, Units.AMPERE));
+            engine.runCycleNow();
+            amperes = lastCurrent(amperes);
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        assertThat(commands(), not(empty()));
+        assertThat(commands(), everyItem(is(ControlAction.amperes(21))));
+    }
+
+    @Test
+    public void aCarTurnedDownWhileAnOvenRunsIsNotRaisedAgainForFiveMinutes() {
+        EnergyEngine engine = fastCarOnABudgetOf17250();
+
+        double amperes = 22;
+        List<Integer> raisedAt = new ArrayList<>();
+        for (int minute = 0; minute < 12; minute++) {
+            // 1700 W of other load, and an oven of 2300 W in the first minute
+            reader.putWatts("Grid_Power", -1700 - (minute == 0 ? 2300 : 0) - amperes * 690)
+                    .putWatts("Car_Power", amperes * 690).put("car_Current", new QuantityType<>(amperes, Units.AMPERE));
+            engine.runCycleNow();
+            if (lastCurrent(amperes) > amperes) {
+                raisedAt.add(minute);
+            }
+            amperes = lastCurrent(amperes);
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        assertThat(commands().get(0), is(ControlAction.amperes(19)));
+        assertThat(raisedAt, contains(5));
+        assertThat(amperes, is(22.0));
+    }
+
+    @Test
+    public void aChargerThatHoldsItsMinimumChargesAgainAfterTheCookingThatStoppedIt() {
+        EnergyConsumer car = holdingWallbox("car", 1, 6, 16).withPhases(Set.of(1)).withMeasurement("Car_Power");
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 8000), grid, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(new ControllableSurplusAlgorithm(SurplusAllocation.withSettings(instantSwitching())));
+
+        double amperes = 16;
+        for (int minute = 0; minute < 45; minute++) {
+            // cooking takes 7000 W for half an hour and 500 W is used after it, without any sun
+            reader.putWatts("Grid_Power", -(minute < 30 ? 7000 : 500) - amperes * 230)
+                    .putWatts("Car_Power", amperes * 230).put("car_Current", new QuantityType<>(amperes, Units.AMPERE));
+            engine.runCycleNow();
+            amperes = lastCurrent(amperes);
+            if (minute == 29) {
+                assertThat(amperes, is(0.0));
+            }
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        assertThat(commands(), contains(ControlAction.amperes(6), ControlAction.stop(), ControlAction.amperes(6)));
+        assertThat(amperes, is(6.0));
     }
 
     @Test

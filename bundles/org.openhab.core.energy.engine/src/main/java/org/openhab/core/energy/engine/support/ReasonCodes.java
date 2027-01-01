@@ -96,6 +96,12 @@ public final class ReasonCodes {
     public static final String OVERLOAD_HOLD_STOP = "OVERLOAD_HOLD_STOP";
     /** A load the overload response stopped or switched off is kept from starting again for a while. */
     public static final String OVERLOAD_RESTART_WAIT = "OVERLOAD_RESTART_WAIT";
+    /** A load the overload response shed stays off after its wait, while there is no room for what it draws. */
+    public static final String OVERLOAD_RESTART_NO_ROOM = "OVERLOAD_RESTART_NO_ROOM";
+    /** A load the overload response turned down is kept from being raised again for a while. */
+    public static final String OVERLOAD_RAISE_WAIT = "OVERLOAD_RAISE_WAIT";
+    /** A charger that holds its minimum and was stopped for an overload is started at its minimum again. */
+    public static final String OVERLOAD_RESTART = "OVERLOAD_RESTART";
     /** This metering slot would set a new demand peak, so the least important load is limited until it ends. */
     public static final String CAPACITY_LIMIT = "CAPACITY_LIMIT";
 

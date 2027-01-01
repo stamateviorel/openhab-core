@@ -436,6 +436,22 @@ public class ElectricalLimitFloorTest {
     }
 
     @Test
+    public void aRaiseIsTrimmedAtWhatAnAmpereOfTheCarReallyDraws() {
+        // at 241 V a car at 21 A draws 15183 W, 723 W for every ampere
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
+                .withPhases(Set.of(1, 2, 3)).withReportedState("21 A").withMeasuredWatts(15183);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(17250))
+                .uncontrolledWatts(1700).participant(car).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(32), TEST_ALGORITHM, 1)));
+
+        // 15550 W is free next to the other load: 21 A at 723 W, where 22 A would draw 15906 W
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(21)));
+    }
+
+    @Test
     public void anOverloadAnswerAboveTheSetpointInForceIsHeldToTheBooksLikeAnyOtherDecision() {
         ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
                 .withPhases(Set.of(1, 2, 3)).withReportedState("10 A").withMeasuredWatts(6900);

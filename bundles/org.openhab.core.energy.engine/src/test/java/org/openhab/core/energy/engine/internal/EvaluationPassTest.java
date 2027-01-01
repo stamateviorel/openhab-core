@@ -208,7 +208,24 @@ public class EvaluationPassTest {
                 is(ControlAction.stop()));
         assertThat(
                 winnersFor(overloadAnswer(ControlAction.hold()),
+                        Decision.of("car", ControlAction.amperes(20), "surplus", 5)).get(0).action(),
+                is(ControlAction.hold()));
+    }
+
+    @Test
+    public void aLoadThatIsKeptAsItIsAfterAnOverloadMayStillBeTurnedFurtherDown() {
+        // the car reports 16 A
+        assertThat(
+                winnersFor(overloadAnswer(ControlAction.hold()),
                         Decision.of("car", ControlAction.amperes(6), "surplus", 5)).get(0).action(),
+                is(ControlAction.amperes(6)));
+        assertThat(
+                winnersFor(overloadAnswer(ControlAction.hold()), Decision.of("car", ControlAction.stop(), "surplus", 5))
+                        .get(0).action(),
+                is(ControlAction.stop()));
+        assertThat(
+                winnersFor(overloadAnswer(ControlAction.hold()),
+                        Decision.of("car", ControlAction.amperes(16), "surplus", 5)).get(0).action(),
                 is(ControlAction.hold()));
     }
 

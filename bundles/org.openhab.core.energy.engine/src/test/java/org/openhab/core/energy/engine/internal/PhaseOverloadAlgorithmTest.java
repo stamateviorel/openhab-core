@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -34,6 +35,7 @@ import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
 import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.LevelGate;
+import org.openhab.core.energy.ModeControllableProfile;
 import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
@@ -42,6 +44,8 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.energy.engine.support.SteeringSettings;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
 
 /**
  * Three phases of 32 A, 7360 W each, with 2000 W of other load on every phase unless a test says otherwise.
@@ -656,8 +660,13 @@ public class PhaseOverloadAlgorithmTest {
     }
 
     private List<Decision> boilerOff(int afterSeconds) {
-        return algorithm.evaluate(totalOnly(T0.plusSeconds(afterSeconds), 10000, 8000)
-                .participant(running("boiler", 20, 0).withReportedState("OFF")).build());
+        return boiler(afterSeconds, 7000, false);
+    }
+
+    /** A boiler of 3000 W on a site with a total budget of 10000 W. */
+    private List<Decision> boiler(int afterSeconds, double importWatts, boolean on) {
+        return algorithm.evaluate(totalOnly(T0.plusSeconds(afterSeconds), 10000, importWatts)
+                .participant(running("boiler", 20, on ? 3000 : 0).withReportedState(on ? "ON" : "OFF")).build());
     }
 
     @Test
@@ -695,12 +704,139 @@ public class PhaseOverloadAlgorithmTest {
     }
 
     @Test
-    public void aLoadThatWasOnlyTurnedDownIsNotKept() {
+    public void aLoadThatWasTurnedDownIsNotRaisedForFiveMinutes() {
+        EnergyConsumer car = car("car", ALL);
+        assertThat(algorithm.evaluate(totalOnly(T0, 10000, 11000).participant(charging(car, 16)).build()), hasSize(1));
+
+        for (int seconds = 60; seconds < 300; seconds += 60) {
+            List<Decision> decisions = algorithm
+                    .evaluate(totalOnly(T0.plusSeconds(seconds), 10000, 9000).participant(charging(car, 14)).build());
+            assertThat(decisions, hasSize(1));
+            assertThat(decisions.get(0).action(), is(ControlAction.hold()));
+            assertThat(decisions.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+            assertThat(decisions.get(0).reason(), is(
+                    "turned down for the fuse at " + clock(T0) + ", not raised before " + clock(T0.plusSeconds(300))));
+        }
+
+        assertThat(
+                algorithm.evaluate(totalOnly(T0.plusSeconds(300), 10000, 9000).participant(charging(car, 14)).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aLoadSomeoneTurnedUpAgainIsNotKeptDown() {
         EnergyConsumer car = car("car", ALL);
         assertThat(algorithm.evaluate(totalOnly(T0, 10000, 11000).participant(charging(car, 16)).build()), hasSize(1));
 
         assertThat(
-                algorithm.evaluate(totalOnly(T0.plusSeconds(120), 10000, 9000).participant(charging(car, 14)).build()),
+                algorithm.evaluate(totalOnly(T0.plusSeconds(60), 10000, 9500).participant(charging(car, 16)).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aLoadThatDrewMoreThanItsRatingStaysOffUntilThatMuchFits() {
+        // rated 2000 W and drawing 2200 W next to 8000 W of other load
+        ParticipantState off = running("boiler", 20, 2000).withMeasuredWatts(0).withReportedState("OFF");
+        assertThat(
+                algorithm
+                        .evaluate(totalOnly(T0, 10000, 10200)
+                                .participant(running("boiler", 20, 2000).withMeasuredWatts(2200)).build())
+                        .get(0).action(),
+                is(ControlAction.off()));
+
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0.plusSeconds(300), 10000, 8000).participant(off).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.hold()));
+        assertThat(decisions.get(0).reason(), is("switched off for the fuse at " + clock(T0)
+                + ", not restarted while there is no room for the 2200 W it draws"));
+
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(360), 10000, 7800).participant(off).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aLoadShedAgainWithinTheHourAfterItsRestartWaitsTwiceAsLongUpToAnHour() {
+        int at = 0;
+        for (int minutes : new int[] { 5, 10, 20, 40, 60, 60 }) {
+            assertThat(boiler(at, 11000, true).get(0).action(), is(ControlAction.off()));
+            assertThat(boiler(at + minutes * 60 - 60, 7000, false), hasSize(1));
+            assertThat(boiler(at + minutes * 60, 7000, false), is(empty()));
+            // it is switched on again, and a minute later the site is over its budget once more
+            assertThat(boiler(at + minutes * 60 + 60, 10000, true), is(empty()));
+            at += minutes * 60 + 120;
+        }
+    }
+
+    @Test
+    public void aLoadShedAgainMoreThanAnHourAfterItsRestartWaitsFiveMinutes() {
+        boiler(0, 11000, true);
+        assertThat(boiler(300, 7000, false), is(empty()));
+        assertThat(boiler(360, 10000, true), is(empty()));
+
+        assertThat(boiler(4020, 11000, true).get(0).action(), is(ControlAction.off()));
+        assertThat(boiler(4260, 7000, false), hasSize(1));
+        assertThat(boiler(4320, 7000, false), is(empty()));
+    }
+
+    @Test
+    public void aModeDeviceThatWasRestrictedIsKeptThereLikeALoadThatWasSwitchedOff() {
+        EnergyConsumer pump = EnergyConsumer
+                .of("pump", "pump_Mode",
+                        ModeControllableProfile.of("blocked", "normal").withModeDraws(Map.of("blocked",
+                                new QuantityType<>(0, Units.WATT), "normal", new QuantityType<>(2000, Units.WATT))),
+                        20)
+                .withMeasurement("pump_Power");
+        ParticipantState blocked = ParticipantState.of(pump).withReportedState("blocked").withMeasuredWatts(0);
+        assertThat(algorithm.evaluate(totalOnly(T0, 10000, 10500)
+                .participant(ParticipantState.of(pump).withReportedState("normal").withMeasuredWatts(2500)).build())
+                .get(0).action(), is(ControlAction.mode("blocked")));
+
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0.plusSeconds(240), 10000, 7000).participant(blocked).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.hold()));
+        assertThat(decisions.get(0).reason(), startsWith("restricted for the fuse at " + clock(T0)));
+
+        // the wait is over, and the 2500 W it drew do not fit next to 8000 W
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(300), 10000, 8000).participant(blocked).build()),
+                hasSize(1));
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(360), 10000, 7000).participant(blocked).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aChargerDeclaredToHoldItsMinimumIsStartedAgainOnceThereIsRoom() {
+        EnergyConsumer car = holdingWallbox("car", 10, 6, 16).withPhases(Set.of(1)).withMeasurement("car_Power");
+        algorithm.evaluate(totalOnly(T0, 8000, 10680).participant(charging(car, 16)).build());
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(120), 8000, 8380).participant(charging(car, 6)).build())
+                .get(0).action(), is(ControlAction.stop()));
+
+        // the wait is over while the cooking goes on: 7000 + 1380 W do not fit
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0.plusSeconds(480), 8000, 7000).participant(charging(car, 0)).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.hold()));
+
+        decisions = algorithm
+                .evaluate(totalOnly(T0.plusSeconds(1800), 8000, 500).participant(charging(car, 0)).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.amperes(6)));
+        assertThat(decisions.get(0).kind(), is(DecisionKind.OPTIMIZATION));
+        assertThat(decisions.get(0).reason(), is(
+                "stopped for the fuse at " + clock(T0.plusSeconds(120)) + ", and there is room for its minimum again"));
+
+        assertThat(
+                algorithm.evaluate(totalOnly(T0.plusSeconds(1860), 8000, 1880).participant(charging(car, 6)).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aChargerThatStopsBelowItsMinimumIsLeftToWhoeverStartsIt() {
+        EnergyConsumer car = car("car", ALL);
+        algorithm.evaluate(totalOnly(T0, 10000, 14500).participant(charging(car, 6)).build());
+
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(300), 10000, 500).participant(charging(car, 0)).build()),
                 is(empty()));
     }
 

@@ -93,6 +93,9 @@ public class ElectricalLimitFloor {
 
     private static final double ROUNDING_TOLERANCE = 1e-6;
 
+    /** How far the mains voltage may be above its nominal value. */
+    private static final double MAINS_TOLERANCE = 1.1;
+
     private final Logger logger = LoggerFactory.getLogger(ElectricalLimitFloor.class);
 
     private final PowerEstimator estimator;
@@ -425,8 +428,19 @@ public class ElectricalLimitFloor {
         return Optional.of(ControlAction.watts(watts));
     }
 
+    /**
+     * Trims a current to the headroom. An ampere counts for what the meter shows of one where that is more than the
+     * nominal figure, by no more than the mains voltage may be above its nominal value.
+     */
     private Optional<ControlAction> trimCurrent(ParticipantState state, double allowedWatts) {
-        double wattsPerAmpere = estimator.wattsPerAmpere(state);
+        double nominal = estimator.wattsPerAmpere(state);
+        double reported = state.participant() instanceof EnergyConsumer consumer
+                && consumer.profile() instanceof ControllableProfile profile
+                        ? EngineProhibitions.reportedSetpoint(state, profile).orElse(0)
+                        : 0;
+        double wattsPerAmpere = state.hasMeasurement() && reported > ROUNDING_TOLERANCE
+                ? Math.max(nominal, Math.min(state.measuredWatts() / reported, MAINS_TOLERANCE * nominal))
+                : nominal;
         double amperes = roundDown(allowedWatts / wattsPerAmpere, currentStep);
         OptionalDouble minimum = estimator.minimumLoadWatts(state);
         if (minimum.isPresent() && amperes * wattsPerAmpere < minimum.getAsDouble() - ROUNDING_TOLERANCE) {
