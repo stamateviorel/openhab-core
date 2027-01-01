@@ -210,6 +210,19 @@ public class EnergyEngineCycleTest {
         assertThat(sink.dispatched().get(0).action(), is(ControlAction.amperes(14)));
     }
 
+    @Test
+    public void aLoadIsNotStartedOnTopOfARunningDeviceThatDeclaresNoPhases() {
+        EnergyConsumer heater = simple("heater", 1, 3000).withMeasurement("Heater_Power");
+        EnergyConsumer boiler = simple("boiler", 2, 2500).withPhases(Set.of(1));
+        reader.putWatts("Grid_Power", -6000).putWatts("Heater_Power", 3000).put("heater_Switch", OnOffType.ON);
+        EnergyEngine engine = engine(Map.of("phaseCurrentLimit", 25), grid, heater, boiler);
+        engine.registerAlgorithm("script", 1,
+                context -> List.of(Decision.of("boiler", ControlAction.on(), "script", 1)));
+
+        // 3000 W of other load, 3000 W of heater and 2500 W of boiler may all be on phase 1, which carries 5750 W
+        assertThat(engine.runCycleNow().withStatus(DecisionStatus.DEFERRED), hasSize(1));
+    }
+
     /**
      * The master stop halts the whole engine, not just its writes: a cycle started while it is engaged takes no
      * snapshot, invokes no algorithm and therefore produces no decision at all. Releasing it resumes normal
