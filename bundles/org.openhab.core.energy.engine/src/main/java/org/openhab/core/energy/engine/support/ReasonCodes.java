@@ -84,6 +84,10 @@ public final class ReasonCodes {
     public static final String PHASE_OVERLOAD_REDUCE = "PHASE_OVERLOAD_REDUCE";
     /** A phase is still over its budget with every load at its minimum, so a load is shed. */
     public static final String PHASE_OVERLOAD_SHED = "PHASE_OVERLOAD_SHED";
+    /** The site imports more than its power budget, so its largest flexible load is reduced. */
+    public static final String SITE_OVERLOAD_REDUCE = "SITE_OVERLOAD_REDUCE";
+    /** The site still imports more than its power budget with every load at its minimum, so a load is shed. */
+    public static final String SITE_OVERLOAD_SHED = "SITE_OVERLOAD_SHED";
     /** Nothing else is left to shed for an overload, so a load is switched off inside its minimum on time. */
     public static final String OVERLOAD_MIN_ON_CUT = "OVERLOAD_MIN_ON_CUT";
     /** This metering slot would set a new demand peak, so the least important load is limited until it ends. */

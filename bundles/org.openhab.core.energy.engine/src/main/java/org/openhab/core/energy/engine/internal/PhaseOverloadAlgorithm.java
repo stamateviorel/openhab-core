@@ -12,6 +12,8 @@
  */
 package org.openhab.core.energy.engine.internal;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -24,11 +26,13 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.EnergyConstants;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.ModeControllableProfile;
+import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
@@ -41,19 +45,25 @@ import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.energy.engine.support.SteeringSettings;
+import org.openhab.core.library.types.QuantityType;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Modified;
 
 /**
- * Brings a phase back under its budget when what is measured on it already exceeds it, which no increase the floor
- * refuses can do. The load of a phase is the grid reading of that phase, so only a phase with a reading of its own is
- * judged. The consumer drawing most on the overloaded phase is reduced first, down to its minimum; if the phase is
+ * Brings a phase, or the site as a whole, back under its budget when what is measured already exceeds it, which no
+ * increase the floor refuses can do. The load of a phase is the grid reading of that phase, so only a phase with a
+ * reading of its own is judged. The load of the site is its import: the fuse sits at the grid connection, and what the
+ * sun and the battery deliver does not pass it. The phases go first, since what they take off lowers the import. The
+ * consumer drawing most on the overloaded phase is reduced first, down to its minimum; if the phase is
  * still over, the largest are then stopped or switched off. A load inside its minimum on time is switched off only when
  * that is not enough either, the least important first. A consumer that is hands-off or a program that is running is
  * never touched, and one whose last command is not yet acknowledged is left to finish. Its decisions are electrical
  * limits, the strongest rung, so neither a charge mode nor a device protection outbids them.
+ * <p>
+ * A steered battery discharges to hold the import under the total budget. Where the site has one, loads are reduced for
+ * that budget only once the excess has lasted long enough for the battery to have answered.
  * <p>
  * A load without a measurement is already in the reading of the phase and is judged on what it reports setting.
  *
@@ -66,6 +76,12 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     /** The id of this algorithm, as it appears in decisions and log lines. */
     public static final String ID = "phase-overload";
 
+    /** The key of the site as a whole next to the phases, whose numbers start at one. */
+    private static final int SITE = 0;
+
+    /** How long a battery and the grid meter may take to show what the battery was told. */
+    private static final Duration BATTERY_RESPONSE = Duration.ofSeconds(30);
+
     private static final Comparator<Load> LARGEST_FIRST = Comparator.<Load> comparingDouble(load -> -load.draw())
             .thenComparing(load -> load.state().id());
 
@@ -74,6 +90,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             .thenComparing(LARGEST_FIRST);
 
     private volatile SteeringSettings settings;
+    private volatile @Nullable Instant siteOverSince;
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -119,8 +136,10 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                 budgets.put(phase, budget.getAsDouble());
             }
         }
+        double siteImport = importWatts(context);
+        boolean siteOver = isSiteOver(context, siteImport);
         // a stale reading is the safe state's business, and it floors everything already
-        if (budgets.isEmpty() || context.measurementsStale()) {
+        if (budgets.isEmpty() && !siteOver || context.measurementsStale()) {
             return List.of();
         }
         SteeringSettings current = settings;
@@ -150,6 +169,11 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             }
         }
 
+        if (siteOver) {
+            budgets.put(SITE, context.limits().totalBudgetWatts().orElseThrow());
+            used.put(SITE, siteImport);
+        }
+
         List<Decision> decisions = new ArrayList<>();
         for (int stage = 1; stage <= 3; stage++) {
             boolean lastResort = stage == 3;
@@ -159,8 +183,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             for (Integer phase : overloaded(used, budgets)) {
                 List<Load> onPhase = new ArrayList<>(loads);
                 onPhase.removeIf(load -> load.draw() <= EngineUnits.EPSILON);
-                onPhase.removeIf(
-                        load -> estimator.phaseShares(1, load.state(), budgeted).getOrDefault(phase, 0.0) <= 0);
+                onPhase.removeIf(load -> shareOn(phase, load.state(), estimator, budgeted) <= 0);
                 onPhase.removeIf(load -> lastResort && load.heldBy(context).isEmpty());
                 onPhase.sort(lastResort ? LEAST_IMPORTANT_FIRST : LARGEST_FIRST);
                 for (Load load : onPhase) {
@@ -171,7 +194,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                     Optional<Decision> decision = switch (stage) {
                         case 1 ->
                             reduce(load, phase, excess, budgets.getOrDefault(phase, 0.0), estimator, budgeted, current);
-                        case 2 -> shed(context, load, estimator);
+                        case 2 -> shed(context, load, phase, estimator);
                         default -> shedHeld(context, load, phase, excess);
                     };
                     if (decision.isEmpty()) {
@@ -187,6 +210,42 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             }
         }
         return decisions;
+    }
+
+    /** Returns what the site draws from the grid, zero while it exports or the reading is unknown. */
+    private static double importWatts(EnergyContext context) {
+        QuantityType<?> grid = context.gridPower();
+        return grid == null ? 0 : Math.max(0, -EngineUnits.watts(grid).orElse(0));
+    }
+
+    /**
+     * Tells whether loads are to be reduced for the total budget: the import is above it, and a steered battery has had
+     * the time to cover the excess.
+     */
+    private boolean isSiteOver(EnergyContext context, double siteImport) {
+        OptionalDouble budget = context.limits().totalBudgetWatts();
+        if (context.measurementsStale() || budget.isEmpty()
+                || siteImport <= budget.getAsDouble() + EngineUnits.EPSILON) {
+            siteOverSince = null;
+            return false;
+        }
+        Instant now = context.timestamp();
+        Instant since = siteOverSince;
+        if (since == null || since.isAfter(now)) {
+            since = now;
+            siteOverSince = now;
+        }
+        return !hasSteeredBattery(context) || !now.isBefore(since.plus(BATTERY_RESPONSE));
+    }
+
+    private static boolean hasSteeredBattery(EnergyContext context) {
+        return context.providers().stream().flatMap(state -> state.provider().stream())
+                .anyMatch(provider -> provider.role() == ProviderRole.BATTERY && provider.isControllable());
+    }
+
+    /** Returns the part of a consumer's draw that counts on a phase, all of it for the site as a whole. */
+    private static double shareOn(int phase, ParticipantState state, PowerEstimator estimator, Set<Integer> budgeted) {
+        return phase == SITE ? 1 : estimator.phaseShares(1, state, budgeted).getOrDefault(phase, 0.0);
     }
 
     /**
@@ -209,8 +268,8 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
     private static List<Integer> overloaded(Map<Integer, Double> used, Map<Integer, Double> budgets) {
         return budgets.keySet().stream().filter(phase -> excessOf(used, budgets, phase) > EngineUnits.EPSILON)
-                .sorted(Comparator.<Integer> comparingDouble(phase -> -excessOf(used, budgets, phase))
-                        .thenComparing(phase -> phase))
+                .sorted(Comparator.<Integer, Boolean> comparing(phase -> phase == SITE)
+                        .thenComparingDouble(phase -> -excessOf(used, budgets, phase)).thenComparing(phase -> phase))
                 .toList();
     }
 
@@ -218,19 +277,22 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         return used.getOrDefault(phase, 0.0) - budgets.getOrDefault(phase, 0.0);
     }
 
-    /** Adds a change of draw to the phases a consumer draws on, in the proportion it draws on them. */
+    /**
+     * Adds a change of draw to the site and to the phases a consumer draws on, in the proportion it draws on them.
+     */
     private static void book(Map<Integer, Double> used, PowerEstimator estimator, ParticipantState state, double watts,
             Set<Integer> budgeted) {
         double sign = Math.signum(watts);
         estimator.phaseShares(Math.abs(watts), state, budgeted)
                 .forEach((phase, share) -> used.computeIfPresent(phase, (key, value) -> value + sign * share));
+        used.computeIfPresent(SITE, (key, value) -> value + watts);
     }
 
     /** Reduces a setpoint consumer to just what removes the excess, never below its minimum. */
     private Optional<Decision> reduce(Load load, int phase, double excess, double phaseBudget, PowerEstimator estimator,
             Set<Integer> budgeted, SteeringSettings current) {
         ParticipantState state = load.state();
-        double share = estimator.phaseShares(1, state, budgeted).getOrDefault(phase, 0.0);
+        double share = shareOn(phase, state, estimator, budgeted);
         if (share <= 0) {
             return Optional.empty();
         }
@@ -243,6 +305,14 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         if (estimator.loadWatts(state, action).orElse(load.draw()) >= load.draw() - EngineUnits.EPSILON) {
             return Optional.empty();
         }
+        if (phase == SITE) {
+            return Optional.of(decision(state, action,
+                    "the site is over its power budget by " + format(excess)
+                            + " W, so its largest flexible load is reduced")
+                    .withReasonCode(ReasonCodes.SITE_OVERLOAD_REDUCE,
+                            Map.of("excessW", ReasonCodes.round(excess), "limitW", ReasonCodes.round(phaseBudget),
+                                    "loadW", ReasonCodes.round(load.draw()), "targetW", ReasonCodes.round(wanted))));
+        }
         return Optional.of(decision(state, action,
                 "phase " + phase + " is over its budget by " + format(excess)
                         + " W, so its largest flexible load is reduced")
@@ -254,7 +324,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     }
 
     /** Stops or switches off a load that cannot be reduced any further. */
-    private Optional<Decision> shed(EnergyContext context, Load load, PowerEstimator estimator) {
+    private Optional<Decision> shed(EnergyContext context, Load load, int phase, PowerEstimator estimator) {
         ParticipantState state = load.state();
         EnergyConsumer consumer = state.consumer().orElseThrow();
         ControlAction action;
@@ -276,14 +346,19 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                 return Optional.empty();
             }
         }
-        return Optional.of(decision(state, action, "a phase is still over its budget with everything at its minimum")
-                .withReasonCode(ReasonCodes.PHASE_OVERLOAD_SHED, Map.of("loadW", ReasonCodes.round(load.draw()))));
+        boolean site = phase == SITE;
+        return Optional.of(decision(state, action,
+                (site ? "the site is still over its power budget" : "a phase is still over its budget")
+                        + " with everything at its minimum")
+                .withReasonCode(site ? ReasonCodes.SITE_OVERLOAD_SHED : ReasonCodes.PHASE_OVERLOAD_SHED,
+                        Map.of("loadW", ReasonCodes.round(load.draw()))));
     }
 
     /** Switches off a load inside its minimum on time, which a tripped fuse would cut short as well. */
     private static Optional<Decision> shedHeld(EnergyContext context, Load load, int phase, double excess) {
         return load.heldBy(context).map(held -> decision(load.state(), ControlAction.off(),
-                "phase " + phase + " is still over its budget by " + format(excess)
+                (phase == SITE ? "the site is still over its power budget by "
+                        : "phase " + phase + " is still over its budget by ") + format(excess)
                         + " W with everything else at its minimum or off, so its minimum on time is cut short to "
                         + "protect the fuse: " + held)
                 .withReasonCode(ReasonCodes.OVERLOAD_MIN_ON_CUT,

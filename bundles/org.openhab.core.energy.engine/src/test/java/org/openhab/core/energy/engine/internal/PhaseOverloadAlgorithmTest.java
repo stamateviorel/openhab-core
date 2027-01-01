@@ -17,6 +17,7 @@ import static org.hamcrest.Matchers.*;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -26,7 +27,9 @@ import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
+import org.openhab.core.energy.EnergyProvider;
 import org.openhab.core.energy.LevelGate;
+import org.openhab.core.energy.ProviderRole;
 import org.openhab.core.energy.SimpleProfile;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
@@ -44,6 +47,7 @@ import org.openhab.core.energy.engine.support.SteeringSettings;
 public class PhaseOverloadAlgorithmTest {
 
     private final PhaseOverloadAlgorithm algorithm = new PhaseOverloadAlgorithm(SteeringSettings.defaults());
+    private final MutableClock clock = new MutableClock(T0);
 
     private static EnergyConsumer car(String id, Set<Integer> phases) {
         return wallbox(id, 10, 6, 32).withPhases(phases).withMeasurement(id + "_Power");
@@ -252,6 +256,99 @@ public class PhaseOverloadAlgorithmTest {
                 .evaluate(firstPhase(2000).participant(reduced).participant(held("heater", 50, 3000)).build());
 
         assertThat(decisions, is(empty()));
+    }
+
+    /** A site with a total budget only, importing the given power. */
+    private static EnergyContext.Builder totalOnly(Instant at, double budget, double importWatts) {
+        return EnergyContext.builder(at, EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(budget))
+                .gridWatts(-importWatts);
+    }
+
+    private static ParticipantState steeredBattery() {
+        return ParticipantState.of(EnergyProvider.controllable("battery", "Battery_Power", ProviderRole.BATTERY,
+                "Battery_Setpoint", -5000, 5000, null)).withMeasuredWatts(0);
+    }
+
+    @Test
+    public void anImportAboveTheTotalBudgetReducesTheCarJustEnough() {
+        EnergyConsumer car = car("car", ALL);
+
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0, 10000, 12300).participant(charging(car, 16)).build());
+
+        // 2300 W off 11040 W is 8740 W, 12 A on three phases
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(12.0));
+        assertThat(decisions.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(decisions.get(0).reason(), containsString("the site is over its power budget by 2300 W"));
+    }
+
+    @Test
+    public void anImportWithinTheTotalBudgetLeavesEverythingAlone() {
+        EnergyConsumer car = car("car", ALL);
+
+        assertThat(algorithm.evaluate(totalOnly(T0, 10000, 9900).participant(charging(car, 16)).build()), is(empty()));
+        assertThat(
+                algorithm.evaluate(
+                        totalOnly(T0, 10000, 12300).measurementsStale(true).participant(charging(car, 16)).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void theTotalBudgetShedsALoadInItsMinimumOnTimeLast() {
+        EnergyConsumer car = car("car", ALL);
+
+        List<Decision> decisions = algorithm.evaluate(
+                totalOnly(T0, 2000, 8000).participant(charging(car, 6)).participant(held("heater", 50, 3000)).build());
+
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("car", "heater"));
+        assertThat(decisions.get(0).action(), is(ControlAction.stop()));
+        assertThat(decisions.get(1).action(), is(ControlAction.off()));
+        assertThat(decisions.get(1).reason(), containsString("minimum on time is cut short"));
+    }
+
+    @Test
+    public void whatAPhaseTakesOffIsNotTakenOffAgainForTheTotal() {
+        EnergyConsumer onFirst = car("one", Set.of(1));
+        EnergyConsumer onSecond = car("two", Set.of(2));
+        EnergyContext context = context(EnergyLevel.NORMAL)
+                .limits(ElectricalLimits.ofWatts(11000).withPhaseWatts(1, 5750).withPhaseWatts(2, 5750))
+                .gridWatts(-12000).uncontrolledPhaseWatts(1, 2000).uncontrolledPhaseWatts(2, 400).measuredPhase(1)
+                .measuredPhase(2).participant(charging(onFirst, 20)).participant(charging(onSecond, 20)).build();
+
+        List<Decision> decisions = algorithm.evaluate(context);
+
+        // phase 1 is 850 W over and the site 1000 W: 16 A instead of 20 A on phase 1 takes 920 W off, the rest is small
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("one", "two"));
+        assertThat(amperes(decisions.get(0)), is(16.0));
+        assertThat(amperes(decisions.get(1)), is(19.0));
+    }
+
+    @Test
+    public void aSteeredBatteryIsGivenTheTimeToCoverTheImportFirst() {
+        EnergyConsumer car = car("car", ALL);
+
+        assertThat(algorithm.evaluate(
+                totalOnly(T0, 10000, 12300).participant(charging(car, 16)).participant(steeredBattery()).build()),
+                is(empty()));
+
+        // what the battery does not cover is taken off the car: 600 W off 11040 W is 15 A
+        List<Decision> decisions = algorithm.evaluate(totalOnly(T0.plusSeconds(60), 10000, 10600)
+                .participant(charging(car, 16)).participant(steeredBattery()).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(15.0));
+    }
+
+    @Test
+    public void anExcessTheBatteryCoveredStartsTheWaitOver() {
+        EnergyConsumer car = car("car", ALL);
+        ParticipantState charging = charging(car, 16);
+
+        for (double importWatts : new double[] { 12300, 9500, 12300 }) {
+            assertThat(algorithm.evaluate(totalOnly(clock.instant(), 10000, importWatts).participant(charging)
+                    .participant(steeredBattery()).build()), is(empty()));
+            clock.advance(Duration.ofSeconds(60));
+        }
     }
 
     @Test

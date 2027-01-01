@@ -16,6 +16,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -87,6 +88,41 @@ public class BatteryPhaseInteractionTest {
         EnergyContext context = overloadedSite();
 
         assertThat(bothAlgorithms(context), is(bothAlgorithms(context)));
+    }
+
+    /** A boiler of 3000 W next to 5000 W of other load, under a budget of 5000 W. */
+    private static EnergyContext boilerSite(Instant at, double batteryWatts, double soc) {
+        EnergyConsumer boiler = simple("boiler", 10, 3000).withMeasurement("boiler_Power");
+        return EnergyContext.builder(at, EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(5000))
+                .gridWatts(-8000 - batteryWatts).batteryWatts(batteryWatts).uncontrolledWatts(5000)
+                .participant(ParticipantState.of(boiler).withReportedState("ON").withMeasuredWatts(3000))
+                .participant(ParticipantState.of(BATTERY).withMeasuredWatts(batteryWatts).withStateOfCharge(soc))
+                .build();
+    }
+
+    @Test
+    public void noLoadIsSwitchedOffForAnImportTheBatteryCovers() {
+        PhaseOverloadAlgorithm overload = PhaseOverloadAlgorithm.withSettings(SteeringSettings.defaults());
+        EnergyContext first = boilerSite(T0, 0, 60);
+
+        List<Decision> discharge = new BatteryAlgorithm(BatterySettings.defaults()).evaluate(first);
+
+        assertThat(discharge, hasSize(1));
+        double setpoint = ((ControlAction.SetPower) discharge.get(0).action()).power().doubleValue();
+        assertThat(overload.evaluate(first), is(empty()));
+        assertThat(overload.evaluate(boilerSite(T0.plusSeconds(60), setpoint, 60)), is(empty()));
+    }
+
+    @Test
+    public void aLoadIsSwitchedOffForTheImportAnEmptyBatteryLeaves() {
+        PhaseOverloadAlgorithm overload = PhaseOverloadAlgorithm.withSettings(SteeringSettings.defaults());
+
+        assertThat(overload.evaluate(boilerSite(T0, 0, 0)), is(empty()));
+
+        List<Decision> decisions = overload.evaluate(boilerSite(T0.plusSeconds(60), 0, 0));
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).participantId(), is("boiler"));
+        assertThat(decisions.get(0).action(), is(ControlAction.off()));
     }
 
     @Test

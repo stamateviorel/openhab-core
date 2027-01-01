@@ -176,6 +176,40 @@ public class EnergyEngineCycleTest {
         assertThat(engine.runCycleNow().withStatus(DecisionStatus.DEFERRED), is(empty()));
     }
 
+    @Test
+    public void aLimitSetFromOutsideSwitchesARunningLoadOff() {
+        EnergyConsumer boiler = simple("boiler", 2, 3000).withMeasurement("Boiler_Power");
+        reader.putWatts("Grid_Power", -5000).putWatts("Boiler_Power", 3000).put("boiler_Switch", OnOffType.ON);
+        EnergyEngine engine = engine(Map.of("shadow", false, "limitItem", "Grid_Limit"), grid, boiler);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+
+        engine.runCycleNow();
+        assertThat(sink.dispatched(), is(empty()));
+
+        reader.putWatts("Grid_Limit", 4200);
+        engine.runCycleNow();
+
+        assertThat(sink.dispatched(), hasSize(1));
+        assertThat(sink.dispatched().get(0).action(), is(ControlAction.off()));
+    }
+
+    @Test
+    public void aCarTheSunCarriesIsReducedByTheImportThatIsTooMuchAndNotStopped() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
+        EnergyProvider pv = EnergyProvider.of("pv", "Pv_Power", ProviderRole.PV);
+        // 4000 W of house load and 11040 W of charging, 10000 W of it from the sun
+        reader.putWatts("Grid_Power", -5040).putWatts("Pv_Power", 10000).putWatts("Car_Power", 11040).put("car_Current",
+                new QuantityType<>(16, Units.AMPERE));
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 4000), grid, pv, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+
+        engine.runCycleNow();
+
+        // 1040 W off 11040 W is 14 A on three phases
+        assertThat(sink.dispatched(), hasSize(1));
+        assertThat(sink.dispatched().get(0).action(), is(ControlAction.amperes(14)));
+    }
+
     /**
      * The master stop halts the whole engine, not just its writes: a cycle started while it is engaged takes no
      * snapshot, invokes no algorithm and therefore produces no decision at all. Releasing it resumes normal

@@ -160,7 +160,7 @@ public class ElectricalLimitFloor {
 
             double watts = estimate.getAsDouble();
             double allowed = ledger.headroomFor(state);
-            if (watts <= 0 || watts <= allowed) {
+            if (watts <= 0 || watts <= allowed || answersOverload(decision)) {
                 pass.admit(decision, null, "", watts, state);
                 continue;
             }
@@ -187,6 +187,16 @@ public class ElectricalLimitFloor {
             }
         }
         return new Result(pass.admitted, pass.rejected);
+    }
+
+    /**
+     * Tells whether a decision is the measured answer to an overload, which passes as it is. It was worked out from
+     * the grid reading. The books leave out what the sun and a battery deliver, so they would cut the load further than
+     * the import asks for.
+     */
+    private static boolean answersOverload(Decision decision) {
+        return decision.kind() == DecisionKind.ELECTRICAL_LIMIT
+                && PhaseOverloadAlgorithm.ID.equals(decision.algorithmId());
     }
 
     /** Tells whether an action selects the most restricted mode of a mode consumer. */
