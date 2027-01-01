@@ -200,7 +200,7 @@ public class SseResource implements RESTResource, SsePublisher {
     @GET
     @PermissionChecked
     @Produces(MediaType.SERVER_SENT_EVENTS)
-    @Operation(operationId = "getEvents", summary = "Get events.", description = "Clients without the administrator role only receive Item, web audio, chat conversation and Channel trigger events.", responses = {
+    @Operation(operationId = "getEvents", summary = "Get events.", description = "Clients without the administrator role only receive Item, web audio and Channel trigger events, and the events of their own chat conversations and those of clients without credentials.", responses = {
             @ApiResponse(responseCode = "200", description = "OK"),
             @ApiResponse(responseCode = "400", description = "Topic is empty or contains invalid characters") })
     public void listen(@Context final SseEventSink sseEventSink, @Context final HttpServletRequest request,
