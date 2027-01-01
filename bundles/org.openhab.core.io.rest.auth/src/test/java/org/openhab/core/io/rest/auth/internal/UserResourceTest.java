@@ -35,10 +35,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.openhab.core.auth.ManagedUser;
+import org.openhab.core.auth.RoleDefinition;
+import org.openhab.core.auth.RoleRegistry;
 import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserApiToken;
 import org.openhab.core.auth.UserRegistry;
 import org.openhab.core.auth.UserSession;
+
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
 
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
@@ -54,6 +59,7 @@ import jakarta.ws.rs.core.SecurityContext;
 public class UserResourceTest {
 
     private @Mock @NonNullByDefault({}) UserRegistry userRegistry;
+    private @Mock @NonNullByDefault({}) RoleRegistry roleRegistry;
     private @Mock @NonNullByDefault({}) SecurityContext securityContext;
     private @Mock @NonNullByDefault({}) Principal principal;
 
@@ -61,7 +67,10 @@ public class UserResourceTest {
 
     @BeforeEach
     public void setUp() {
-        userResource = new UserResource(userRegistry);
+        userResource = new UserResource(userRegistry, roleRegistry);
+        for (String role : List.of("administrator", "user", "kid")) {
+            when(roleRegistry.get(role)).thenReturn(new RoleDefinition(role, "", Set.of(), false));
+        }
         when(securityContext.getUserPrincipal()).thenReturn(principal);
         when(principal.getName()).thenReturn("admin");
     }
@@ -250,6 +259,8 @@ public class UserResourceTest {
 
     @Test
     public void testUpdateUserRolesReturns400WhenRolesInvalid() {
+        when(userRegistry.get("john")).thenReturn(createManagedUser("john", Set.of("user")));
+
         Response response = userResource.updateUserRoles("john", Set.of("superadmin"));
 
         assertThat(response.getStatus(), is(400));
@@ -659,16 +670,31 @@ public class UserResourceTest {
     @Test
     public void testMissingBodyIsRefused() {
         assertThat(userResource.createUser(null).getStatus(), is(400));
+        when(userRegistry.get("john")).thenReturn(createManagedUser("john", Set.of("user")));
         assertThat(userResource.updateUserRoles("john", null).getStatus(), is(400));
         assertThat(userResource.changeUserPassword("john", null).getStatus(), is(400));
     }
 
     @Test
     public void testNullRoleIsRefused() {
-        Set<String> roles = new HashSet<>();
-        roles.add(null);
+        Set<String> roles = new Gson().fromJson("[null]", new TypeToken<Set<String>>() {
+        }.getType());
+        when(userRegistry.get("john")).thenReturn(createManagedUser("john", Set.of("user")));
 
         assertThat(userResource.updateUserRoles("john", roles).getStatus(), is(400));
+    }
+
+    // --- custom roles ---
+
+    @Test
+    public void testOnlyDefinedRolesCanBeAssigned() {
+        ManagedUser john = createManagedUser("john", Set.of("old"));
+        when(userRegistry.get("john")).thenReturn(john);
+
+        assertThat(userResource.updateUserRoles("john", Set.of("unknown")).getStatus(), is(400));
+        assertThat(john.getRoles(), is(Set.of("old")));
+        assertThat(userResource.updateUserRoles("john", Set.of("kid", "old")).getStatus(), is(200));
+        assertThat(john.getRoles(), is(Set.of("kid", "old")));
     }
 
     // --- Helper methods ---

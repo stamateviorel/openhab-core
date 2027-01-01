@@ -16,18 +16,19 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
-import jakarta.annotation.security.RolesAllowed;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.auth.AuthenticatedUser;
 import org.openhab.core.auth.ManagedUser;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.RoleDefinition;
+import org.openhab.core.auth.RoleRegistry;
 import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserApiToken;
 import org.openhab.core.auth.UserRegistry;
@@ -55,6 +56,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -108,14 +110,13 @@ public class UserResource implements RESTResource {
     /** The URI path to this resource */
     public static final String PATH_USERS = "auth/users";
 
-    /** The set of valid role names that can be assigned to users */
-    private static final Set<String> VALID_ROLES = Set.of(Role.ADMIN, Role.USER);
-
     private final UserRegistry userRegistry;
+    private final RoleRegistry roleRegistry;
 
     @Activate
-    public UserResource(final @Reference UserRegistry userRegistry) {
+    public UserResource(final @Reference UserRegistry userRegistry, final @Reference RoleRegistry roleRegistry) {
         this.userRegistry = userRegistry;
+        this.roleRegistry = roleRegistry;
     }
 
     // --- User CRUD endpoints ---
@@ -157,7 +158,7 @@ public class UserResource implements RESTResource {
     /**
      * Creates a new user with the given name, password, and roles.
      * <p>
-     * The roles must be valid framework roles ({@link Role#ADMIN} or {@link Role#USER}).
+     * The roles must be defined in the {@link RoleRegistry}.
      * Returns 409 if a user with the given name already exists.
      *
      * @param data the {@link CreateUserDTO} containing name, password, and roles
@@ -187,7 +188,7 @@ public class UserResource implements RESTResource {
         if (roles == null || roles.isEmpty()) {
             return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "At least one role is required.");
         }
-        if (!areValidRoles(roles)) {
+        if (!areValidRoles(roles, Set.of())) {
             return invalidRoles();
         }
 
@@ -203,7 +204,7 @@ public class UserResource implements RESTResource {
     /**
      * Replaces all roles of a user with the provided set of roles.
      * <p>
-     * The roles must be valid framework roles ({@link Role#ADMIN} or {@link Role#USER}).
+     * The roles must be defined in the {@link RoleRegistry}.
      *
      * @param userId the username of the user to update
      * @param roles the new set of roles to assign
@@ -219,13 +220,13 @@ public class UserResource implements RESTResource {
             @ApiResponse(responseCode = "404", description = "User not found"),
             @ApiResponse(responseCode = "409", description = "The user is the last administrator") })
     public synchronized Response updateUserRoles(@PathParam("userId") String userId, @Nullable Set<String> roles) {
-        if (roles == null || !areValidRoles(roles)) {
-            return invalidRoles();
-        }
-
         User user = userRegistry.get(userId);
         if (user == null) {
             return JSONResponse.createErrorResponse(Status.NOT_FOUND, "User not found: " + userId);
+        }
+        // a role the user already has may stay, even if it is not defined
+        if (roles == null || !areValidRoles(roles, user.getRoles())) {
+            return invalidRoles();
         }
         if (!(user instanceof ManagedUser managedUser)) {
             return JSONResponse.createErrorResponse(Status.INTERNAL_SERVER_ERROR,
@@ -311,12 +312,14 @@ public class UserResource implements RESTResource {
         return Response.ok().build();
     }
 
-    private static boolean areValidRoles(Collection<@Nullable String> roles) {
-        return roles.stream().allMatch(role -> role != null && VALID_ROLES.contains(role));
+    private boolean areValidRoles(Collection<String> roles, Set<String> currentRoles) {
+        return roles.stream().noneMatch(Objects::isNull)
+                && roles.stream().allMatch(role -> currentRoles.contains(role) || roleRegistry.get(role) != null);
     }
 
-    private static Response invalidRoles() {
-        return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "Invalid roles. Allowed values: " + VALID_ROLES);
+    private Response invalidRoles() {
+        return JSONResponse.createErrorResponse(Status.BAD_REQUEST, "Invalid roles. Allowed values: "
+                + roleRegistry.getAll().stream().map(RoleDefinition::getName).sorted().toList());
     }
 
     /**
