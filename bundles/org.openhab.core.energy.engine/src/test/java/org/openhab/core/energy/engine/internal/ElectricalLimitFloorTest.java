@@ -397,6 +397,44 @@ public class ElectricalLimitFloorTest {
         assertThat(shed.admitted().get(0).decision().action(), is(ControlAction.off()));
     }
 
+    private static EnergyContext sunnySite(double importWatts) {
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
+                .withPhases(Set.of(1, 2, 3)).withReportedState("14 A").withMeasuredWatts(9660);
+        // 4000 W of house load and a car at 14 A, most of it from the sun
+        return context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(4000)).gridWatts(-importWatts)
+                .uncontrolledWatts(4000).participant(car).build();
+    }
+
+    @Test
+    public void aReductionIsSentAsDecidedWhileTheImportIsWithinTheBudget() {
+        Decision reduce = Decision.of("ev", ControlAction.amperes(8), TEST_ALGORITHM, 1);
+
+        ElectricalLimitFloor.Result result = floor().apply(sunnySite(3660), List.of(reduce));
+
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(8)));
+    }
+
+    @Test
+    public void aReductionThatDoesNotFitStillGivesWayToTheFloorWhileTheImportIsOverTheBudget() {
+        Decision reduce = Decision.of("ev", ControlAction.amperes(8), TEST_ALGORITHM, 1);
+
+        ElectricalLimitFloor.Result result = floor().apply(sunnySite(4500), List.of(reduce));
+
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.stop()));
+    }
+
+    @Test
+    public void anIncreaseIsHeldToTheBooksAlsoWhileTheImportIsWithinTheBudget() {
+        Decision raise = Decision.of("ev", ControlAction.amperes(32), TEST_ALGORITHM, 1);
+
+        ElectricalLimitFloor.Result result = floor().apply(sunnySite(3660), List.of(raise));
+
+        assertThat(result.admitted().stream().map(admission -> admission.decision().action()).toList(),
+                not(hasItem(ControlAction.amperes(32))));
+    }
+
     @Test
     public void anOverloadAnswerAboveTheSetpointInForceIsHeldToTheBooksLikeAnyOtherDecision() {
         ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))

@@ -165,6 +165,11 @@ public class ElectricalLimitFloor {
                 pass.admit(decision, null, "", watts, state);
                 continue;
             }
+            if (!raises && importIsWithinLimits(context)) {
+                pass.admit(decision, null, "does not raise the draw, and what is imported is within the limits", watts,
+                        state);
+                continue;
+            }
             Optional<ControlAction> trimmedAction = trim(state, decision.action(), allowed);
             if (trimmedAction.isPresent()) {
                 ControlAction action = trimmedAction.get();
@@ -266,6 +271,31 @@ public class ElectricalLimitFloor {
         }
         pass.standIn(decision, state, floor.get(), reason, "the reduction does not fit, so the floor is sent", needed,
                 allowed);
+    }
+
+    /**
+     * Tells whether the grid readings show the import within the total budget and within the budget of every phase.
+     * The books count what the site consumes, so on a site the sun feeds they can be over while the fuse is not, and
+     * a device that is not asked for more is then not cut back for them.
+     */
+    private static boolean importIsWithinLimits(EnergyContext context) {
+        QuantityType<?> grid = context.gridPower();
+        if (context.measurementsStale() || grid == null) {
+            return false;
+        }
+        ElectricalLimits limits = context.limits();
+        OptionalDouble total = limits.totalBudgetWatts();
+        double imported = -EngineUnits.watts(grid).orElse(Double.NEGATIVE_INFINITY);
+        if (total.isPresent() && imported > total.getAsDouble()) {
+            return false;
+        }
+        for (Integer phase : limits.phaseBudgets().keySet()) {
+            OptionalDouble read = context.phaseImportWatts(phase);
+            if (read.isEmpty() || read.getAsDouble() > limits.phaseBudgetWatts(phase).orElse(0)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Sends a running participant whose decision was deferred to its floor. */

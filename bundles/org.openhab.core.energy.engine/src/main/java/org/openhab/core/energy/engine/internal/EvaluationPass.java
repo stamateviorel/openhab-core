@@ -16,15 +16,18 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.TreeMap;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.energy.ControlAction;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.DecisionKind;
 import org.openhab.core.energy.engine.EnergyAlgorithm;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.support.EngineOwnedAlgorithm;
+import org.openhab.core.energy.engine.support.EngineUnits;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -123,7 +126,7 @@ public class EvaluationPass {
         for (Map.Entry<String, List<Decision>> entry : byParticipant.entrySet()) {
             List<Decision> group = new ArrayList<>(entry.getValue());
             group.sort(strength);
-            Decision winner = group.get(0);
+            Decision winner = theLowerOf(group);
             winners.add(winner);
             for (Decision loser : group.subList(1, group.size())) {
                 discarded.add(
@@ -133,6 +136,33 @@ public class EvaluationPass {
         }
         winners.sort(strength);
         return new Result(winners, discarded);
+    }
+
+    /**
+     * Returns the strongest decision of a group. Where that is the answer to an overload and the decision it outranks
+     * asks for less, the answer carries the lower action: an overload is no reason to draw more than was wanted.
+     */
+    private static Decision theLowerOf(List<Decision> group) {
+        Decision winner = group.get(0);
+        if (group.size() < 2 || winner.kind() != DecisionKind.ELECTRICAL_LIMIT
+                || !PhaseOverloadAlgorithm.ID.equals(winner.algorithmId())) {
+            return winner;
+        }
+        Decision next = group.get(1);
+        OptionalDouble answer = levelOf(winner.action());
+        OptionalDouble wanted = levelOf(next.action());
+        if (answer.isEmpty() || wanted.isEmpty() || wanted.getAsDouble() >= answer.getAsDouble()) {
+            return winner;
+        }
+        return winner.withAction(next.action())
+                .withReason(winner.reason() + "; " + next.algorithmId() + " asks for less: " + next.reason());
+    }
+
+    /** Returns the setpoint an action leaves a consumer on, zero for a stop or a switch-off. */
+    private static OptionalDouble levelOf(ControlAction action) {
+        return action instanceof ControlAction.Stop || action instanceof ControlAction.Switch onOff && !onOff.on()
+                ? OptionalDouble.of(0)
+                : EngineUnits.setpointOf(action);
     }
 
     /** Returns the proposal at the strongest rung its author is allowed to claim. */

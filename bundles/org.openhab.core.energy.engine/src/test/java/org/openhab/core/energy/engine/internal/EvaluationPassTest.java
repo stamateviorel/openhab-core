@@ -161,6 +161,57 @@ public class EvaluationPassTest {
         assertThat(result.discarded().get(0).detail(), containsString("shedding"));
     }
 
+    private static Decision overloadAnswer(ControlAction action) {
+        return new Decision("car", action, PhaseOverloadAlgorithm.ID, 0, DecisionKind.ELECTRICAL_LIMIT,
+                "the site is over its power budget");
+    }
+
+    private static List<Decision> winnersFor(Decision answer, Decision other) {
+        EnergyContext context = context(EnergyLevel.NORMAL)
+                .participant(ParticipantState.of(wallbox("car", 1, 6, 32)).withReportedState("16 A")).build();
+        return new EvaluationPass()
+                .run(context,
+                        List.of(engineOwned(PhaseOverloadAlgorithm.ID, 0, answer), algorithm("surplus", 5, other)))
+                .winners();
+    }
+
+    @Test
+    public void whenAnotherAlgorithmAsksForLessThanTheOverloadAnswerTheLowerOneGoesOut() {
+        List<Decision> winners = winnersFor(overloadAnswer(ControlAction.amperes(14)),
+                Decision.of("car", ControlAction.amperes(8), "surplus", 5));
+
+        assertThat(winners, hasSize(1));
+        assertThat(winners.get(0).action(), is(ControlAction.amperes(8)));
+        assertThat(winners.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+        assertThat(winners.get(0).algorithmId(), is(PhaseOverloadAlgorithm.ID));
+        assertThat(winners.get(0).reason(), containsString("surplus asks for less"));
+    }
+
+    @Test
+    public void aStopFromTheUsersModeGoesOutInPlaceOfAMildReduction() {
+        List<Decision> winners = winnersFor(overloadAnswer(ControlAction.amperes(14)),
+                Decision.of("car", ControlAction.stop(), "surplus", 5));
+
+        assertThat(winners.get(0).action(), is(ControlAction.stop()));
+        assertThat(winners.get(0).kind(), is(DecisionKind.ELECTRICAL_LIMIT));
+    }
+
+    @Test
+    public void theOverloadAnswerStandsAgainstADecisionThatAsksForMore() {
+        Decision answer = overloadAnswer(ControlAction.amperes(14));
+
+        assertThat(winnersFor(answer, Decision.of("car", ControlAction.amperes(20), "surplus", 5)),
+                is(List.of(answer)));
+        assertThat(
+                winnersFor(overloadAnswer(ControlAction.stop()),
+                        Decision.of("car", ControlAction.amperes(6), "surplus", 5)).get(0).action(),
+                is(ControlAction.stop()));
+        assertThat(
+                winnersFor(overloadAnswer(ControlAction.hold()),
+                        Decision.of("car", ControlAction.amperes(6), "surplus", 5)).get(0).action(),
+                is(ControlAction.hold()));
+    }
+
     @Test
     public void theOutcomeIsIdenticalWhateverTheRegistrationOrder() {
         EvaluationPass pass = new EvaluationPass();

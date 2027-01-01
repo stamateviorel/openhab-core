@@ -51,6 +51,8 @@ import org.openhab.core.energy.engine.ActuationSink;
 import org.openhab.core.energy.engine.Decision;
 import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.support.SteeringSettings;
+import org.openhab.core.energy.surplus.internal.ControllableSurplusAlgorithm;
+import org.openhab.core.energy.surplus.internal.SurplusAllocation;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
@@ -209,6 +211,63 @@ public class EnergyEngineCycleTest {
         // 1040 W off 11040 W is 14 A on three phases
         assertThat(sink.dispatched(), hasSize(1));
         assertThat(sink.dispatched().get(0).action(), is(ControlAction.amperes(14)));
+    }
+
+    /** Files what a car at this current draws and what a site with 4000 W of house load and 10000 W of sun imports. */
+    private void sunnySiteWithCarAt(double amperes) {
+        reader.putWatts("Grid_Power", -(4000 + amperes * 690 - 10000)).putWatts("Pv_Power", 10000)
+                .putWatts("Car_Power", amperes * 690).put("car_Current", new QuantityType<>(amperes, Units.AMPERE));
+    }
+
+    private double lastCurrent(double before) {
+        List<ControlAction> commands = commands();
+        if (commands.isEmpty()) {
+            return before;
+        }
+        return commands.getLast() instanceof ControlAction.SetCurrent current
+                ? current.current().toUnit(Units.AMPERE).doubleValue()
+                : 0;
+    }
+
+    @Test
+    public void aCarTheSunCarriesIsTurnedDownToWhatTheSunGivesAndNeverStopped() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
+        EnergyProvider pv = EnergyProvider.of("pv", "Pv_Power", ProviderRole.PV);
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 4000), grid, pv, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(new ControllableSurplusAlgorithm(SurplusAllocation.withSettings(instantSwitching())));
+
+        double amperes = 16;
+        for (int cycle = 0; cycle < 6; cycle++) {
+            sunnySiteWithCarAt(amperes);
+            engine.runCycleNow();
+            amperes = lastCurrent(amperes);
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        // the sun leaves 6000 W next to the house, 8 A on three phases
+        assertThat(commands(), contains(ControlAction.amperes(8)));
+    }
+
+    @Test
+    public void aReductionOnASunnySiteIsNotTurnedIntoAStopByTheBooks() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
+        EnergyProvider pv = EnergyProvider.of("pv", "Pv_Power", ProviderRole.PV);
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 4000), grid, pv, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.registerAlgorithm("less", 5,
+                context -> List.of(Decision.of("car", ControlAction.amperes(10), "less", 5)));
+
+        double amperes = 14;
+        for (int cycle = 0; cycle < 4; cycle++) {
+            sunnySiteWithCarAt(amperes);
+            engine.runCycleNow();
+            amperes = lastCurrent(amperes);
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        assertThat(commands(), not(empty()));
+        assertThat(commands(), everyItem(is(ControlAction.amperes(10))));
     }
 
     @Test
