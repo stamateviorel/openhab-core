@@ -383,11 +383,34 @@ public class ElectricalLimitFloorTest {
         EnergyContext measured = context(EnergyLevel.NORMAL)
                 .limits(ElectricalLimits.unlimited().withPhaseWatts(1, 3000)).uncontrolledWatts(0)
                 .uncontrolledPhaseWatts(1, 9000).measuredPhase(1).participant(context.consumers().getFirst()).build();
-        List<Decision> overload = new PhaseOverloadAlgorithm(SteeringSettings.defaults()).evaluate(measured);
-        ElectricalLimitFloor.Result shed = floor().apply(measured, overload);
+        PhaseOverloadAlgorithm response = new PhaseOverloadAlgorithm(SteeringSettings.defaults());
+        assertThat(response.evaluate(measured), is(empty()));
+
+        // a minute later the phase is still over
+        EnergyContext later = EnergyContext.builder(T0.plusSeconds(60), EnergyLevel.NORMAL).limits(measured.limits())
+                .uncontrolledWatts(0).uncontrolledPhaseWatts(1, 9000).measuredPhase(1)
+                .participant(context.consumers().getFirst()).build();
+        List<Decision> overload = response.evaluate(later);
+        ElectricalLimitFloor.Result shed = floor().apply(later, overload);
 
         assertThat(shed.admitted(), hasSize(1));
         assertThat(shed.admitted().get(0).decision().action(), is(ControlAction.off()));
+    }
+
+    @Test
+    public void anOverloadAnswerAboveTheSetpointInForceIsHeldToTheBooksLikeAnyOtherDecision() {
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
+                .withPhases(Set.of(1, 2, 3)).withReportedState("10 A").withMeasuredWatts(6900);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(12000))
+                .uncontrolledWatts(6000).participant(car).build();
+        Decision raise = new Decision("ev", ControlAction.amperes(15), PhaseOverloadAlgorithm.ID, 0,
+                DecisionKind.ELECTRICAL_LIMIT, "the site is over its power budget");
+
+        ElectricalLimitFloor.Result result = floor().apply(context, List.of(raise));
+
+        // 6000 W is free next to the other load, 8 A
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(8)));
     }
 
     /**

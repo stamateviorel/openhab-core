@@ -162,6 +162,10 @@ public class EnergyContextFactory {
         readReserve(builder, states, site);
         boolean noGridProvider = fileTotals(builder, site);
         filePhaseLoads(builder, site);
+        Instant gridReadAt = site.gridReadAt;
+        if (gridReadAt != null && !site.gridReadAtUnknown) {
+            builder.gridReadAt(gridReadAt);
+        }
 
         if (report) {
             Map<String, String> joined = new TreeMap<>();
@@ -192,6 +196,9 @@ public class EnergyContextFactory {
         boolean pvLeftOut;
         boolean batteryKnown;
         boolean gridKnown;
+        boolean gridReadAtUnknown;
+        @Nullable
+        Instant gridReadAt;
 
         SiteReadings(Instant now, SnapshotRequest request) {
             this.now = now;
@@ -219,6 +226,15 @@ public class EnergyContextFactory {
                     batteryKnown = true;
                 }
                 case WIND, GENERATOR, PRODUCER -> otherProductionWatts += reading.getAsDouble();
+            }
+        }
+
+        /** Notes when a grid reading was last updated: the oldest one counts, and one that is unknown leaves none. */
+        void gridRead(@Nullable Instant at) {
+            Instant oldest = gridReadAt;
+            gridReadAtUnknown |= at == null;
+            if (at != null && (oldest == null || at.isBefore(oldest))) {
+                gridReadAt = at;
             }
         }
 
@@ -265,6 +281,9 @@ public class EnergyContextFactory {
             addStale(site.leftOut, stale);
             gap(site.gaps, provider.id(), leftOutGap(stale));
             reading = OptionalDouble.empty();
+        }
+        if (grid && reading.isPresent()) {
+            site.gridRead(reader.lastUpdate(provider.itemName()));
         }
         site.provider(provider, reading);
         return providerState(provider, reading, phases, pending);
@@ -335,14 +354,13 @@ public class EnergyContextFactory {
     private void filePhaseLoads(EnergyContext.Builder builder, SiteReadings site) {
         double uncontrolled = site.uncontrolledWatts();
         for (Integer phase : site.request.limits().phaseBudgets().keySet()) {
-            PhaseReading reading = phaseImport(site.grids, phase, site.now, site.request, site.gaps,
-                    site.staleReadings);
+            PhaseReading reading = phaseImport(site, phase);
             double phaseLoad = reading.watts().isPresent()
                     ? Math.max(0, reading.watts().getAsDouble() - site.steeredPhaseWatts.getOrDefault(phase, 0.0))
                     : uncontrolled;
             builder.uncontrolledPhaseWatts(phase, phaseLoad);
             if (reading.watts().isPresent()) {
-                builder.measuredPhase(phase);
+                builder.measuredPhase(phase).phaseImportWatts(phase, reading.watts().getAsDouble());
             }
         }
     }
@@ -351,8 +369,12 @@ public class EnergyContextFactory {
      * Reads the grid import on one phase, positive while importing. Without a reading for the phase
      * the import is unknown and the caller assumes the worst.
      */
-    private PhaseReading phaseImport(List<EnergyProvider> grids, int phase, Instant now, SnapshotRequest request,
-            Map<String, List<String>> gaps, List<StaleReading> staleReadings) {
+    private PhaseReading phaseImport(SiteReadings site, int phase) {
+        List<EnergyProvider> grids = site.grids;
+        Instant now = site.now;
+        SnapshotRequest request = site.request;
+        Map<String, List<String>> gaps = site.gaps;
+        List<StaleReading> staleReadings = site.staleReadings;
         double imported = 0;
         boolean read = false;
         boolean stale = false;
@@ -371,6 +393,7 @@ public class EnergyContextFactory {
             }
             imported -= reading.getAsDouble();
             read = true;
+            site.gridRead(reader.lastUpdate(item));
         }
         String currentItem = request.phaseCurrentItems().get(phase);
         if (currentItem != null) {
@@ -392,6 +415,7 @@ public class EnergyContextFactory {
                     imported = Math.max(imported, drawn);
                 }
                 read = true;
+                site.gridRead(reader.lastUpdate(currentItem));
             }
         }
         if (!read && !stale) {

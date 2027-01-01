@@ -62,6 +62,15 @@ public class ActuationGate {
         return state.get().shadow();
     }
 
+    /**
+     * Returns the participants whose commands are only logged while those of the others are sent, none while global
+     * shadow mode holds everything back.
+     */
+    public Set<String> shadowedAlone() {
+        State now = state.get();
+        return now.shadow() ? Set.of() : now.shadowedParticipants();
+    }
+
     /** Turns global shadow mode on or off. */
     public void setShadow(boolean shadowed) {
         state.updateAndGet(

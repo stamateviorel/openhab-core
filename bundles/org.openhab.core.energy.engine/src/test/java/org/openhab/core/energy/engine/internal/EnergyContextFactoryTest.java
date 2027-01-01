@@ -79,6 +79,33 @@ public class EnergyContextFactoryTest {
         assertThat(context.uncontrolledLoadWatts(), is(3000.0));
     }
 
+    @Test
+    public void theImportOfAPhaseIsFiledAsItWasReadWhateverTheMeasuredConsumersDraw() {
+        // the sun delivers part of what the car draws on every phase
+        reader.putWatts("Grid_Power", -3000).putWatts("Grid_L1", -1500).putWatts("Grid_L2", -1500)
+                .putWatts("Grid_L3", 0).putWatts("EV_Power", 6900);
+
+        EnergyContext context = snapshot(PHASES, null, phasedGrid, ev);
+
+        assertThat(context.uncontrolledPhaseWatts(1), is(0.0));
+        assertThat(context.phaseImportWatts(1).getAsDouble(), is(1500.0));
+        assertThat(context.phaseImportWatts(3).getAsDouble(), is(0.0));
+    }
+
+    @Test
+    public void theOldestGridReadingGivesTheTimeOfTheGridReadingsAndOneUnknownLeavesNone() {
+        reader.putWatts("Grid_Power", -3000).putWatts("Grid_L1", -1000).putWatts("Grid_L2", -1000)
+                .putWatts("Grid_L3", -1000).putWatts("EV_Power", 0);
+        reader.putLastUpdate("Grid_Power", T0.minusSeconds(5)).putLastUpdate("Grid_L1", T0.minusSeconds(20))
+                .putLastUpdate("Grid_L2", T0.minusSeconds(8));
+
+        assertThat(snapshot(PHASES, null, phasedGrid, ev).gridReadAt(), is(nullValue()));
+
+        reader.putLastUpdate("Grid_L3", T0.minusSeconds(8));
+        assertThat(snapshot(PHASES, null, phasedGrid, ev).gridReadAt(), is(T0.minusSeconds(20)));
+        assertThat(snapshot(ElectricalLimits.ofWatts(30000), null, grid, ev).gridReadAt(), is(T0.minusSeconds(5)));
+    }
+
     private EnergyContext limited(ElectricalLimits limits) {
         return factory.createSnapshot(List.of(grid), EnergyLevel.NORMAL, new EnergyContextFactory.SnapshotRequest(
                 limits, Set.of(), null, BatteryDischarge.IGNORE, Map.of(), null, 230, null, "Grid_Limit"));

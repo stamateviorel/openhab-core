@@ -238,6 +238,79 @@ public class EnergyEngineCycleTest {
                 contains(ControlAction.amperes(20)));
     }
 
+    /** What was sent to a device, leaving out the decisions that only keep one as it is. */
+    private List<ControlAction> commands() {
+        return sink.dispatched().stream().map(Decision::action)
+                .filter(action -> !(action instanceof ControlAction.Hold)).toList();
+    }
+
+    @Test
+    public void aPhaseTheSunFeedsIsLeftAloneWhileItsImportIsWithinTheBudget() {
+        EnergyConsumer first = simple("first", 1, 3000).withPhases(Set.of(1)).withMeasurement("First_Power");
+        EnergyConsumer second = simple("second", 2, 3200).withPhases(Set.of(1)).withMeasurement("Second_Power");
+        // 6200 W of heating and 300 W of other load on phase 1, 3000 W of it from the sun
+        reader.putWatts("Grid_Power", -3500).putWatts("Grid_L1", -3500).putWatts("First_Power", 3000)
+                .putWatts("Second_Power", 3200).put("first_Switch", OnOffType.ON).put("second_Switch", OnOffType.ON);
+        EnergyEngine engine = engine(Map.of("shadow", false, "phaseBudgets", "1:5750"),
+                grid.withPhaseItems(Map.of(1, "Grid_L1")), first, second);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+
+        for (int cycle = 0; cycle < 3; cycle++) {
+            engine.runCycleNow();
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        assertThat(sink.dispatched(), is(empty()));
+    }
+
+    @Test
+    public void aGridMeterThatLagsTheSwitchDoesNotCostTheNextLoad() {
+        EnergyConsumer boiler = simple("boiler", 2, 3000).withMeasurement("Boiler_Power");
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
+        reader.putWatts("Grid_Power", -12000).putLastUpdate("Grid_Power", T0.minusSeconds(10));
+        reader.putWatts("Boiler_Power", 3000).put("boiler_Switch", OnOffType.ON).putWatts("Car_Power", 4140)
+                .put("car_Current", new QuantityType<>(6, Units.AMPERE));
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 10000), grid, boiler, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+
+        engine.runCycleNow();
+        assertThat(commands(), contains(ControlAction.off()));
+
+        // the boiler is off, and the grid meter has not been read again
+        reader.putWatts("Boiler_Power", 0).put("boiler_Switch", OnOffType.OFF);
+        for (int cycle = 0; cycle < 3; cycle++) {
+            clock.advance(Duration.ofSeconds(60));
+            engine.runCycleNow();
+        }
+        assertThat(commands(), contains(ControlAction.off()));
+
+        clock.advance(Duration.ofSeconds(60));
+        reader.putWatts("Grid_Power", -9000).putLastUpdate("Grid_Power", clock.instant().minusSeconds(5));
+        engine.runCycleNow();
+        assertThat(commands(), contains(ControlAction.off()));
+    }
+
+    @Test
+    public void aDeviceInShadowIsPassedOverAndTheNextLoadEndsTheOverload() {
+        EnergyConsumer boiler = simple("boiler", 2, 3000).withMeasurement("Boiler_Power");
+        EnergyConsumer car = wallbox("car", 3, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
+        reader.putWatts("Grid_Power", -12000).putWatts("Boiler_Power", 3000).put("boiler_Switch", OnOffType.ON)
+                .putWatts("Car_Power", 7360).put("car_Current", new QuantityType<>(16, Units.AMPERE));
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 10000, "shadowedParticipants", "car"), grid,
+                boiler, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+
+        engine.runCycleNow();
+        reader.putWatts("Grid_Power", -9000).putWatts("Boiler_Power", 0).put("boiler_Switch", OnOffType.OFF);
+        for (int cycle = 0; cycle < 3; cycle++) {
+            clock.advance(Duration.ofSeconds(60));
+            engine.runCycleNow();
+        }
+
+        assertThat(commands(), contains(ControlAction.off()));
+        assertThat(sink.dispatched().get(0).participantId(), is("boiler"));
+    }
+
     /**
      * The master stop halts the whole engine, not just its writes: a cycle started while it is engaged takes no
      * snapshot, invokes no algorithm and therefore produces no decision at all. Releasing it resumes normal
@@ -354,12 +427,18 @@ public class EnergyEngineCycleTest {
 
         engine.runCycleNow();
 
+        // one reading above the budget cuts no minimum on time
+        assertThat(sink.dispatched(), is(empty()));
+
+        clock.advance(Duration.ofSeconds(60));
+        engine.runCycleNow();
+
         assertThat(sink.dispatched(), hasSize(1));
         assertThat(sink.dispatched().get(0).action(), is(ControlAction.off()));
 
         reader.putWatts("Grid_Power", 0).putWatts("Grid_L1", 0).putWatts("Heater_Power", 0).put("Heater_Switch",
                 OnOffType.OFF);
-        reader.putLastChange("Heater_Switch", T0);
+        reader.putLastChange("Heater_Switch", clock.instant());
         clock.advance(Duration.ofMinutes(5));
         engine.runCycleNow();
 

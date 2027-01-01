@@ -130,6 +130,15 @@ public final class EngineUnits {
         return profile.isCurrentBased() ? ControlAction.amperes(value) : ControlAction.watts(value);
     }
 
+    /** Returns the setpoint an action sets, in amperes for a current and in watts for a power. */
+    public static OptionalDouble setpointOf(ControlAction action) {
+        return switch (action) {
+            case ControlAction.SetCurrent current -> amperes(current.current());
+            case ControlAction.SetPower power -> watts(power.power());
+            default -> OptionalDouble.empty();
+        };
+    }
+
     /** Returns the action that sets a setpoint consumer to its minimum, when its minimum can be read. */
     public static Optional<ControlAction> minimumAction(ControllableProfile profile) {
         OptionalDouble minimum = minimumSetpoint(profile);

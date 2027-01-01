@@ -161,7 +161,7 @@ public class ElectricalLimitFloor {
 
             double watts = estimate.getAsDouble();
             double allowed = ledger.headroomFor(state);
-            if (watts <= 0 || watts <= allowed || answersOverload(decision)) {
+            if (watts <= 0 || watts <= allowed || answersOverload(decision, state)) {
                 pass.admit(decision, null, "", watts, state);
                 continue;
             }
@@ -193,11 +193,24 @@ public class ElectricalLimitFloor {
     /**
      * Tells whether a decision is the measured answer to an overload, which passes as it is. It was worked out from
      * the grid reading. The books leave out what the sun and a battery deliver, so they would cut the load further than
-     * the import asks for.
+     * the import asks for. A setpoint above the one the participant reports answers no overload, and is held to the
+     * books like any other.
      */
-    private static boolean answersOverload(Decision decision) {
+    private static boolean answersOverload(Decision decision, ParticipantState state) {
         return decision.kind() == DecisionKind.ELECTRICAL_LIMIT
-                && PhaseOverloadAlgorithm.ID.equals(decision.algorithmId());
+                && PhaseOverloadAlgorithm.ID.equals(decision.algorithmId())
+                && !raisesSetpoint(state, decision.action());
+    }
+
+    private static boolean raisesSetpoint(ParticipantState state, ControlAction action) {
+        if (!(state.participant() instanceof EnergyConsumer consumer)
+                || !(consumer.profile() instanceof ControllableProfile profile)) {
+            return false;
+        }
+        OptionalDouble reported = EngineProhibitions.reportedSetpoint(state, profile);
+        OptionalDouble asked = EngineUnits.setpointOf(action);
+        return reported.isPresent() && asked.isPresent()
+                && asked.getAsDouble() > reported.getAsDouble() + ROUNDING_TOLERANCE;
     }
 
     /** Tells whether an action selects the most restricted mode of a mode consumer. */

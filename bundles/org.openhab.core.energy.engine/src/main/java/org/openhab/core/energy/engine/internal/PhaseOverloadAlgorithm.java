@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,6 +25,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -45,6 +47,7 @@ import org.openhab.core.energy.engine.support.EngineUnits;
 import org.openhab.core.energy.engine.support.PowerEstimator;
 import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.energy.engine.support.SteeringSettings;
+import org.openhab.core.energy.surplus.internal.SurplusWalk;
 import org.openhab.core.library.types.QuantityType;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -53,19 +56,25 @@ import org.osgi.service.component.annotations.Modified;
 
 /**
  * Brings a phase, or the site as a whole, back under its budget when what is measured already exceeds it, which no
- * increase the floor refuses can do. The load of a phase is the grid reading of that phase, so only a phase with a
- * reading of its own is judged. The load of the site is its import: the fuse sits at the grid connection, and what the
- * sun and the battery deliver does not pass it. The phases go first, since what they take off lowers the import. The
- * consumer drawing most on the overloaded phase is reduced first, down to its minimum; if the phase is
- * still over, the largest are then stopped or switched off. A load inside its minimum on time is switched off only when
- * that is not enough either, the least important first. A consumer that is hands-off or a program that is running is
- * never touched, and one whose last command is not yet acknowledged is left to finish. Its decisions are electrical
- * limits, the strongest rung, so neither a charge mode nor a device protection outbids them.
+ * increase the floor refuses can do. A phase is judged on the grid reading of that phase, so only a phase with a
+ * reading of its own is judged. The site is judged on its import: the fuse sits at the grid connection, and what the
+ * sun and the battery deliver does not pass it. The phases go first, since what they take off lowers the import.
  * <p>
- * A steered battery discharges to hold the import under the total budget. Where the site has one, loads are reduced for
- * that budget only once the excess has lasted long enough for the battery to have answered.
+ * The gentlest step comes first. Setpoint loads are turned down, the largest first, never below their minimum. If that
+ * is not enough, loads are stopped or switched off, the least important first. A load inside its minimum on time and a
+ * charger that holds its minimum are cut last, and only for an excess that an earlier judgement saw a minute before on
+ * an older reading; a cut that turns out not to be needed is taken back.
  * <p>
- * A load without a measurement is already in the reading of the phase and is judged on what it reports setting.
+ * Nothing is ever raised: a new setpoint is below the one the device reports, and a device that reports off or stopped
+ * is not commanded again, whatever it still draws. A consumer that is hands-off or in shadow, a program that is running
+ * and a load of unknown draw are never used. One whose last command is not yet acknowledged is left to finish, and what
+ * that command takes off counts as gone.
+ * <p>
+ * After a decision the same reading is not judged again: the next judgement waits for a grid reading taken after the
+ * devices had the time to follow, or for the meter to settle where the time of a reading is unknown. A steered battery
+ * discharges to hold the import under the total budget, so loads are reduced for that budget only once the excess has
+ * lasted long enough for the battery to have answered. Its decisions are electrical limits, the strongest rung, so
+ * neither a charge mode nor a device protection outbids them.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -79,18 +88,21 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     /** The key of the site as a whole next to the phases, whose numbers start at one. */
     private static final int SITE = 0;
 
-    /** How long a battery and the grid meter may take to show what the battery was told. */
-    private static final Duration BATTERY_RESPONSE = Duration.ofSeconds(30);
+    /** How long a device, a battery and the grid meter may take to show what was asked. */
+    private static final Duration RESPONSE = Duration.ofSeconds(30);
 
-    private static final Comparator<Load> LARGEST_FIRST = Comparator.<Load> comparingDouble(load -> -load.draw())
-            .thenComparing(load -> load.state().id());
+    /** How long an excess has to last before a minimum on time or a charger that holds its minimum is cut. */
+    private static final Duration LASTING = Duration.ofSeconds(60);
+
+    private static final Comparator<Load> LARGEST_FIRST = Comparator.<Load> comparingDouble(load -> -load.draw)
+            .thenComparing(load -> load.state.id());
 
     private static final Comparator<Load> LEAST_IMPORTANT_FIRST = Comparator
-            .<Load> comparingInt(load -> -load.state().consumer().map(EnergyConsumer::priority).orElse(0))
-            .thenComparing(LARGEST_FIRST);
+            .<Load> comparingInt(load -> -load.consumer.priority()).thenComparing(LARGEST_FIRST);
 
+    private final Map<Integer, Seen> overSince = new HashMap<>();
     private volatile SteeringSettings settings;
-    private volatile @Nullable Instant siteOverSince;
+    private @Nullable Instant decidedAt;
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -128,241 +140,79 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     }
 
     @Override
-    public List<Decision> evaluate(EnergyContext context) {
-        Map<Integer, Double> budgets = new TreeMap<>();
-        for (Integer phase : context.measuredPhases()) {
-            OptionalDouble budget = context.limits().phaseBudgetWatts(phase);
-            if (budget.isPresent()) {
-                budgets.put(phase, budget.getAsDouble());
-            }
-        }
-        double siteImport = importWatts(context);
-        boolean siteOver = isSiteOver(context, siteImport);
-        // a stale reading is the safe state's business, and it floors everything already
-        if (budgets.isEmpty() && !siteOver || context.measurementsStale()) {
+    public synchronized List<Decision> evaluate(EnergyContext context) {
+        if (context.measurementsStale()) {
+            // a stale reading is the safe state's business, and it floors everything already
+            overSince.clear();
             return List.of();
         }
-        SteeringSettings current = settings;
-        PowerEstimator estimator = new PowerEstimator(current.nominalVoltage());
-        Set<Integer> budgeted = context.limits().phaseBudgets().keySet();
-
-        Map<Integer, Double> used = new HashMap<>();
-        for (Integer phase : budgets.keySet()) {
-            used.put(phase, context.uncontrolledPhaseWatts(phase));
+        if (!showsTheLastDecision(context)) {
+            return List.of();
         }
-        List<Load> loads = new ArrayList<>();
-        for (ParticipantState state : context.consumers()) {
-            if (EngineProhibitions.isExemptFromShedding(state) || state.commandPending()) {
-                // what it draws stays where the reading has it, and nothing is asked of it
-                if (state.hasMeasurement() && !state.phases().isEmpty()) {
-                    book(used, estimator, state, Math.max(0, state.measuredWatts()), budgeted);
-                }
-                continue;
-            }
-            double draw = state.hasMeasurement() ? Math.max(0, state.measuredWatts())
-                    : estimator.currentDrawWatts(state);
-            if (state.hasMeasurement() && !state.phases().isEmpty()) {
-                book(used, estimator, state, draw, budgeted);
-            }
-            if (draw > EngineUnits.EPSILON) {
-                loads.add(new Load(state, draw));
-            }
+        Books books = new Books(context, settings);
+        Set<Integer> lasting = noteExcess(context, books);
+        books.countReductionsUnderWay();
+        books.turnDown();
+        books.switchOff();
+        books.lastResort(lasting);
+        if (!books.decisions.isEmpty()) {
+            decidedAt = context.timestamp();
         }
-
-        if (siteOver) {
-            budgets.put(SITE, context.limits().totalBudgetWatts().orElseThrow());
-            used.put(SITE, siteImport);
-        }
-
-        List<Decision> decisions = new ArrayList<>();
-        for (int stage = 1; stage <= 3; stage++) {
-            boolean lastResort = stage == 3;
-            if (lastResort) {
-                bookReductionsUnderWay(context, used, estimator, budgeted);
-            }
-            for (Integer phase : overloaded(used, budgets)) {
-                List<Load> onPhase = new ArrayList<>(loads);
-                onPhase.removeIf(load -> load.draw() <= EngineUnits.EPSILON);
-                onPhase.removeIf(load -> shareOn(phase, load.state(), estimator, budgeted) <= 0);
-                onPhase.removeIf(load -> lastResort && load.heldBy(context).isEmpty());
-                onPhase.sort(lastResort ? LEAST_IMPORTANT_FIRST : LARGEST_FIRST);
-                for (Load load : onPhase) {
-                    double excess = excessOf(used, budgets, phase);
-                    if (excess <= EngineUnits.EPSILON) {
-                        break;
-                    }
-                    Optional<Decision> decision = switch (stage) {
-                        case 1 ->
-                            reduce(load, phase, excess, budgets.getOrDefault(phase, 0.0), estimator, budgeted, current);
-                        case 2 -> shed(context, load, phase, estimator);
-                        default -> shedHeld(context, load, phase, excess);
-                    };
-                    if (decision.isEmpty()) {
-                        continue;
-                    }
-                    Decision made = decision.get();
-                    double after = estimator.loadWatts(load.state(), made.action()).orElse(0);
-                    book(used, estimator, load.state(), after - load.draw(), budgeted);
-                    load.draw(after);
-                    decisions.removeIf(earlier -> earlier.participantId().equals(made.participantId()));
-                    decisions.add(made);
-                }
-            }
-        }
-        return decisions;
-    }
-
-    /** Returns what the site draws from the grid, zero while it exports or the reading is unknown. */
-    private static double importWatts(EnergyContext context) {
-        QuantityType<?> grid = context.gridPower();
-        return grid == null ? 0 : Math.max(0, -EngineUnits.watts(grid).orElse(0));
+        return List.copyOf(books.decisions);
     }
 
     /**
-     * Tells whether loads are to be reduced for the total budget: the import is above it, and a steered battery has had
-     * the time to cover the excess.
+     * Tells whether the grid reading can show what the last decision did: it was taken after the devices had the time
+     * to follow. Where the time of a reading is unknown the meter is given the time to settle, and a reading that is
+     * not renewed is judged again once it would count as too old.
      */
-    private boolean isSiteOver(EnergyContext context, double siteImport) {
-        OptionalDouble budget = context.limits().totalBudgetWatts();
-        if (context.measurementsStale() || budget.isEmpty()
-                || siteImport <= budget.getAsDouble() + EngineUnits.EPSILON) {
-            siteOverSince = null;
-            return false;
-        }
+    private boolean showsTheLastDecision(EnergyContext context) {
+        Instant decided = decidedAt;
         Instant now = context.timestamp();
-        Instant since = siteOverSince;
-        if (since == null || since.isAfter(now)) {
-            since = now;
-            siteOverSince = now;
+        if (decided == null || now.isBefore(decided)) {
+            return true;
         }
-        return !hasSteeredBattery(context) || !now.isBefore(since.plus(BATTERY_RESPONSE));
+        Instant read = context.gridReadAt();
+        if (read == null) {
+            return !now.isBefore(decided.plus(SurplusWalk.SWITCH_SETTLE));
+        }
+        return !read.isBefore(decided.plus(RESPONSE))
+                || !now.isBefore(decided.plus(EnergyEngineConfiguration.DEFAULT_SAFETY_STALE_AFTER));
+    }
+
+    /**
+     * Notes which budgets the readings exceed and returns those whose excess has lasted. An excess is forgotten once
+     * it has not been seen for the time a meter takes to settle, so a short dip does not start it over. The site is
+     * left out while a steered battery has not had the time to cover its excess.
+     */
+    private Set<Integer> noteExcess(EnergyContext context, Books books) {
+        Instant now = context.timestamp();
+        Set<Integer> lasting = new HashSet<>();
+        overSince.keySet().retainAll(books.budgets.keySet());
+        for (Integer key : List.copyOf(books.budgets.keySet())) {
+            Seen before = overSince.get(key);
+            if (!books.readsOver(key)) {
+                if (before != null && !now.isBefore(before.last().plus(SurplusWalk.SWITCH_SETTLE))) {
+                    overSince.remove(key);
+                }
+                continue;
+            }
+            Seen seen = before == null ? new Seen(now, context.gridReadAt(), now)
+                    : new Seen(before.first(), before.readAt(), now);
+            overSince.put(key, seen);
+            if (seen.hasLasted(LASTING, context)) {
+                lasting.add(key);
+            }
+            if (key == SITE && hasSteeredBattery(context) && !seen.hasLasted(RESPONSE, context)) {
+                books.leaveOut(SITE);
+            }
+        }
+        return lasting;
     }
 
     private static boolean hasSteeredBattery(EnergyContext context) {
         return context.providers().stream().flatMap(state -> state.provider().stream())
                 .anyMatch(provider -> provider.role() == ProviderRole.BATTERY && provider.isControllable());
-    }
-
-    /** Returns the part of a consumer's draw that counts on a phase, all of it for the site as a whole. */
-    private static double shareOn(int phase, ParticipantState state, PowerEstimator estimator, Set<Integer> budgeted) {
-        return phase == SITE ? 1 : estimator.phaseShares(1, state, budgeted).getOrDefault(phase, 0.0);
-    }
-
-    /**
-     * Takes off what the commands that are still on their way will take off. Without it the last resort would cut a
-     * minimum on time short for an excess that is about to go.
-     */
-    private static void bookReductionsUnderWay(EnergyContext context, Map<Integer, Double> used,
-            PowerEstimator estimator, Set<Integer> budgeted) {
-        for (ParticipantState state : context.consumers()) {
-            ControlAction pending = state.pendingCommand();
-            if (pending == null || EngineProhibitions.isExemptFromShedding(state)) {
-                continue;
-            }
-            double draw = state.hasMeasurement() ? Math.max(0, state.measuredWatts())
-                    : estimator.currentDrawWatts(state);
-            double after = estimator.loadWatts(state, pending).orElse(draw);
-            book(used, estimator, state, Math.min(0, after - draw), budgeted);
-        }
-    }
-
-    private static List<Integer> overloaded(Map<Integer, Double> used, Map<Integer, Double> budgets) {
-        return budgets.keySet().stream().filter(phase -> excessOf(used, budgets, phase) > EngineUnits.EPSILON)
-                .sorted(Comparator.<Integer, Boolean> comparing(phase -> phase == SITE)
-                        .thenComparingDouble(phase -> -excessOf(used, budgets, phase)).thenComparing(phase -> phase))
-                .toList();
-    }
-
-    private static double excessOf(Map<Integer, Double> used, Map<Integer, Double> budgets, int phase) {
-        return used.getOrDefault(phase, 0.0) - budgets.getOrDefault(phase, 0.0);
-    }
-
-    /**
-     * Adds a change of draw to the site and to the phases a consumer draws on, in the proportion it draws on them.
-     */
-    private static void book(Map<Integer, Double> used, PowerEstimator estimator, ParticipantState state, double watts,
-            Set<Integer> budgeted) {
-        double sign = Math.signum(watts);
-        estimator.phaseShares(Math.abs(watts), state, budgeted)
-                .forEach((phase, share) -> used.computeIfPresent(phase, (key, value) -> value + sign * share));
-        used.computeIfPresent(SITE, (key, value) -> value + watts);
-    }
-
-    /** Reduces a setpoint consumer to just what removes the excess, never below its minimum. */
-    private Optional<Decision> reduce(Load load, int phase, double excess, double phaseBudget, PowerEstimator estimator,
-            Set<Integer> budgeted, SteeringSettings current) {
-        ParticipantState state = load.state();
-        double share = shareOn(phase, state, estimator, budgeted);
-        if (share <= 0) {
-            return Optional.empty();
-        }
-        Optional<PowerEstimator.Lowered> lowered = estimator.lower(state, load.draw(), excess / share, current);
-        if (lowered.isEmpty()) {
-            return Optional.empty();
-        }
-        ControlAction action = lowered.get().action();
-        double wanted = lowered.get().targetWatts();
-        if (estimator.loadWatts(state, action).orElse(load.draw()) >= load.draw() - EngineUnits.EPSILON) {
-            return Optional.empty();
-        }
-        if (phase == SITE) {
-            return Optional.of(decision(state, action,
-                    "the site is over its power budget by " + format(excess)
-                            + " W, so its largest flexible load is reduced")
-                    .withReasonCode(ReasonCodes.SITE_OVERLOAD_REDUCE,
-                            Map.of("excessW", ReasonCodes.round(excess), "limitW", ReasonCodes.round(phaseBudget),
-                                    "loadW", ReasonCodes.round(load.draw()), "targetW", ReasonCodes.round(wanted))));
-        }
-        return Optional.of(decision(state, action,
-                "phase " + phase + " is over its budget by " + format(excess)
-                        + " W, so its largest flexible load is reduced")
-                .withReasonCode(ReasonCodes.PHASE_OVERLOAD_REDUCE,
-                        Map.of("phase", phase, "excessW", ReasonCodes.round(excess), "phaseBudgetW",
-                                ReasonCodes.round(phaseBudget), "phaseBudgetA",
-                                ReasonCodes.round(phaseBudget / current.nominalVoltage()), "loadW",
-                                ReasonCodes.round(load.draw()), "targetW", ReasonCodes.round(wanted))));
-    }
-
-    /** Stops or switches off a load that cannot be reduced any further. */
-    private Optional<Decision> shed(EnergyContext context, Load load, int phase, PowerEstimator estimator) {
-        ParticipantState state = load.state();
-        EnergyConsumer consumer = state.consumer().orElseThrow();
-        ControlAction action;
-        switch (consumer.profile()) {
-            case ControllableProfile profile -> action = ControlAction.stop();
-            case SimpleProfile profile -> {
-                if (load.heldBy(context).isPresent()) {
-                    return Optional.empty();
-                }
-                action = ControlAction.off();
-            }
-            case ModeControllableProfile modes -> {
-                action = ControlAction.mode(modes.mostRestricted());
-                if (estimator.loadWatts(state, action).orElse(load.draw()) >= load.draw() - EngineUnits.EPSILON) {
-                    return Optional.empty();
-                }
-            }
-            default -> {
-                return Optional.empty();
-            }
-        }
-        boolean site = phase == SITE;
-        return Optional.of(decision(state, action,
-                (site ? "the site is still over its power budget" : "a phase is still over its budget")
-                        + " with everything at its minimum")
-                .withReasonCode(site ? ReasonCodes.SITE_OVERLOAD_SHED : ReasonCodes.PHASE_OVERLOAD_SHED,
-                        Map.of("loadW", ReasonCodes.round(load.draw()))));
-    }
-
-    /** Switches off a load inside its minimum on time, which a tripped fuse would cut short as well. */
-    private static Optional<Decision> shedHeld(EnergyContext context, Load load, int phase, double excess) {
-        return load.heldBy(context).map(held -> decision(load.state(), ControlAction.off(),
-                (phase == SITE ? "the site is still over its power budget by "
-                        : "phase " + phase + " is still over its budget by ") + format(excess)
-                        + " W with everything else at its minimum or off, so its minimum on time is cut short to "
-                        + "protect the fuse: " + held)
-                .withReasonCode(ReasonCodes.OVERLOAD_MIN_ON_CUT,
-                        Map.of("excessW", ReasonCodes.round(excess), "loadW", ReasonCodes.round(load.draw()))));
     }
 
     private static Decision decision(ParticipantState state, ControlAction action, String reason) {
@@ -374,32 +224,387 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         return String.format(Locale.ROOT, "%.0f", watts);
     }
 
-    /** A consumer drawing power, with the draw this evaluation currently books for it. */
+    /**
+     * Since when a budget has been seen exceeded.
+     *
+     * @param first the first judgement that saw the excess
+     * @param readAt when the grid reading of that judgement was taken, if known
+     * @param last the latest judgement that saw it
+     */
+    private record Seen(Instant first, @Nullable Instant readAt, Instant last) {
+
+        /** Tells whether the excess was first seen this long ago, on an older reading than the one of this cycle. */
+        boolean hasLasted(Duration time, EnergyContext context) {
+            Instant then = readAt;
+            Instant read = context.gridReadAt();
+            return !context.timestamp().isBefore(first.plus(time))
+                    && (then == null || read == null || read.isAfter(then));
+        }
+    }
+
+    /** One thing asked of a load: the decision, the draw it leaves and, for a setpoint, the setpoint it sets. */
+    private record Step(Decision decision, double after, double setpoint) {
+    }
+
+    /** A step that was taken, with the draw it took off and the decision it replaced. */
+    private record Taken(Load load, Decision decision, double watts, @Nullable Decision earlier) {
+    }
+
+    /** Finds what one stage asks of a load for a budget that is over by the given excess. */
+    @FunctionalInterface
+    private interface Stage {
+        Optional<Step> stepFor(Load load, int key, double excess);
+    }
+
+    /**
+     * What one evaluation works on: the budgets that have a reading, what is drawn against each, and the loads that can
+     * give way.
+     */
+    private static final class Books {
+
+        private final EnergyContext context;
+        private final SteeringSettings steering;
+        private final PowerEstimator estimator;
+        private final Set<Integer> budgeted;
+        private final Map<Integer, Double> budgets = new TreeMap<>();
+        private final Map<Integer, Double> read = new HashMap<>();
+        private final Map<Integer, Double> used = new HashMap<>();
+        private final List<Load> loads = new ArrayList<>();
+        private final List<ParticipantState> finishing = new ArrayList<>();
+        private final List<Decision> decisions = new ArrayList<>();
+
+        private Books(EnergyContext context, SteeringSettings steering) {
+            this.context = context;
+            this.steering = steering;
+            this.estimator = new PowerEstimator(steering.nominalVoltage());
+            this.budgeted = context.limits().phaseBudgets().keySet();
+            for (Integer phase : context.measuredPhases()) {
+                OptionalDouble budget = context.limits().phaseBudgetWatts(phase);
+                if (budget.isPresent()) {
+                    budgets.put(phase, budget.getAsDouble());
+                    used.put(phase, context.phaseImportWatts(phase).orElse(context.uncontrolledPhaseWatts(phase)));
+                }
+            }
+            OptionalDouble total = context.limits().totalBudgetWatts();
+            QuantityType<?> grid = context.gridPower();
+            if (total.isPresent() && grid != null) {
+                budgets.put(SITE, total.getAsDouble());
+                used.put(SITE, Math.max(0, -EngineUnits.watts(grid).orElse(0)));
+            }
+            context.consumers().forEach(this::enter);
+            read.putAll(used);
+        }
+
+        /** Takes a consumer in as a load that can give way, as one that is finishing a command, or not at all. */
+        private void enter(ParticipantState state) {
+            double measured = state.hasMeasurement() ? Math.max(0, state.measuredWatts()) : 0;
+            if (measured > 0 && !state.phases().isEmpty()) {
+                // a phase filed without its import is put together again from what the snapshot took out of it
+                estimator.phaseShares(measured, state, budgeted).forEach((phase, share) -> {
+                    if (context.phaseImportWatts(phase).isEmpty()) {
+                        used.computeIfPresent(phase, (key, value) -> value + share);
+                    }
+                });
+            }
+            if (EngineProhibitions.isExemptFromShedding(state) || context.shadowedParticipants().contains(state.id())) {
+                return;
+            }
+            if (state.commandPending()) {
+                finishing.add(state);
+                return;
+            }
+            Load load = Load.of(state, estimator);
+            if (load.draw > EngineUnits.EPSILON && !load.reportsOff()) {
+                loads.add(load);
+            }
+        }
+
+        /** Tells whether the reading of a budget is above it. */
+        private boolean readsOver(int key) {
+            return read.getOrDefault(key, 0.0) > budgets.getOrDefault(key, 0.0) + EngineUnits.EPSILON;
+        }
+
+        private void leaveOut(int key) {
+            budgets.remove(key);
+            used.remove(key);
+        }
+
+        /** Takes off what the commands still on their way will take off, which no reading shows yet. */
+        private void countReductionsUnderWay() {
+            for (ParticipantState state : finishing) {
+                ControlAction pending = state.pendingCommand();
+                if (pending != null) {
+                    double draw = Load.of(state, estimator).draw;
+                    book(state, Math.min(0, estimator.loadWatts(state, pending).orElse(draw) - draw));
+                }
+            }
+        }
+
+        private void turnDown() {
+            walk(LARGEST_FIRST, key -> true, this::lowered);
+        }
+
+        private void switchOff() {
+            walk(LEAST_IMPORTANT_FIRST, key -> true, this::shed);
+        }
+
+        /**
+         * Cuts what is protected, for the budgets whose excess has lasted. A budget waits while a setpoint load on it
+         * is finishing a command and can be turned down after that.
+         */
+        private void lastResort(Set<Integer> lasting) {
+            List<Taken> cuts = walk(LEAST_IMPORTANT_FIRST,
+                    key -> lasting.contains(key)
+                            && finishing.stream().noneMatch(state -> shareOn(key, state) > 0 && canBeTurnedDown(state)),
+                    this::cut);
+            cuts.sort(Comparator.comparing(Taken::load, LEAST_IMPORTANT_FIRST).reversed());
+            for (Taken cut : cuts) {
+                book(cut.load().state, cut.watts());
+                if (budgets.keySet().stream()
+                        .anyMatch(key -> shareOn(key, cut.load().state) > 0 && excessOf(key) > EngineUnits.EPSILON)) {
+                    book(cut.load().state, -cut.watts());
+                    continue;
+                }
+                decisions.remove(cut.decision());
+                Decision earlier = cut.earlier();
+                if (earlier != null) {
+                    decisions.add(earlier);
+                }
+            }
+        }
+
+        /** Goes through the budgets that are over, and through the loads on each in the given order. */
+        private List<Taken> walk(Comparator<Load> order, Predicate<Integer> open, Stage stage) {
+            List<Taken> taken = new ArrayList<>();
+            for (Integer key : overloaded()) {
+                if (!open.test(key)) {
+                    continue;
+                }
+                List<Load> onIt = loads.stream()
+                        .filter(load -> load.draw > EngineUnits.EPSILON && shareOn(key, load.state) > 0).sorted(order)
+                        .toList();
+                for (Load load : onIt) {
+                    double excess = excessOf(key);
+                    if (excess <= EngineUnits.EPSILON) {
+                        break;
+                    }
+                    stage.stepFor(load, key, excess).ifPresent(step -> taken.add(take(load, step)));
+                }
+            }
+            return taken;
+        }
+
+        private Taken take(Load load, Step step) {
+            double watts = load.draw - step.after();
+            book(load.state, -watts);
+            load.draw = step.after();
+            load.setpoint = step.setpoint();
+            Optional<Decision> earlier = decisions.stream().filter(made -> made.participantId().equals(load.state.id()))
+                    .findFirst();
+            earlier.ifPresent(decisions::remove);
+            decisions.add(step.decision());
+            return new Taken(load, step.decision(), watts, earlier.orElse(null));
+        }
+
+        private List<Integer> overloaded() {
+            return budgets.keySet().stream().filter(key -> excessOf(key) > EngineUnits.EPSILON)
+                    .sorted(Comparator.<Integer, Boolean> comparing(key -> key == SITE)
+                            .thenComparingDouble(key -> -excessOf(key)).thenComparing(key -> key))
+                    .toList();
+        }
+
+        private double excessOf(int key) {
+            return used.getOrDefault(key, 0.0) - budgets.getOrDefault(key, 0.0);
+        }
+
+        /** Returns the part of a consumer's draw that counts on a phase, all of it for the site as a whole. */
+        private double shareOn(int key, ParticipantState state) {
+            return key == SITE ? 1 : estimator.phaseShares(1, state, budgeted).getOrDefault(key, 0.0);
+        }
+
+        /**
+         * Adds a change of draw to the site and to the phases a consumer draws on, in the proportion it draws on them.
+         */
+        private void book(ParticipantState state, double watts) {
+            double sign = Math.signum(watts);
+            estimator.phaseShares(Math.abs(watts), state, budgeted)
+                    .forEach((phase, share) -> used.computeIfPresent(phase, (key, value) -> value + sign * share));
+            used.computeIfPresent(SITE, (key, value) -> value + watts);
+        }
+
+        /** Tells whether a setpoint consumer that is finishing a command will be above its minimum after it. */
+        private static boolean canBeTurnedDown(ParticipantState state) {
+            if (!(state.consumer().orElseThrow().profile() instanceof ControllableProfile profile)) {
+                return false;
+            }
+            ControlAction pending = state.pendingCommand();
+            OptionalDouble setpoint = pending == null ? EngineProhibitions.reportedSetpoint(state, profile)
+                    : EngineUnits.setpointOf(pending);
+            OptionalDouble minimum = EngineUnits.minimumSetpoint(profile);
+            return setpoint.isPresent() && minimum.isPresent()
+                    && setpoint.getAsDouble() > minimum.getAsDouble() + EngineUnits.EPSILON;
+        }
+
+        /**
+         * Turns a setpoint load down to just what removes the excess: on the step grid, at least one step below the
+         * setpoint it reports, never below its minimum.
+         */
+        private Optional<Step> lowered(Load load, int key, double excess) {
+            if (!(load.consumer.profile() instanceof ControllableProfile profile)) {
+                return Optional.empty();
+            }
+            OptionalDouble minimum = EngineUnits.minimumSetpoint(profile);
+            if (minimum.isEmpty()) {
+                return Optional.empty();
+            }
+            double step = profile.isCurrentBased() ? steering.currentStep() : steering.powerStep();
+            double wanted = Math.max(minimum.getAsDouble() * load.wattsPerUnit,
+                    load.draw - excess / shareOn(key, load.state));
+            double setpoint = Math.floor(wanted / load.wattsPerUnit / step + EngineUnits.EPSILON) * step;
+            if (!Double.isNaN(load.setpoint)) {
+                setpoint = Math.min(setpoint, load.setpoint - step);
+            }
+            setpoint = Math.max(minimum.getAsDouble(), setpoint);
+            double after = setpoint * load.wattsPerUnit;
+            boolean lower = Double.isNaN(load.setpoint) ? after < load.draw - EngineUnits.EPSILON
+                    : setpoint < load.setpoint - EngineUnits.EPSILON;
+            if (!lower) {
+                return Optional.empty();
+            }
+            double budget = budgets.getOrDefault(key, 0.0);
+            Decision decision = key == SITE
+                    ? decision(load.state, EngineUnits.setpoint(profile, setpoint),
+                            "the site is over its power budget by " + format(excess)
+                                    + " W, so its largest flexible load is reduced")
+                            .withReasonCode(ReasonCodes.SITE_OVERLOAD_REDUCE,
+                                    Map.of("excessW", ReasonCodes.round(excess), "limitW", ReasonCodes.round(budget),
+                                            "loadW", ReasonCodes.round(load.draw), "targetW",
+                                            ReasonCodes.round(wanted)))
+                    : decision(load.state, EngineUnits.setpoint(profile, setpoint),
+                            "phase " + key + " is over its budget by " + format(excess)
+                                    + " W, so its largest flexible load is reduced")
+                            .withReasonCode(ReasonCodes.PHASE_OVERLOAD_REDUCE,
+                                    Map.of("phase", key, "excessW", ReasonCodes.round(excess), "phaseBudgetW",
+                                            ReasonCodes.round(budget), "phaseBudgetA",
+                                            ReasonCodes.round(budget / steering.nominalVoltage()), "loadW",
+                                            ReasonCodes.round(load.draw), "targetW", ReasonCodes.round(wanted)));
+            return Optional.of(new Step(decision, after, setpoint));
+        }
+
+        /** Stops or switches off a load that no protection and no declaration keeps running. */
+        private Optional<Step> shed(Load load, int key, double excess) {
+            ControlAction action;
+            switch (load.consumer.profile()) {
+                case ControllableProfile profile -> {
+                    if (!EngineProhibitions.stopsBelowMinimum(load.state, profile)) {
+                        return Optional.empty();
+                    }
+                    action = ControlAction.stop();
+                }
+                case SimpleProfile profile -> {
+                    if (load.heldBy(context).isPresent()) {
+                        return Optional.empty();
+                    }
+                    action = ControlAction.off();
+                }
+                case ModeControllableProfile modes -> {
+                    action = ControlAction.mode(modes.mostRestricted());
+                    if (EngineAcknowledgementTracker.unlessReported(load.state, action).isEmpty() || estimator
+                            .loadWatts(load.state, action).orElse(load.draw) >= load.draw - EngineUnits.EPSILON) {
+                        return Optional.empty();
+                    }
+                }
+                default -> {
+                    return Optional.empty();
+                }
+            }
+            boolean site = key == SITE;
+            Decision decision = decision(load.state, action,
+                    (site ? "the site is still over its power budget" : "a phase is still over its budget")
+                            + " with everything at its minimum")
+                    .withReasonCode(site ? ReasonCodes.SITE_OVERLOAD_SHED : ReasonCodes.PHASE_OVERLOAD_SHED,
+                            Map.of("excessW", ReasonCodes.round(excess), "loadW", ReasonCodes.round(load.draw)));
+            return Optional.of(new Step(decision, estimator.loadWatts(load.state, action).orElse(0), Double.NaN));
+        }
+
+        /**
+         * Switches off a load inside its minimum on time, or stops a charger that holds its minimum, which a tripped
+         * fuse would do as well.
+         */
+        private Optional<Step> cut(Load load, int key, double excess) {
+            String still = (key == SITE ? "the site is still over its power budget by "
+                    : "phase " + key + " is still over its budget by ") + format(excess)
+                    + " W with everything else at its minimum or off, so ";
+            Map<String, Object> params = Map.of("excessW", ReasonCodes.round(excess), "loadW",
+                    ReasonCodes.round(load.draw));
+            Optional<String> held = load.heldBy(context);
+            if (held.isPresent()) {
+                return Optional.of(new Step(decision(load.state, ControlAction.off(),
+                        still + "its minimum on time is cut short to protect the fuse: " + held.get())
+                        .withReasonCode(ReasonCodes.OVERLOAD_MIN_ON_CUT, params), 0, Double.NaN));
+            }
+            if (load.consumer.profile() instanceof ControllableProfile profile
+                    && !EngineProhibitions.stopsBelowMinimum(load.state, profile)) {
+                return Optional.of(new Step(decision(load.state, ControlAction.stop(),
+                        still + "it is stopped to protect the fuse although it holds its minimum")
+                        .withReasonCode(ReasonCodes.OVERLOAD_HOLD_STOP, params), 0, Double.NaN));
+            }
+            return Optional.empty();
+        }
+    }
+
+    /** A consumer drawing power, with the draw and the setpoint this evaluation currently books for it. */
     private static final class Load {
 
         private final ParticipantState state;
+        private final EnergyConsumer consumer;
+        private final double wattsPerUnit;
         private double draw;
+        private double setpoint;
 
-        private Load(ParticipantState state, double draw) {
+        private Load(ParticipantState state, EnergyConsumer consumer, double draw, double setpoint,
+                double wattsPerUnit) {
             this.state = state;
+            this.consumer = consumer;
             this.draw = draw;
+            this.setpoint = setpoint;
+            this.wattsPerUnit = wattsPerUnit;
         }
 
-        ParticipantState state() {
-            return state;
+        /**
+         * Reads a load. A setpoint load draws no more than its reported setpoint stands for, whatever a meter that lags
+         * still shows, and a unit of its setpoint is worth what the meter shows of it, never more than the nominal
+         * figure: a car may charge on fewer phases than its wallbox has.
+         */
+        static Load of(ParticipantState state, PowerEstimator estimator) {
+            EnergyConsumer consumer = state.consumer().orElseThrow();
+            double measured = Math.max(0, state.measuredWatts());
+            if (!(consumer.profile() instanceof ControllableProfile profile)) {
+                return new Load(state, consumer, state.hasMeasurement() ? measured : estimator.currentDrawWatts(state),
+                        Double.NaN, 1);
+            }
+            double nominal = profile.isCurrentBased() ? estimator.wattsPerAmpere(state) : 1;
+            OptionalDouble reported = EngineProhibitions.reportedSetpoint(state, profile);
+            if (reported.isEmpty()) {
+                return new Load(state, consumer, measured, Double.NaN, nominal);
+            }
+            double set = reported.getAsDouble();
+            if (set <= EngineUnits.EPSILON) {
+                return new Load(state, consumer, 0, 0, nominal);
+            }
+            double draw = state.hasMeasurement() ? Math.min(measured, set * nominal) : set * nominal;
+            return new Load(state, consumer, draw, set, draw / set);
+        }
+
+        /** Tells whether an on/off load reports being off, so that a switch-off would change nothing. */
+        boolean reportsOff() {
+            return consumer.profile() instanceof SimpleProfile && state.reportedState() != null
+                    && !state.isReportedOn();
         }
 
         /** Returns why the minimum on time of this load keeps it on, empty when it does not. */
         Optional<String> heldBy(EnergyContext context) {
             return EngineProhibitions.protectionHolding(state, context);
-        }
-
-        double draw() {
-            return draw;
-        }
-
-        void draw(double watts) {
-            draw = watts;
         }
     }
 }

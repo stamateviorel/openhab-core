@@ -272,7 +272,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
                             config.phaseCurrentStaleAfter(), config.nominalVoltage(), batteries.reserveItem(),
                             config.limitItem()));
             tracker.observe(snapshot);
-            EnergyContext context = refreshPending(snapshot, tracker);
+            EnergyContext context = refreshPending(snapshot, tracker)
+                    .withShadowedParticipants(activeGate.shadowedAlone());
             lastCycleAt = context.timestamp();
             Map<String, String> gaps = new DeclarationGaps(contextFactory.readingGaps(), itemReader, batteries,
                     configuration.nominalVoltage(), actuation.installedIds(),

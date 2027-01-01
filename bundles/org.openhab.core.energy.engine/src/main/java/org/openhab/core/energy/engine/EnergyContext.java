@@ -60,6 +60,12 @@ import org.openhab.core.library.unit.Units;
  * @param batteryReservePercent the reading of the Item that holds the battery reserve in percent, or {@code null}
  *            when the site configured none or it has no reading
  * @param staleReadings the inputs that made the measurements stale, empty when none did
+ * @param phaseImport what each phase draws from the grid as its own reading gives it, never below zero; a phase
+ *            without a reading has no entry
+ * @param gridReadAt when the oldest of the grid readings of this snapshot was last updated, or {@code null} when
+ *            that is not known for every one of them
+ * @param shadowedParticipants the participants whose commands are only logged while the others are sent; empty
+ *            while nothing at all is sent
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0
@@ -70,7 +76,37 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
         Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
         BatteryDischarge batteryDischarge, Set<Integer> measuredPhases, @Nullable Double batteryReservePercent,
-        List<StaleReading> staleReadings) {
+        List<StaleReading> staleReadings, Map<Integer, QuantityType<Power>> phaseImport, @Nullable Instant gridReadAt,
+        Set<String> shadowedParticipants) {
+
+    /**
+     * Creates a snapshot without the import of a phase, the time of the grid readings and shadowed participants.
+     *
+     * @param timestamp the moment the snapshot was taken
+     * @param level the current site energy level
+     * @param gridPower the grid reading
+     * @param pvPower the PV production reading
+     * @param batteryPower the battery reading
+     * @param uncontrolledLoad the uncontrolled site draw
+     * @param uncontrolledPhaseLoad the same per phase
+     * @param participants the per-participant state
+     * @param limits the declared electrical limits
+     * @param measurementsStale whether a safety measurement is missing or stale
+     * @param batteryDischarge whether a discharging battery counts against the surplus
+     * @param measuredPhases the phases whose load comes from a reading
+     * @param batteryReservePercent the battery reserve reading
+     * @param staleReadings the inputs that made the measurements stale
+     */
+    public EnergyContext(Instant timestamp, EnergyLevel level, @Nullable QuantityType<Power> gridPower,
+            @Nullable QuantityType<Power> pvPower, @Nullable QuantityType<Power> batteryPower,
+            @Nullable QuantityType<Power> uncontrolledLoad, Map<Integer, QuantityType<Power>> uncontrolledPhaseLoad,
+            Map<String, ParticipantState> participants, ElectricalLimits limits, boolean measurementsStale,
+            BatteryDischarge batteryDischarge, Set<Integer> measuredPhases, @Nullable Double batteryReservePercent,
+            List<StaleReading> staleReadings) {
+        this(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad, uncontrolledPhaseLoad, participants,
+                limits, measurementsStale, batteryDischarge, measuredPhases, batteryReservePercent, staleReadings,
+                Map.of(), null, Set.of());
+    }
 
     /**
      * Creates a snapshot without stale readings named.
@@ -139,6 +175,13 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
             phaseCopy.put(entry.getKey(), entry.getValue());
         }
         uncontrolledPhaseLoad = Collections.unmodifiableMap(phaseCopy);
+        Map<Integer, QuantityType<Power>> importCopy = new TreeMap<>();
+        for (Map.Entry<Integer, QuantityType<Power>> entry : phaseImport.entrySet()) {
+            EngineChecks.requireCompatible(entry.getValue(), Units.WATT, "phaseImport");
+            importCopy.put(entry.getKey(), entry.getValue());
+        }
+        phaseImport = Collections.unmodifiableMap(importCopy);
+        shadowedParticipants = Set.copyOf(shadowedParticipants);
         participants = Collections.unmodifiableMap(new TreeMap<>(participants));
         measuredPhases = Collections.unmodifiableSet(new TreeSet<>(measuredPhases));
         staleReadings = List.copyOf(staleReadings);
@@ -159,7 +202,19 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     public EnergyContext withParticipants(Map<String, ParticipantState> states) {
         return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
                 uncontrolledPhaseLoad, states, limits, measurementsStale, batteryDischarge, measuredPhases,
-                batteryReservePercent, staleReadings);
+                batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowedParticipants);
+    }
+
+    /**
+     * Returns this snapshot with other participants whose commands are only logged.
+     *
+     * @param shadowed the ids of those participants
+     * @return the snapshot with these participants in shadow
+     */
+    public EnergyContext withShadowedParticipants(Set<String> shadowed) {
+        return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
+                uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases,
+                batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowed);
     }
 
     /**
@@ -299,6 +354,18 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
     }
 
     /**
+     * Returns what one phase draws from the grid, as the reading of that phase gives it.
+     *
+     * @param phase the phase number, starting at 1
+     * @return the import on that phase in watts, empty when the phase has no reading
+     */
+    public OptionalDouble phaseImportWatts(int phase) {
+        QuantityType<Power> reading = phaseImport.get(phase);
+        return reading == null ? OptionalDouble.empty()
+                : OptionalDouble.of(EngineChecks.toDouble(reading, Units.WATT, "phaseImport"));
+    }
+
+    /**
      * A fluent builder for {@link EnergyContext}.
      *
      * @author Stamate Viorel - Initial contribution
@@ -319,6 +386,9 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         private final Set<Integer> measuredPhases = new TreeSet<>();
         private @Nullable Double batteryReservePercent;
         private List<StaleReading> staleReadings = List.of();
+        private final Map<Integer, QuantityType<Power>> phaseImport = new TreeMap<>();
+        private @Nullable Instant gridReadAt;
+        private Set<String> shadowedParticipants = Set.of();
 
         private Builder(Instant timestamp, EnergyLevel level) {
             this.timestamp = timestamp;
@@ -448,6 +518,40 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         }
 
         /**
+         * Sets what a phase draws from the grid, as the reading of that phase gives it.
+         *
+         * @param phase the phase number, starting at 1
+         * @param watts the import in watts
+         * @return this builder
+         */
+        public Builder phaseImportWatts(int phase, double watts) {
+            phaseImport.put(phase, new QuantityType<>(watts, Units.WATT));
+            return this;
+        }
+
+        /**
+         * Sets when the oldest of the grid readings was last updated.
+         *
+         * @param at the moment of that update
+         * @return this builder
+         */
+        public Builder gridReadAt(Instant at) {
+            gridReadAt = at;
+            return this;
+        }
+
+        /**
+         * Sets the participants whose commands are only logged while the others are sent.
+         *
+         * @param shadowed the ids of those participants
+         * @return this builder
+         */
+        public Builder shadowedParticipants(Set<String> shadowed) {
+            shadowedParticipants = shadowed;
+            return this;
+        }
+
+        /**
          * Sets the reading of the battery reserve Item.
          *
          * @param percent the reserve in percent
@@ -466,7 +570,7 @@ public record EnergyContext(Instant timestamp, EnergyLevel level, @Nullable Quan
         public EnergyContext build() {
             return new EnergyContext(timestamp, level, gridPower, pvPower, batteryPower, uncontrolledLoad,
                     uncontrolledPhaseLoad, participants, limits, measurementsStale, batteryDischarge, measuredPhases,
-                    batteryReservePercent, staleReadings);
+                    batteryReservePercent, staleReadings, phaseImport, gridReadAt, shadowedParticipants);
         }
     }
 }
