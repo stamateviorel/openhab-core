@@ -233,53 +233,6 @@ public class ElectricalLimitLedgerTest {
         assertThat(result.admitted(), is(empty()));
     }
 
-    /** Starts a boiler of 2500 W on phase 1, next to 3000 W of other load and a running device. */
-    private ElectricalLimitFloor.Result startBoiler(double phaseLimit, ParticipantState running, boolean phaseRead) {
-        EnergyConsumer boiler = simple("boiler", 2, 2500).withPhases(Set.of(1));
-        EnergyContext.Builder builder = context(EnergyLevel.NORMAL)
-                .limits(ElectricalLimits.unlimited().withPhaseWatts(1, phaseLimit)).uncontrolledWatts(3000)
-                .participant(running).participant(ParticipantState.of(boiler).withPhases(Set.of(1)));
-        if (phaseRead) {
-            // the reading still has the draw in it, since nobody knows which phase it is on
-            builder.uncontrolledPhaseWatts(1, 3000 + running.measuredWatts()).measuredPhase(1);
-        } else {
-            builder.uncontrolledPhaseWatts(1, 3000);
-        }
-        return floor.apply(builder.build(), List.of(Decision.of("boiler", ControlAction.on(), TEST_ALGORITHM, 2)));
-    }
-
-    @Test
-    public void aRunningConsumerDeclaringNoPhasesIsBookedOnAPhaseWithoutAReading() {
-        ParticipantState heater = ParticipantState.of(simple("heater", 1, 3000).withMeasurement("Heater_Power"))
-                .withReportedState("ON").withMeasuredWatts(3000);
-
-        assertThat(startBoiler(8400, heater, false).admitted(), is(empty()));
-        assertThat(startBoiler(8600, heater, false).admitted(), hasSize(1));
-        // a reading has the heater in it, so it is not booked a second time
-        assertThat(startBoiler(8600, heater, true).admitted(), hasSize(1));
-    }
-
-    @Test
-    public void aBatteryChargingWithoutPhaseItemsIsBookedOnAPhaseWithoutAReading() {
-        ParticipantState battery = ParticipantState.of(steeredBattery()).withMeasuredWatts(3000);
-
-        assertThat(startBoiler(8400, battery, false).admitted(), is(empty()));
-        assertThat(startBoiler(8600, battery, false).admitted(), hasSize(1));
-        assertThat(startBoiler(8600, battery, true).admitted(), hasSize(1));
-    }
-
-    @Test
-    public void aWallboxDeclaringNoPhasesIsBookedAtNoMoreThanItsCurrentOnEachPhase() {
-        ParticipantState wallbox = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"));
-
-        // 3680 W at 16 A is one phase, which may be this one; the same current on three phases puts no more on it
-        for (double watts : new double[] { 3680, 11040 }) {
-            ParticipantState charging = wallbox.withReportedState("16 A").withMeasuredWatts(watts);
-            assertThat(startBoiler(9100, charging, false).admitted(), is(empty()));
-            assertThat(startBoiler(9200, charging, false).admitted(), hasSize(1));
-        }
-    }
-
     @Test
     public void aCommandStillInFlightIsBooked() {
         EnergyConsumer boiler = simple("boiler", 2, 3000);

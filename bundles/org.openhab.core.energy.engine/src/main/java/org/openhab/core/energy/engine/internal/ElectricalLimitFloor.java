@@ -22,7 +22,6 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -75,8 +74,7 @@ import org.slf4j.LoggerFactory;
  * participant's booking only where it books more, so it never frees headroom. A
  * consumer is booked at the larger of its declared figure and its live measurement, a provider at
  * its declared figure but never below zero. A
- * participant that declares no phases is booked on every budgeted phase, and what it already draws on
- * every one without a reading, since the reading of a phase has it in already. While a safety input is
+ * participant that declares no phases is booked on every budgeted phase. While a safety input is
  * stale every increase is deferred except a device-protection decision, because a stale reading is
  * an unknown rather than a known overload. Watts are site load under the sign convention of
  * {@link SignConvention}.
@@ -491,8 +489,6 @@ public class ElectricalLimitFloor {
 
         private final ElectricalLimits limits;
         private final Set<Integer> budgeted;
-        /** The budgeted phases without a reading of their own, whose load leaves out every measured draw. */
-        private final Set<Integer> unread;
         private final Map<Integer, Double> phaseUsed = new HashMap<>();
         private final List<String> exempt = new ArrayList<>();
         private final Map<String, Booking> booked = new HashMap<>();
@@ -502,8 +498,6 @@ public class ElectricalLimitFloor {
         private Ledger(EnergyContext context) {
             limits = context.limits();
             budgeted = limits.phaseBudgets().keySet();
-            unread = new TreeSet<>(budgeted);
-            unread.removeAll(context.measuredPhases());
             totalUsed = context.uncontrolledLoadWatts();
             for (Integer phase : budgeted) {
                 phaseUsed.put(phase, context.uncontrolledPhaseWatts(phase));
@@ -524,9 +518,7 @@ public class ElectricalLimitFloor {
                         && state.measuredWatts() > 0) {
                     // the site load leaves a battery's charging out, and the phase readings have it
                     // in already
-                    Map<Integer, Double> phases = estimator.phaseShares(state.measuredWatts(), state, unread);
-                    phases.keySet().retainAll(unread);
-                    place(state, new Booking(state.measuredWatts(), phases));
+                    place(state, new Booking(state.measuredWatts(), Map.of()));
                 }
             }
         }
@@ -558,26 +550,7 @@ public class ElectricalLimitFloor {
             }
             estimator.phaseShares(total - subtracted, state, budgeted)
                     .forEach((phase, share) -> phases.merge(phase, share, Double::sum));
-            if (state.phases().isEmpty()) {
-                double share = Math.max(mostOnOnePhase(state, subtracted), total / estimator.phaseCount(state));
-                unread.forEach(phase -> phases.put(phase, share));
-            }
             place(state, new Booking(total, phases));
-        }
-
-        /**
-         * Returns the most of a measured draw that can be on one phase when none is declared: all of it, or for a
-         * consumer steered by a current no more than that current.
-         */
-        private double mostOnOnePhase(ParticipantState state, double watts) {
-            if (!PowerEstimator.isCurrentSteered(state)
-                    || !(state.consumer().orElseThrow().profile() instanceof ControllableProfile profile)) {
-                return watts;
-            }
-            double amperes = EngineProhibitions.reportedSetpoint(state, profile).orElse(0);
-            double onePhase = amperes > 0 ? amperes * estimator.nominalVoltage()
-                    : estimator.ratedLoadWatts(state).orElse(watts) / estimator.phaseCount(state);
-            return Math.min(watts, onePhase);
         }
 
         /** Returns what a participant is booked for so far. */
