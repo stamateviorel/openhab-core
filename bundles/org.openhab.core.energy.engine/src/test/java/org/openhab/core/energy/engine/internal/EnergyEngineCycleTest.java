@@ -344,6 +344,46 @@ public class EnergyEngineCycleTest {
                 contains(ControlAction.amperes(20)));
     }
 
+    /** What was sent to one device, leaving out the decisions that only keep it as it is. */
+    private List<ControlAction> commandsTo(String id) {
+        return sink.dispatched().stream().filter(decision -> decision.participantId().equals(id)).map(Decision::action)
+                .filter(action -> !(action instanceof ControlAction.Hold)).toList();
+    }
+
+    @Test
+    public void aChargerThatStoppedAnsweringDoesNotKeepTheSecondCarFromBeingTurnedDown() {
+        EnergyConsumer first = wallbox("car1", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car1_Power");
+        EnergyConsumer second = wallbox("car2", 2, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car2_Power");
+        EnergyEngine engine = engine(Map.of("shadow", false, "phaseCurrentLimit", 53, "ackWindow", 30),
+                grid.withPhaseItems(Map.of(1, "Grid_L1", 2, "Grid_L2", 3, "Grid_L3")), first, second);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        // the first charger has lost its connection: it goes on charging at 32 A and its Item never changes
+        reader.putWatts("Car1_Power", 22080).put("car1_Current", new QuantityType<>(32, Units.AMPERE));
+
+        double amperes = 32;
+        double onEveryPhase = 0;
+        for (int cycle = 0; cycle < 40; cycle++) {
+            // 5 A of house load next to both cars on every phase of 53 A
+            onEveryPhase = 5 + 32 + amperes;
+            reader.putWatts("Grid_Power", -3 * 230 * onEveryPhase).putLastUpdate("Grid_Power", clock.instant());
+            for (int phase = 1; phase <= 3; phase++) {
+                reader.putWatts("Grid_L" + phase, -230 * onEveryPhase).putLastUpdate("Grid_L" + phase, clock.instant());
+            }
+            reader.putWatts("Car2_Power", amperes * 690).put("car2_Current", new QuantityType<>(amperes, Units.AMPERE));
+            engine.runCycleNow();
+            List<ControlAction> sent = commandsTo("car2");
+            amperes = sent.isEmpty() ? amperes : ((ControlAction.SetCurrent) sent.getLast()).current().doubleValue();
+            if (cycle == 3) {
+                // 45 s: the acknowledgement window of the first charger is over, and it still reports 32 A
+                assertThat(sent, contains(ControlAction.amperes(16)));
+            }
+            clock.advance(Duration.ofSeconds(15));
+        }
+
+        assertThat(commandsTo("car2"), contains(ControlAction.amperes(16)));
+        assertThat(onEveryPhase, is(53.0));
+    }
+
     /** What was sent to a device, leaving out the decisions that only keep one as it is. */
     private List<ControlAction> commands() {
         return sink.dispatched().stream().map(Decision::action)

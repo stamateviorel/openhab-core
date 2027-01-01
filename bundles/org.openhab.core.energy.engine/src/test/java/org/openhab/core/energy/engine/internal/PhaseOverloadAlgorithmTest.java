@@ -27,6 +27,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.openhab.core.energy.BatchProfile;
 import org.openhab.core.energy.ControlAction;
+import org.openhab.core.energy.ControllableProfile;
 import org.openhab.core.energy.ElectricalLimits;
 import org.openhab.core.energy.EnergyConsumer;
 import org.openhab.core.energy.EnergyLevel;
@@ -753,12 +754,112 @@ public class PhaseOverloadAlgorithmTest {
     public void aCarChargingOnOnePhaseOfAThreePhaseWallboxIsTurnedDownAndNotStopped() {
         EnergyConsumer car = car("car", ALL);
 
-        // 16 A on one phase is 3680 W: 500 W off that is 13 A
+        // 16 A on one phase is 3680 W: 500 W off that is under 6 A at what three phases would draw
         List<Decision> decisions = algorithm
                 .evaluate(totalOnly(T0, 10000, 10500).participant(reporting(car, 16, 3680)).build());
 
         assertThat(decisions, hasSize(1));
-        assertThat(amperes(decisions.get(0)), is(13.0));
+        assertThat(amperes(decisions.get(0)), is(6.0));
+    }
+
+    @Test
+    public void aCarThatDrawsLessThanItsSetpointIsTurnedDownToWhatHelpsAtOnce() {
+        EnergyConsumer car = car("car", ALL);
+
+        // an 11 kW car on a wallbox set to 32 A: 3000 W off 11040 W is 8040 W, 11 A on three phases
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0, 17250, 20250).participant(reporting(car, 32, 11040)).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(amperes(decisions.get(0)), is(11.0));
+
+        assertThat(steps(totalOnly(T0.plusSeconds(120), 17250, 16800).participant(reporting(car, 11, 7590)).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aSetpointInWattsIsTurnedDownWattForWatt() {
+        EnergyConsumer heater = EnergyConsumer.of("heater", "heater_Setpoint", ControllableProfile.watts(460, 5060), 10)
+                .withMeasurement("heater_Power");
+        ParticipantState drawing = ParticipantState.of(heater).withReportedState("5060 W").withMeasuredWatts(2000);
+
+        // set to 5060 W and drawing 2000 W: 300 W off that is 1700 W, 1610 W on the step grid
+        List<Decision> decisions = algorithm.evaluate(totalOnly(T0, 10000, 10300).participant(drawing).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.watts(1610)));
+    }
+
+    /** Two cars at 20 A on three phases of 32 A, with the given other load in amperes on every phase. */
+    private List<Decision> twoCars(int afterSeconds, double otherAmperes, ParticipantState first,
+            ParticipantState second) {
+        EnergyContext.Builder builder = EnergyContext.builder(T0.plusSeconds(afterSeconds), EnergyLevel.NORMAL)
+                .limits(ElectricalLimits.ofAmperesPerPhase(32, 230, 3)).gridWatts(0);
+        for (int phase = 1; phase <= 3; phase++) {
+            builder.uncontrolledPhaseWatts(phase, otherAmperes * 230).measuredPhase(phase);
+        }
+        return steps(builder.participant(first).participant(second).build());
+    }
+
+    @Test
+    public void aCarThatDoesNotFollowItsCommandIsAskedAgainAndTheNextOneIsTurnedDown() {
+        EnergyConsumer first = car("a", ALL);
+        EnergyConsumer second = car("b", ALL);
+
+        // 40 A on 32 A: the first car is to give 8 A
+        List<Decision> decisions = twoCars(0, 0, charging(first, 20), charging(second, 20));
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("a"));
+        assertThat(amperes(decisions.get(0)), is(12.0));
+
+        // its command has lapsed and it still reports 20 A
+        decisions = twoCars(120, 0, charging(first, 20), charging(second, 20));
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("a", "b"));
+        assertThat(amperes(decisions.get(0)), is(12.0));
+        assertThat(amperes(decisions.get(1)), is(12.0));
+
+        // 4 A more of other load while the command to the first car is on its way again: it is not counted on
+        decisions = twoCars(240, 4, charging(first, 20).withPendingCommand(ControlAction.amperes(12)),
+                charging(second, 12));
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("b"));
+        assertThat(amperes(decisions.get(0)), is(8.0));
+    }
+
+    @Test
+    public void aCarThatReportsAnotherStateIsCountedOnAgain() {
+        EnergyConsumer first = car("a", ALL);
+        EnergyConsumer second = car("b", ALL);
+        twoCars(0, 0, charging(first, 20), charging(second, 20));
+        twoCars(120, 0, charging(first, 20), charging(second, 20));
+
+        // 18 A and 12 A next to 4 A of other load: the first car follows now, and 2 A off it is enough
+        List<Decision> decisions = twoCars(240, 4, charging(first, 18), charging(second, 12));
+
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("a"));
+        assertThat(amperes(decisions.get(0)), is(16.0));
+    }
+
+    @Test
+    public void aRelayThatDoesNotSwitchOffIsAskedAgainAndTheNextLoadIsSwitchedOff() {
+        ParticipantState stuck = running("a_stuck", 50, 3000);
+        ParticipantState boiler = running("boiler", 10, 3000);
+        assertThat(steps(totalOnly(T0, 10000, 12000).participant(stuck).participant(boiler).build()).stream()
+                .map(Decision::participantId).toList(), contains("a_stuck"));
+
+        List<Decision> decisions = steps(
+                totalOnly(T0.plusSeconds(120), 10000, 12000).participant(stuck).participant(boiler).build());
+
+        assertThat(decisions.stream().map(Decision::participantId).toList(), containsInAnyOrder("a_stuck", "boiler"));
+        assertThat(decisions.stream().map(Decision::action).toList(), everyItem(is(ControlAction.off())));
+    }
+
+    @Test
+    public void aSwitchOffThatTurnsOutNotToBeNeededIsGivenBack() {
+        // 2500 W over: the three plugs of the least importance do not help, and the boiler alone is enough
+        List<Decision> decisions = steps(firstPhase(6260).participant(running("plug1", 90, 100).withPhases(Set.of(1)))
+                .participant(running("plug2", 90, 200).withPhases(Set.of(1)))
+                .participant(running("plug3", 90, 300).withPhases(Set.of(1)))
+                .participant(running("boiler", 50, 3000).withPhases(Set.of(1))).build());
+
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("boiler"));
     }
 
     @Test

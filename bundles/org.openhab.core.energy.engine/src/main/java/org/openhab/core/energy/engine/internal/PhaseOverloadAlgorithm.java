@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
@@ -65,12 +66,13 @@ import org.osgi.service.component.annotations.Modified;
  * The gentlest step comes first. Setpoint loads are turned down, the largest first, never below their minimum. If that
  * is not enough, loads are stopped or switched off, the least important first. A load inside its minimum on time and a
  * charger that holds its minimum are cut last, and only for an excess that an earlier judgement saw a minute before on
- * an older reading; a cut that turns out not to be needed is taken back.
+ * an older reading. A switch-off or cut that turns out not to be needed is taken back, the most important load first.
  * <p>
  * Nothing is ever raised: a new setpoint is below the one the device reports, and a device that reports off or stopped
  * is not commanded again, whatever it still draws. A consumer that is hands-off or in shadow, a program that is running
  * and a load of unknown draw are never used. One whose last command is not yet acknowledged is left to finish, and what
- * that command takes off counts as gone.
+ * that command takes off counts as gone. A device that does not follow is asked again, and nothing is counted on it
+ * until it reports another state, so the next load is used.
  * <p>
  * After a decision the same reading is not judged again: the next judgement waits for a grid reading taken after the
  * devices had the time to follow, or for the meter to settle where the time of a reading is unknown. A steered battery
@@ -111,6 +113,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
     private final Map<Integer, Seen> overSince = new HashMap<>();
     private final Map<String, Shed> shedAt = new TreeMap<>();
+    private final Map<String, Asked> asked = new HashMap<>();
     private volatile SteeringSettings settings;
     private @Nullable Instant decidedAt;
 
@@ -153,6 +156,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     public synchronized void engineStopped() {
         overSince.clear();
         shedAt.clear();
+        asked.clear();
         decidedAt = null;
     }
 
@@ -161,6 +165,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         Instant now = context.timestamp();
         shedAt.keySet().retainAll(context.participants().keySet());
         shedAt.values().removeIf(shed -> !now.isBefore(shed.at().plus(RESTART_WAIT)));
+        Set<String> unanswered = unanswered(context);
         if (context.measurementsStale()) {
             // a stale reading is the safe state's business, and it floors everything already
             overSince.clear();
@@ -169,7 +174,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         if (!showsTheLastDecision(context)) {
             return keptOff(context);
         }
-        Books books = new Books(context, settings);
+        Books books = new Books(context, settings, unanswered);
         Set<Integer> lasting = noteExcess(context, books);
         books.countReductionsUnderWay();
         books.turnDown();
@@ -177,6 +182,11 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         books.lastResort(lasting);
         for (Decision decision : books.decisions) {
             decidedAt = now;
+            ParticipantState state = context.participants().get(decision.participantId());
+            // nothing it asks is sent while it is in shadow, so no device can be said not to follow
+            if (state != null && !settings.keepsInShadow(ID)) {
+                asked.putIfAbsent(state.id(), new Asked(state.reportedState(), false));
+            }
             if (decision.action() instanceof ControlAction.Stop) {
                 shedAt.put(decision.participantId(), new Shed(now, "stopped"));
             } else if (decision.action() instanceof ControlAction.Switch) {
@@ -186,6 +196,25 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         List<Decision> decisions = new ArrayList<>(books.decisions);
         decisions.addAll(keptOff(context));
         return List.copyOf(decisions);
+    }
+
+    /**
+     * Returns the devices that do not follow: they were asked for less, no command is on its way to them any more and
+     * they still report the state they had. What was asked of a device is forgotten once it reports another state.
+     */
+    private Set<String> unanswered(EnergyContext context) {
+        Set<String> unanswered = new HashSet<>();
+        for (Map.Entry<String, Asked> entry : List.copyOf(asked.entrySet())) {
+            ParticipantState state = context.participants().get(entry.getKey());
+            Asked was = entry.getValue();
+            if (state == null || !Objects.equals(state.reportedState(), was.reported())) {
+                asked.remove(entry.getKey());
+            } else if (was.unanswered() || !state.commandPending()) {
+                asked.put(entry.getKey(), new Asked(was.reported(), true));
+                unanswered.add(entry.getKey());
+            }
+        }
+        return unanswered;
     }
 
     /**
@@ -309,6 +338,15 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     private record Shed(Instant at, String how) {
     }
 
+    /**
+     * What a device reported when it was first asked for less.
+     *
+     * @param reported the state it reported then
+     * @param unanswered whether its command has gone since without a change of that state
+     */
+    private record Asked(@Nullable String reported, boolean unanswered) {
+    }
+
     /** One thing asked of a load: the decision, the draw it leaves and, for a setpoint, the setpoint it sets. */
     private record Step(Decision decision, double after, double setpoint) {
     }
@@ -333,6 +371,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         private final SteeringSettings steering;
         private final PowerEstimator estimator;
         private final Set<Integer> budgeted;
+        private final Set<String> unanswered;
         private final Map<Integer, Double> budgets = new TreeMap<>();
         private final Map<Integer, Double> read = new HashMap<>();
         private final Map<Integer, Double> used = new HashMap<>();
@@ -340,9 +379,10 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         private final List<ParticipantState> finishing = new ArrayList<>();
         private final List<Decision> decisions = new ArrayList<>();
 
-        private Books(EnergyContext context, SteeringSettings steering) {
+        private Books(EnergyContext context, SteeringSettings steering, Set<String> unanswered) {
             this.context = context;
             this.steering = steering;
+            this.unanswered = unanswered;
             this.estimator = new PowerEstimator(steering.nominalVoltage());
             this.budgeted = context.limits().phaseBudgets().keySet();
             for (Integer phase : context.measuredPhases()) {
@@ -380,7 +420,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
                 finishing.add(state);
                 return;
             }
-            Load load = Load.of(state, estimator);
+            Load load = Load.of(state, estimator, unanswered.contains(state.id()));
             if (load.draw > EngineUnits.EPSILON && !load.reportsOff()) {
                 loads.add(load);
             }
@@ -404,12 +444,15 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             used.remove(key);
         }
 
-        /** Takes off what the commands still on their way will take off, which no reading shows yet. */
+        /**
+         * Takes off what the commands still on their way will take off, which no reading shows yet. A command to a
+         * device that does not follow takes nothing off.
+         */
         private void countReductionsUnderWay() {
             for (ParticipantState state : finishing) {
                 ControlAction pending = state.pendingCommand();
-                if (pending != null) {
-                    double draw = Load.of(state, estimator).draw;
+                if (pending != null && !unanswered.contains(state.id())) {
+                    double draw = Load.of(state, estimator, false).draw;
                     book(state, Math.min(0, estimator.loadWatts(state, pending).orElse(draw) - draw));
                 }
             }
@@ -420,7 +463,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         }
 
         private void switchOff() {
-            walk(LEAST_IMPORTANT_FIRST, key -> true, this::shed);
+            giveBack(walk(LEAST_IMPORTANT_FIRST, key -> true, this::shed));
         }
 
         /**
@@ -428,20 +471,29 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
          * is finishing a command and can be turned down after that.
          */
         private void lastResort(Set<Integer> lasting) {
-            List<Taken> cuts = walk(LEAST_IMPORTANT_FIRST,
-                    key -> lasting.contains(key)
-                            && finishing.stream().noneMatch(state -> shareOn(key, state) > 0 && canBeTurnedDown(state)),
-                    this::cut);
-            cuts.sort(Comparator.comparing(Taken::load, LEAST_IMPORTANT_FIRST).reversed());
-            for (Taken cut : cuts) {
-                book(cut.load().state, cut.watts());
-                if (budgets.keySet().stream()
-                        .anyMatch(key -> shareOn(key, cut.load().state) > 0 && excessOf(key) > margin(key))) {
-                    book(cut.load().state, -cut.watts());
+            giveBack(walk(LEAST_IMPORTANT_FIRST, key -> lasting.contains(key) && finishing.stream().noneMatch(
+                    state -> shareOn(key, state) > 0 && !unanswered.contains(state.id()) && canBeTurnedDown(state)),
+                    this::cut));
+        }
+
+        /**
+         * Takes back the steps that turn out not to be needed, the most important load first. What was asked of a
+         * device that does not follow stays asked.
+         */
+        private void giveBack(List<Taken> steps) {
+            steps.sort(Comparator.comparing(Taken::load, LEAST_IMPORTANT_FIRST).reversed());
+            for (Taken step : steps) {
+                ParticipantState state = step.load().state;
+                if (step.load().unanswered || !decisions.contains(step.decision())) {
                     continue;
                 }
-                decisions.remove(cut.decision());
-                Decision earlier = cut.earlier();
+                book(state, step.watts());
+                if (budgets.keySet().stream().anyMatch(key -> shareOn(key, state) > 0 && excessOf(key) > margin(key))) {
+                    book(state, -step.watts());
+                    continue;
+                }
+                decisions.remove(step.decision());
+                Decision earlier = step.earlier();
                 if (earlier != null) {
                     decisions.add(earlier);
                 }
@@ -469,11 +521,14 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             return taken;
         }
 
+        /** Takes a step, and books what it takes off unless the device does not follow. */
         private Taken take(Load load, Step step) {
-            double watts = load.draw - step.after();
+            double watts = load.unanswered ? 0 : load.draw - step.after();
             book(load.state, -watts);
-            load.draw = step.after();
-            load.setpoint = step.setpoint();
+            if (!load.unanswered) {
+                load.draw = step.after();
+                load.setpoint = step.setpoint();
+            }
             Optional<Decision> earlier = decisions.stream().filter(made -> made.participantId().equals(load.state.id()))
                     .findFirst();
             earlier.ifPresent(decisions::remove);
@@ -522,7 +577,8 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
         /**
          * Turns a setpoint load down to just what removes the excess: on the step grid, at least one step below the
-         * setpoint it reports, never below its minimum.
+         * setpoint it reports, never below its minimum. The setpoint is worked out at the nominal power of a unit, so
+         * that it also takes effect on a load that draws less than its setpoint allows.
          */
         private Optional<Step> lowered(Load load, int key, double excess) {
             if (!(load.consumer.profile() instanceof ControllableProfile profile)) {
@@ -535,12 +591,13 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             double step = profile.isCurrentBased() ? steering.currentStep() : steering.powerStep();
             double wanted = Math.max(minimum.getAsDouble() * load.wattsPerUnit,
                     load.draw - excess / shareOn(key, load.state));
-            double setpoint = Math.floor(wanted / load.wattsPerUnit / step + EngineUnits.EPSILON) * step;
+            double setpoint = Math.floor(wanted / load.nominal / step + EngineUnits.EPSILON) * step;
             if (!Double.isNaN(load.setpoint)) {
                 setpoint = Math.min(setpoint, load.setpoint - step);
             }
             setpoint = Math.max(minimum.getAsDouble(), setpoint);
-            double after = setpoint * load.wattsPerUnit;
+            // a setpoint that is no limit at the nominal figure only takes effect on a load that draws on fewer phases
+            double after = setpoint * (setpoint * load.nominal < load.draw ? load.nominal : load.wattsPerUnit);
             boolean lower = Double.isNaN(load.setpoint) ? after < load.draw - EngineUnits.EPSILON
                     : setpoint < load.setpoint - EngineUnits.EPSILON;
             if (!lower) {
@@ -633,42 +690,45 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
         private final ParticipantState state;
         private final EnergyConsumer consumer;
+        private final boolean unanswered;
+        private final double nominal;
         private final double wattsPerUnit;
         private double draw;
         private double setpoint;
 
-        private Load(ParticipantState state, EnergyConsumer consumer, double draw, double setpoint,
+        private Load(ParticipantState state, boolean unanswered, double draw, double setpoint, double nominal,
                 double wattsPerUnit) {
             this.state = state;
-            this.consumer = consumer;
+            this.consumer = state.consumer().orElseThrow();
+            this.unanswered = unanswered;
             this.draw = draw;
             this.setpoint = setpoint;
+            this.nominal = nominal;
             this.wattsPerUnit = wattsPerUnit;
         }
 
         /**
          * Reads a load. A setpoint load draws no more than its reported setpoint stands for, whatever a meter that lags
-         * still shows, and a unit of its setpoint is worth what the meter shows of it, never more than the nominal
-         * figure: a car may charge on fewer phases than its wallbox has.
+         * still shows. An ampere of its setpoint is worth what the meter shows of it, never more than the nominal
+         * figure: a car may charge on fewer phases than its wallbox has. A watt of a setpoint is a watt.
          */
-        static Load of(ParticipantState state, PowerEstimator estimator) {
-            EnergyConsumer consumer = state.consumer().orElseThrow();
+        static Load of(ParticipantState state, PowerEstimator estimator, boolean unanswered) {
             double measured = Math.max(0, state.measuredWatts());
-            if (!(consumer.profile() instanceof ControllableProfile profile)) {
-                return new Load(state, consumer, state.hasMeasurement() ? measured : estimator.currentDrawWatts(state),
-                        Double.NaN, 1);
+            if (!(state.consumer().orElseThrow().profile() instanceof ControllableProfile profile)) {
+                return new Load(state, unanswered,
+                        state.hasMeasurement() ? measured : estimator.currentDrawWatts(state), Double.NaN, 1, 1);
             }
             double nominal = profile.isCurrentBased() ? estimator.wattsPerAmpere(state) : 1;
             OptionalDouble reported = EngineProhibitions.reportedSetpoint(state, profile);
             if (reported.isEmpty()) {
-                return new Load(state, consumer, measured, Double.NaN, nominal);
+                return new Load(state, unanswered, measured, Double.NaN, nominal, nominal);
             }
             double set = reported.getAsDouble();
             if (set <= EngineUnits.EPSILON) {
-                return new Load(state, consumer, 0, 0, nominal);
+                return new Load(state, unanswered, 0, 0, nominal, nominal);
             }
             double draw = state.hasMeasurement() ? Math.min(measured, set * nominal) : set * nominal;
-            return new Load(state, consumer, draw, set, draw / set);
+            return new Load(state, unanswered, draw, set, nominal, profile.isCurrentBased() ? draw / set : 1);
         }
 
         /** Tells whether an on/off load reports being off, so that a switch-off would change nothing. */
