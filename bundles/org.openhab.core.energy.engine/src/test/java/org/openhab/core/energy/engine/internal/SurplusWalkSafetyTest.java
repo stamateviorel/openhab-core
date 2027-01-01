@@ -138,6 +138,43 @@ public class SurplusWalkSafetyTest {
     }
 
     @Test
+    public void aLoadSwitchedOnByHandKeepsTheFullSwitchOffDelay() {
+        SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
+        EnergyConsumer boiler = ratedBoiler("boiler", 1);
+        ParticipantState off = ParticipantState.of(boiler).withReportedState("OFF").withMeasuredWatts(0);
+        ParticipantState on = ParticipantState.of(boiler).withReportedState("ON").withMeasuredWatts(3000);
+        Instant byHand = T0.plus(Duration.ofHours(2));
+
+        assertThat(onOff.evaluate(at(T0, -2000, off)), is(empty()));
+        assertThat(onOff.evaluate(at(byHand.minus(Duration.ofMinutes(1)), -2000, off)), is(empty()));
+        assertThat(onOff.evaluate(at(byHand, -2000, on)), is(empty()));
+        assertThat(onOff.evaluate(at(byHand.plus(Duration.ofMinutes(4)), -2000, on)), is(empty()));
+        List<Decision> stop = onOff.evaluate(at(byHand.plus(SteeringSettings.DEFAULT_SWITCH_OFF_DELAY), -2000, on));
+        assertThat(stop, hasSize(1));
+        assertThat(stop.get(0).action(), is(ControlAction.off()));
+    }
+
+    @Test
+    public void aLoadSwitchedOffByHandKeepsTheFullSwitchOnDelay() {
+        SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
+        DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);
+        EnergyConsumer boiler = ratedBoiler("boiler", 1);
+        ParticipantState off = ParticipantState.of(boiler).withReportedState("OFF").withMeasuredWatts(0);
+        ParticipantState on = ParticipantState.of(boiler).withReportedState("ON").withMeasuredWatts(3000);
+        Instant byHand = T0.plus(Duration.ofMinutes(10));
+
+        assertThat(onOff.evaluate(at(T0, 4000, off)), is(empty()));
+        assertThat(onOff.evaluate(at(T0.plus(SteeringSettings.DEFAULT_SWITCH_ON_DELAY), 4000, off)), hasSize(1));
+        assertThat(onOff.evaluate(at(T0.plus(Duration.ofMinutes(3)), 1000, on)), is(empty()));
+        assertThat(onOff.evaluate(at(byHand, 4000, off)), is(empty()));
+        assertThat(onOff.evaluate(at(byHand.plus(Duration.ofMinutes(1)), 4000, off)), is(empty()));
+        List<Decision> start = onOff.evaluate(at(byHand.plus(SteeringSettings.DEFAULT_SWITCH_ON_DELAY), 4000, off));
+        assertThat(start, hasSize(1));
+        assertThat(start.get(0).action(), is(ControlAction.on()));
+    }
+
+    @Test
     public void aDemandRunStartsTheSwitchOffDelayAfresh() {
         SurplusAllocation allocation = SurplusAllocation.withSettings(SteeringSettings.defaults());
         DefaultSurplusAlgorithm onOff = new DefaultSurplusAlgorithm(allocation);

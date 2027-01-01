@@ -26,7 +26,7 @@ import org.eclipse.jdt.annotation.Nullable;
  * covered it, so that a consumer declared to stop below its minimum is stopped and started again
  * only after the configured delays. It is kept in memory only: after a restart a shortfall or a
  * cover is timed from the first cycle that sees it again, which delays a stop or a start by at most
- * one delay.
+ * one delay. An on/off consumer seen switched since the previous cycle, by anyone, is timed afresh.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -35,6 +35,16 @@ public final class SetpointMemory {
 
     private final Map<String, Instant> shortSince = new HashMap<>();
     private final Map<String, Instant> coveredSince = new HashMap<>();
+    private final Map<String, Boolean> switchedOn = new HashMap<>();
+
+    /** Notes whether an on/off consumer is on, and forgets its timing when it has been switched since the last note. */
+    public void seen(String id, boolean on) {
+        @Nullable
+        Boolean before = switchedOn.put(id, on);
+        if (before != null && before != on) {
+            forget(id);
+        }
+    }
 
     /** Notes that the surplus offered to a consumer is short of its minimum. */
     public Duration shortFor(String id, Instant now) {
@@ -58,6 +68,7 @@ public final class SetpointMemory {
     public void retain(Set<String> ids) {
         shortSince.keySet().retainAll(ids);
         coveredSince.keySet().retainAll(ids);
+        switchedOn.keySet().retainAll(ids);
     }
 
     private static Duration elapsed(Map<String, Instant> since, String id, Instant now) {

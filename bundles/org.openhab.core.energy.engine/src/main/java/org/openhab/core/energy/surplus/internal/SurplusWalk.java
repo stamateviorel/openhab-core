@@ -381,6 +381,7 @@ public final class SurplusWalk {
             List<Decision> decisions, QuantityType<Power> onThreshold, double thresholdWatts) {
         EnergyConsumer consumer = claim.consumer();
         Instant now = context.timestamp();
+        memory.seen(consumer.id(), claim.running());
         if (available >= thresholdWatts) {
             Duration covered = memory.coveredFor(consumer.id(), now);
             if (claim.running()) {
