@@ -176,6 +176,61 @@ public class BatchWindowAlgorithmTest {
         assertThat(evaluate(at(0), 0, off(dishwasher(Deadline.at(DEADLINE)))), hasSize(1));
     }
 
+    /** One price for every hour, as a fixed tariff is published: a single long slot. */
+    private static SlotSeries onePrice() {
+        return SlotSeries.uniform(T0, Duration.ofHours(48), 30);
+    }
+
+    @Test
+    public void withOnePriceForEveryHourTheSunniestWindowIsChosen() {
+        ranking = onePrice();
+        solar = SlotSeries.hourly(T0, 0, 1000, 5000, 6000, 3000, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER);
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        assertThat(evaluate(at(1), 0, state), is(empty()));
+
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(at(1), at(36), plan);
+        assertThat(plan.starts.get(0).start, is(at(2).toString()));
+        assertThat(plan.starts.get(0).reasonParams, hasEntry("source", (Object) "solar forecast"));
+        assertThat(evaluate(at(2), 0, state), hasSize(1));
+    }
+
+    @Test
+    public void withOnePriceTheHoursTheForecastSaysNothingAboutCountAsDark() {
+        ranking = onePrice();
+        solar = SlotSeries.hourly(at(3), 5000, 6000).withSense(SeriesSense.HIGHER_IS_BETTER);
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        assertThat(evaluate(at(0), 0, state), is(empty()));
+        assertThat(evaluate(at(3), 0, state), hasSize(1));
+    }
+
+    @Test
+    public void withOnePriceAndNoForecastTheProgramStartsAtOnce() {
+        ranking = onePrice();
+
+        assertThat(evaluate(at(0), 0, off(dishwasher(Deadline.at(DEADLINE)))), hasSize(1));
+    }
+
+    @Test
+    public void withOnePriceAndNoSunBeforeTheDeadlineTheProgramStartsAtOnce() {
+        ranking = onePrice();
+        solar = SlotSeries.hourly(T0, 0, 0, 0, 0, 0, 0, 0, 0, 6000).withSense(SeriesSense.HIGHER_IS_BETTER);
+
+        assertThat(evaluate(at(0), 0, off(dishwasher(Deadline.at(DEADLINE)))), hasSize(1));
+    }
+
+    @Test
+    public void withOnePriceTheSunniestWindowIsNeverLaterThanTheLatestStart() {
+        ranking = onePrice();
+        solar = SlotSeries.hourly(T0, 0, 0, 0, 0, 0, 0, 1000, 6000, 9000).withSense(SeriesSense.HIGHER_IS_BETTER);
+        ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));
+
+        assertThat(evaluate(at(5), 0, state), is(empty()));
+        assertThat(evaluate(at(6), 0, state), hasSize(1));
+    }
+
     @Test
     public void theWindowIsPlannedAgainEveryCycleUntilTheProgramStarts() {
         ParticipantState state = off(dishwasher(Deadline.at(DEADLINE)));

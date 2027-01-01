@@ -42,6 +42,7 @@ import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.energy.engine.support.SteeringSettings;
 import org.openhab.core.energy.surplus.internal.DefaultSurplusAlgorithm;
 import org.openhab.core.energy.surplus.internal.SurplusAllocation;
+import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.SlotSeries;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
@@ -168,6 +169,63 @@ public class DemandWindowAlgorithmTest {
 
         assertThat(evaluate(at(18), off(boiler())), is(empty()));
         assertThat(evaluate(at(19), off(boiler())), hasSize(1));
+    }
+
+    @Test
+    public void withOnePriceForEveryHourTheBoilerRunsInTheSunniestHours() {
+        // a fixed tariff is published as a single long slot
+        ranking = SlotSeries.uniform(T0, Duration.ofHours(48), 30);
+        double[] sun = new double[24];
+        sun[2] = 5000;
+        sun[3] = 6000;
+        algorithm.setSolarForecast(
+                () -> Optional.of(SlotSeries.hourly(T0, sun).withSense(SeriesSense.HIGHER_IS_BETTER)));
+        ParticipantState state = off(boiler());
+
+        assertThat(evaluate(at(0), state), is(empty()));
+
+        EnergyPlanDTO plan = new EnergyPlanDTO();
+        algorithm.contribute(at(0), at(36), plan);
+        assertThat(plan.starts.get(0).start, is(at(2).toString()));
+
+        List<Decision> decisions = evaluate(at(2), state);
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).reasonParams(), hasEntry("rankingNow", (Object) 30.0));
+        assertThat(decisions.get(0).reasonParams(), hasEntry("rankingWorstPicked", (Object) 30.0));
+    }
+
+    @Test
+    public void pricesThatDifferAreNotOverruledByTheSun() {
+        ranking = SlotSeries.hourly(T0, prices(24, 3, 4));
+        algorithm.setSolarForecast(
+                () -> Optional.of(SlotSeries.hourly(T0, 6000, 6000, 0, 0, 0).withSense(SeriesSense.HIGHER_IS_BETTER)));
+
+        assertThat(evaluate(at(0), off(boiler())), is(empty()));
+        assertThat(evaluate(at(3), off(boiler())), hasSize(1));
+    }
+
+    @Test
+    public void withOnePriceOnlyTheHourTheSunCannotGiveIsRunInTheDark() {
+        ranking = SlotSeries.uniform(T0, Duration.ofHours(48), 30);
+        algorithm.setSolarForecast(
+                () -> Optional.of(SlotSeries.hourly(at(3), 6000).withSense(SeriesSense.HIGHER_IS_BETTER)));
+
+        // two hours are needed and one is sunny
+        assertThat(evaluate(at(0), off(boiler())), hasSize(1));
+        for (int minute = 5; minute <= 60; minute += 5) {
+            evaluate(at(0).plus(Duration.ofMinutes(minute)), on(boiler()));
+        }
+        assertThat(evaluate(at(1), off(boiler())), is(empty()));
+        assertThat(evaluate(at(3), off(boiler())), hasSize(1));
+    }
+
+    @Test
+    public void withOnePriceAndNoSunBeforeTheDeadlineTheBoilerRunsAtOnce() {
+        ranking = SlotSeries.uniform(T0, Duration.ofHours(48), 30);
+        algorithm.setSolarForecast(
+                () -> Optional.of(SlotSeries.hourly(T0, 6000, 6000).withSense(SeriesSense.HIGHER_IS_BETTER)));
+
+        assertThat(evaluate(at(18), off(boiler())), hasSize(1));
     }
 
     @Test

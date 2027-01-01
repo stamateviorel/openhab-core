@@ -15,7 +15,9 @@ package org.openhab.core.energy.planning.internal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.DoubleSummaryStatistics;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,10 +81,11 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * not started. A program with a deadline ({@link EnergyConsumer#demand()}) is placed with the shared
  * window calculation: the best uninterrupted window for its runtime, weighed by its load curve,
  * between now and the deadline, over the ranking of the optimization objective in force (cheapest,
- * most self-consumed or least carbon) or, without one, over the solar production forecast. It starts
- * when that window starts now, when the surplus covers its rated power, or at the latest start that
- * still finishes by the deadline. Without a deadline it starts on surplus or after the maximum
- * wait.
+ * most self-consumed or least carbon). The solar production forecast places the window where there is
+ * no ranking, and where the ranking has one value all through that time, as with a fixed price. The
+ * program starts when that window starts now, or at the latest start that still finishes by the
+ * deadline; surplus covering its rated power starts it before that only where no window can be
+ * placed. Without a deadline it starts on surplus or after the maximum wait.
  * <p>
  * Where an import allowance gives a planned import, the programs with a deadline are placed so that
  * their rated power, added up, stays under it. Only the programs are set against it: what the rest
@@ -96,6 +99,9 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
 
     /** The id of this algorithm, as it appears in decisions and log lines. */
     static final String ID = AlgorithmIds.BATCH_WINDOW;
+
+    /** Relative difference under which two values of a series count as the same. */
+    private static final double SAME_VALUE_TOLERANCE = 1e-9;
 
     private final Supplier<ZoneId> zone;
     private final SharedAllocation allocation;
@@ -168,7 +174,7 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
 
     /**
      * Binds the corrected solar forecast, which places the windows when no objective ranking
-     * exists.
+     * tells them apart.
      */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setCorrectedSolarForecast(CorrectedSolarForecast corrector) {
@@ -428,9 +434,12 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
     }
 
     private Optional<Window> bestWindow(Program program, Instant now, Instant deadline) {
-        Optional<Window> byObjective = bestWindow(ranking.get(), "objective ranking", program, now, deadline);
-        return byObjective.isPresent() ? byObjective
-                : bestWindow(solarForecast.get(), "solar forecast", program, now, deadline);
+        Optional<SlotSeries> ranked = ranking.get().flatMap(series -> between(series, now, deadline));
+        Optional<SlotSeries> solar = solarForecast.get();
+        return ranked.flatMap(series -> sunWhereTied(series, solar))
+                .flatMap(sun -> bestWindow(Optional.of(sun), "solar forecast", program, now, deadline))
+                .or(() -> bestWindow(ranked, "objective ranking", program, now, deadline))
+                .or(() -> bestWindow(solar, "solar forecast", program, now, deadline));
     }
 
     private static Optional<Window> bestWindow(Optional<SlotSeries> source, String name, Program program, Instant now,
@@ -470,6 +479,48 @@ public class BatchWindowAlgorithm implements EnergyAlgorithm, ProgramPlanner, Pl
             }
         }
         return slots.isEmpty() ? Optional.empty() : Optional.of(new SlotSeries(slots, series.sense()));
+    }
+
+    /**
+     * Returns the solar forecast over the time of a ranking that has one value all through, and so puts no window
+     * before another. Time the forecast says nothing about counts as dark. Empty when the ranking tells the time
+     * apart, and when the sun does not.
+     */
+    static Optional<SlotSeries> sunWhereTied(SlotSeries ranked, Optional<SlotSeries> solar) {
+        if (!isFlat(ranked)) {
+            return Optional.empty();
+        }
+        return solar.flatMap(series -> between(series, ranked.start(), ranked.end()))
+                .map(sun -> withDarkGaps(sun, ranked.start(), ranked.end())).filter(sun -> !isFlat(sun));
+    }
+
+    private static boolean isFlat(SlotSeries series) {
+        DoubleSummaryStatistics values = series.slots().stream().mapToDouble(Slot::value).summaryStatistics();
+        double magnitude = Math.max(1, Math.max(Math.abs(values.getMin()), Math.abs(values.getMax())));
+        return values.getMax() - values.getMin() <= SAME_VALUE_TOLERANCE * magnitude;
+    }
+
+    private static SlotSeries withDarkGaps(SlotSeries series, Instant from, Instant to) {
+        List<Slot> slots = new ArrayList<>();
+        Instant covered = from;
+        for (Slot slot : series.slots()) {
+            addDark(slots, covered, slot.start());
+            slots.add(slot);
+            covered = slot.end();
+        }
+        addDark(slots, covered, to);
+        return new SlotSeries(slots, series.sense());
+    }
+
+    /** Adds dark slots of at most an hour: a running device is kept on to the end of the slot it was started in. */
+    private static void addDark(List<Slot> slots, Instant from, Instant to) {
+        Instant start = from;
+        while (start.isBefore(to)) {
+            Instant hourEnd = start.truncatedTo(ChronoUnit.HOURS).plus(1, ChronoUnit.HOURS);
+            Instant end = hourEnd.isBefore(to) ? hourEnd : to;
+            slots.add(new Slot(start, end, 0));
+            start = end;
+        }
     }
 
     /**

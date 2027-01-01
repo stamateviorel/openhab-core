@@ -38,6 +38,7 @@ import org.openhab.core.energy.engine.EnergyContext;
 import org.openhab.core.energy.engine.ParticipantState;
 import org.openhab.core.energy.engine.dto.EnergyPlanDTO;
 import org.openhab.core.energy.engine.support.AlgorithmIds;
+import org.openhab.core.energy.engine.support.CorrectedSolarForecast;
 import org.openhab.core.energy.engine.support.DemandPlanner;
 import org.openhab.core.energy.engine.support.Durations;
 import org.openhab.core.energy.engine.support.DynamicReference;
@@ -49,6 +50,7 @@ import org.openhab.core.energy.engine.support.ReasonCodes;
 import org.openhab.core.energy.engine.support.ReasonDetail;
 import org.openhab.core.energy.engine.support.SharedAllocation;
 import org.openhab.core.energy.engine.support.SteeringSettings;
+import org.openhab.core.energy.forecast.ForecastSeries;
 import org.openhab.core.energy.window.SeriesSense;
 import org.openhab.core.energy.window.Slot;
 import org.openhab.core.energy.window.SlotSeries;
@@ -71,9 +73,10 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * Delivers the daily energy of an on/off consumer - a boiler - by its deadline. The window of a demand runs from the
  * previous deadline to the next, so what the consumer drew on spare solar counts towards it; the energy still missing
  * is run in the best slots of the objective ranking before the deadline, and without a ranking in the latest time that
- * still delivers it. While the ranking ends before the deadline the part it does not cover counts as time to run in
- * later, so the boiler only starts in a priced hour when the missing energy no longer fits in that remainder. A
- * consumer in a charge mode other than auto is not planned.
+ * still delivers it. Where the ranking has one value all through, as with a fixed price, the sunniest slots of the
+ * solar forecast are the best ones. While the ranking ends before the deadline the part it does not cover counts as
+ * time to run in later, so the boiler only starts in a priced hour when the missing energy no longer fits in that
+ * remainder. A consumer in a charge mode other than auto is not planned.
  * <p>
  * What has been delivered is booked from the consumer's measurement, or from its rated power while it is reported on,
  * in every cycle and whatever its charge mode or level gate, and is kept in storage, so a restart in the middle of a
@@ -112,6 +115,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     private final Map<String, Instant> slotEnds = new ConcurrentHashMap<>();
     private final PlannedStarts starts = new PlannedStarts(ID);
     private final DynamicReference<ObjectiveRanking> planCoordinatorRef = new DynamicReference<>();
+    private final DynamicReference<CorrectedSolarForecast> solarForecastCorrectorRef = new DynamicReference<>();
     private final Map<String, Account> kept = new ConcurrentHashMap<>();
     private final Object bookLock = new Object();
 
@@ -122,6 +126,7 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
     private volatile @Nullable StorageService storageService;
 
     private volatile Supplier<Optional<SlotSeries>> ranking = Optional::empty;
+    private volatile Supplier<Optional<SlotSeries>> solarForecast = Optional::empty;
 
     /** Creates the algorithm as OSGi activates it. */
     @Activate
@@ -169,6 +174,20 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         }
     }
 
+    /** Binds the corrected solar forecast, which picks the hours when the objective ranking tells none apart. */
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+    protected void setCorrectedSolarForecast(CorrectedSolarForecast corrector) {
+        solarForecastCorrectorRef.set(corrector);
+        solarForecast = () -> corrector.corrected().map(ForecastSeries::values);
+    }
+
+    /** Unbinds the corrected solar forecast. */
+    protected void unsetCorrectedSolarForecast(CorrectedSolarForecast corrector) {
+        if (solarForecastCorrectorRef.unset(corrector)) {
+            solarForecast = Optional::empty;
+        }
+    }
+
     /** Binds the storage that keeps what was delivered over a restart. */
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
     protected void setStorageService(StorageService service) {
@@ -199,6 +218,10 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
 
     void setRanking(Supplier<Optional<SlotSeries>> objectiveRanking) {
         ranking = objectiveRanking;
+    }
+
+    void setSolarForecast(Supplier<Optional<SlotSeries>> solar) {
+        solarForecast = solar;
     }
 
     @Override
@@ -343,9 +366,9 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
                     + ", so it runs at the latest from " + latestStart + " for the missing " + missing, params);
             return Optional.empty();
         }
-        SlotSeries series = between.get();
+        SlotSeries ranked = between.get();
         // prices for the coming day arrive in the afternoon: what the ranking does not cover yet is unknown, not dear
-        Instant coveredUntil = series.slots().getLast().end();
+        Instant coveredUntil = ranked.end();
         Duration uncovered = coveredUntil.isBefore(deadline) ? Duration.between(coveredUntil, deadline) : Duration.ZERO;
         if (uncovered.compareTo(needed) >= 0) {
             // the whole run still fits in the part nobody has priced: wait, and plan again in the next cycle
@@ -358,6 +381,8 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
             return Optional.empty();
         }
         Duration inCovered = needed.minus(uncovered);
+        Optional<SlotSeries> sun = BatchWindowAlgorithm.sunWhereTied(ranked, solarForecast.get());
+        SlotSeries series = sun.orElse(ranked);
         WindowSelection selection = SelectionStrategy.bestSlots().select(series, WindowRequest.ofDuration(inCovered));
         OptionalInt current = series.indexAt(now);
         if (!selection.isComplete() || current.isEmpty()) {
@@ -367,8 +392,9 @@ public class DemandWindowAlgorithm implements EnergyAlgorithm, DemandPlanner, Pl
         }
         int index = current.getAsInt();
         List<Slot> picked = picked(series, selection);
-        params.put("rankingNow", ReasonCodes.round(series.valueAt(index)));
-        double worst = worstPicked(series, selection);
+        // the figures are the ranking's, which has one value all through where the sun chose
+        params.put("rankingNow", ReasonCodes.round(sun.isPresent() ? ranked.valueAt(0) : series.valueAt(index)));
+        double worst = sun.isPresent() ? ranked.valueAt(0) : worstPicked(series, selection);
         if (!Double.isNaN(worst)) {
             params.put("rankingWorstPicked", ReasonCodes.round(worst));
         }
