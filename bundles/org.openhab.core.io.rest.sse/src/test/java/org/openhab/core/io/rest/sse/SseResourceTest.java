@@ -72,6 +72,7 @@ public class SseResourceTest {
 
     private static final long TIMEOUT_MILLIS = 10000;
     private static final String THING_ADDED_EVENT = "ThingAddedEvent";
+    private static final String MESSAGE_ADDED_EVENT = "ConversationMessageAddedEvent";
 
     private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) UserRegistry userRegistryMock;
@@ -127,6 +128,33 @@ public class SseResourceTest {
     }
 
     @Test
+    public void userReceivesOnlyEventsOfOwnConversation() {
+        listen(false, "alice");
+
+        sseResource.broadcast(event(MESSAGE_ADDED_EVENT, "openhab/conversations/bob-chat/messageadded",
+                "{\"conversationId\":\"bob-chat\",\"owner\":\"user:bob\",\"text\":\"secret\"}"));
+        sseResource.broadcast(event(MESSAGE_ADDED_EVENT, "openhab/conversations/alice-chat/messageadded",
+                "{\"conversationId\":\"alice-chat\",\"owner\":\"user:alice\",\"text\":\"hello\"}"));
+
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(argThat(hasTopic("openhab/conversations/alice-chat/messageadded")));
+        verify(sink, never()).send(argThat(hasTopic("openhab/conversations/bob-chat/messageadded")));
+    }
+
+    @Test
+    public void clientWithoutCredentialsReceivesOnlyEventsOfConversationsWithoutCredentials() {
+        listen(false, null);
+
+        sseResource.broadcast(event(MESSAGE_ADDED_EVENT, "openhab/conversations/alice-chat/messageadded",
+                "{\"conversationId\":\"alice-chat\",\"owner\":\"user:alice\",\"text\":\"secret\"}"));
+        sseResource.broadcast(event(MESSAGE_ADDED_EVENT, "openhab/conversations/visitor-chat/messageadded",
+                "{\"conversationId\":\"visitor-chat\",\"owner\":\"anonymous\",\"text\":\"hello\"}"));
+
+        verify(sink, timeout(TIMEOUT_MILLIS))
+                .send(argThat(hasTopic("openhab/conversations/visitor-chat/messageadded")));
+        verify(sink, never()).send(argThat(hasTopic("openhab/conversations/alice-chat/messageadded")));
+    }
+
+    @Test
     public void adminReceivesThingConfiguration() {
         listen(true);
 
@@ -154,7 +182,12 @@ public class SseResourceTest {
     }
 
     private void listen(boolean admin) {
+        listen(admin, null);
+    }
+
+    private void listen(boolean admin, @Nullable String userName) {
         when(securityContext.isUserInRole(Role.ADMIN)).thenReturn(admin);
+        when(securityContext.getUserPrincipal()).thenReturn(userName != null ? new GenericUser(userName) : null);
         sseResource.listen(sink, request, response, securityContext, "openhab/*");
     }
 
@@ -169,6 +202,10 @@ public class SseResourceTest {
 
     private static ArgumentMatcher<OutboundSseEvent> hasType(String type) {
         return event -> event.getData() instanceof EventDTO eventDTO && type.equals(eventDTO.type);
+    }
+
+    private static ArgumentMatcher<OutboundSseEvent> hasTopic(String topic) {
+        return event -> event.getData() instanceof EventDTO eventDTO && topic.equals(eventDTO.topic);
     }
 
     /**
