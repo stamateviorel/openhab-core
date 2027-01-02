@@ -114,7 +114,7 @@ public class SseResourceTest {
 
     @Test
     public void getStateEventsDoesNotCommitResponse() throws IOException {
-        sseResource.getStateEvents(sink, request, response);
+        sseResource.getStateEvents(sink, request, response, securityContext);
 
         verify(response, never()).flushBuffer();
         verify(sink, timeout(TIMEOUT_MILLIS)).send(any());
