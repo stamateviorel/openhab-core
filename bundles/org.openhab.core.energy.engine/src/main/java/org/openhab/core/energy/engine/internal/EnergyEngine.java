@@ -1030,8 +1030,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         ActuationGate next = new ActuationGate(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                 effective.shadowedParticipants());
         String sinkAfter = effective.actuationSinkId();
-        if (gate.isShadow() && !effective.shadow()) {
-            // what was noted while nothing was sent describes no device
+        if (gate.isShadow() && !effective.shadow() || !sinkAfter.equals(sinkBefore)) {
+            // what was noted while nothing was sent, or sent through another target, describes no device
             algorithmSet.ofType(ForgetsOnStop.class).forEach(ForgetsOnStop::engineStopped);
         }
         if (!gate.holdsBackMore(next) && sinkAfter.equals(sinkBefore)) {

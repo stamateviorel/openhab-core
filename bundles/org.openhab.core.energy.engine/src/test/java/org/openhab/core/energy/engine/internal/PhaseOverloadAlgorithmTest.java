@@ -1165,6 +1165,23 @@ public class PhaseOverloadAlgorithmTest {
     }
 
     @Test
+    public void aStoppedCarThatStillReportsItsOldSetpointIsNotRestartedForFiveMinutes() {
+        EnergyConsumer car = car("car", ALL);
+        assertThat(
+                algorithm.evaluate(totalOnly(T0, 10000, 14500).participant(charging(car, 6)).build()).get(0).action(),
+                is(ControlAction.stop()));
+
+        // it stopped at once, and its Item is polled so slowly that it still says 6 A after the command has lapsed
+        List<Decision> decisions = algorithm.evaluate(
+                totalOnly(T0.plusSeconds(90), 10000, 6000).participant(charging(car, 6).withMeasuredWatts(0)).build());
+
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.hold()));
+        assertThat(decisions.get(0).reason(),
+                is("stopped for the fuse at " + clock(T0) + ", not restarted before " + clock(T0.plusSeconds(300))));
+    }
+
+    @Test
     public void aCarThatOnceDidNotFollowIsCountedOnAgainOnceTheBudgetsHeldForFiveMinutes() {
         EnergyConsumer first = car("a", ALL);
         EnergyConsumer second = car("b", ALL);

@@ -134,7 +134,8 @@ public class ElectricalLimitFloor {
                 continue;
             }
             boolean raises = !estimator.doesNotRaise(state, decision.action())
-                    || raisesSetpoint(state, decision.action());
+                    || raisesSetpoint(state, decision.action())
+                            && atTheMeter(state, decision.action()) > estimator.currentLoadWatts(state);
             if (context.measurementsStale() && raises && decision.kind() != DecisionKind.DEVICE_PROTECTION) {
                 pass.rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED,
                         "safety measurements are stale, load increases are refused until they return"));

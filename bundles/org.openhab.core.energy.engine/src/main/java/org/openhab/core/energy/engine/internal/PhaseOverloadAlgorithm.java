@@ -327,8 +327,9 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         shedAt.forEach((id, shed) -> {
             ParticipantState state = context.participants().get(id);
             if (state == null || shed.at().equals(now) || shed.restartedAt() != null
-                    || !state.commandPending() && runs(state)) {
-                // it runs, whether it was started again or never followed: there is no restart to keep it from
+                    || !state.commandPending() && runs(state) && !hasSetpoint(state)) {
+                // it runs, whether it was started again or never followed: there is no restart to keep it from. A
+                // setpoint may only be reported late, and a request for less passes the hold anyway
                 return;
             }
             String since = shed.how() + " for the fuse at " + clock.format(shed.at());
@@ -383,6 +384,10 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
      */
     private static boolean holdsItsMinimum(ParticipantState state, ControllableProfile profile) {
         return !profile.stopsBelowMinimum() && !EngineProhibitions.stopsBelowMinimum(state, profile);
+    }
+
+    private static boolean hasSetpoint(ParticipantState state) {
+        return state.consumer().filter(consumer -> consumer.profile() instanceof ControllableProfile).isPresent();
     }
 
     /** Tells whether a load reports a setpoint above the one it was turned down to: someone turned it up again. */

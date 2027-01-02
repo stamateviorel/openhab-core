@@ -24,6 +24,7 @@ import static org.openhab.core.energy.engine.internal.EngineTestFixtures.*;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -603,6 +604,50 @@ public class EnergyEngineCycleTest {
         assertThat(sink.dispatched(), hasSize(1));
         assertThat(sink.dispatched().get(0).participantId(), is("car1"));
         assertThat(sink.dispatched().get(0).action(), is(ControlAction.amperes(16)));
+    }
+
+    @Test
+    public void whatTheResponseNotedWhileCommandsWereOnlyLoggedIsGoneOnceATargetIsChosen() {
+        Map<String, Object> settings = Map.of("shadow", false, "phaseCurrentLimit", 53);
+        EnergyEngine engine = twoCarsOn53A(settings);
+        Map<String, Object> logged = new HashMap<>(settings);
+        logged.put("actuationSink", LoggingActuationSink.ID);
+        engine.modified(logged);
+        reader.putWatts("Car1_Power", 22080).put("car1_Current", new QuantityType<>(32, Units.AMPERE));
+        reader.putWatts("Car2_Power", 22080).put("car2_Current", new QuantityType<>(32, Units.AMPERE));
+
+        // both cars at 32 A next to 5 A of house load, and no command reaches them
+        for (int cycle = 0; cycle < 6; cycle++) {
+            gridReads(5 + 32 + 32);
+            engine.runCycleNow();
+            clock.advance(Duration.ofSeconds(60));
+        }
+        assertThat(sink.dispatched(), is(empty()));
+
+        engine.modified(withRecordingSink(settings));
+        gridReads(5 + 32 + 32);
+        engine.runCycleNow();
+
+        // 16 A too much on every phase: the first car gives them, and nothing else is touched
+        assertThat(sink.dispatched(), hasSize(1));
+        assertThat(sink.dispatched().get(0).participantId(), is("car1"));
+        assertThat(sink.dispatched().get(0).action(), is(ControlAction.amperes(16)));
+    }
+
+    @Test
+    public void aCarThatDrawsFarMoreThanItsSetpointIsNotStoppedForBeingAskedOneAmpereMore() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 17250), grid,
+                EnergyProvider.of("solar", "Solar_Power", ProviderRole.PV), car);
+        engine.registerAlgorithm("surplus", 1,
+                context -> List.of(Decision.of("car", ControlAction.amperes(14), "surplus", 1)));
+        // 3000 W of house load and a car that says 13 A and draws 32 A, 12000 W of it from the sun
+        reader.putWatts("Grid_Power", -13080).putWatts("Solar_Power", 12000).putWatts("Car_Power", 22080)
+                .put("car_Current", new QuantityType<>(13, Units.AMPERE));
+
+        engine.runCycleNow();
+
+        assertThat(commandsTo("car"), contains(ControlAction.amperes(14)));
     }
 
     @Test
