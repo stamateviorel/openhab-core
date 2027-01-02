@@ -37,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.openhab.core.auth.AuthenticationException;
 import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.io.rest.auth.AuthFilter;
 import org.openhab.core.library.types.OnOffType;
@@ -209,6 +210,29 @@ public class ProxyServletServiceTest {
         URI uri = service.uriFromRequest(requestMock);
         assertNotNull(uri);
         assertEquals(VALID_IMAGE_URL, uri.toString());
+    }
+
+    @Test
+    public void testProxyUriRequestWithoutPermissionForItemLooksLikeMissingWidget() {
+        when(requestMock.getParameter(eq("widgetId"))).thenReturn(IMAGE_WIDGET_ID);
+        when(imageWidgetMock.getUrl()).thenReturn(VALID_IMAGE_URL);
+        when(imageWidgetMock.getItem()).thenReturn("Camera");
+        when(authorizationServiceMock.hasPermission(any(), eq(ResourceType.ITEM), eq("Camera"), any()))
+                .thenReturn(false);
+
+        assertNull(service.uriFromRequest(requestMock));
+        assertWidgetNotFound();
+    }
+
+    @Test
+    public void testProxyUriRequestWithoutPermissionForSitemapLooksLikeMissingWidget() {
+        when(requestMock.getParameter(eq("widgetId"))).thenReturn(IMAGE_WIDGET_ID);
+        when(imageWidgetMock.getUrl()).thenReturn(VALID_IMAGE_URL);
+        when(authorizationServiceMock.hasPermission(any(), eq(ResourceType.SITEMAP), eq(SITEMAP_NAME), any()))
+                .thenReturn(false);
+
+        assertNull(service.uriFromRequest(requestMock));
+        assertWidgetNotFound();
     }
 
     @Test

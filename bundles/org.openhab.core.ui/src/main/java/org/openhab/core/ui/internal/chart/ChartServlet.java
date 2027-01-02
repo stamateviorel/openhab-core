@@ -77,7 +77,8 @@ import jakarta.servlet.http.HttpServletResponse;
  * <li>dpi: The DPI (dots per inch) value. If not supplied, a default is used.</li>
  * <li>legend: Show the legend? If not supplied, the ChartProvider should make his own decision.</li>
  * </ul>
- * Like the persisted states in the REST API, charts are only served to requests with the user role.
+ * Like the persisted states in the REST API, charts are only served to requests with the user role. With role-based
+ * access control, they are also served to other roles, if these may read all items of the chart.
  * <p>
  * Requests for charts that are too large or cover {@value #MAX_PERIOD_YEARS} years or more are answered with status
  * 400. If too many or too large charts are rendered at the same time, further requests are answered with status 429.
