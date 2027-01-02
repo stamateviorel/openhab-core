@@ -274,9 +274,8 @@ public class SseResource implements RESTResource, SsePublisher {
         if (!onlyPermitted && readableItemNames.size() < trackedItemNames.size()) {
             return Response.status(Status.FORBIDDEN).build();
         }
-        // All items stay tracked, as an item can become readable later, e.g. when it is added to a group. The
-        // permission
-        // is checked again for each state.
+        // All items stay tracked, as an item can become readable later, e.g. when it is added to a group.
+        // The permission is checked again for each state.
         itemStateInfo.get().updateTrackedItems(trackedItemNames);
 
         OutboundSseEvent itemStateEvent = itemStatesEventBuilder.buildEvent(sse.newEventBuilder(), readableItemNames);
