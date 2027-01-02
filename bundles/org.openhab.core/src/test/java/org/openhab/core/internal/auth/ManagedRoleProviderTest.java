@@ -17,6 +17,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -38,6 +40,8 @@ import org.openhab.core.auth.RoleDefinition;
 import org.openhab.core.auth.SitemapAction;
 import org.openhab.core.storage.Storage;
 import org.openhab.core.storage.StorageService;
+
+import com.google.gson.Gson;
 
 /**
  * Tests for {@link ManagedRoleProvider} DTO round-trip (toElement / toPersistableElement).
@@ -222,5 +226,23 @@ public class ManagedRoleProviderTest {
     public void testStorageName() {
         // Verify via the add method that it uses the correct storage
         verify(storageServiceMock).getStorage(eq("roles"), any());
+    }
+
+    @Test
+    public void testBrokenStoredRolesAreIgnored() {
+        Gson gson = new Gson();
+        Map<String, String> stored = Map.of( //
+                "noPermissions", "{'name': 'noPermissions', 'permissions': null}", //
+                "nullPermission", "{'name': 'nullPermission', 'permissions': [null]}", //
+                "noSelector", "{'name': 'noSelector', 'permissions': [{'resourceType': 'ITEM', 'selector': null}]}", //
+                "emptySelector",
+                "{'name': 'emptySelector', 'permissions': [{'resourceType': 'ITEM', 'selector': 'id:', 'action': 'READ'}]}", //
+                "otherName", "{'name': 'user'}", //
+                "good", "{'name': 'good'}");
+        when(storageMock.getKeys()).thenReturn(stored.keySet());
+        when(storageMock.get(any())).thenAnswer(
+                invocation -> gson.fromJson(stored.get(invocation.getArgument(0)), PersistedRoleDefinition.class));
+
+        assertEquals(List.of("good"), provider.getAll().stream().map(RoleDefinition::getName).toList());
     }
 }

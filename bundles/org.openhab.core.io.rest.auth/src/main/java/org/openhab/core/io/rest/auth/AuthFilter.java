@@ -413,7 +413,8 @@ public class AuthFilter implements ContainerRequestFilter {
     }
 
     /**
-     * Decides whether a request without credentials gets the user role.
+     * Decides whether a request without credentials gets the user role, or the guest role while role-based access
+     * control is enabled.
      *
      * The setting and the client's network decide first. The client can be a browser, though, which sends requests for
      * whatever page it shows. So the request must also be addressed to a name of this server, and a write or a

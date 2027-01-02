@@ -21,8 +21,8 @@ import org.openhab.core.auth.Role;
 import jakarta.ws.rs.core.SecurityContext;
 
 /**
- * The security context of requests without credentials while role-based access control is enabled. Unlike the implicit
- * user role, it only has the permissions of the {@link Role#GUEST guest role}.
+ * The security context of requests without credentials that would get the implicit user role if role-based access
+ * control was disabled. Instead, they only have the permissions of the {@link Role#GUEST guest role}.
  *
  * @author Stamate Viorel - Initial contribution
  */

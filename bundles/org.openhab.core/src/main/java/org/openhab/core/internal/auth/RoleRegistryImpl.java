@@ -73,6 +73,15 @@ public class RoleRegistryImpl extends AbstractRegistry<RoleDefinition, String, R
     }
 
     @Override
+    public RoleDefinition add(RoleDefinition role) {
+        // the managed provider only knows its own roles, and would store one that never has an effect
+        if (get(role.getUID()) != null) {
+            throw new IllegalArgumentException("Role '" + role.getUID() + "' already exists");
+        }
+        return super.add(role);
+    }
+
+    @Override
     public @Nullable RoleDefinition remove(String key) {
         RoleDefinition role = get(key);
         if (role != null && isDefault(role)) {
@@ -83,7 +92,8 @@ public class RoleRegistryImpl extends AbstractRegistry<RoleDefinition, String, R
 
     @Override
     public boolean isEditable(RoleDefinition role) {
-        return managedProvider.get(role.getUID()) != null;
+        // a stored role with the name of a built-in one has no effect, and updating it would replace the built-in one
+        return !isDefault(role) && managedProvider.get(role.getUID()) != null;
     }
 
     @Override
