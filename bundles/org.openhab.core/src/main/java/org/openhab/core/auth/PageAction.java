@@ -16,6 +16,10 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * Actions applicable to {@link ResourceType#PAGE} resources.
+ * <p>
+ * {@link #EDIT} and {@link #MANAGE} do not open the REST API for changing pages yet, which needs the administrator
+ * role.
+ * As they include {@link #READ}, they allow to read the page.
  *
  * @author Gabor Bicskei - Initial contribution
  */

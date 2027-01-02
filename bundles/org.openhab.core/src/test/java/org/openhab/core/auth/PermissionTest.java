@@ -108,4 +108,16 @@ public class PermissionTest {
         // Entity-aware selectors return false from simple matches()
         assertFalse(p.selector().matches("anyItem"));
     }
+
+    @Test
+    public void testOnlyItemsHaveGroupsTagsAndLocations() {
+        for (String expression : new String[] { "group:x", "tag:x", "location:x" }) {
+            Selector selector = SelectorParser.parse(expression);
+            assertDoesNotThrow(() -> new Permission(ResourceType.ITEM, selector, ItemAction.READ));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new Permission(ResourceType.PAGE, selector, PageAction.READ));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new Permission(ResourceType.SITEMAP, selector, SitemapAction.READ));
+        }
+    }
 }
