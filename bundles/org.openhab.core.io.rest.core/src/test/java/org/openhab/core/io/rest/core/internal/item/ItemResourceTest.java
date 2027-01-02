@@ -28,10 +28,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -111,6 +113,8 @@ public class ItemResourceTest {
     // A pattern that ends with a line break still runs as a transformation.
     private static final String METADATA_PATTERN = "JS(|input * 'md-secret'.length):%.1f kg\n";
 
+    private static final ItemResource.ValueContainer VALUE = new ItemResource.ValueContainer("x", null);
+
     private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) DTOMapper dtoMapperMock;
     private @Mock @NonNullByDefault({}) EventPublisher eventPublisherMock;
@@ -134,6 +138,11 @@ public class ItemResourceTest {
     @BeforeEach
     public void setup() {
         when(authorizationServiceMock.hasPermission(any(), any(), any(), any())).thenReturn(true);
+        when(authorizationServiceMock.filterAuthorized(any(), any(), any(), any(), any())).thenAnswer(i -> {
+            Function<Object, String> name = i.getArgument(4);
+            return i.<Collection<Object>> getArgument(1).stream().filter(element -> authorizationServiceMock
+                    .hasPermission(i.getArgument(0), i.getArgument(2), name.apply(element), i.getArgument(3))).toList();
+        });
         itemResource = new ItemResource(dtoMapperMock, eventPublisherMock, itemBuilderFactoryMock, itemRegistryMock,
                 localeServiceMock, managedItemProviderMock, metadataRegistryMock, managedMetadataProviderMock,
                 metadataSelectorMatcherMock, semanticTagRegistryMock, semanticsServiceMock, timeZoneProviderMock,
@@ -276,6 +285,10 @@ public class ItemResourceTest {
 
     // --- Role-based access control ---
 
+    private static String textOf(Response response) {
+        return response.hasEntity() ? response.getEntity().toString() : "";
+    }
+
     private void permitOnly(ItemAction action, String... itemNames) {
         when(authorizationServiceMock.isEnabled()).thenReturn(true);
         when(authorizationServiceMock.hasPermission(any(), any(), any(), any()))
@@ -292,14 +305,19 @@ public class ItemResourceTest {
                 name -> itemResource.getPlainItemState(name, securityContextMock),
                 name -> itemResource.getBinaryItemState(CHROME_IMAGE, name, securityContextMock),
                 name -> itemResource.getItemNamespaces(name, null, securityContextMock),
+                name -> itemResource.getItemByName(uriInfoMock, httpHeadersMock, null, null, true, true, name,
+                        securityContextMock),
                 name -> itemResource.postItemCommandPlain(null, name, "x", null, securityContextMock),
-                name -> itemResource.putItemStatePlain(null, null, name, "x", null, securityContextMock));
+                name -> itemResource.postItemCommandJson(null, name, null, securityContextMock, VALUE),
+                name -> itemResource.putItemStatePlain(null, null, name, "x", null, securityContextMock),
+                name -> itemResource.putItemStateJson(null, null, null, name, securityContextMock, VALUE));
         for (Function<String, Response> request : requests) {
             Response hidden = request.apply(PARCEL_ITEM_NAME);
             Response missing = request.apply("Missing");
             assertEquals(404, hidden.getStatus());
             assertEquals(404, missing.getStatus());
-            assertEquals(hidden.hasEntity(), missing.hasEntity());
+            assertEquals(missing.getHeaders(), hidden.getHeaders());
+            assertEquals(textOf(missing).replace("Missing", PARCEL_ITEM_NAME), textOf(hidden));
         }
         verify(eventPublisherMock, never()).post(any());
     }
@@ -312,6 +330,10 @@ public class ItemResourceTest {
         assertEquals(200, itemResource.getPlainItemState(PARCEL_ITEM_NAME, securityContextMock).getStatus());
         assertEquals(403,
                 itemResource.postItemCommandPlain(null, PARCEL_ITEM_NAME, "x", null, securityContextMock).getStatus());
+        assertEquals(403,
+                itemResource.postItemCommandJson(null, PARCEL_ITEM_NAME, null, securityContextMock, VALUE).getStatus());
+        assertEquals(403, itemResource.putItemStateJson(null, null, null, PARCEL_ITEM_NAME, securityContextMock, VALUE)
+                .getStatus());
         assertEquals(403, itemResource.putItemStatePlain(null, null, PARCEL_ITEM_NAME, "x", null, securityContextMock)
                 .getStatus());
         verify(eventPublisherMock, never()).post(any());
@@ -342,6 +364,68 @@ public class ItemResourceTest {
     }
 
     @Test
+    public void nestedMembersAreCheckedEach() throws IOException {
+        StringItem item = setUpItemWithInlineScript();
+        GroupItem house = new GroupItem("House");
+        GroupItem garage = new GroupItem("Garage");
+        house.addMember(Objects.requireNonNull((GroupItem) itemRegistryMock.get(PARCELS_GROUP_NAME)));
+        house.addMember(garage);
+        garage.addMember(new StringItem("Safe"));
+        when(itemRegistryMock.get("House")).thenReturn(house);
+
+        permitOnly(ItemAction.READ, "House", PARCELS_GROUP_NAME, item.getName(), "Safe");
+        // the safe is only reachable through the garage, whose name must not be told
+        assertThat(getItemByName("House", false), allOf(containsString(PARCELS_GROUP_NAME),
+                containsString(PARCEL_ITEM_NAME), not(containsString("Garage")), not(containsString("Safe"))));
+    }
+
+    @Test
+    public void namesOfUnreadableItemsAreLeftOut() throws IOException {
+        setUpItemWithInlineScript();
+        when(metadataSelectorMatcherMock.filterNamespaces(any(), any())).thenReturn(Set.of("semantics"));
+        when(metadataRegistryMock.get(any())).thenAnswer(i -> new Metadata(i.getArgument(0), "Point",
+                Map.of("isPointOf", PARCELS_GROUP_NAME, "relatesTo", "Property_Opening")));
+
+        assertThat(getItemByName(PARCEL_ITEM_NAME, false), containsString("\"isPointOf\":\"Parcels\""));
+        permitOnly(ItemAction.READ, PARCEL_ITEM_NAME);
+        for (String json : List.of(getItemByName(PARCEL_ITEM_NAME, false), getItems(false, false, true),
+                getItems(false, true, false))) {
+            assertThat(json, allOf(containsString(PARCEL_ITEM_NAME), containsString("Property_Opening"),
+                    not(containsString(PARCELS_GROUP_NAME))));
+        }
+
+        permitOnly(ItemAction.READ, PARCEL_ITEM_NAME, PARCELS_GROUP_NAME);
+        assertThat(getItemByName(PARCEL_ITEM_NAME, false),
+                allOf(containsString("\"groupNames\":[\"Parcels\"]"), containsString("\"isPointOf\":\"Parcels\"")));
+    }
+
+    @Test
+    public void semanticItemIsTheNextReadableOne() throws IOException {
+        StringItem item = setUpItemWithInlineScript();
+        GroupItem hidden = new GroupItem("Hidden");
+        GroupItem parcels = Objects.requireNonNull((GroupItem) itemRegistryMock.get(PARCELS_GROUP_NAME));
+        item.removeGroupName(PARCELS_GROUP_NAME);
+        item.addGroupNames("Hidden", PARCELS_GROUP_NAME);
+        when(itemRegistryMock.get("Hidden")).thenReturn(hidden);
+        hidden.addTag(EQUIPMENT_TAG);
+        parcels.addTag(EQUIPMENT_TAG);
+        doReturn(Equipment.class).when(semanticTagRegistryMock).getTagClassById("Equipment");
+        SemanticTags.addTagSet(EQUIPMENT_TAG, Equipment.class);
+        try {
+            assertThat(getSemanticItem(false), containsString("Hidden"));
+
+            permitOnly(ItemAction.READ, PARCEL_ITEM_NAME, PARCELS_GROUP_NAME);
+            assertThat(getSemanticItem(false), containsString(PARCELS_GROUP_NAME));
+
+            permitOnly(ItemAction.READ, PARCEL_ITEM_NAME);
+            assertEquals(404, itemResource.getSemanticItem(uriInfoMock, httpHeadersMock, null, PARCEL_ITEM_NAME,
+                    "Equipment", securityContextMock).getStatus());
+        } finally {
+            SemanticTags.removeTagSet(EQUIPMENT_TAG, Equipment.class);
+        }
+    }
+
+    @Test
     public void staticListIsFilteredAndNotCached() throws IOException {
         setUpItemWithInlineScript();
         // a client may still have the full list from before permissions were enabled
@@ -353,7 +437,7 @@ public class ItemResourceTest {
     }
 
     @Test
-    public void everyMethodForUsersChecksPermissions() {
+    public void everyMethodForUsersIsAnnotated() {
         for (Method method : ItemResource.class.getMethods()) {
             RolesAllowed roles = method.getAnnotation(RolesAllowed.class);
             if (roles != null && List.of(roles.value()).contains(Role.USER)) {

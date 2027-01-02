@@ -714,10 +714,16 @@ public class PersistenceResourceTest {
     }
 
     @Test
-    public void historyOfUnreadableItemIsNotFound() {
-        Response response = pResource.httpGetPersistenceItemData(null, PERSISTENCE_SERVICE_ID, "Hidden", null, null, 0,
-                0, false, false, false, mock(SecurityContext.class));
-        assertEquals(404, response.getStatus());
-        verify(authorizationServiceMock).hasPermission(any(), eq(ResourceType.ITEM), eq("Hidden"), eq(ItemAction.READ));
+    public void historyIsOnlyForThoseWhoMayReadTheItem() {
+        when(authorizationServiceMock.hasPermission(any(), eq(ResourceType.ITEM), eq(ITEM_NAME), eq(ItemAction.READ)))
+                .thenReturn(true);
+
+        assertEquals(200, getHistory(ITEM_NAME).getStatus());
+        assertEquals(404, getHistory("Hidden").getStatus());
+    }
+
+    private Response getHistory(String itemName) {
+        return pResource.httpGetPersistenceItemData(null, PERSISTENCE_SERVICE_ID, itemName, null, null, 0, 0, false,
+                false, false, mock(SecurityContext.class));
     }
 }
