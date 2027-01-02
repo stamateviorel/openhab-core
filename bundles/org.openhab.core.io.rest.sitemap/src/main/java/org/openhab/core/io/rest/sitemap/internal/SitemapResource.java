@@ -46,13 +46,13 @@ import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventSubscriber;
 import org.openhab.core.i18n.TimeZoneProvider;
+import org.openhab.core.io.rest.ConnectionAccess;
 import org.openhab.core.io.rest.JSONResponse;
 import org.openhab.core.io.rest.LocaleService;
 import org.openhab.core.io.rest.PermissionChecked;
 import org.openhab.core.io.rest.RESTConstants;
 import org.openhab.core.io.rest.RESTResource;
 import org.openhab.core.io.rest.RequestAuthentication;
-import org.openhab.core.io.rest.RoleRevocationListener;
 import org.openhab.core.io.rest.SseBroadcaster;
 import org.openhab.core.io.rest.core.item.EnrichedGroupItemDTO;
 import org.openhab.core.io.rest.core.item.EnrichedItemDTO;
@@ -219,8 +219,6 @@ public class SitemapResource
     private final TimeZoneProvider timeZoneProvider;
     private final AuthorizationService authorizationService;
     private final UserRegistry userRegistry;
-    private final RoleRevocationListener roleRevocationListener = new RoleRevocationListener(
-            this::closeRevokedConnections);
 
     private final WeakValueConcurrentHashMap<String, SseSinkInfo> knownSubscriptions = new WeakValueConcurrentHashMap<>();
 
@@ -250,7 +248,6 @@ public class SitemapResource
 
         broadcaster = new SseBroadcaster<>();
         broadcaster.addListener(this);
-        userRegistry.addRegistryChangeListener(roleRevocationListener);
 
         // The clean SSE subscriptions job sends an ALIVE event to all subscribers. This will trigger
         // an exception when the subscriber is dead, leading to the release of the SSE subscription
@@ -272,7 +269,6 @@ public class SitemapResource
             job.cancel(true);
             cleanSubscriptionsJob = null;
         }
-        userRegistry.removeRegistryChangeListener(roleRevocationListener);
         broadcaster.removeListener(this);
         broadcaster.close();
     }
@@ -549,7 +545,7 @@ public class SitemapResource
                     "Max number of subscriptions is reached.");
         }
         final SseSinkInfo sinkInfo = new SseSinkInfo(subscriptionId, subscriptions,
-                RequestAuthentication.of(securityContext));
+                new ConnectionAccess(securityContext, authorizationService, userRegistry));
         knownSubscriptions.put(subscriptionId, sinkInfo);
         URI uri = uriInfo.getBaseUriBuilder().path(PATH_SITEMAPS).path(SEGMENT_EVENTS).path(subscriptionId).build();
         logger.debug("Client from IP {} requested new subscription => got id {}.", request.getRemoteAddr(),
@@ -789,6 +785,9 @@ public class SitemapResource
                         && isReadable(i.getName(), authentication));
                 bean.item = EnrichedItemDTOMapper.map(item, isMapview, itemFilter,
                         UriBuilder.fromUri(uri).path("items/{itemName}"), locale, timeZoneProvider.getTimeZone());
+                if (authorizationService.isEnabled()) {
+                    filterGroupNames(bean.item, groupName -> isReadable(groupName, authentication));
+                }
                 State widgetState = itemUIRegistry.getState(widget);
                 bean.state = widgetState != null ? widgetState.toFullString() : null;
                 // In case the widget state is identical to the item state, its value is set to null.
@@ -986,13 +985,13 @@ public class SitemapResource
     }
 
     /**
-     * Checks whether a sitemap exists for the caller and, if a page is given, that the page is not a hidden one.
+     * Checks whether a sitemap and, if given, its page exist for the caller. Hidden ones look like they do not.
      */
     private boolean isReadablePage(String sitemapName, @Nullable String pageId, Authentication authentication) {
         Sitemap sitemap = getReadableSitemap(sitemapName, authentication);
         return sitemap != null && (pageId == null || pageId.equals(sitemapName)
-                || !(itemUIRegistry.getWidget(sitemap, pageId) instanceof Widget page)
-                || isReadable(page, authentication));
+                || (itemUIRegistry.getWidget(sitemap, pageId) instanceof LinkableWidget page
+                        && isReadable(page, authentication)));
     }
 
     private boolean isReadable(String itemName, Authentication authentication) {
@@ -1005,29 +1004,37 @@ public class SitemapResource
      * (anymore), nobody may use it.
      */
     private boolean mayUseSubscription(@Nullable SseSinkInfo info, Authentication authentication) {
-        return !authorizationService.isEnabled()
-                || (info != null && info.authentication.getUsername().equals(authentication.getUsername())
-                        && authentication.getRoles().containsAll(info.authentication.getRoles()));
+        if (!authorizationService.isEnabled()) {
+            return true;
+        }
+        if (info == null || info.access.isOutdated()) {
+            return false;
+        }
+        Authentication creator = info.access.getAuthentication();
+        return creator.getUsername().equals(authentication.getUsername())
+                && authentication.getRoles().containsAll(creator.getRoles());
     }
 
-    private boolean mayReceive(SitemapEvent event, Authentication authentication) {
+    private boolean mayReceive(SitemapEvent event, ConnectionAccess access) {
+        if (!authorizationService.isEnabled() || access.isAdmin()) {
+            return true;
+        }
+        Authentication authentication = access.getAuthentication();
         if (event.sitemapName instanceof String sitemapName && !isReadableSitemap(sitemapName, authentication)) {
             return false;
         }
-        if (!(event instanceof SitemapWidgetEvent widgetEvent) || !authorizationService.isEnabled()) {
+        if (!(event instanceof SitemapWidgetEvent widgetEvent)) {
             return true;
         }
-        if (widgetEvent.item != null) {
-            if (!isReadable(widgetEvent.item, authentication)) {
-                return false;
-            }
-            if (event.pageId != null) {
-                return true; // the page was checked when the client subscribed to it
-            }
+        if (widgetEvent.item != null && !isReadable(widgetEvent.item, authentication)) {
+            return false;
         }
-        // without an item, or in a whole sitemap, it still depends on the widgets above it
+        // The widget can also be hidden by one it is in, such as a frame of the page or a nested sitemap.
+        // It has no id if it was removed in the meantime.
         Sitemap sitemap = getSitemap(event.sitemapName);
-        return sitemap != null && itemUIRegistry.getWidget(sitemap, widgetEvent.widgetId) instanceof Widget widget
+        String widgetId = widgetEvent.widgetId;
+        return sitemap != null && widgetId != null && !widgetId.isEmpty()
+                && itemUIRegistry.getWidget(sitemap, widgetId) instanceof Widget widget
                 && isReadable(widget, authentication);
     }
 
@@ -1038,12 +1045,15 @@ public class SitemapResource
                         || Arrays.stream(group.members).allMatch(member -> isReadable(member, authentication)));
     }
 
-    private void closeRevokedConnections(String userName, Set<String> currentRoles) {
-        if (!authorizationService.isEnabled()) {
-            return;
+    private static void filterGroupNames(EnrichedItemDTO item, Predicate<String> filter) {
+        if (item.groupNames != null) {
+            item.groupNames = item.groupNames.stream().filter(filter).toList();
         }
-        broadcaster.closeAndRemoveIf(
-                info -> RoleRevocationListener.isRevoked(info.authentication, userName, currentRoles));
+        if (item instanceof EnrichedGroupItemDTO group && group.members != null) {
+            for (EnrichedItemDTO member : group.members) {
+                filterGroupNames(member, filter);
+            }
+        }
     }
 
     private boolean blockUntilChangeOccurs(String sitemapname, @Nullable String pageId, Authentication authentication) {
@@ -1181,6 +1191,14 @@ public class SitemapResource
             return;
         }
 
+        broadcaster.closeAndRemoveIf(info -> info.access.isOutdated());
+
+        if (authorizationService.isEnabled() && event instanceof SitemapWidgetEvent widgetEvent
+                && widgetEvent.item != null) {
+            // the event is shared by all clients, and not all of them may know the groups
+            filterGroupNames(widgetEvent.item, groupName -> false);
+        }
+
         final OutboundSseEvent outboundSseEvent = sse.newEventBuilder().name("event")
                 .mediaType(MediaType.APPLICATION_JSON_TYPE).data(event).build();
         broadcaster.sendIf(outboundSseEvent, info -> {
@@ -1188,7 +1206,7 @@ public class SitemapResource
             String pageId = event.pageId;
             if (sitemapName != null && sitemapName.equals(subscriptions.getSitemapName(info.subscriptionId))
                     && Objects.equals(pageId, subscriptions.getPageId(info.subscriptionId))
-                    && mayReceive(event, info.authentication)) {
+                    && mayReceive(event, info.access)) {
                 if (logger.isDebugEnabled()) {
                     if (event instanceof SitemapWidgetEvent widgetEvent) {
                         logger.debug("Sent sitemap event for widget {} to subscription {}.", widgetEvent.widgetId,
