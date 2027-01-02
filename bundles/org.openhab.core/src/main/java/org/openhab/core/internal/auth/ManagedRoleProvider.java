@@ -65,6 +65,9 @@ public class ManagedRoleProvider extends AbstractManagedProvider<RoleDefinition,
     @Override
     protected @Nullable RoleDefinition toElement(String key, PersistedRoleDefinition persisted) {
         try {
+            if (!key.equals(persisted.name)) {
+                throw new IllegalArgumentException("the name is '" + persisted.name + "'");
+            }
             Set<Permission> permissions = new HashSet<>();
             for (PersistedPermission pp : persisted.permissions) {
                 ResourceType type = ResourceType.valueOf(pp.resourceType);
@@ -72,8 +75,9 @@ public class ManagedRoleProvider extends AbstractManagedProvider<RoleDefinition,
                         .add(new Permission(type, SelectorParser.parse(pp.selector), Actions.parse(type, pp.action)));
             }
             return new RoleDefinition(persisted.name, persisted.description, permissions, persisted.builtIn);
-        } catch (IllegalArgumentException e) {
-            logger.warn("Failed to deserialize role '{}': {}", key, e.getMessage());
+        } catch (RuntimeException e) {
+            // A broken stored role must not stop the registry from starting, since every sign-in needs it.
+            logger.warn("Ignoring stored role '{}', it is invalid: {}", key, e.toString());
             return null;
         }
     }

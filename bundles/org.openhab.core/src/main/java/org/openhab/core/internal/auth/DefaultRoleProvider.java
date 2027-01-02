@@ -33,7 +33,7 @@ import org.osgi.service.component.annotations.Component;
  * hardcoded and never change at runtime.
  * <p>
  * The {@code administrator} role has no explicit permissions — enforcement logic
- * (in a future PR) will short-circuit to allow-all for this role.
+ * will short-circuit to allow-all for this role.
  *
  * @author Gabor Bicskei - Initial contribution
  */

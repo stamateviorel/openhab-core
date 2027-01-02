@@ -185,7 +185,9 @@ public class ItemUIRegistryImpl implements ItemUIRegistry, RegistryChangeListene
     private final Map<Widget, Widget> defaultWidgets = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<NestedSitemap, Map<String, Text>> nestedSitemapWidgetsCache = new ConcurrentHashMap<>();
     private final Map<NestedSitemap, Text> defaultNestedSitemapWidgetsCache = new ConcurrentHashMap<>();
-    private final Map<Text, String> nestedSitemapOrigin = new ConcurrentHashMap<>();
+    // Entries are not removed with the nested sitemap, because a request can still be using the widget. Without the
+    // entry, the permission for the nested sitemap would not be checked.
+    private final Map<Text, String> nestedSitemapOrigin = Collections.synchronizedMap(new WeakHashMap<>());
 
     private String groupMembersSorting = DEFAULT_SORTING;
     private @Nullable String commandConfirmMessageOverride = null;
@@ -321,7 +323,6 @@ public class ItemUIRegistryImpl implements ItemUIRegistry, RegistryChangeListene
             } while (changed);
 
             nestedSitemapWidgetsCache.entrySet().removeIf(e -> e.getValue().isEmpty());
-            removedTexts.forEach(nestedSitemapOrigin::remove);
         }
     }
 

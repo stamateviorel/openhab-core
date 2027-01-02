@@ -33,6 +33,10 @@ import org.openhab.core.items.GroupItem;
 import org.openhab.core.items.Item;
 import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.library.items.SwitchItem;
+import org.openhab.core.semantics.ManagedSemanticTagProvider;
+import org.openhab.core.semantics.internal.SemanticTagRegistryImpl;
+import org.openhab.core.semantics.model.DefaultSemanticTagProvider;
+import org.openhab.core.service.ReadyService;
 
 /**
  * Tests for {@link ItemPermissionEvaluator}.
@@ -106,6 +110,19 @@ public class ItemPermissionEvaluatorTest {
     @Test
     public void locationDoesNotCoverPlainGroups() {
         assertFalse(allowed("Light", ItemAction.READ, "location:gKitchen READ"));
+    }
+
+    @Test
+    public void locationCoversItselfAndNestedMembersOnly() {
+        ManagedSemanticTagProvider managedTags = mock(ManagedSemanticTagProvider.class);
+        when(managedTags.getAll()).thenReturn(List.of());
+        new SemanticTagRegistryImpl(new DefaultSemanticTagProvider(), managedTags, mock(ReadyService.class));
+        ((GenericItem) items.get("gHouse")).addTag("House");
+
+        assertTrue(allowed("gHouse", ItemAction.READ, "location:gHouse READ"));
+        assertTrue(allowed("Light", ItemAction.READ, "location:gHouse READ"));
+        assertFalse(allowed("Light", ItemAction.READ, "location:gKitchen READ"));
+        assertFalse(allowed("Alarm", ItemAction.READ, "location:gHouse READ"));
     }
 
     @Test
