@@ -214,7 +214,8 @@ public class SitemapResourceTest extends JavaTest {
         when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
 
         String subscriptionId = createSubscription();
-        sitemapResource.getSitemapEvents(sink, mock(HttpServletResponse.class), subscriptionId, SITEMAP_NAME);
+        sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class), subscriptionId,
+                SITEMAP_NAME);
 
         // Jersey commits the response, with the headers of the response filters (CORS), only with the first event.
         verify(builder).comment(any());
@@ -234,8 +235,10 @@ public class SitemapResourceTest extends JavaTest {
         aliveEvent.sitemapName = SITEMAP_NAME;
 
         String subscriptionId = createSubscription();
-        sitemapResource.getSitemapEvents(activeSink, mock(HttpServletResponse.class), subscriptionId, SITEMAP_NAME);
-        sitemapResource.getSitemapEvents(failingSink, mock(HttpServletResponse.class), subscriptionId, SITEMAP_NAME);
+        sitemapResource.getSitemapEvents(securityContextMock, activeSink, mock(HttpServletResponse.class),
+                subscriptionId, SITEMAP_NAME);
+        sitemapResource.getSitemapEvents(securityContextMock, failingSink, mock(HttpServletResponse.class),
+                subscriptionId, SITEMAP_NAME);
 
         verify(failingSink).close();
         assertThat(subscriptions.exists(subscriptionId), is(true));
@@ -258,7 +261,8 @@ public class SitemapResourceTest extends JavaTest {
     }
 
     private String createSubscription() {
-        JerseyResponseBuilderDTO created = (JerseyResponseBuilderDTO) sitemapResource.createEventSubscription();
+        JerseyResponseBuilderDTO created = (JerseyResponseBuilderDTO) sitemapResource
+                .createEventSubscription(securityContextMock);
         String location = (String) created.context.headers.get("Location").getFirst();
         return location.substring(location.lastIndexOf('/') + 1);
     }
@@ -642,6 +646,7 @@ public class SitemapResourceTest extends JavaTest {
         SseEventSink sink = createSink();
         sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class),
                 createSubscription(user, roles), SITEMAP_NAME, SITEMAP_NAME);
+        clearInvocations(sink); // the comment that opens the stream
         return sink;
     }
 
@@ -649,6 +654,7 @@ public class SitemapResourceTest extends JavaTest {
         SseEventSink sink = createSink();
         sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class),
                 createSubscription(user, roles), SITEMAP_NAME);
+        clearInvocations(sink); // the comment that opens the stream
         return sink;
     }
 
