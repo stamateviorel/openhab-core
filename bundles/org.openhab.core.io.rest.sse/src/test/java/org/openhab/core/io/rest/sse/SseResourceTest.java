@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -38,6 +39,7 @@ import org.openhab.core.auth.Authentication;
 import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.GenericUser;
 import org.openhab.core.auth.Role;
+import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserRegistry;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
@@ -251,16 +253,24 @@ public class SseResourceTest {
 
     // --- Role-based access control ---
 
+    // The resource reads these in its own thread. They are changed instead of the mocks, as Mockito does not support
+    // stubbing a mock while another thread uses it.
+    private final Set<String> readableItems = ConcurrentHashMap.newKeySet();
+    private final AtomicReference<@Nullable User> currentUser = new AtomicReference<>();
+
     private void connectWithRoles(String... roles) {
         when(securityContext.getUserPrincipal()).thenReturn(new GenericUser("alice", Set.of(roles)));
         setCurrentRoles(roles);
+        when(userRegistryMock.get("alice")).thenAnswer(i -> currentUser.get());
+        readableItems.add("Lamp");
         when(authorizationServiceMock.isEnabled()).thenReturn(true);
-        when(authorizationServiceMock.hasPermission(any(), any(), any(), any())).thenAnswer(
-                i -> i.<Authentication> getArgument(0).getRoles().contains("kid") && "Lamp".equals(i.getArgument(2)));
+        when(authorizationServiceMock.hasPermission(any(), any(), any(), any()))
+                .thenAnswer(i -> i.<Authentication> getArgument(0).getRoles().contains("kid")
+                        && readableItems.contains(i.getArgument(2)));
     }
 
     private void setCurrentRoles(String... roles) {
-        when(userRegistryMock.get("alice")).thenReturn(new GenericUser("alice", Set.of(roles)));
+        currentUser.set(new GenericUser("alice", Set.of(roles)));
     }
 
     @Test
@@ -306,6 +316,7 @@ public class SseResourceTest {
         when(itemStatesEventBuilder.buildEvent(any(), eq(Set.of("Alarm")))).thenReturn(stateEvent);
         connectWithRoles("kid");
         track(true, "Lamp", "Alarm");
+        clearInvocations(itemStatesEventBuilder);
 
         sseResource
                 .broadcast(ItemEventFactory.createStateChangedEvent("Alarm", OnOffType.ON, OnOffType.OFF, null, null));
@@ -314,7 +325,7 @@ public class SseResourceTest {
         verify(itemStatesEventBuilder, timeout(TIMEOUT_MILLIS).times(1)).buildEvent(any(), eq(Set.of("Lamp")));
         verify(sink, never()).send(stateEvent);
 
-        doReturn(true).when(authorizationServiceMock).hasPermission(any(), any(), any(), any());
+        readableItems.add("Alarm");
         sseResource
                 .broadcast(ItemEventFactory.createStateChangedEvent("Alarm", OnOffType.OFF, OnOffType.ON, null, null));
         verify(sink, timeout(TIMEOUT_MILLIS)).send(stateEvent);
