@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -81,6 +82,15 @@ public class EvaluationPass {
      * what its participant declares, so that one that is refused supersedes nothing.
      */
     Result run(EnergyContext context, List<EnergyAlgorithm> algorithms, SetpointCheck setpoints) {
+        return run(context, algorithms, setpoints, decision -> true);
+    }
+
+    /**
+     * Evaluates all algorithms and resolves the conflicts, given which decisions would be sent if they won: the
+     * answer to an overload takes a lower action only from one of those.
+     */
+    Result run(EnergyContext context, List<EnergyAlgorithm> algorithms, SetpointCheck setpoints,
+            Predicate<Decision> sent) {
         List<DecisionOutcome> discarded = new ArrayList<>();
         Map<String, List<Decision>> byParticipant = new TreeMap<>();
 
@@ -130,7 +140,7 @@ public class EvaluationPass {
         for (Map.Entry<String, List<Decision>> entry : byParticipant.entrySet()) {
             List<Decision> group = new ArrayList<>(entry.getValue());
             group.sort(strength);
-            Decision winner = theLowerOf(group, context.participants().get(entry.getKey()));
+            Decision winner = theLowerOf(group, context.participants().get(entry.getKey()), sent);
             winners.add(winner);
             for (Decision loser : group.subList(1, group.size())) {
                 discarded.add(
@@ -143,17 +153,19 @@ public class EvaluationPass {
     }
 
     /**
-     * Returns the strongest decision of a group. Where that is the answer to an overload and the decision it outranks
-     * asks for less, the answer carries the lower action: an overload is no reason to draw more than was wanted. An
-     * answer that keeps a setpoint as it is stands for the setpoint the participant reports.
+     * Returns the strongest decision of a group. Where that is the answer to an overload and the strongest decision
+     * it outranks that would itself be sent asks for less, the answer carries the lower action: an overload is no
+     * reason to draw more than was wanted. An answer that keeps a setpoint as it is stands for the setpoint the
+     * participant reports.
      */
-    private static Decision theLowerOf(List<Decision> group, @Nullable ParticipantState state) {
+    private static Decision theLowerOf(List<Decision> group, @Nullable ParticipantState state,
+            Predicate<Decision> sent) {
         Decision winner = group.get(0);
-        if (group.size() < 2 || winner.kind() != DecisionKind.ELECTRICAL_LIMIT
+        Decision next = group.stream().skip(1).filter(sent).findFirst().orElse(null);
+        if (next == null || winner.kind() != DecisionKind.ELECTRICAL_LIMIT
                 || !PhaseOverloadAlgorithm.ID.equals(winner.algorithmId())) {
             return winner;
         }
-        Decision next = group.get(1);
         OptionalDouble answer = winner.action() instanceof ControlAction.Hold && state != null
                 && state.participant() instanceof EnergyConsumer consumer
                 && consumer.profile() instanceof ControllableProfile profile

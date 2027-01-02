@@ -184,6 +184,11 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
     }
 
     @Override
+    public synchronized void nothingWasSent() {
+        asked.clear();
+    }
+
+    @Override
     public synchronized List<Decision> evaluate(EnergyContext context) {
         Instant now = context.timestamp();
         Instant before = evaluatedAt;

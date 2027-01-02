@@ -282,7 +282,8 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             SolarForecastDTO solarForecast = observeSolar(context);
 
             List<DecisionOutcome> outcomes = new ArrayList<>();
-            EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms(), active.setpoints());
+            EvaluationPass.Result evaluated = evaluationPass.run(context, algorithms(), active.setpoints(),
+                    decision -> !activeGate.shadowsOnlyItsAlgorithm(decision, PhaseOverloadAlgorithm.ID));
             outcomes.addAll(evaluated.discarded());
             EngineEnforcedParticipantGuard guard = active.participantGuard();
             // what is withheld, shadowed or suppressed is decided before anything is booked, so a
@@ -304,6 +305,9 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             for (ElectricalLimitFloor.Admission admission : active.safeState().apply(context, floored.admitted(),
                     decision -> activeGate.shadowsOnlyItsAlgorithm(decision, SafeStatePass.ID))) {
                 outcomes.add(dispatch(admission, context, activeGate, active));
+            }
+            if (activeGate.isShadow()) {
+                algorithmSet.ofType(ForgetsOnStop.class).forEach(ForgetsOnStop::nothingWasSent);
             }
             CycleOutcome outcome = new CycleOutcome(context, outcomes, activeGate.isShadow(), activeGate.isStopped());
             count(outcome);
@@ -423,6 +427,7 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
             } else {
                 gate.setShadow(false);
                 configuration = configuration.withShadow(false);
+                algorithmSet.ofType(ForgetsOnStop.class).forEach(ForgetsOnStop::engineStopped);
             }
         }
         logger.info("Energy engine shadow mode {}", shadow ? "engaged" : "released");
@@ -1025,6 +1030,10 @@ public class EnergyEngine implements EnergyAlgorithmRegistry, EnergyEngineStatus
         ActuationGate next = new ActuationGate(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                 effective.shadowedParticipants());
         String sinkAfter = effective.actuationSinkId();
+        if (gate.isShadow() && !effective.shadow()) {
+            // what was noted while nothing was sent describes no device
+            algorithmSet.ofType(ForgetsOnStop.class).forEach(ForgetsOnStop::engineStopped);
+        }
         if (!gate.holdsBackMore(next) && sinkAfter.equals(sinkBefore)) {
             gate.configure(effective.shadow(), effective.stopped(), effective.shadowedAlgorithms(),
                     effective.shadowedParticipants());

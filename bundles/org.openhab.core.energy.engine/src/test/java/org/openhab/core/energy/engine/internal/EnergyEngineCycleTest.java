@@ -580,6 +580,55 @@ public class EnergyEngineCycleTest {
         assertThat(amperes, is(16.0));
     }
 
+    @Test
+    public void whatTheResponseNotedWhileEverythingWasInShadowIsNotCarriedIntoLiveOperation() {
+        EnergyEngine engine = twoCarsOn53A(Map.of("shadow", true, "phaseCurrentLimit", 53));
+        reader.putWatts("Car1_Power", 22080).put("car1_Current", new QuantityType<>(32, Units.AMPERE));
+        reader.putWatts("Car2_Power", 22080).put("car2_Current", new QuantityType<>(32, Units.AMPERE));
+
+        // both cars at 32 A next to 5 A of house load, and nothing is sent: the report goes on asking the first car
+        for (int cycle = 0; cycle < 6; cycle++) {
+            gridReads(5 + 32 + 32);
+            CycleOutcome outcome = engine.runCycleNow();
+            assertThat(outcome.shadowed().stream().map(Decision::participantId).distinct().toList(), contains("car1"));
+            clock.advance(Duration.ofSeconds(60));
+        }
+        assertThat(sink.dispatched(), is(empty()));
+
+        engine.setShadow(false);
+        gridReads(5 + 32 + 32);
+        engine.runCycleNow();
+
+        // 16 A too much on every phase: the first car gives them, and nothing else is touched
+        assertThat(sink.dispatched(), hasSize(1));
+        assertThat(sink.dispatched().get(0).participantId(), is("car1"));
+        assertThat(sink.dispatched().get(0).action(), is(ControlAction.amperes(16)));
+    }
+
+    @Test
+    public void anAlgorithmInShadowDoesNotSteerThroughTheAnswerToAnOverload() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
+        EnergyProvider pv = EnergyProvider.of("pv", "Pv_Power", ProviderRole.PV);
+        EnergyEngine engine = engine(
+                Map.of("shadow", false, "budget", 4000, "shadowedAlgorithms", ControllableSurplusAlgorithm.ID), grid,
+                pv, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(new ControllableSurplusAlgorithm(SurplusAllocation.withSettings(instantSwitching())));
+
+        double amperes = 16;
+        for (int cycle = 0; cycle < 8; cycle++) {
+            sunnySiteWithCarAt(amperes);
+            engine.runCycleNow();
+            amperes = lastCurrent(amperes);
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        // 1040 W too much is imported, 14 A; the 8 A the watched algorithm would set are only logged
+        assertThat(commands(), contains(ControlAction.amperes(14)));
+        assertThat(sink.dispatched().stream().map(Decision::algorithmId).distinct().toList(),
+                contains(PhaseOverloadAlgorithm.ID));
+    }
+
     /** What was sent to a device, leaving out the decisions that only keep one as it is. */
     private List<ControlAction> commands() {
         return sink.dispatched().stream().map(Decision::action)

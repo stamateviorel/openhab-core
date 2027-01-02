@@ -26,4 +26,7 @@ interface ForgetsOnStop extends EnergyAlgorithm {
 
     /** Drops everything remembered from the cycles before the stop. */
     void engineStopped();
+
+    /** Drops what the last cycle expects of the devices: it ran with everything in shadow, so no command went out. */
+    void nothingWasSent();
 }
