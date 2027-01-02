@@ -79,6 +79,7 @@ import org.openhab.core.library.types.RawType;
 import org.openhab.core.library.types.UpDownType;
 import org.openhab.core.semantics.ItemSemanticsProblem;
 import org.openhab.core.semantics.SemanticTagRegistry;
+import org.openhab.core.semantics.SemanticTags;
 import org.openhab.core.semantics.SemanticsPredicates;
 import org.openhab.core.semantics.SemanticsService;
 import org.openhab.core.transform.util.ItemDisplayStateUtil;
@@ -284,7 +285,7 @@ public class ItemResource implements RESTResource {
         final boolean isAdmin = securityContext.isUserInRole(Role.ADMIN);
 
         final UriBuilder uriBuilder = uriBuilder(uriInfo, httpHeaders);
-        final Predicate<Item> readable = readableBy(securityContext);
+        final Predicate<String> readable = readableBy(securityContext);
 
         if (staticDataOnly) {
             // This list is cached with one Last-Modified for every user, so it leaves out transformation scripts for
@@ -303,9 +304,10 @@ public class ItemResource implements RESTResource {
                 lastModified = Date.from(Instant.now().truncatedTo(ChronoUnit.SECONDS));
             }
 
-            Stream<EnrichedItemDTO> itemStream = getItems(type, tags).stream().filter(readable) //
+            Stream<EnrichedItemDTO> itemStream = getReadableItems(type, tags, securityContext).stream() //
                     .map(item -> EnrichedItemDTOMapper.map(item, false, null, uriBuilder, locale, zoneId, false)) //
                     .peek(dto -> addMetadata(dto, namespaces, null, false)) //
+                    .peek(dto -> removeUnreadableNames(dto, readable)) //
                     .peek(dto -> dto.editable = isEditable(dto));
             itemStream = dtoMapper.limitToFields(itemStream,
                     "name,label,type,groupType,function,category,editable,groupNames,link,tags,metadata,commandDescription,stateDescription");
@@ -319,13 +321,15 @@ public class ItemResource implements RESTResource {
                     .cacheControl(RESTConstants.CACHE_CONTROL).build();
         }
 
-        Stream<EnrichedItemDTO> itemStream = getItems(type, tags).stream().filter(readable) //
-                .map(item -> EnrichedItemDTOMapper.map(item, recursive, readable, uriBuilder, locale, zoneId, isAdmin)) //
+        Stream<EnrichedItemDTO> itemStream = getReadableItems(type, tags, securityContext).stream() //
+                .map(item -> EnrichedItemDTOMapper.map(item, recursive, member -> readable.test(member.getName()),
+                        uriBuilder, locale, zoneId, isAdmin)) //
                 .peek(dto -> {
                     if (parents) {
                         addParents(dto, uriInfo, httpHeaders, locale, zoneId, isAdmin, readable);
                     }
                 }).peek(dto -> addMetadata(dto, namespaces, null, isAdmin)) //
+                .peek(dto -> removeUnreadableNames(dto, readable)) //
                 .peek(dto -> dto.editable = isEditable(dto)) //
                 .peek(dto -> {
                     if (dto instanceof EnrichedGroupItemDTO enrichedGroupItemDTO) {
@@ -392,19 +396,20 @@ public class ItemResource implements RESTResource {
         final Set<String> namespaces = splitAndFilterNamespaces(namespaceSelector, locale);
         final boolean isAdmin = securityContext.isUserInRole(Role.ADMIN);
 
-        final Predicate<Item> readable = readableBy(securityContext);
+        final Predicate<String> readable = readableBy(securityContext);
 
         // get item
         Item item = getReadableItem(itemName, securityContext);
 
         // if it exists
         if (item != null) {
-            EnrichedItemDTO dto = EnrichedItemDTOMapper.map(item, recursive, readable, uriBuilder(uriInfo, httpHeaders),
-                    locale, zoneId, isAdmin);
+            EnrichedItemDTO dto = EnrichedItemDTOMapper.map(item, recursive, member -> readable.test(member.getName()),
+                    uriBuilder(uriInfo, httpHeaders), locale, zoneId, isAdmin);
             if (parents) {
                 addParents(dto, uriInfo, httpHeaders, locale, zoneId, isAdmin, readable);
             }
             addMetadata(dto, namespaces, null, isAdmin);
+            removeUnreadableNames(dto, readable);
             dto.editable = isEditable(dto);
             if (dto instanceof EnrichedGroupItemDTO enrichedGroupItemDTO) {
                 for (EnrichedItemDTO member : enrichedGroupItemDTO.members) {
@@ -1107,14 +1112,16 @@ public class ItemResource implements RESTResource {
             return Response.status(Status.NOT_FOUND).build();
         }
 
+        final Predicate<String> readable = readableBy(securityContext);
         Item foundItem = findParentByTag(getReadableItem(itemName, securityContext),
-                SemanticsPredicates.isA(semanticClass));
-        if (foundItem == null || !isReadable(foundItem, securityContext)) {
+                SemanticsPredicates.isA(semanticClass).and(candidate -> readable.test(candidate.getName())));
+        if (foundItem == null) {
             return Response.status(Status.NOT_FOUND).build();
         }
 
         EnrichedItemDTO dto = EnrichedItemDTOMapper.map(foundItem, false, null, uriBuilder(uriInfo, httpHeaders),
                 locale, zoneId, securityContext.isUserInRole(Role.ADMIN));
+        removeUnreadableNames(dto, readable);
         dto.editable = isEditable(dto);
         return JSONResponse.createResponse(Status.OK, dto, null);
     }
@@ -1206,20 +1213,54 @@ public class ItemResource implements RESTResource {
      */
     private @Nullable Item getReadableItem(String itemName, SecurityContext securityContext) {
         Item item = getItem(itemName);
-        return item != null && isReadable(item, securityContext) ? item : null;
-    }
-
-    private boolean isReadable(Item item, SecurityContext securityContext) {
-        return hasPermission(item, ItemAction.READ, securityContext);
+        return item != null && hasPermission(item, ItemAction.READ, securityContext) ? item : null;
     }
 
     /**
      * Gets a filter for the items the caller may read, which stays usable while the response is streamed.
      */
-    private Predicate<Item> readableBy(SecurityContext securityContext) {
+    private Predicate<String> readableBy(SecurityContext securityContext) {
         Authentication authentication = RequestAuthentication.of(securityContext);
-        return item -> authorizationService.hasPermission(authentication, ResourceType.ITEM, item.getName(),
+        return itemName -> authorizationService.hasPermission(authentication, ResourceType.ITEM, itemName,
                 ItemAction.READ);
+    }
+
+    private Collection<Item> getReadableItems(@Nullable String type, @Nullable String tags,
+            SecurityContext securityContext) {
+        return authorizationService.filterAuthorized(RequestAuthentication.of(securityContext), getItems(type, tags),
+                ResourceType.ITEM, ItemAction.READ, Item::getName);
+    }
+
+    /**
+     * Removes the names of groups and semantically related items the caller may not read, as a name can tell as much as
+     * the item itself. Members and parents are covered as well.
+     */
+    private void removeUnreadableNames(EnrichedItemDTO dto, Predicate<String> readable) {
+        if (!authorizationService.isEnabled()) {
+            return;
+        }
+        dto.groupNames = dto.groupNames.stream().filter(readable).toList();
+        if (dto.metadata != null
+                && dto.metadata.get(SemanticTags.METADATA_NAMESPACE) instanceof MetadataDTO semantics) {
+            Map<String, Object> relations = semantics.config;
+            if (relations != null) {
+                relations = new HashMap<>(relations);
+                // the values are names of items, except for the property of a point, which is a tag
+                relations.values().removeIf(
+                        value -> value instanceof String name && getItem(name) != null && !readable.test(name));
+                semantics.config = relations.isEmpty() ? null : relations;
+            }
+        }
+        if (dto instanceof EnrichedGroupItemDTO group) {
+            for (EnrichedItemDTO member : group.members) {
+                removeUnreadableNames(member, readable);
+            }
+        }
+        if (dto.parents != null) {
+            for (EnrichedItemDTO parent : dto.parents) {
+                removeUnreadableNames(parent, readable);
+            }
+        }
     }
 
     /**
@@ -1299,9 +1340,9 @@ public class ItemResource implements RESTResource {
     }
 
     private void addParents(EnrichedItemDTO dto, UriInfo uriInfo, HttpHeaders httpHeaders, Locale locale, ZoneId zoneId,
-            boolean isAdmin, Predicate<Item> readable) {
+            boolean isAdmin, Predicate<String> readable) {
         dto.parents = dto.groupNames.stream() //
-                .map(groupName -> getItem(groupName)).filter(Objects::nonNull).filter(readable) //
+                .filter(readable).map(this::getItem).filter(Objects::nonNull) //
                 .map(parentItem -> EnrichedItemDTOMapper.map(parentItem, false, null, uriBuilder(uriInfo, httpHeaders),
                         locale, zoneId, isAdmin)) //
                 .peek(parentEnrichedItemDto -> addParents(parentEnrichedItemDto, uriInfo, httpHeaders, locale, zoneId,
@@ -1332,6 +1373,6 @@ public class ItemResource implements RESTResource {
         return AbstractEvent.buildDelegatedSource(source, REST_SOURCE, username);
     }
 
-    private record ValueContainer(String value, @Nullable String source) {
+    record ValueContainer(String value, @Nullable String source) {
     }
 }
