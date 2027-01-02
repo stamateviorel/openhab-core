@@ -18,7 +18,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * A {@link Selector} that matches items by tag. Expression: {@code "tag:<tagName>"}
  * <p>
  * The simple {@link #matches(String)} always returns {@code false} — tag matching
- * requires entity access, resolved by the {@code ItemPermissionEvaluator} in Phase 1.
+ * requires entity access, resolved by the {@code ItemPermissionEvaluator}.
  *
  * @author Gabor Bicskei - Initial contribution
  *

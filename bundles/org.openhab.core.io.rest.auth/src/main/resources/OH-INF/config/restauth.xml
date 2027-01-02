@@ -9,7 +9,8 @@
 			<label>Implicit User Role</label>
 			<description>By default, operations requiring the "user" role are available when unauthenticated. Disabling this
 				option will enforce authorization for these operations. Warning: This causes clients that do not support
-				authentication to break.</description>
+				authentication to break. While role-based access control is enabled, such requests only get the role
+				"guest".</description>
 			<default>true</default>
 		</parameter>
 		<parameter name="trustedHosts" type="text">
