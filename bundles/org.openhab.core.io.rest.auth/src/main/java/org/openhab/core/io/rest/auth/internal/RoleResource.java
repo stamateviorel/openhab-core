@@ -54,6 +54,7 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -82,7 +83,7 @@ public class RoleResource implements RESTResource {
     /** The URI path to this resource */
     public static final String PATH_ROLES = "auth/roles";
 
-    private static final Pattern VALID_NAME = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final Pattern VALID_NAME = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     private final Logger logger = LoggerFactory.getLogger(RoleResource.class);
 
@@ -95,6 +96,11 @@ public class RoleResource implements RESTResource {
         this.userRegistry = userRegistry;
     }
 
+    /**
+     * Returns all roles, the built-in ones and the custom ones, sorted by name.
+     *
+     * @return a {@link Response} containing a JSON array of {@link RoleDTO} objects
+     */
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "getRoles", summary = "Get all roles.", responses = {
@@ -105,6 +111,12 @@ public class RoleResource implements RESTResource {
         return Response.ok(new Stream2JSONInputStream(roles)).build();
     }
 
+    /**
+     * Returns a single role.
+     *
+     * @param name the name of the role
+     * @return a {@link Response} containing the {@link RoleDTO}, or 404 if there is no such role
+     */
     @GET
     @Path("/{name}")
     @Produces(MediaType.APPLICATION_JSON)
@@ -116,55 +128,88 @@ public class RoleResource implements RESTResource {
         return role == null ? notFound(name) : JSONResponse.createResponse(Status.OK, toDTO(role), null);
     }
 
+    /**
+     * Creates a custom role.
+     *
+     * @param data the name, the description and the permissions of the role
+     * @return a {@link Response} containing the created {@link RoleDTO}, or an error response
+     */
+    @POST
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "createRole", summary = "Create a role.", responses = {
+            @ApiResponse(responseCode = "201", description = "Role created", content = @Content(schema = @Schema(implementation = RoleDTO.class))),
+            @ApiResponse(responseCode = "400", description = "Invalid name or permissions"),
+            @ApiResponse(responseCode = "409", description = "Role already exists") })
+    public Response createRole(@Nullable RoleDTO data) {
+        String name = data == null ? null : data.name;
+        if (data == null || name == null || !VALID_NAME.matcher(name).matches()) {
+            return badRequest("A name of at most 64 letters, digits, '_' and '-' is required.");
+        }
+        RoleDefinition role;
+        try {
+            role = toRole(name, data);
+        } catch (IllegalArgumentException e) {
+            return badRequest(Objects.requireNonNullElse(e.getMessage(), "Invalid permissions."));
+        }
+        try {
+            roleRegistry.add(role);
+        } catch (IllegalArgumentException e) {
+            return JSONResponse.createErrorResponse(Status.CONFLICT, "A role with name '" + name + "' already exists.");
+        }
+        logger.info("Created role '{}'", name);
+        return JSONResponse.createResponse(Status.CREATED, toDTO(role), null);
+    }
+
+    /**
+     * Replaces the description and all permissions of a custom role. They apply at once to all users with this role.
+     *
+     * @param name the name of the role, which cannot be changed
+     * @param data the new description and permissions
+     * @return a {@link Response} containing the updated {@link RoleDTO}, or an error response
+     */
     @PUT
     @Path("/{name}")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(operationId = "putRole", summary = "Create a role, or replace its description and permissions.", responses = {
-            @ApiResponse(responseCode = "200", description = "Role updated", content = @Content(schema = @Schema(implementation = RoleDTO.class))),
-            @ApiResponse(responseCode = "201", description = "Role created", content = @Content(schema = @Schema(implementation = RoleDTO.class))),
-            @ApiResponse(responseCode = "400", description = "Invalid name or permission"),
+    @Operation(operationId = "updateRole", summary = "Replace the description and the permissions of a role.", responses = {
+            @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = RoleDTO.class))),
+            @ApiResponse(responseCode = "400", description = "Invalid permissions, or another name than in the path"),
+            @ApiResponse(responseCode = "404", description = "Role not found"),
             @ApiResponse(responseCode = "405", description = "Role is not editable") })
-    public synchronized Response putRole(@PathParam("name") String name, @Nullable RoleDTO data) {
+    public Response updateRole(@PathParam("name") String name, @Nullable RoleDTO data) {
         if (data == null || (data.name != null && !name.equals(data.name))) {
             return badRequest("A role with the same name as in the path is required.");
         }
-        List<@Nullable PermissionDTO> permissionDTOs = data.permissions;
-        if (permissionDTOs == null) {
-            // not the same as an empty list, so that forgetting them does not silently take away all permissions
-            return badRequest("The permissions are required.");
-        }
-        Set<Permission> permissions = new HashSet<>();
+        RoleDefinition role;
         try {
-            for (PermissionDTO permission : permissionDTOs) {
-                if (permission == null) {
-                    return badRequest("A permission is empty.");
-                }
-                permissions.add(permission.toPermission());
-            }
+            role = toRole(name, data);
         } catch (IllegalArgumentException e) {
-            return badRequest("Invalid permission: " + e.getMessage());
+            return badRequest(Objects.requireNonNullElse(e.getMessage(), "Invalid permissions."));
         }
 
-        RoleDefinition role = new RoleDefinition(name, Objects.requireNonNullElse(data.description, ""), permissions,
-                false);
         RoleDefinition existing = roleRegistry.get(name);
         if (existing == null) {
-            if (!VALID_NAME.matcher(name).matches()) {
-                return badRequest("The name of a role may only contain letters, digits, '_' and '-'.");
-            }
-            roleRegistry.add(role);
-            logger.info("Created role '{}'", name);
-            return JSONResponse.createResponse(Status.CREATED, toDTO(role), null);
+            return notFound(name);
         }
         if (!roleRegistry.isEditable(existing)) {
             return notEditable(name);
         }
-        roleRegistry.update(role);
+        if (roleRegistry.update(role) == null) {
+            // the role was deleted in the meantime
+            return notFound(name);
+        }
         logger.info("Updated role '{}'", name);
         return JSONResponse.createResponse(Status.OK, toDTO(role), null);
     }
 
+    /**
+     * Deletes a custom role. This is refused while users have the role, as they would otherwise silently get the
+     * permissions of a later role with the same name.
+     *
+     * @param name the name of the role
+     * @return a {@link Response} with status 200 on success, or an error response
+     */
     @DELETE
     @Path("/{name}")
     @Produces(MediaType.APPLICATION_JSON)
@@ -173,7 +218,7 @@ public class RoleResource implements RESTResource {
             @ApiResponse(responseCode = "404", description = "Role not found"),
             @ApiResponse(responseCode = "405", description = "Role is not editable"),
             @ApiResponse(responseCode = "409", description = "Role is assigned to users") })
-    public synchronized Response deleteRole(@PathParam("name") String name) {
+    public Response deleteRole(@PathParam("name") String name) {
         RoleDefinition role = roleRegistry.get(name);
         if (role == null) {
             return notFound(name);
@@ -181,20 +226,40 @@ public class RoleResource implements RESTResource {
         if (!roleRegistry.isEditable(role)) {
             return notEditable(name);
         }
-        // otherwise these users would silently get the permissions of a later role with the same name
-        List<String> users = userRegistry.getAll().stream().filter(user -> user.getRoles().contains(name))
-                .map(User::getName).sorted().toList();
-        if (!users.isEmpty()) {
-            return JSONResponse.createErrorResponse(Status.CONFLICT,
-                    "Role '" + name + "' is assigned to: " + String.join(", ", users));
+        synchronized (UserResource.ROLE_ASSIGNMENT_LOCK) {
+            List<String> users = userRegistry.getAll().stream()
+                    .filter(user -> UserResource.rolesOf(user).contains(name)).map(User::getName).sorted().toList();
+            if (!users.isEmpty()) {
+                return JSONResponse.createErrorResponse(Status.CONFLICT,
+                        "Role '" + name + "' is assigned to: " + String.join(", ", users));
+            }
+            if (roleRegistry.remove(name) == null) {
+                // the role was deleted in the meantime
+                return notFound(name);
+            }
         }
-        roleRegistry.remove(name);
         logger.info("Deleted role '{}'", name);
         return Response.ok().build();
     }
 
+    private static RoleDefinition toRole(String name, RoleDTO data) {
+        List<@Nullable PermissionDTO> permissionDTOs = data.permissions;
+        if (permissionDTOs == null) {
+            // not the same as an empty list, so that forgetting them does not silently take away all permissions
+            throw new IllegalArgumentException("The permissions are required.");
+        }
+        Set<Permission> permissions = new HashSet<>();
+        for (PermissionDTO permission : permissionDTOs) {
+            if (permission == null) {
+                throw new IllegalArgumentException("A permission is empty.");
+            }
+            permissions.add(permission.toPermission());
+        }
+        return new RoleDefinition(name, Objects.requireNonNullElse(data.description, ""), permissions, false);
+    }
+
     private RoleDTO toDTO(RoleDefinition role) {
-        return new RoleDTO(role, !roleRegistry.isDefault(role));
+        return new RoleDTO(role, roleRegistry.isEditable(role));
     }
 
     private static Response badRequest(String message) {

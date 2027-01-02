@@ -12,6 +12,8 @@
  */
 package org.openhab.core.io.rest.auth.internal;
 
+import java.util.Arrays;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.auth.Actions;
@@ -33,7 +35,7 @@ public class PermissionDTO {
     public @Nullable String resourceType;
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "* for all, id:<name>, and for items also group:<name>, tag:<name> or location:<name>")
     public @Nullable String selector;
-    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "READ")
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "ITEM: READ, COMMAND or EDIT; PAGE: READ, EDIT or MANAGE; SITEMAP: READ", example = "READ")
     public @Nullable String action;
 
     public PermissionDTO() {
@@ -58,10 +60,9 @@ public class PermissionDTO {
         if (resourceType == null || selector == null || action == null) {
             throw new IllegalArgumentException("A permission needs a resourceType, a selector and an action");
         }
-        if (selector.endsWith(":")) {
-            throw new IllegalArgumentException("Selector without a value: " + selector);
-        }
-        ResourceType type = ResourceType.valueOf(resourceType);
+        ResourceType type = Arrays.stream(ResourceType.values()).filter(t -> t.name().equalsIgnoreCase(resourceType))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown resource type '" + resourceType
+                        + "'. Valid resource types: " + Arrays.toString(ResourceType.values())));
         return new Permission(type, SelectorParser.parse(selector), Actions.parse(type, action));
     }
 }
