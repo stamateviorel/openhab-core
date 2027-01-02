@@ -234,35 +234,29 @@ public class UIResource implements RESTResource {
     }
 
     /**
-     * Refuses the system namespaces to users who are not administrators, and others to custom roles. Sitemaps made in
-     * the UI are stored in the
+     * Refuses the system namespaces to users who are not administrators. Sitemaps made in the UI are stored in the
      * "system:sitemap" namespace, and their Image and Video URLs can contain a camera login. Namespaces are compared
      * the way their storage file is named, since other spellings such as "system_sitemap" open the same file, and
      * only plain ASCII names are accepted, since case-insensitive file systems also match letters such as "ſ" to "s".
+     * <p>
+     * With role-based access control, other roles than the built-in ones only reach pages, which are checked one by
+     * one, and the widgets to show them with.
      */
     private @Nullable Response denyIfNotAllowed(SecurityContext securityContext, String namespace) {
         if (securityContext.isUserInRole(Role.ADMIN) || (namespace.matches("[A-Za-z0-9_.:-]+")
-                && !namespace.replace(':', '_').toLowerCase(Locale.ROOT).startsWith("system_"))) {
-            return mayReadNamespace(securityContext, namespace) ? null : accessDenied(securityContext);
+                && !namespace.replace(':', '_').toLowerCase(Locale.ROOT).startsWith("system_")
+                && mayReadNamespace(securityContext, namespace))) {
+            return null;
         }
-        return accessDenied(securityContext);
-    }
-
-    /**
-     * Checks whether the caller may read a namespace that is not reserved to administrators. Custom roles only reach
-     * pages, which are checked one by one, and the widgets to show them with. These names are compared literally, so
-     * other spellings that open the same file are refused.
-     */
-    private boolean mayReadNamespace(SecurityContext securityContext, String namespace) {
-        return !authorizationService.isEnabled() || securityContext.isUserInRole(Role.USER)
-                || securityContext.isUserInRole(Role.ADMIN) || NAMESPACE_PAGES.equals(namespace)
-                || NAMESPACE_WIDGETS.equals(namespace);
-    }
-
-    private static Response accessDenied(SecurityContext securityContext) {
         return securityContext.getUserPrincipal() == null
                 ? JSONResponse.createErrorResponse(Status.UNAUTHORIZED, "Authentication required")
                 : JSONResponse.createErrorResponse(Status.FORBIDDEN, "Access denied");
+    }
+
+    private boolean mayReadNamespace(SecurityContext securityContext, String namespace) {
+        // other spellings that open the same file are refused here
+        return !authorizationService.isEnabled() || securityContext.isUserInRole(Role.USER)
+                || NAMESPACE_PAGES.equals(namespace) || NAMESPACE_WIDGETS.equals(namespace);
     }
 
     @POST
