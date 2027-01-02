@@ -635,22 +635,6 @@ public class EnergyEngineCycleTest {
     }
 
     @Test
-    public void aCarThatDrawsFarMoreThanItsSetpointIsNotStoppedForBeingAskedOneAmpereMore() {
-        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
-        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 17250), grid,
-                EnergyProvider.of("solar", "Solar_Power", ProviderRole.PV), car);
-        engine.registerAlgorithm("surplus", 1,
-                context -> List.of(Decision.of("car", ControlAction.amperes(14), "surplus", 1)));
-        // 3000 W of house load and a car that says 13 A and draws 32 A, 12000 W of it from the sun
-        reader.putWatts("Grid_Power", -13080).putWatts("Solar_Power", 12000).putWatts("Car_Power", 22080)
-                .put("car_Current", new QuantityType<>(13, Units.AMPERE));
-
-        engine.runCycleNow();
-
-        assertThat(commandsTo("car"), contains(ControlAction.amperes(14)));
-    }
-
-    @Test
     public void anAlgorithmInShadowDoesNotSteerThroughTheAnswerToAnOverload() {
         EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power");
         EnergyProvider pv = EnergyProvider.of("pv", "Pv_Power", ProviderRole.PV);

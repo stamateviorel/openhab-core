@@ -458,6 +458,24 @@ public class ElectricalLimitFloorTest {
     }
 
     @Test
+    public void aCarWhoseMeterLagsIsNotRaisedToASetpointItsOldDrawWouldCover() {
+        // turned down from 20 A to 7 A, its meter still shows the 13800 W of before; 18 A would draw less than that.
+        // The house takes 4000 W and the car really 4830 W, so the import is within the 10000 W
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
+                .withPhases(Set.of(1, 2, 3)).withReportedState("7 A").withMeasuredWatts(13800);
+        EnergyContext context = context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(10000)).gridWatts(-8830)
+                .uncontrolledWatts(4000).participant(car).build();
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(18), TEST_ALGORITHM, 1)));
+
+        // 6000 W are free, at up to 759 W for an ampere: it keeps its 7 A, not the 18 A that would bring the import
+        // to 16420 W
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(7)));
+    }
+
+    @Test
     public void aPhaseThatReadsLessThanACarWithoutDeclaredPhasesDrawsIsNotCountedBelowZero() {
         // the sun carries most of the car on every phase
         ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
