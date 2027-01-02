@@ -2233,6 +2233,8 @@ public class ItemUIRegistryImplTest {
         // (nested widget mock returns null for getLabel/getIcon unless stubbed)
         assertEquals("TargetSitemapLabel", resolvedNested.getLabel());
         assertEquals("targetIcon", resolvedNested.getIcon());
+        assertEquals("target", uiRegistry.getNestedSitemapName(resolvedNested));
+        assertNull(uiRegistry.getNestedSitemapName(frameMock));
 
         // Its children should be copies of the target sitemap's widgets and must be retrievable
         List<Widget> nestedChildren = uiRegistry.getChildren((Parent) resolvedNested);
@@ -2247,6 +2249,12 @@ public class ItemUIRegistryImplTest {
         // retrieving via top-level sitemap with the child's id must return the same widget object
         Widget retrieved = uiRegistry.getWidget(sitemapMock, childId);
         assertSame(nestedChild, retrieved);
+
+        // a request that still uses the widget has to know that it stands for a sitemap with its own permission
+        when(targetSitemap.getName()).thenReturn("target");
+        uiRegistry.removed(targetSitemap);
+        assertNotSame(resolvedNested, uiRegistry.getChildren(frameMock).getFirst());
+        assertEquals("target", uiRegistry.getNestedSitemapName(resolvedNested));
     }
 
     @Test

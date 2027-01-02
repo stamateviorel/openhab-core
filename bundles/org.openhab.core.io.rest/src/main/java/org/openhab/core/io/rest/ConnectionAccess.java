@@ -98,6 +98,15 @@ public final class ConnectionAccess {
     }
 
     /**
+     * Gets who the client was authenticated as when it connected.
+     *
+     * @return the authentication of the client
+     */
+    public Authentication getAuthentication() {
+        return authentication;
+    }
+
+    /**
      * Tells whether the client has the administrator role.
      *
      * @return true if it is an administrator
