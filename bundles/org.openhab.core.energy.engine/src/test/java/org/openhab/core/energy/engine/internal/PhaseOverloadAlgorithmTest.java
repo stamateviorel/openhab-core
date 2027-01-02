@@ -1129,6 +1129,132 @@ public class PhaseOverloadAlgorithmTest {
     }
 
     @Test
+    public void aModeDeviceWithSeveralModesFitsAgainAtTheModeItWasIn() {
+        EnergyConsumer pump = EnergyConsumer.of("pump", "pump_Mode",
+                ModeControllableProfile.of("blocked", "normal", "recommended", "forced")
+                        .withModeDraws(Map.of("blocked", new QuantityType<>(0, Units.WATT), "normal",
+                                new QuantityType<>(1500, Units.WATT), "recommended",
+                                new QuantityType<>(3000, Units.WATT), "forced", new QuantityType<>(5000, Units.WATT))),
+                20).withMeasurement("pump_Power");
+        ParticipantState blocked = ParticipantState.of(pump).withReportedState("blocked").withMeasuredWatts(0);
+        assertThat(algorithm.evaluate(totalOnly(T0, 5750, 6000)
+                .participant(ParticipantState.of(pump).withReportedState("normal").withMeasuredWatts(1400)).build())
+                .get(0).action(), is(ControlAction.mode("blocked")));
+
+        // the wait is over, and the 1500 W of the mode it was in do not fit next to 4500 W
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0.plusSeconds(300), 5750, 4500).participant(blocked).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).reason(), is("restricted for the fuse at " + clock(T0)
+                + ", not restarted while there is no room for the 1500 W it draws"));
+
+        // next to a base load of 1000 W they fit, whatever its strongest mode would draw
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(360), 5750, 1000).participant(blocked).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aLoadThatDidNotFollowItsSwitchOffIsNotKeptAsItIs() {
+        assertThat(boiler(0, 11000, true).get(0).action(), is(ControlAction.off()));
+
+        // the switch-off got lost: the boiler is still on, and what else caused the overload is gone
+        assertThat(boiler(120, 9000, true), is(empty()));
+
+        // once it is off it is kept off like any other load that was shed
+        assertThat(boiler(180, 6000, false).get(0).action(), is(ControlAction.hold()));
+    }
+
+    @Test
+    public void aCarThatOnceDidNotFollowIsCountedOnAgainOnceTheBudgetsHeldForFiveMinutes() {
+        EnergyConsumer first = car("a", ALL);
+        EnergyConsumer second = car("b", ALL);
+        twoCars(0, 0, charging(first, 20), charging(second, 20));
+        twoCars(120, 0, charging(first, 20), charging(second, 20));
+        assertThat(twoCars(240, 0, charging(first, 20), charging(second, 12)), is(empty()));
+
+        // the next evening there are 3 A of other load: the first car gives them, and the second is left alone
+        List<Decision> decisions = twoCars(86400, 3, charging(first, 20), charging(second, 12));
+
+        assertThat(decisions.stream().map(Decision::participantId).toList(), contains("a"));
+        assertThat(amperes(decisions.get(0)), is(17.0));
+    }
+
+    @Test
+    public void aDeviceThatDoesNotFollowStaysMarkedWhileTheOverloadLasts() {
+        EnergyConsumer first = car("a", ALL);
+        EnergyConsumer second = car("b", ALL);
+        twoCars(0, 0, charging(first, 20), charging(second, 20));
+        twoCars(120, 0, charging(first, 20), charging(second, 20));
+
+        // ten minutes later the second car has not followed either and the phases are still over
+        List<Decision> decisions = twoCars(720, 0, charging(first, 20), charging(second, 20));
+
+        assertThat(decisions.stream().map(Decision::participantId).toList(), containsInAnyOrder("a", "b"));
+        assertThat(decisions.stream().map(Decision::action).toList(), everyItem(is(ControlAction.stop())));
+    }
+
+    @Test
+    public void twoJudgementsAfterADipAreNoExcessThatLasts() {
+        // an oven element on a cycle of 15 s: over at 0 and 15 s, within the budget until 75 s, over again from 90 s
+        for (int seconds = 0; seconds <= 135; seconds += 15) {
+            boolean over = seconds <= 15 || seconds >= 90;
+            assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(seconds), 10000, over ? 11000 : 9000)
+                    .participant(held("heater", 50, 3000)).build()), is(empty()));
+        }
+
+        List<Decision> decisions = algorithm
+                .evaluate(totalOnly(T0.plusSeconds(150), 10000, 11000).participant(held("heater", 50, 3000)).build());
+        assertThat(decisions, hasSize(1));
+        assertThat(decisions.get(0).action(), is(ControlAction.off()));
+    }
+
+    /** A charger declared to hold its minimum that is stopped for the fuse two minutes after the start. */
+    private EnergyConsumer stoppedHoldingCharger() {
+        EnergyConsumer car = holdingWallbox("car", 10, 6, 16).withPhases(Set.of(1)).withMeasurement("car_Power");
+        algorithm.evaluate(totalOnly(T0, 8000, 10680).participant(charging(car, 16)).build());
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(120), 8000, 8380).participant(charging(car, 6)).build())
+                .get(0).action(), is(ControlAction.stop()));
+        return car;
+    }
+
+    @Test
+    public void aChargerDeclaredToHoldItsMinimumIsNotStartedAgainMoreThanAnHourAfterItsStop() {
+        EnergyConsumer car = stoppedHoldingCharger();
+
+        // the cooking goes on for an hour
+        assertThat(steps(totalOnly(T0.plusSeconds(3600), 8000, 7000).participant(charging(car, 0)).build()),
+                is(empty()));
+
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(3780), 8000, 500).participant(charging(car, 0)).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aChargerDeclaredToHoldItsMinimumIsNotStartedAgainOnceItsCarWasUnplugged() {
+        EnergyConsumer car = stoppedHoldingCharger();
+        Instant unplugged = T0.plusSeconds(180);
+        assertThat(
+                algorithm.evaluate(totalOnly(unplugged, 8000, 7000)
+                        .participant(charging(car, 0).withReady(false).withReadyChangedAt(unplugged)).build()),
+                is(empty()));
+
+        // half an hour later a car is plugged in, with room for its minimum and without sun
+        Instant plugged = T0.plusSeconds(1800);
+        assertThat(algorithm.evaluate(
+                totalOnly(plugged, 8000, 500).participant(charging(car, 0).withReadyChangedAt(plugged)).build()),
+                is(empty()));
+    }
+
+    @Test
+    public void aChargerThatWasPluggedInAgainBetweenTwoCyclesIsNotStartedAgainEither() {
+        EnergyConsumer car = stoppedHoldingCharger();
+
+        Instant plugged = T0.plusSeconds(1700);
+        assertThat(algorithm.evaluate(totalOnly(T0.plusSeconds(1800), 8000, 500)
+                .participant(charging(car, 0).withReadyChangedAt(plugged)).build()), is(empty()));
+    }
+
+    @Test
     public void theFloorLetsTheReductionThroughWhateverTheBudgetSays() {
         EnergyConsumer car = car("car", ALL);
         EnergyContext context = site(2000).participant(charging(car, 32)).build();

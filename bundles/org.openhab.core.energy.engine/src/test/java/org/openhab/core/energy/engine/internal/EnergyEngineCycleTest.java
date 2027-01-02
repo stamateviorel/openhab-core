@@ -629,6 +629,26 @@ public class EnergyEngineCycleTest {
                 contains(PhaseOverloadAlgorithm.ID));
     }
 
+    @Test
+    public void aLoadThatMissedItsSwitchOffForTheFuseIsStillSwitchedOffByAnotherAlgorithm() {
+        EnergyConsumer boiler = simple("boiler", 2, 2000).withMeasurement("Boiler_Power");
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 10000, "ackWindow", 30), grid, boiler);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.registerAlgorithm("timer", 5,
+                context -> List.of(Decision.of("boiler", ControlAction.off(), "timer", 5)));
+        reader.putWatts("Grid_Power", -10400).putWatts("Boiler_Power", 2000).put("boiler_Switch", OnOffType.ON);
+        engine.runCycleNow();
+        assertThat(sink.dispatched().stream().map(Decision::algorithmId).toList(), contains(PhaseOverloadAlgorithm.ID));
+
+        // the telegram was lost: the boiler is still on, and the oven that caused the overload is off
+        reader.putWatts("Grid_Power", -8500);
+        clock.advance(Duration.ofSeconds(60));
+        engine.runCycleNow();
+
+        assertThat(commands(), contains(ControlAction.off(), ControlAction.off()));
+        assertThat(sink.dispatched().getLast().algorithmId(), is("timer"));
+    }
+
     /** What was sent to a device, leaving out the decisions that only keep one as it is. */
     private List<ControlAction> commands() {
         return sink.dispatched().stream().map(Decision::action)

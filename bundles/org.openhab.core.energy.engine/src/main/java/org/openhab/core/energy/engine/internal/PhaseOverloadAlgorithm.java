@@ -75,7 +75,7 @@ import org.osgi.service.component.annotations.Modified;
  * that is running
  * and a load of unknown draw are never used. One whose last command is not yet acknowledged is left to finish, and what
  * that command takes off counts as gone. A device that does not follow is asked again, and nothing is counted on it
- * until it reports another state, so the next load is used.
+ * until it reports another state or the budgets have held for five minutes, so the next load is used.
  * <p>
  * After a decision the same reading is not judged again. Every budget is judged on its own reading: the next judgement
  * of a budget waits for a reading of it taken after the devices had the time to follow, or for the meter to settle
@@ -85,9 +85,11 @@ import org.osgi.service.component.annotations.Modified;
  * neither a charge mode nor a device protection outbids them.
  * <p>
  * What it turned down is not raised for five minutes. What it stopped, switched off or restricted stays so for five
- * minutes, and after that until the readings leave room for what the load drew or declares, whichever is more. A load
+ * minutes, and after that until the readings leave room for what the load drew or declares, whichever is more. One
+ * that still runs because it did not follow is not kept so: that would only keep others from switching it off. A load
  * that is shed again within an hour of running again waits twice as long each time, up to an hour. A charger declared
- * to hold its minimum is then started at its minimum again, as an ordinary decision the electrical limit checks.
+ * to hold its minimum is then started at its minimum again, as an ordinary decision the electrical limit checks, if
+ * that is within the hour after its stop and it has stayed ready since.
  *
  * @author Stamate Viorel - Initial contribution
  */
@@ -247,10 +249,25 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             boolean started = state != null && !state.commandPending() && runs(state) && !unanswered.contains(id);
             return started && shed.restartedAt() == null ? shed.restarted(now) : shed;
         });
-        shedAt.values().removeIf(shed -> {
-            Instant restarted = shed.restartedAt();
-            return restarted != null && !now.isBefore(restarted.plus(REPEAT));
+        shedAt.entrySet().removeIf(entry -> {
+            Instant restarted = entry.getValue().restartedAt();
+            return restarted != null ? !now.isBefore(restarted.plus(REPEAT))
+                    : restartLapsed(context.participants().get(entry.getKey()), entry.getValue().at(), now);
         });
+    }
+
+    /**
+     * Tells whether a charger declared to hold its minimum is no longer started again by this response: it was stopped
+     * an hour ago or longer, or it has not stayed ready since, as when its car was unplugged.
+     */
+    private static boolean restartLapsed(@Nullable ParticipantState state, Instant stopped, Instant now) {
+        if (state == null || !(state.participant() instanceof EnergyConsumer consumer)
+                || !(consumer.profile() instanceof ControllableProfile profile) || !holdsItsMinimum(state, profile)) {
+            return false;
+        }
+        Instant readyChanged = state.readyChangedAt();
+        return !now.isBefore(stopped.plus(REPEAT)) || !state.ready()
+                || readyChanged != null && readyChanged.isAfter(stopped);
     }
 
     /** Notes what a decision turned down, stopped, switched off or restricted, for the wait that follows. */
@@ -274,9 +291,14 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
     /**
      * Returns the devices that do not follow: they were asked for less, no command is on its way to them any more and
-     * they still report the state they had. What was asked of a device is forgotten once it reports another state.
+     * they still report the state they had. What was asked of a device is forgotten once it reports another state, and
+     * of all devices once no budget has been seen exceeded and nothing was decided for the time of a restart wait.
      */
     private Set<String> unanswered(EnergyContext context) {
+        Instant decided = decidedAt;
+        if (overSince.isEmpty() && decided != null && !context.timestamp().isBefore(decided.plus(RESTART_WAIT))) {
+            asked.clear();
+        }
         Set<String> unanswered = new HashSet<>();
         for (Map.Entry<String, Asked> entry : List.copyOf(asked.entrySet())) {
             ParticipantState state = context.participants().get(entry.getKey());
@@ -304,7 +326,9 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
         List<Decision> kept = new ArrayList<>();
         shedAt.forEach((id, shed) -> {
             ParticipantState state = context.participants().get(id);
-            if (state == null || shed.at().equals(now) || shed.restartedAt() != null) {
+            if (state == null || shed.at().equals(now) || shed.restartedAt() != null
+                    || !state.commandPending() && runs(state)) {
+                // it runs, whether it was started again or never followed: there is no restart to keep it from
                 return;
             }
             String since = shed.how() + " for the fuse at " + clock.format(shed.at());
@@ -425,7 +449,7 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
             overSince.put(key, seen);
             Seen inARow = overInARow.get(key);
             if (inARow == null) {
-                overInARow.put(key, seen);
+                overInARow.put(key, new Seen(now, read, now));
             } else if (inARow.hasLasted(LASTING, now, read)) {
                 lasting.add(key);
             }
@@ -609,13 +633,17 @@ public class PhaseOverloadAlgorithm implements EnergyAlgorithm, EngineOwnedAlgor
 
         /**
          * Returns what has to fit before a load this response sheds may start again: the minimum of a setpoint load,
-         * and of any other load what it draws or what it declares, whichever is more.
+         * and of any other load what it draws or what it declares, whichever is more. A mode load declares that for
+         * the mode it is in.
          */
         private double restartWatts(ParticipantState state, ControlAction action) {
             if (state.consumer().orElseThrow().profile() instanceof ControllableProfile) {
                 return estimator.minimumLoadWatts(state).orElse(0);
             }
-            return Math.max(Load.of(state, estimator, false).draw, estimator.ratedLoadWatts(state).orElse(0))
+            double declared = state.consumer().orElseThrow().profile() instanceof ModeControllableProfile
+                    ? estimator.currentDrawWatts(state)
+                    : estimator.ratedLoadWatts(state).orElse(0);
+            return Math.max(Load.of(state, estimator, false).draw, declared)
                     - estimator.loadWatts(state, action).orElse(0);
         }
 
