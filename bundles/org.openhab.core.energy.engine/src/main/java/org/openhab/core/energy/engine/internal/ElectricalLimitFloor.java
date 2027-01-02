@@ -133,7 +133,8 @@ public class ElectricalLimitFloor {
                 pass.admitted.add(new Admission(decision, null, exemptionReason(state) + ", booked but never trimmed"));
                 continue;
             }
-            boolean raises = !estimator.doesNotRaise(state, decision.action());
+            boolean raises = !estimator.doesNotRaise(state, decision.action())
+                    || raisesSetpoint(state, decision.action());
             if (context.measurementsStale() && raises && decision.kind() != DecisionKind.DEVICE_PROTECTION) {
                 pass.rejected.add(DecisionOutcome.of(decision, DecisionStatus.DEFERRED,
                         "safety measurements are stale, load increases are refused until they return"));
@@ -161,7 +162,8 @@ public class ElectricalLimitFloor {
 
             double watts = estimate.getAsDouble();
             double allowed = ledger.headroomFor(state);
-            if (watts <= 0 || watts <= allowed || answersOverload(decision, state)) {
+            boolean fits = watts <= allowed && !(raises && atTheMeter(state, decision.action()) > allowed);
+            if (watts <= 0 || fits || answersOverload(decision, state)) {
                 pass.admit(decision, null, "", watts, state);
                 continue;
             }
@@ -361,9 +363,10 @@ public class ElectricalLimitFloor {
     /**
      * Returns what the floor books for an action: for a consumer the larger of its declared figure
      * and its live measurement, since a device follows a command with a lag, so a reduction frees no
-     * headroom before the measurement shows it. A provider is booked at its declared figure but never
-     * below zero: supply it is only told to give may never come, and what it supplies now is in the
-     * phase readings already.
+     * headroom before the measurement shows it. Of that measurement only what the reported setpoint
+     * explains is booked: the rest is in the uncontrolled load. A provider is booked at its declared
+     * figure but never below zero: supply it is only told to give may never come, and what it supplies
+     * now is in the phase readings already.
      */
     private OptionalDouble bookedWatts(ParticipantState state, ControlAction action) {
         OptionalDouble declared = estimator.loadWatts(state, action);
@@ -376,7 +379,7 @@ public class ElectricalLimitFloor {
         if (!state.hasMeasurement()) {
             return declared;
         }
-        double measured = estimator.currentLoadWatts(state);
+        double measured = estimator.explainedLoadWatts(state);
         return measured > declared.getAsDouble() ? OptionalDouble.of(measured) : declared;
     }
 
@@ -426,23 +429,42 @@ public class ElectricalLimitFloor {
     }
 
     /**
-     * Trims a current to the headroom. An ampere counts for what the meter shows of one where that is more than the
-     * nominal figure, by no more than the mains voltage may be above its nominal value.
+     * Trims a current to the headroom at what an ampere really draws, never below the minimum of the consumer: the
+     * minimum is sent where the headroom reaches it at the nominal figure, and nothing where it does not.
      */
     private Optional<ControlAction> trimCurrent(ParticipantState state, double allowedWatts) {
+        double nominal = estimator.wattsPerAmpere(state);
+        double amperes = roundDown(allowedWatts / wattsPerAmpere(state), currentStep);
+        OptionalDouble minimum = estimator.minimumLoadWatts(state);
+        if (minimum.isEmpty()) {
+            return Optional.of(ControlAction.amperes(amperes));
+        }
+        double least = minimum.getAsDouble() / nominal;
+        if (roundDown(allowedWatts / nominal, currentStep) < least - ROUNDING_TOLERANCE) {
+            return Optional.empty();
+        }
+        return Optional.of(ControlAction.amperes(Math.max(amperes, least)));
+    }
+
+    /**
+     * Returns what an ampere of a setpoint draws: what the meter shows of one where that is more than the nominal
+     * figure, by no more than the mains voltage may be above its nominal value.
+     */
+    private double wattsPerAmpere(ParticipantState state) {
         double nominal = estimator.wattsPerAmpere(state);
         double reported = state.participant() instanceof EnergyConsumer consumer
                 && consumer.profile() instanceof ControllableProfile profile
                         ? EngineProhibitions.reportedSetpoint(state, profile).orElse(0)
                         : 0;
-        double wattsPerAmpere = state.hasMeasurement() && reported > ROUNDING_TOLERANCE ? Math.max(nominal,
+        return state.hasMeasurement() && reported > ROUNDING_TOLERANCE ? Math.max(nominal,
                 Math.min(state.measuredWatts() / reported, PowerEstimator.MAINS_TOLERANCE * nominal)) : nominal;
-        double amperes = roundDown(allowedWatts / wattsPerAmpere, currentStep);
-        OptionalDouble minimum = estimator.minimumLoadWatts(state);
-        if (minimum.isPresent() && amperes * wattsPerAmpere < minimum.getAsDouble() - ROUNDING_TOLERANCE) {
-            return Optional.empty();
-        }
-        return Optional.of(ControlAction.amperes(amperes));
+    }
+
+    /** Returns what a current draws at what an ampere really draws, nothing for any other action. */
+    private double atTheMeter(ParticipantState state, ControlAction action) {
+        return action instanceof ControlAction.SetCurrent
+                ? estimator.loadWatts(state, action).orElse(0) * wattsPerAmpere(state) / estimator.wattsPerAmpere(state)
+                : 0;
     }
 
     private static double roundDown(double value, double step) {
@@ -560,8 +582,8 @@ public class ElectricalLimitFloor {
             }
             for (ParticipantState state : context.consumers()) {
                 if (EngineProhibitions.isExemptFromShedding(state)) {
-                    double draw = Math.max(0, Math.max(estimator.currentLoadWatts(state),
-                            state.isReportedOn() ? estimator.ratedLoadWatts(state).orElse(0) : 0));
+                    double draw = Math.max(estimator.explainedLoadWatts(state),
+                            state.isReportedOn() ? estimator.ratedLoadWatts(state).orElse(0) : 0);
                     exempt.add(state.id());
                     exemptWatts += draw;
                     prebook(state, draw);
@@ -581,10 +603,11 @@ public class ElectricalLimitFloor {
 
         /**
          * Returns what a consumer draws or is about to: its measurement or the command still in
-         * flight to it, whichever is larger.
+         * flight to it, whichever is larger. What it draws above what its setpoint explains is left
+         * out: the snapshot keeps that in the uncontrolled load.
          */
         private double inFlight(ParticipantState state) {
-            double draw = Math.max(0, estimator.currentLoadWatts(state));
+            double draw = estimator.explainedLoadWatts(state);
             ControlAction pending = state.pendingCommand();
             return pending == null ? draw : Math.max(draw, estimator.loadWatts(state, pending).orElse(0));
         }

@@ -355,6 +355,28 @@ public class EnergyEngineCycleTest {
     }
 
     @Test
+    public void aCarWhoseFullCurrentFitsOnPaperOnlyIsNotRaisedIntoAnOverloadAgain() {
+        EnergyConsumer car = wallbox("car", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car_Power")
+                .withChargeMode(ChargeMode.FAST, null);
+        EnergyEngine engine = engine(Map.of("shadow", false, "budget", 36570), grid, car);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        engine.addAlgorithm(new ControllableSurplusAlgorithm(SurplusAllocation.withSettings(instantSwitching())));
+
+        double amperes = 32;
+        for (int minute = 0; minute < 15; minute++) {
+            // 14000 W of other load, and 240 V on every phase: 32 A are 22080 W on paper and 23040 W at the meter
+            reader.putWatts("Grid_Power", -14000 - amperes * 720).putWatts("Car_Power", amperes * 720)
+                    .put("car_Current", new QuantityType<>(amperes, Units.AMPERE));
+            engine.runCycleNow();
+            amperes = lastCurrent(amperes);
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        assertThat(commands(), not(empty()));
+        assertThat(commands(), everyItem(is(ControlAction.amperes(31))));
+    }
+
+    @Test
     public void aCarTurnedDownWhileAnOvenRunsIsNotRaisedAgainForFiveMinutes() {
         EnergyEngine engine = fastCarOnABudgetOf17250();
 
@@ -511,6 +533,51 @@ public class EnergyEngineCycleTest {
 
         assertThat(commandsTo("car2"), contains(ControlAction.amperes(16)));
         assertThat(onEveryPhase, is(53.0));
+    }
+
+    /** Two cars on three phases of 53 A each, with the overload response. */
+    private EnergyEngine twoCarsOn53A(Map<String, Object> configuration) {
+        EnergyConsumer first = wallbox("car1", 1, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car1_Power");
+        EnergyConsumer second = wallbox("car2", 2, 6, 32).withPhases(Set.of(1, 2, 3)).withMeasurement("Car2_Power");
+        EnergyEngine engine = engine(configuration,
+                grid.withPhaseItems(Map.of(1, "Grid_L1", 2, "Grid_L2", 3, "Grid_L3")), first, second);
+        engine.addAlgorithm(new PhaseOverloadAlgorithm(SteeringSettings.defaults()));
+        return engine;
+    }
+
+    /** Files a grid reading taken just now that shows this many amperes on every phase. */
+    private void gridReads(double amperesOnEveryPhase) {
+        reader.putWatts("Grid_Power", -690 * amperesOnEveryPhase).putLastUpdate("Grid_Power", clock.instant());
+        for (int phase = 1; phase <= 3; phase++) {
+            reader.putWatts("Grid_L" + phase, -230 * amperesOnEveryPhase).putLastUpdate("Grid_L" + phase,
+                    clock.instant());
+        }
+    }
+
+    @Test
+    public void aCarThatDrawsMoreThanItsLimitSaysDoesNotCostTheOtherCarItsCurrent() {
+        EnergyEngine engine = twoCarsOn53A(Map.of("shadow", false, "phaseCurrentLimit", 53));
+        engine.registerAlgorithm("fast", 1,
+                context -> List.of(Decision.of("car2", ControlAction.amperes(32), "fast", 1)));
+        // the limit Item of the first car says 6 A, and the car goes on drawing 32 A
+        reader.putWatts("Car1_Power", 22080).put("car1_Current", new QuantityType<>(6, Units.AMPERE));
+
+        double amperes = 16;
+        for (int cycle = 0; cycle < 6; cycle++) {
+            // 1000 W of house load on every phase next to both cars: 12040 W on a phase of 12190 W
+            gridReads(1000.0 / 230 + 32 + amperes);
+            reader.putWatts("Car2_Power", amperes * 690).put("car2_Current", new QuantityType<>(amperes, Units.AMPERE));
+            engine.runCycleNow();
+            List<ControlAction> sent = commandsTo("car2");
+            amperes = sent.isEmpty() ? amperes
+                    : sent.getLast() instanceof ControlAction.SetCurrent current ? current.current().doubleValue() : 0;
+            clock.advance(Duration.ofSeconds(60));
+        }
+
+        // 11490 W is free next to the house and what the first car draws, 16 A
+        assertThat(commandsTo("car2"), everyItem(is(ControlAction.amperes(16))));
+        assertThat(commandsTo("car1"), is(empty()));
+        assertThat(amperes, is(16.0));
     }
 
     /** What was sent to a device, leaving out the decisions that only keep one as it is. */

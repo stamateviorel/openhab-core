@@ -488,6 +488,66 @@ public class ElectricalLimitFloorTest {
         assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(21)));
     }
 
+    /** A car on three phases that reports this current and draws this power, next to the given other load. */
+    private static EnergyContext carNextTo(double amperes, double measuredWatts, double budget, double otherWatts) {
+        ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
+                .withPhases(Set.of(1, 2, 3)).withReportedState(amperes + " A").withMeasuredWatts(measuredWatts);
+        return context(EnergyLevel.NORMAL).limits(ElectricalLimits.ofWatts(budget)).uncontrolledWatts(otherWatts)
+                .participant(car).build();
+    }
+
+    @Test
+    public void aRaiseThatFitsAtTheNominalVoltageIsTrimmedAtWhatAnAmpereReallyDraws() {
+        // at 240 V a car at 31 A draws 22320 W, 720 W for every ampere
+        EnergyContext context = carNextTo(31, 22320, 36570, 14000);
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(32), TEST_ALGORITHM, 1)));
+
+        // 22570 W is free next to the other load: 32 A is 22080 W on paper and 23040 W at the meter
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(31)));
+    }
+
+    @Test
+    public void aTrimmedCurrentIsNeverBelowTheMinimumOfTheCharger() {
+        // at 253 V a car at its minimum of 6 A draws 4554 W, 759 W for every ampere
+        EnergyContext context = carNextTo(6, 4554, 10000, 5800);
+        ElectricalLimitFloor halfAmpereSteps = new ElectricalLimitFloor(new PowerEstimator(230), 0.5,
+                SteeringSettings.DEFAULT_POWER_STEP);
+
+        ElectricalLimitFloor.Result result = halfAmpereSteps.apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(10), TEST_ALGORITHM, 1)));
+
+        // 4200 W is free: 5.5 A at the meter, which no charger takes, and 6 A at the nominal voltage
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(6)));
+    }
+
+    @Test
+    public void aCarAtItsMinimumIsNotStoppedForWhatTheMainsVoltageAdds() {
+        // at 240 V a car at its minimum of 6 A draws 4320 W, and 4200 W is free next to the other load
+        EnergyContext context = carNextTo(6, 4320, 10000, 5800);
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(10), TEST_ALGORITHM, 1)));
+
+        assertThat(result.admitted(), hasSize(1));
+        assertThat(result.admitted().get(0).decision().action(), is(ControlAction.amperes(6)));
+    }
+
+    @Test
+    public void aCarWhoseMinimumDoesNotFitAtTheNominalVoltageIsStillRefused() {
+        EnergyContext context = carNextTo(6, 4320, 10000, 5900);
+
+        ElectricalLimitFloor.Result result = floor().apply(context,
+                List.of(Decision.of("ev", ControlAction.amperes(10), TEST_ALGORITHM, 1)));
+
+        // 4100 W is free, under the 4140 W of 6 A
+        assertThat(result.rejected(), hasSize(1));
+        assertThat(result.rejected().get(0).status(), is(DecisionStatus.DEFERRED));
+    }
+
     @Test
     public void anOverloadAnswerAboveTheSetpointInForceIsHeldToTheBooksLikeAnyOtherDecision() {
         ParticipantState car = ParticipantState.of(wallbox("ev", 1, 6, 32).withMeasurement("EV_Power"))
