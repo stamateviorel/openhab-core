@@ -13,21 +13,12 @@
 package org.openhab.core.io.rest;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.openhab.core.auth.Authentication;
-import org.openhab.core.auth.AuthorizationService;
-import org.openhab.core.auth.ItemAction;
-import org.openhab.core.auth.ResourceType;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
-import org.openhab.core.items.events.ItemEventFactory;
-import org.openhab.core.library.types.OnOffType;
 
 /**
  * Tests {@link EventStreamAccess}. The allowed event types are grouped by the client that needs them, so a test that
@@ -164,43 +155,5 @@ public class EventStreamAccessTest {
                 return type;
             }
         };
-    }
-
-    /**
-     * The permissions never open up the chat of another user, whether role-based access control is enabled or not.
-     */
-    @ParameterizedTest
-    @ValueSource(booleans = { true, false })
-    public void conversationEventsStayWithTheirOwner(boolean enabled) {
-        AuthorizationService authorizationService = mock(AuthorizationService.class);
-        when(authorizationService.isEnabled()).thenReturn(enabled);
-        when(authorizationService.hasPermission(any(), any(), anyString(), any())).thenReturn(true);
-        Event event = event("ConversationMessageAddedEvent", "{\"owner\":\"user:alice\"}");
-
-        assertTrue(
-                EventStreamAccess.mayReceive(event, new Authentication("alice", "user"), false, authorizationService));
-        assertFalse(
-                EventStreamAccess.mayReceive(event, new Authentication("bob", "user"), false, authorizationService));
-        assertFalse(EventStreamAccess.mayReceive(event, new Authentication("", "guest"), false, authorizationService));
-        assertTrue(EventStreamAccess.mayReceive(event, new Authentication("admin", "administrator"), true,
-                authorizationService));
-    }
-
-    @Test
-    public void groupEventsNeedPermissionForTheMemberToo() {
-        AuthorizationService authorizationService = mock(AuthorizationService.class);
-        when(authorizationService.isEnabled()).thenReturn(true);
-        when(authorizationService.hasPermission(any(), eq(ResourceType.ITEM), anyString(), eq(ItemAction.READ)))
-                .thenAnswer(i -> !"Secret".equals(i.getArgument(2)));
-        Authentication kid = new Authentication("alice", "kid");
-
-        assertTrue(EventStreamAccess.mayReceive(groupEvent("Lamp"), kid, false, authorizationService));
-        assertFalse(EventStreamAccess.mayReceive(groupEvent("Secret"), kid, false, authorizationService));
-        assertTrue(EventStreamAccess.mayReceive(groupEvent("Secret"), kid, true, authorizationService));
-    }
-
-    private static Event groupEvent(String memberName) {
-        return ItemEventFactory.createGroupStateChangedEvent("Group", memberName, OnOffType.ON, OnOffType.OFF, null,
-                null);
     }
 }

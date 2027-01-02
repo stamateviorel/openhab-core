@@ -16,6 +16,9 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * Actions applicable to {@link ResourceType#ITEM} resources.
+ * <p>
+ * {@link #EDIT} does not open the REST API for changing items yet, which needs the administrator role. As it includes
+ * the other actions, it allows to read and command the item.
  *
  * @author Gabor Bicskei - Initial contribution
  */

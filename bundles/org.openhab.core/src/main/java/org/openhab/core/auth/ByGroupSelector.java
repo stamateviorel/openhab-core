@@ -18,7 +18,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * A {@link Selector} that matches items belonging to a group. Expression: {@code "group:<groupName>"}
  * <p>
  * The simple {@link #matches(String)} always returns {@code false} — group membership
- * requires entity access, resolved by the {@code ItemPermissionEvaluator} in Phase 1.
+ * requires entity access, resolved by the {@code ItemPermissionEvaluator}.
  *
  * @author Gabor Bicskei - Initial contribution
  *
