@@ -67,8 +67,8 @@ import jakarta.ws.rs.ext.Provider;
 public class RolesAllowedDynamicFeatureImpl implements DynamicFeature {
     private final Logger logger = LoggerFactory.getLogger(RolesAllowedDynamicFeatureImpl.class);
 
-    // Optional, because without this component the REST API would not check any roles. While the service is missing, the
-    // AuthFilter is missing as well, so that no request has any role.
+    // Optional, because without this component the REST API would not check any roles. While the service is missing,
+    // the AuthFilter is missing as well, so that no request has any role.
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC, policyOption = ReferencePolicyOption.GREEDY)
     volatile AuthorizationService authorizationService;
 
