@@ -114,7 +114,7 @@ public class SseResourceTest {
 
     @Test
     public void getStateEventsDoesNotCommitResponse() throws IOException {
-        sseResource.getStateEvents(sink, request, response);
+        sseResource.getStateEvents(sink, request, response, securityContext);
 
         verify(response, never()).flushBuffer();
         verify(sink, timeout(TIMEOUT_MILLIS)).send(any());
@@ -267,6 +267,7 @@ public class SseResourceTest {
     public void onlyEventsOfReadableItemsAreSent() {
         connectWithRoles("kid");
         sseResource.listen(sink, request, response, securityContext, "*");
+        clearInvocations(sink); // the comment that opens the stream
 
         sseResource.broadcast(ItemEventFactory.createCommandEvent("Alarm", OnOffType.OFF, null));
         sseResource.broadcast(ItemEventFactory.createAddedEvent(new SwitchItem("Alarm")));
@@ -326,6 +327,7 @@ public class SseResourceTest {
         sseResource.listen(sink, request, response, securityContext, "openhab/items/*");
         when(securityContext.isUserInRole(Role.ADMIN)).thenReturn(true);
         sseResource.listen(otherSink, request, response, securityContext, "openhab/items/*");
+        clearInvocations(sink, otherSink); // the comment that opens the stream
 
         sseResource.broadcast(ItemEventFactory.createGroupStateChangedEvent("Lamp", "Alarm", OnOffType.ON,
                 OnOffType.OFF, null, null));
