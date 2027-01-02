@@ -29,8 +29,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @NonNullByDefault
 @Schema(name = "Role")
 public class RoleDTO {
+    @Schema(description = "Required to create a role. Letters, digits, '_' and '-' only. Cannot be changed.", example = "kids")
     public @Nullable String name;
     public @Nullable String description;
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
     public @Nullable List<@Nullable PermissionDTO> permissions;
     @Schema(accessMode = Schema.AccessMode.READ_ONLY)
     public boolean editable;
