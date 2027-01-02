@@ -19,15 +19,12 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.ee10.websocket.server.JettyServerUpgradeRequest;
 import org.eclipse.jetty.ee10.websocket.server.JettyServerUpgradeResponse;
-import org.openhab.core.auth.AuthenticationException;
 import org.openhab.core.auth.AuthorizationService;
-import org.openhab.core.auth.Role;
 import org.openhab.core.auth.UserRegistry;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.events.EventSubscriber;
-import org.openhab.core.io.rest.RequestAuthentication;
-import org.openhab.core.io.rest.RoleRevocationListener;
+import org.openhab.core.io.rest.ConnectionAccess;
 import org.openhab.core.io.websocket.WebSocketAdapter;
 import org.openhab.core.items.ItemRegistry;
 import org.osgi.service.component.annotations.Activate;
@@ -55,8 +52,6 @@ public class EventWebSocketAdapter implements EventSubscriber, WebSocketAdapter 
     private final EventPublisher eventPublisher;
     private final AuthorizationService authorizationService;
     private final UserRegistry userRegistry;
-    private final RoleRevocationListener roleRevocationListener = new RoleRevocationListener(
-            this::closeRevokedConnections);
 
     private final ItemEventUtility itemEventUtility;
     private final Set<EventWebSocket> webSockets = new CopyOnWriteArraySet<>();
@@ -64,27 +59,16 @@ public class EventWebSocketAdapter implements EventSubscriber, WebSocketAdapter 
     @Activate
     public EventWebSocketAdapter(@Reference EventPublisher eventPublisher, @Reference ItemRegistry itemRegistry,
             @Reference AuthorizationService authorizationService, @Reference UserRegistry userRegistry) {
+        this.eventPublisher = eventPublisher;
         this.authorizationService = authorizationService;
         this.userRegistry = userRegistry;
-        userRegistry.addRegistryChangeListener(roleRevocationListener);
-        this.eventPublisher = eventPublisher;
         itemEventUtility = new ItemEventUtility(gson, itemRegistry);
     }
 
     @Deactivate
     void deactivate() {
-        userRegistry.removeRegistryChangeListener(roleRevocationListener);
-    }
-
-    private void closeRevokedConnections(String userName, Set<String> currentRoles) {
-        if (!authorizationService.isEnabled()) {
-            return;
-        }
-        for (EventWebSocket webSocket : webSockets) {
-            if (RoleRevocationListener.isRevoked(webSocket.getAuthentication(), userName, currentRoles)) {
-                webSocket.close(new AuthenticationException("The roles of the user have changed"));
-            }
-        }
+        // the connections would keep checking permissions with services that may be gone
+        webSockets.forEach(webSocket -> webSocket.close(new IllegalStateException("The server stops the connection")));
     }
 
     @Override
@@ -128,7 +112,6 @@ public class EventWebSocketAdapter implements EventSubscriber, WebSocketAdapter 
     public @Nullable Object createWebSocket(JettyServerUpgradeRequest servletUpgradeRequest,
             JettyServerUpgradeResponse servletUpgradeResponse, SecurityContext securityContext) {
         return new EventWebSocket(gson, EventWebSocketAdapter.this, itemEventUtility, eventPublisher,
-                authorizationService, RequestAuthentication.of(securityContext),
-                securityContext.isUserInRole(Role.ADMIN));
+                new ConnectionAccess(securityContext, authorizationService, userRegistry));
     }
 }

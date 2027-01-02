@@ -14,13 +14,18 @@ package org.openhab.core.io.rest.sitemap.internal;
 
 import static org.hamcrest.CoreMatchers.*;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.collection.IsCollectionWithSize.hasSize;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -35,7 +40,6 @@ import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -46,7 +50,7 @@ import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserRegistry;
-import org.openhab.core.common.registry.RegistryChangeListener;
+import org.openhab.core.events.EventSubscriber;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.LocaleService;
 import org.openhab.core.io.rest.core.item.EnrichedGroupItemDTO;
@@ -63,9 +67,12 @@ import org.openhab.core.library.types.OpenClosedType;
 import org.openhab.core.library.types.PercentType;
 import org.openhab.core.service.StateDescriptionService;
 import org.openhab.core.sitemap.Condition;
+import org.openhab.core.sitemap.Frame;
 import org.openhab.core.sitemap.Group;
 import org.openhab.core.sitemap.Rule;
 import org.openhab.core.sitemap.Sitemap;
+import org.openhab.core.sitemap.Switch;
+import org.openhab.core.sitemap.Text;
 import org.openhab.core.sitemap.Widget;
 import org.openhab.core.sitemap.dto.SitemapDefinitionDTO;
 import org.openhab.core.sitemap.internal.SitemapImpl;
@@ -101,6 +108,7 @@ import jakarta.ws.rs.sse.SseEventSink;
  * @author Laurent Garnier - Extended tests for static icon and icon based on conditional rules
  * @author Mark Herwege - Implement sitemap registry
  * @author Dan Cunningham - Tests for admin-only definitions and transformation patterns
+ * @author Holger Friedrich - Test for the initial event of the sitemap event stream
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -159,6 +167,7 @@ public class SitemapResourceTest extends JavaTest {
     private @Mock BundleContext bundleContextMock;
     private @Mock AuthorizationService authorizationServiceMock;
     private @Mock UserRegistry userRegistryMock;
+    private @Mock Widget eventWidget;
     private @Mock SecurityContext securityContextMock;
 
     private List<Widget> widgets = new ArrayList<>();
@@ -195,6 +204,67 @@ public class SitemapResourceTest extends JavaTest {
 
         widgets = initSitemapWidgetsWithSubpages();
         configureItemUIRegistry(PercentType.HUNDRED, OnOffType.ON);
+    }
+
+    @Test
+    public void sitemapEventStreamStartsWithComment() {
+        OutboundSseEvent comment = mock(OutboundSseEvent.class);
+        OutboundSseEvent.Builder builder = configureSse(comment);
+        SseEventSink sink = mock(SseEventSink.class);
+        when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+
+        String subscriptionId = createSubscription();
+        sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class), subscriptionId,
+                SITEMAP_NAME);
+
+        // Jersey commits the response, with the headers of the response filters (CORS), only with the first event.
+        verify(builder).comment(any());
+        verify(sink).send(argThat(event -> event == comment));
+    }
+
+    @Test
+    public void subscriptionIsKeptUntilItsLastSinkIsRemoved() {
+        doReturn(mock(ServiceRegistration.class)).when(bundleContextMock)
+                .registerService(eq(EventSubscriber.class.getName()), any(), any());
+        configureSse(mock(OutboundSseEvent.class));
+        SseEventSink activeSink = mock(SseEventSink.class);
+        when(activeSink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+        SseEventSink failingSink = mock(SseEventSink.class);
+        when(failingSink.send(any())).thenReturn(CompletableFuture.failedFuture(new IOException("closed")));
+        ServerAliveEvent aliveEvent = new ServerAliveEvent();
+        aliveEvent.sitemapName = SITEMAP_NAME;
+
+        String subscriptionId = createSubscription();
+        sitemapResource.getSitemapEvents(securityContextMock, activeSink, mock(HttpServletResponse.class),
+                subscriptionId, SITEMAP_NAME);
+        sitemapResource.getSitemapEvents(securityContextMock, failingSink, mock(HttpServletResponse.class),
+                subscriptionId, SITEMAP_NAME);
+
+        verify(failingSink).close();
+        assertThat(subscriptions.exists(subscriptionId), is(true));
+        clearInvocations(activeSink);
+        sitemapResource.onEvent(aliveEvent);
+        verify(activeSink).send(any());
+
+        when(activeSink.isClosed()).thenReturn(true);
+        sitemapResource.onEvent(aliveEvent);
+        assertThat(subscriptions.exists(subscriptionId), is(false));
+    }
+
+    private OutboundSseEvent.Builder configureSse(OutboundSseEvent event) {
+        OutboundSseEvent.Builder builder = mock(OutboundSseEvent.Builder.class, RETURNS_SELF);
+        when(builder.build()).thenReturn(event);
+        Sse sse = mock(Sse.class);
+        when(sse.newEventBuilder()).thenReturn(builder);
+        sitemapResource.sse = sse;
+        return builder;
+    }
+
+    private String createSubscription() {
+        JerseyResponseBuilderDTO created = (JerseyResponseBuilderDTO) sitemapResource
+                .createEventSubscription(securityContextMock);
+        String location = (String) created.context.headers.get("Location").getFirst();
+        return location.substring(location.lastIndexOf('/') + 1);
     }
 
     @Test
@@ -392,28 +462,96 @@ public class SitemapResourceTest extends JavaTest {
     }
 
     @Test
-    public void wholeSitemapEventsNeedPermissionForTheWidgetsAbove() throws Exception {
+    public void eventsNeedPermissionForTheWidgetsAbove() throws Exception {
         when(authorizationServiceMock.isEnabled()).thenReturn(true);
-        Group page = mock(Group.class);
-        when(page.getItem()).thenReturn("Secret");
-        Widget widget = mock(Widget.class);
-        when(itemUIRegistryMock.getParent(widget)).thenReturn(page);
-        when(itemUIRegistryMock.getWidget(defaultSitemapMock, WIDGET1_ID)).thenReturn(widget);
-        SseEventSink sink = mock(SseEventSink.class);
-        when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
-        subscribe("alice", Set.of("kid"));
-        String id = createSubscription("alice", Set.of("kid"));
-        sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class), id, SITEMAP_NAME);
-        SitemapWidgetEvent event = widgetEvent(ITEM_NAME);
-        event.pageId = null;
-        event.widgetId = WIDGET1_ID;
+        Frame frame = mock(Frame.class);
+        when(frame.getItem()).thenReturn("Secret");
+        when(itemUIRegistryMock.getParent(eventWidget)).thenReturn(frame);
+        SseEventSink pageSink = subscribe("alice", Set.of("kid"));
+        SseEventSink sitemapSink = subscribeToWholeSitemap("alice", Set.of("kid"));
+        SitemapWidgetEvent pageEvent = widgetEvent(ITEM_NAME);
+        SitemapWidgetEvent sitemapEvent = widgetEvent(ITEM_NAME);
+        sitemapEvent.pageId = null;
 
-        sitemapResource.onEvent(event);
-        verify(sink, times(1)).send(any());
+        sitemapResource.onEvent(pageEvent);
+        sitemapResource.onEvent(sitemapEvent);
+        verify(pageSink, times(1)).send(any());
+        verify(sitemapSink, times(1)).send(any());
 
         deny(ResourceType.ITEM, "Secret");
-        sitemapResource.onEvent(event);
+        sitemapResource.onEvent(pageEvent);
+        sitemapResource.onEvent(sitemapEvent);
+        verify(pageSink, times(1)).send(any());
+        verify(sitemapSink, times(1)).send(any());
+    }
+
+    @Test
+    public void eventsNeedPermissionForTheNestedSitemap() throws Exception {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        Text nested = mock(Text.class);
+        when(itemUIRegistryMock.getNestedSitemapName(nested)).thenReturn("parents");
+        when(itemUIRegistryMock.getParent(eventWidget)).thenReturn(nested);
+        SseEventSink sink = subscribe("alice", Set.of("kid"));
+
+        sitemapResource.onEvent(widgetEvent(ITEM_NAME));
         verify(sink, times(1)).send(any());
+
+        deny(ResourceType.SITEMAP, "parents");
+        sitemapResource.onEvent(widgetEvent(ITEM_NAME));
+        verify(sink, times(1)).send(any());
+    }
+
+    @Test
+    public void eventsOfRemovedWidgetsOnlyReachAdministrators() throws Exception {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        SseEventSink sink = subscribe("alice", Set.of("kid"));
+        when(securityContextMock.isUserInRole(Role.ADMIN)).thenReturn(true);
+        SseEventSink adminSink = subscribe("admin", Set.of(Role.ADMIN));
+        SitemapWidgetEvent event = widgetEvent(ITEM_NAME);
+        event.widgetId = "";
+
+        sitemapResource.onEvent(event);
+        verify(sink, never()).send(any());
+        verify(adminSink).send(any());
+        verify(itemUIRegistryMock, never()).getWidget(defaultSitemapMock, "");
+    }
+
+    @Test
+    public void groupNamesAreOnlySentToClientsThatMayReadTheGroups() throws Exception {
+        item.addGroupName("Lights");
+        item.addGroupName("Secret");
+        assertThat(groupNamesOf(getPage()), contains("Lights", "Secret"));
+
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        deny(ResourceType.ITEM, "Secret");
+        assertThat(groupNamesOf(getPage()), contains("Lights"));
+
+        subscribe("alice", Set.of("kid"));
+        SitemapWidgetEvent event = widgetEvent(ITEM_NAME);
+        event.item.groupNames = List.of("Lights", "Secret");
+        sitemapResource.onEvent(event);
+        assertThat(event.item.groupNames, is(empty()));
+    }
+
+    private static List<String> groupNamesOf(PageDTO page) {
+        return page.widgets.stream().filter(w -> w.item != null && ITEM_NAME.equals(w.item.name)).findFirst()
+                .orElseThrow().item.groupNames;
+    }
+
+    @Test
+    public void pagesThatDoNotExistCannotBeSubscribed() {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        String id = createSubscription("alice", Set.of("kid"));
+        when(itemUIRegistryMock.getWidget(defaultSitemapMock, WIDGET2_ID)).thenReturn(mock(Switch.class));
+
+        // the separator of sitemap and page must not lead to another page than the one that is checked
+        for (String pageId : List.of("Unknown", SITEMAP_NAME + "#" + SITEMAP_NAME, WIDGET2_ID)) {
+            HttpServletResponse response = mock(HttpServletResponse.class);
+            sitemapResource.getSitemapEvents(securityContextMock, mock(SseEventSink.class), response, id, SITEMAP_NAME,
+                    pageId);
+            verify(response).setStatus(404);
+        }
+        assertThat(subscriptions.getPageId(id), is(nullValue()));
     }
 
     @Test
@@ -447,17 +585,30 @@ public class SitemapResourceTest extends JavaTest {
     }
 
     @Test
+    public void subscriptionsEndWithTheRolesOfTheirCreator() {
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        String id = createSubscription("alice", Set.of("kid"));
+        when(userRegistryMock.get("alice")).thenReturn(new GenericUser("alice", Set.of("guard")));
+
+        assertThat(sitemapResource
+                .getPageData(headersMock, securityContextMock, null, null, SITEMAP_NAME, SITEMAP_NAME, id, false)
+                .getStatus(), is(400));
+    }
+
+    @Test
     public void streamIsClosedWhenRoleIsTakenAway() throws Exception {
         when(authorizationServiceMock.isEnabled()).thenReturn(true);
         SseEventSink sink = subscribe("alice", Set.of("kid"));
-        ArgumentCaptor<RegistryChangeListener<User>> listener = ArgumentCaptor.captor();
-        verify(userRegistryMock).addRegistryChangeListener(listener.capture());
 
-        User same = new GenericUser("alice", Set.of("kid", "guard"));
-        listener.getValue().updated(same, same);
+        when(userRegistryMock.get("alice")).thenReturn(new GenericUser("alice", Set.of("kid", "guard")));
+        sitemapResource.onEvent(widgetEvent(ITEM_NAME));
+        verify(sink, times(1)).send(any());
         verify(sink, never()).close();
-        listener.getValue().updated(same, new GenericUser("alice", Set.of("guard")));
+
+        when(userRegistryMock.get("alice")).thenReturn(new GenericUser("alice", Set.of("guard")));
+        sitemapResource.onEvent(widgetEvent(ITEM_NAME));
         verify(sink).close();
+        verify(sink, times(1)).send(any());
     }
 
     private void permitAll() {
@@ -480,7 +631,9 @@ public class SitemapResourceTest extends JavaTest {
     }
 
     private String createSubscription(String user, Set<String> roles) {
-        when(securityContextMock.getUserPrincipal()).thenReturn(new GenericUser(user, roles));
+        User creator = new GenericUser(user, roles);
+        when(securityContextMock.getUserPrincipal()).thenReturn(creator);
+        when(userRegistryMock.get(user)).thenReturn(creator);
         when(bundleContextMock.registerService(anyString(), any(), any()))
                 .thenAnswer(i -> mock(ServiceRegistration.class));
         JerseyResponseBuilderDTO response = (JerseyResponseBuilderDTO) sitemapResource
@@ -490,14 +643,28 @@ public class SitemapResourceTest extends JavaTest {
     }
 
     private SseEventSink subscribe(String user, Set<String> roles) {
+        SseEventSink sink = createSink();
+        sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class),
+                createSubscription(user, roles), SITEMAP_NAME, SITEMAP_NAME);
+        clearInvocations(sink); // the comment that opens the stream
+        return sink;
+    }
+
+    private SseEventSink subscribeToWholeSitemap(String user, Set<String> roles) {
+        SseEventSink sink = createSink();
+        sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class),
+                createSubscription(user, roles), SITEMAP_NAME);
+        clearInvocations(sink); // the comment that opens the stream
+        return sink;
+    }
+
+    private SseEventSink createSink() {
         Sse sse = mock(Sse.class);
         when(sse.newEventBuilder()).thenAnswer(i -> mock(OutboundSseEvent.Builder.class, RETURNS_SELF));
         sitemapResource.sse = sse;
+        when(itemUIRegistryMock.getWidget(defaultSitemapMock, WIDGET1_ID)).thenReturn(eventWidget);
         SseEventSink sink = mock(SseEventSink.class);
-        when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
-        String id = createSubscription(user, roles);
-        sitemapResource.getSitemapEvents(securityContextMock, sink, mock(HttpServletResponse.class), id, SITEMAP_NAME,
-                SITEMAP_NAME);
+        lenient().when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
         return sink;
     }
 
@@ -505,6 +672,7 @@ public class SitemapResourceTest extends JavaTest {
         SitemapWidgetEvent event = new SitemapWidgetEvent();
         event.sitemapName = SITEMAP_NAME;
         event.pageId = SITEMAP_NAME;
+        event.widgetId = WIDGET1_ID;
         event.item = new EnrichedItemDTO(itemDTO(itemName), "", "NULL", null, null, null, null, null, null, null);
         return event;
     }

@@ -109,13 +109,25 @@ public class RoleRegistryImplTest {
 
     @Test
     public void testIsEditableForBuiltInRoles() {
-        when(managedRoleProviderMock.get(eq("administrator"))).thenReturn(null);
-        when(managedRoleProviderMock.get(eq("user"))).thenReturn(null);
-
         RoleDefinition admin = Objects.requireNonNull(registry.get("administrator"));
         RoleDefinition user = Objects.requireNonNull(registry.get("user"));
         assertFalse(registry.isEditable(admin));
         assertFalse(registry.isEditable(user));
+    }
+
+    @Test
+    public void testBuiltInRoleCannotBeAdded() {
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.add(new RoleDefinition("user", "", Set.of(), false)));
+        verify(managedRoleProviderMock, never()).add(any());
+    }
+
+    @Test
+    public void testStoredCopyOfBuiltInRoleIsNotEditable() {
+        lenient().when(managedRoleProviderMock.get(eq("user")))
+                .thenReturn(new RoleDefinition("user", "", Set.of(), false));
+
+        assertFalse(registry.isEditable(Objects.requireNonNull(registry.get("user"))));
     }
 
     @Test

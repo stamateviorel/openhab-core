@@ -16,9 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -39,7 +41,6 @@ import org.openhab.core.auth.GenericUser;
 import org.openhab.core.auth.Role;
 import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserRegistry;
-import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.io.rest.sse.internal.SseItemStatesEventBuilder;
@@ -64,6 +65,7 @@ import jakarta.ws.rs.sse.SseEventSink;
  *
  * @author Dan Cunningham - Initial contribution
  * @author Kai Kreuzer - Add test for topic filters with many wildcards
+ * @author Holger Friedrich - Add tests for the response not being committed by the resource
  */
 @NonNullByDefault
 @ExtendWith(MockitoExtension.class)
@@ -101,6 +103,23 @@ public class SseResourceTest {
     @AfterEach
     public void tearDown() {
         sseResource.deactivate();
+    }
+
+    @Test
+    public void listenSendsCommentInsteadOfCommittingResponse() throws IOException {
+        listen(false);
+
+        // Committing the response from the resource method would drop headers added later by response filters (CORS).
+        verify(response, never()).flushBuffer();
+        verify(sink).send(argThat(event -> event.getComment() != null));
+    }
+
+    @Test
+    public void getStateEventsDoesNotCommitResponse() throws IOException {
+        sseResource.getStateEvents(sink, request, response, securityContext);
+
+        verify(response, never()).flushBuffer();
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(any());
     }
 
     @Test
@@ -209,19 +228,24 @@ public class SseResourceTest {
     }
 
     /**
-     * Returns a builder whose events only carry their data. It is called from the threads of the resource, so it uses
-     * default answers instead of stubbing.
+     * Returns a builder whose events only carry their data and comment. It is called from the threads of the resource,
+     * so it uses default answers instead of stubbing.
      */
     private static OutboundSseEvent.Builder newEventBuilder() {
         AtomicReference<@Nullable Object> data = new AtomicReference<>();
-        OutboundSseEvent event = mock(OutboundSseEvent.class,
-                invocation -> "getData".equals(invocation.getMethod().getName()) ? data.get()
-                        : RETURNS_DEFAULTS.answer(invocation));
+        AtomicReference<@Nullable Object> comment = new AtomicReference<>();
+        OutboundSseEvent event = mock(OutboundSseEvent.class, invocation -> switch (invocation.getMethod().getName()) {
+            case "getData" -> data.get();
+            case "getComment" -> comment.get();
+            default -> RETURNS_DEFAULTS.answer(invocation);
+        });
         return mock(OutboundSseEvent.Builder.class, invocation -> {
             String method = invocation.getMethod().getName();
+            Object[] arguments = invocation.getArguments();
             if ("data".equals(method)) {
-                Object[] arguments = invocation.getArguments();
                 data.set(arguments[arguments.length - 1]);
+            } else if ("comment".equals(method)) {
+                comment.set(arguments[0]);
             }
             return "build".equals(method) ? event : invocation.getMock();
         });
@@ -229,17 +253,31 @@ public class SseResourceTest {
 
     // --- Role-based access control ---
 
+    // The resource reads these in its own thread. They are changed instead of the mocks, as Mockito does not support
+    // stubbing a mock while another thread uses it.
+    private final Set<String> readableItems = ConcurrentHashMap.newKeySet();
+    private final AtomicReference<@Nullable User> currentUser = new AtomicReference<>();
+
     private void connectWithRoles(String... roles) {
         when(securityContext.getUserPrincipal()).thenReturn(new GenericUser("alice", Set.of(roles)));
+        setCurrentRoles(roles);
+        when(userRegistryMock.get("alice")).thenAnswer(i -> currentUser.get());
+        readableItems.add("Lamp");
         when(authorizationServiceMock.isEnabled()).thenReturn(true);
-        when(authorizationServiceMock.hasPermission(any(), any(), any(), any())).thenAnswer(
-                i -> i.<Authentication> getArgument(0).getRoles().contains("kid") && "Lamp".equals(i.getArgument(2)));
+        when(authorizationServiceMock.hasPermission(any(), any(), any(), any()))
+                .thenAnswer(i -> i.<Authentication> getArgument(0).getRoles().contains("kid")
+                        && readableItems.contains(i.getArgument(2)));
+    }
+
+    private void setCurrentRoles(String... roles) {
+        currentUser.set(new GenericUser("alice", Set.of(roles)));
     }
 
     @Test
     public void onlyEventsOfReadableItemsAreSent() {
         connectWithRoles("kid");
         sseResource.listen(sink, request, response, securityContext, "*");
+        clearInvocations(sink); // the comment that opens the stream
 
         sseResource.broadcast(ItemEventFactory.createCommandEvent("Alarm", OnOffType.OFF, null));
         sseResource.broadcast(ItemEventFactory.createAddedEvent(new SwitchItem("Alarm")));
@@ -273,21 +311,75 @@ public class SseResourceTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    public void connectionIsClosedWhenItsRoleIsTakenAway() {
-        ArgumentCaptor<RegistryChangeListener<User>> listener = ArgumentCaptor.forClass(RegistryChangeListener.class);
-        verify(userRegistryMock).addRegistryChangeListener(listener.capture());
+    public void itemThatBecomesReadableLaterStaysTracked() {
+        OutboundSseEvent stateEvent = mock(OutboundSseEvent.class);
+        when(itemStatesEventBuilder.buildEvent(any(), eq(Set.of("Alarm")))).thenReturn(stateEvent);
+        connectWithRoles("kid");
+        track(true, "Lamp", "Alarm");
+        clearInvocations(itemStatesEventBuilder);
+
+        sseResource
+                .broadcast(ItemEventFactory.createStateChangedEvent("Alarm", OnOffType.ON, OnOffType.OFF, null, null));
+        sseResource
+                .broadcast(ItemEventFactory.createStateChangedEvent("Lamp", OnOffType.ON, OnOffType.OFF, null, null));
+        verify(itemStatesEventBuilder, timeout(TIMEOUT_MILLIS).times(1)).buildEvent(any(), eq(Set.of("Lamp")));
+        verify(sink, never()).send(stateEvent);
+
+        readableItems.add("Alarm");
+        sseResource
+                .broadcast(ItemEventFactory.createStateChangedEvent("Alarm", OnOffType.OFF, OnOffType.ON, null, null));
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(stateEvent);
+    }
+
+    @Test
+    public void eachClientReceivesWhatItMaySee() {
+        when(otherSink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+        connectWithRoles("kid");
+        sseResource.listen(sink, request, response, securityContext, "openhab/items/*");
+        when(securityContext.isUserInRole(Role.ADMIN)).thenReturn(true);
+        sseResource.listen(otherSink, request, response, securityContext, "openhab/items/*");
+        clearInvocations(sink, otherSink); // the comment that opens the stream
+
+        sseResource.broadcast(ItemEventFactory.createGroupStateChangedEvent("Lamp", "Alarm", OnOffType.ON,
+                OnOffType.OFF, null, null));
+
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(argThat(hasTopic("openhab/items/Lamp/statechanged")));
+        verify(otherSink, timeout(TIMEOUT_MILLIS)).send(argThat(hasTopic("openhab/items/Lamp/Alarm/statechanged")));
+        verify(sink, times(1)).send(any());
+        verify(otherSink, times(1)).send(any());
+    }
+
+    @Test
+    public void connectionsAreClosedWhenTheirRoleIsTakenAway() {
         connectWithRoles("kid");
         sseResource.listen(sink, request, response, securityContext, "*");
-        User user = mock(User.class);
-        when(user.getName()).thenReturn("alice");
+        when(otherSink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+        sseResource.getStateEvents(otherSink, request, response, securityContext);
+        Event event = ItemEventFactory.createStateEvent("Lamp", OnOffType.ON, null);
 
-        when(user.getRoles()).thenReturn(Set.of("kid", "other"));
-        listener.getValue().updated(user, user);
+        setCurrentRoles("kid", "other");
+        sseResource.broadcast(event);
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(argThat(hasType(ItemStateEvent.TYPE)));
         verify(sink, never()).close();
 
-        when(user.getRoles()).thenReturn(Set.of("other"));
-        listener.getValue().updated(user, user);
+        setCurrentRoles("other");
+        sseResource.broadcast(event);
+        verify(sink, timeout(TIMEOUT_MILLIS)).close();
+        verify(otherSink, timeout(TIMEOUT_MILLIS)).close();
+        verify(sink, times(1)).send(argThat(hasType(ItemStateEvent.TYPE)));
+    }
+
+    @Test
+    public void outdatedConnectionCannotTrackItems() {
+        connectWithRoles("kid");
+        sseResource.getStateEvents(sink, request, response, securityContext);
+        ArgumentCaptor<OutboundSseEvent> ready = ArgumentCaptor.forClass(OutboundSseEvent.class);
+        verify(sink).send(ready.capture());
+
+        when(authorizationServiceMock.isEnabled()).thenReturn(false);
+        Response result = (Response) sseResource.updateTrackedItems((String) ready.getValue().getData(), true,
+                Set.of("Lamp"));
+        assertEquals(404, result.getStatus());
         verify(sink).close();
     }
 }

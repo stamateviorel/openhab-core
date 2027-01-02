@@ -23,6 +23,9 @@ import org.openhab.core.sitemap.Widget;
 /**
  * Checks who may see a widget of a sitemap. The permission for a sitemap only covers its layout, so widgets also need
  * the permission for the item and the nested sitemap they show.
+ * <p>
+ * Items that are only used in the rules of a widget, for example for its color or visibility, are not checked. Whoever
+ * writes the sitemap decides what these rules tell about them.
  *
  * @author Stamate Viorel - Initial contribution
  * @since 5.4.0

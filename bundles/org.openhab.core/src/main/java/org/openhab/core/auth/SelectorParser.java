@@ -46,6 +46,9 @@ public final class SelectorParser {
         }
         String prefix = expression.substring(0, colon);
         String value = expression.substring(colon + 1);
+        if (value.isBlank()) {
+            throw new IllegalArgumentException("Selector without a value: " + expression);
+        }
         return switch (prefix) {
             case "id" -> new ByIdSelector(value);
             case "group" -> new ByGroupSelector(value);

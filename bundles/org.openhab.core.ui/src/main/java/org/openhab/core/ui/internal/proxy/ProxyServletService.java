@@ -80,8 +80,9 @@ import jakarta.servlet.http.HttpServletResponse;
  * the proxy servlet will be able to access the content and provide it to the web UIs through the
  * standard web authentication mechanism (if enabled).
  *
- * Like the sitemaps in the REST API, the content is only served to requests with the user role. All requests that do
- * not name an Image or Video widget with a usable url get the same answer, and the reason is only logged.
+ * Like the sitemaps in the REST API, the content is only served to requests with the user role. With role-based access
+ * control, it is also served to other roles, if these may see the widget in the sitemap. All requests that do not name
+ * an Image or Video widget with a usable url get the same answer, and the reason is only logged.
  *
  * This servlet also supports data streams, such as a webcam video stream etc.
  *

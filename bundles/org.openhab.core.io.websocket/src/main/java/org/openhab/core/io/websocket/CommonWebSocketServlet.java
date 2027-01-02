@@ -175,8 +175,8 @@ public class CommonWebSocketServlet extends JettyWebSocketServlet {
                     }
                 }
                 if (!isAuthorizedRequest(securityContext, wsAdapter)) {
-                    logger.warn("Unauthorized request to create a websocket from {}.",
-                            servletUpgradeRequest.getRemoteSocketAddress());
+                    logger.debug("The client {} has no permission to use the websocket adapter '{}'.",
+                            servletUpgradeRequest.getRemoteSocketAddress(), wsAdapter.getId());
                     return null;
                 }
                 logger.debug("New connection handled by {}", wsAdapter.getId());

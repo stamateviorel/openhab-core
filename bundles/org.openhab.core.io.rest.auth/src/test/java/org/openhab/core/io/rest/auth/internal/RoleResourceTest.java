@@ -19,6 +19,7 @@ import static org.mockito.Mockito.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
@@ -38,11 +39,15 @@ import org.mockito.quality.Strictness;
 import org.openhab.core.auth.ByIdSelector;
 import org.openhab.core.auth.GenericUser;
 import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.ManagedUser;
 import org.openhab.core.auth.Permission;
 import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.RoleDefinition;
 import org.openhab.core.auth.RoleRegistry;
+import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserRegistry;
+
+import com.google.gson.Gson;
 
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -72,8 +77,10 @@ public class RoleResourceTest {
         RoleDefinition admin = new RoleDefinition("administrator", "", Set.of(), true);
         when(roleRegistry.get("kid")).thenReturn(kid);
         when(roleRegistry.get("administrator")).thenReturn(admin);
-        when(roleRegistry.isEditable(kid)).thenReturn(true);
-        when(roleRegistry.isDefault(admin)).thenReturn(true);
+        when(roleRegistry.getAll()).thenReturn(List.of(kid, admin));
+        when(roleRegistry.isEditable(any())).thenAnswer(i -> !admin.equals(i.getArgument(0)));
+        when(roleRegistry.update(any())).thenReturn(kid);
+        when(roleRegistry.remove("kid")).thenReturn(kid);
         resource = new RoleResource(roleRegistry, userRegistry);
     }
 
@@ -88,13 +95,40 @@ public class RoleResourceTest {
     }
 
     @Test
+    public void rolesAreSortedAndTellWhetherTheyAreEditable() throws IOException {
+        String json = new String(((InputStream) resource.getRoles().getEntity()).readAllBytes(),
+                StandardCharsets.UTF_8);
+
+        assertThat(json, matchesPattern(
+                "\\[\\{\"name\":\"administrator\".*\"editable\":false},\\{\"name\":\"kid\".*\"editable\":true}]"));
+    }
+
+    @Test
     public void roleIsCreated() {
-        assertThat(put("guest", permission("ITEM", "id:Lamp", "command")), is(201));
+        assertThat(post("guest", permission("item", "id:Lamp", "command")), is(201));
 
         verify(roleRegistry).add(role.capture());
         assertThat(role.getValue().getName(), is("guest"));
         assertThat(role.getValue().getPermissions(), is(Set.of(LAMP)));
         assertThat(role.getValue().isBuiltIn(), is(false));
+    }
+
+    @Test
+    public void existingRoleIsNotReplacedByCreatingIt() {
+        when(roleRegistry.add(any())).thenThrow(new IllegalArgumentException());
+
+        assertThat(post("kid"), is(409));
+        verify(roleRegistry, never()).update(any());
+    }
+
+    @Test
+    public void rolesWithUnusableNamesAreNotCreated() {
+        for (String name : new String[] { "", "a/b", "a b", "..", "a".repeat(65) }) {
+            assertThat(name, post(name), is(400));
+        }
+        assertThat(post(null), is(400));
+        assertThat(resource.createRole(null).getStatus(), is(400));
+        verifyNothingWritten();
     }
 
     @Test
@@ -107,6 +141,21 @@ public class RoleResourceTest {
     }
 
     @Test
+    public void missingRoleIsNotCreatedByUpdatingIt() {
+        assertThat(put("unknown"), is(404));
+        verifyNothingWritten();
+    }
+
+    @Test
+    public void roleThatWasDeletedInTheMeantimeIsNotFound() {
+        when(roleRegistry.update(any())).thenReturn(null);
+        when(roleRegistry.remove("kid")).thenReturn(null);
+
+        assertThat(put("kid"), is(404));
+        assertThat(resource.deleteRole("kid").getStatus(), is(404));
+    }
+
+    @Test
     public void builtInRolesCannotBeChangedOrDeleted() {
         assertThat(put("administrator"), is(405));
         assertThat(resource.deleteRole("administrator").getStatus(), is(405));
@@ -115,7 +164,6 @@ public class RoleResourceTest {
 
     @Test
     public void invalidRolesAreRefused() {
-        assertThat(put("a/b"), is(400));
         assertThat(put("kid", permission("ITEM", "id:", "READ")), is(400));
         assertThat(put("kid", permission("ITEM", "nonsense", "READ")), is(400));
         assertThat(put("kid", permission("ITEM", "*", "FLY")), is(400));
@@ -124,13 +172,13 @@ public class RoleResourceTest {
         assertThat(put("kid", permission("THING", "*", "READ")), is(400));
         assertThat(put("kid", permission(null, "*", "READ")), is(400));
         assertThat(put("kid", (PermissionDTO) null), is(400));
-        assertThat(resource.putRole("kid", null).getStatus(), is(400));
-        assertThat(resource.putRole("kid", new RoleDTO()).getStatus(), is(400));
+        assertThat(resource.updateRole("kid", null).getStatus(), is(400));
+        assertThat(resource.updateRole("kid", new RoleDTO()).getStatus(), is(400));
 
         RoleDTO otherName = new RoleDTO();
         otherName.name = "parent";
         otherName.permissions = List.of();
-        assertThat(resource.putRole("kid", otherName).getStatus(), is(400));
+        assertThat(resource.updateRole("kid", otherName).getStatus(), is(400));
         verifyNothingWritten();
     }
 
@@ -140,7 +188,8 @@ public class RoleResourceTest {
         assertThat(resource.deleteRole("kid").getStatus(), is(409));
         verifyNothingWritten();
 
-        when(userRegistry.getAll()).thenReturn(List.of(new GenericUser("anna", Set.of("user"))));
+        User withoutRoles = new Gson().fromJson("{'name': 'broken'}", ManagedUser.class);
+        when(userRegistry.getAll()).thenReturn(List.of(new GenericUser("anna", Set.of("user")), withoutRoles));
         assertThat(resource.deleteRole("kid").getStatus(), is(200));
         verify(roleRegistry).remove("kid");
 
@@ -153,10 +202,17 @@ public class RoleResourceTest {
         return out.toString(StandardCharsets.UTF_8);
     }
 
+    private int post(@Nullable String name, @Nullable PermissionDTO... permissions) {
+        RoleDTO dto = new RoleDTO();
+        dto.name = name;
+        dto.permissions = Arrays.asList(permissions);
+        return resource.createRole(dto).getStatus();
+    }
+
     private int put(String name, @Nullable PermissionDTO... permissions) {
         RoleDTO dto = new RoleDTO();
         dto.permissions = Arrays.asList(permissions);
-        return resource.putRole(name, dto).getStatus();
+        return resource.updateRole(name, dto).getStatus();
     }
 
     private void verifyNothingWritten() {

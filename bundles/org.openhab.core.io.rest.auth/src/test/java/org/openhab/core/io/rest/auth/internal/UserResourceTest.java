@@ -15,6 +15,7 @@ package org.openhab.core.io.rest.auth.internal;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -81,6 +82,8 @@ public class UserResourceTest {
         }
         when(securityContext.getUserPrincipal()).thenReturn(principal);
         when(principal.getName()).thenReturn("admin");
+        // The registry answers null when it did not store the record, anything else means it was stored.
+        when(userRegistry.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     // --- GET /auth/users ---
@@ -252,6 +255,21 @@ public class UserResourceTest {
         verify(userRegistry, never()).register(any(), any(), any());
     }
 
+    @Test
+    public void testCreateUserReturns409WhenTheNameWasRegisteredInTheMeantime() {
+        when(userRegistry.get("john")).thenReturn(null);
+        when(userRegistry.register(eq("john"), any(), any())).thenThrow(new IllegalArgumentException("exists"));
+
+        CreateUserDTO dto = new CreateUserDTO();
+        dto.name = "john";
+        dto.password = "secret123";
+        dto.roles = List.of("user");
+
+        Response response = userResource.createUser(dto);
+
+        assertThat(response.getStatus(), is(409));
+    }
+
     // --- PUT /auth/users/{userId}/roles ---
 
     @Test
@@ -263,6 +281,17 @@ public class UserResourceTest {
 
         assertThat(response.getStatus(), is(200));
         verify(userRegistry).update(user);
+    }
+
+    @Test
+    public void testUpdateUserRolesReturns409WhenTheRecordWasNotStored() {
+        ManagedUser user = createManagedUser("john", Set.of("user"));
+        when(userRegistry.get("john")).thenReturn(user);
+        when(userRegistry.update(user)).thenReturn(null);
+
+        Response response = userResource.updateUserRoles("john", Set.of("user", "administrator"));
+
+        assertThat(response.getStatus(), is(409));
     }
 
     @Test
@@ -669,7 +698,7 @@ public class UserResourceTest {
         Response response = userResource.revokeUserApiToken("admin", "token-0");
 
         assertThat(response.getStatus(), is(200));
-        verify(userRegistry).removeUserApiToken(eq(user), any(UserApiToken.class));
+        verify(userRegistry).removeUserApiToken(eq(user), argThat(token -> "token-0".equals(token.getName())));
     }
 
     @Test
@@ -855,5 +884,29 @@ public class UserResourceTest {
 
         assertThat(response.getStatus(), is(400));
         verify(userRegistry, never()).register(any(), any(), any());
+    }
+
+    @Test
+    public void testCustomRolesCanBeAssigned() {
+        when(userRegistry.register(any(), any(), any())).thenReturn(createManagedUser("kim", Set.of("kid")));
+        CreateUserDTO dto = new CreateUserDTO();
+        dto.name = "kim";
+        dto.password = "secret";
+        dto.roles = Set.of("kid");
+        assertThat(userResource.createUser(dto).getStatus(), is(201));
+        verify(userRegistry).register("kim", "secret", Set.of("kid"));
+
+        dto.roles = Set.of("unknown");
+        assertThat(userResource.createUser(dto).getStatus(), is(400));
+    }
+
+    @Test
+    public void testRolesOfUserStoredWithoutRolesCanBeRepaired() {
+        ManagedUser broken = new Gson().fromJson("{'name': 'john'}", ManagedUser.class);
+        when(userRegistry.get("john")).thenReturn(broken);
+        when(userRegistry.getAll()).thenReturn(List.of(broken));
+
+        assertThat(userResource.updateUserRoles("john", Set.of("user")).getStatus(), is(200));
+        assertThat(broken.getRoles(), is(Set.of("user")));
     }
 }

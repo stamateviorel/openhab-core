@@ -35,8 +35,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.core.SecurityContext;
 
 /**
- * Lets the servlets of this bundle require the user role in the same way as the REST API, whose {@link AuthFilter}
- * does not run for them.
+ * Lets the servlets of this bundle check roles and permissions in the same way as the REST API, whose
+ * {@link AuthFilter} does not run for them.
  *
  * @author Dan Cunningham - Initial contribution
  */
