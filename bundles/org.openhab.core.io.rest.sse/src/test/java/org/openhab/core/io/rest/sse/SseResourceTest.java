@@ -37,9 +37,7 @@ import org.openhab.core.auth.Authentication;
 import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.auth.GenericUser;
 import org.openhab.core.auth.Role;
-import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserRegistry;
-import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.io.rest.sse.internal.SseItemStatesEventBuilder;
@@ -231,9 +229,14 @@ public class SseResourceTest {
 
     private void connectWithRoles(String... roles) {
         when(securityContext.getUserPrincipal()).thenReturn(new GenericUser("alice", Set.of(roles)));
+        setCurrentRoles(roles);
         when(authorizationServiceMock.isEnabled()).thenReturn(true);
         when(authorizationServiceMock.hasPermission(any(), any(), any(), any())).thenAnswer(
                 i -> i.<Authentication> getArgument(0).getRoles().contains("kid") && "Lamp".equals(i.getArgument(2)));
+    }
+
+    private void setCurrentRoles(String... roles) {
+        when(userRegistryMock.get("alice")).thenReturn(new GenericUser("alice", Set.of(roles)));
     }
 
     @Test
@@ -273,21 +276,73 @@ public class SseResourceTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    public void connectionIsClosedWhenItsRoleIsTakenAway() {
-        ArgumentCaptor<RegistryChangeListener<User>> listener = ArgumentCaptor.forClass(RegistryChangeListener.class);
-        verify(userRegistryMock).addRegistryChangeListener(listener.capture());
+    public void itemThatBecomesReadableLaterStaysTracked() {
+        OutboundSseEvent stateEvent = mock(OutboundSseEvent.class);
+        when(itemStatesEventBuilder.buildEvent(any(), eq(Set.of("Alarm")))).thenReturn(stateEvent);
+        connectWithRoles("kid");
+        track(true, "Lamp", "Alarm");
+
+        sseResource
+                .broadcast(ItemEventFactory.createStateChangedEvent("Alarm", OnOffType.ON, OnOffType.OFF, null, null));
+        sseResource
+                .broadcast(ItemEventFactory.createStateChangedEvent("Lamp", OnOffType.ON, OnOffType.OFF, null, null));
+        verify(itemStatesEventBuilder, timeout(TIMEOUT_MILLIS).times(1)).buildEvent(any(), eq(Set.of("Lamp")));
+        verify(sink, never()).send(stateEvent);
+
+        doReturn(true).when(authorizationServiceMock).hasPermission(any(), any(), any(), any());
+        sseResource
+                .broadcast(ItemEventFactory.createStateChangedEvent("Alarm", OnOffType.OFF, OnOffType.ON, null, null));
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(stateEvent);
+    }
+
+    @Test
+    public void eachClientReceivesWhatItMaySee() {
+        when(otherSink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+        connectWithRoles("kid");
+        sseResource.listen(sink, request, response, securityContext, "openhab/items/*");
+        when(securityContext.isUserInRole(Role.ADMIN)).thenReturn(true);
+        sseResource.listen(otherSink, request, response, securityContext, "openhab/items/*");
+
+        sseResource.broadcast(ItemEventFactory.createGroupStateChangedEvent("Lamp", "Alarm", OnOffType.ON,
+                OnOffType.OFF, null, null));
+
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(argThat(hasTopic("openhab/items/Lamp/statechanged")));
+        verify(otherSink, timeout(TIMEOUT_MILLIS)).send(argThat(hasTopic("openhab/items/Lamp/Alarm/statechanged")));
+        verify(sink, times(1)).send(any());
+        verify(otherSink, times(1)).send(any());
+    }
+
+    @Test
+    public void connectionsAreClosedWhenTheirRoleIsTakenAway() {
         connectWithRoles("kid");
         sseResource.listen(sink, request, response, securityContext, "*");
-        User user = mock(User.class);
-        when(user.getName()).thenReturn("alice");
+        when(otherSink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+        sseResource.getStateEvents(otherSink, request, response, securityContext);
+        Event event = ItemEventFactory.createStateEvent("Lamp", OnOffType.ON, null);
 
-        when(user.getRoles()).thenReturn(Set.of("kid", "other"));
-        listener.getValue().updated(user, user);
+        setCurrentRoles("kid", "other");
+        sseResource.broadcast(event);
+        verify(sink, timeout(TIMEOUT_MILLIS)).send(argThat(hasType(ItemStateEvent.TYPE)));
         verify(sink, never()).close();
 
-        when(user.getRoles()).thenReturn(Set.of("other"));
-        listener.getValue().updated(user, user);
+        setCurrentRoles("other");
+        sseResource.broadcast(event);
+        verify(sink, timeout(TIMEOUT_MILLIS)).close();
+        verify(otherSink, timeout(TIMEOUT_MILLIS)).close();
+        verify(sink, times(1)).send(argThat(hasType(ItemStateEvent.TYPE)));
+    }
+
+    @Test
+    public void outdatedConnectionCannotTrackItems() {
+        connectWithRoles("kid");
+        sseResource.getStateEvents(sink, request, response, securityContext);
+        ArgumentCaptor<OutboundSseEvent> ready = ArgumentCaptor.forClass(OutboundSseEvent.class);
+        verify(sink).send(ready.capture());
+
+        when(authorizationServiceMock.isEnabled()).thenReturn(false);
+        Response result = (Response) sseResource.updateTrackedItems((String) ready.getValue().getData(), true,
+                Set.of("Lamp"));
+        assertEquals(404, result.getStatus());
         verify(sink).close();
     }
 }
