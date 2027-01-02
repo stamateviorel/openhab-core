@@ -18,7 +18,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  * A {@link Selector} that matches items by semantic location. Expression: {@code "location:<locationName>"}
  * <p>
  * The simple {@link #matches(String)} always returns {@code false} — location matching
- * requires entity access, resolved by the {@code ItemPermissionEvaluator} in Phase 1.
+ * requires entity access, resolved by the {@code ItemPermissionEvaluator}.
  *
  * @author Gabor Bicskei - Initial contribution
  *
