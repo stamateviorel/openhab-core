@@ -21,8 +21,11 @@ import static org.hamcrest.collection.IsCollectionWithSize.hasSize;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -47,6 +50,7 @@ import org.openhab.core.auth.ResourceType;
 import org.openhab.core.auth.Role;
 import org.openhab.core.auth.User;
 import org.openhab.core.auth.UserRegistry;
+import org.openhab.core.events.EventSubscriber;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.rest.LocaleService;
 import org.openhab.core.io.rest.core.item.EnrichedGroupItemDTO;
@@ -104,6 +108,7 @@ import jakarta.ws.rs.sse.SseEventSink;
  * @author Laurent Garnier - Extended tests for static icon and icon based on conditional rules
  * @author Mark Herwege - Implement sitemap registry
  * @author Dan Cunningham - Tests for admin-only definitions and transformation patterns
+ * @author Holger Friedrich - Test for the initial event of the sitemap event stream
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -199,6 +204,63 @@ public class SitemapResourceTest extends JavaTest {
 
         widgets = initSitemapWidgetsWithSubpages();
         configureItemUIRegistry(PercentType.HUNDRED, OnOffType.ON);
+    }
+
+    @Test
+    public void sitemapEventStreamStartsWithComment() {
+        OutboundSseEvent comment = mock(OutboundSseEvent.class);
+        OutboundSseEvent.Builder builder = configureSse(comment);
+        SseEventSink sink = mock(SseEventSink.class);
+        when(sink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+
+        String subscriptionId = createSubscription();
+        sitemapResource.getSitemapEvents(sink, mock(HttpServletResponse.class), subscriptionId, SITEMAP_NAME);
+
+        // Jersey commits the response, with the headers of the response filters (CORS), only with the first event.
+        verify(builder).comment(any());
+        verify(sink).send(argThat(event -> event == comment));
+    }
+
+    @Test
+    public void subscriptionIsKeptUntilItsLastSinkIsRemoved() {
+        doReturn(mock(ServiceRegistration.class)).when(bundleContextMock)
+                .registerService(eq(EventSubscriber.class.getName()), any(), any());
+        configureSse(mock(OutboundSseEvent.class));
+        SseEventSink activeSink = mock(SseEventSink.class);
+        when(activeSink.send(any())).thenReturn(CompletableFuture.completedFuture(null));
+        SseEventSink failingSink = mock(SseEventSink.class);
+        when(failingSink.send(any())).thenReturn(CompletableFuture.failedFuture(new IOException("closed")));
+        ServerAliveEvent aliveEvent = new ServerAliveEvent();
+        aliveEvent.sitemapName = SITEMAP_NAME;
+
+        String subscriptionId = createSubscription();
+        sitemapResource.getSitemapEvents(activeSink, mock(HttpServletResponse.class), subscriptionId, SITEMAP_NAME);
+        sitemapResource.getSitemapEvents(failingSink, mock(HttpServletResponse.class), subscriptionId, SITEMAP_NAME);
+
+        verify(failingSink).close();
+        assertThat(subscriptions.exists(subscriptionId), is(true));
+        clearInvocations(activeSink);
+        sitemapResource.onEvent(aliveEvent);
+        verify(activeSink).send(any());
+
+        when(activeSink.isClosed()).thenReturn(true);
+        sitemapResource.onEvent(aliveEvent);
+        assertThat(subscriptions.exists(subscriptionId), is(false));
+    }
+
+    private OutboundSseEvent.Builder configureSse(OutboundSseEvent event) {
+        OutboundSseEvent.Builder builder = mock(OutboundSseEvent.Builder.class, RETURNS_SELF);
+        when(builder.build()).thenReturn(event);
+        Sse sse = mock(Sse.class);
+        when(sse.newEventBuilder()).thenReturn(builder);
+        sitemapResource.sse = sse;
+        return builder;
+    }
+
+    private String createSubscription() {
+        JerseyResponseBuilderDTO created = (JerseyResponseBuilderDTO) sitemapResource.createEventSubscription();
+        String location = (String) created.context.headers.get("Location").getFirst();
+        return location.substring(location.lastIndexOf('/') + 1);
     }
 
     @Test
