@@ -12,10 +12,12 @@
  */
 package org.openhab.core.io.websocket;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,6 +46,8 @@ import org.openhab.core.auth.AuthorizationService;
 import org.openhab.core.io.rest.auth.AnonymousUserSecurityContext;
 import org.openhab.core.io.rest.auth.AuthFilter;
 
+import jakarta.ws.rs.core.SecurityContext;
+
 /**
  * The {@link CommonWebSocketServletTest} contains tests for the {@link CommonWebSocketServlet}
  *
@@ -57,6 +61,7 @@ public class CommonWebSocketServletTest {
 
     private @NonNullByDefault({}) CommonWebSocketServlet servlet;
     private @Mock @NonNullByDefault({}) AuthFilter authFilter;
+    private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
     private @Mock @NonNullByDefault({}) JettyWebSocketServletFactory factory;
     private @Mock @NonNullByDefault({}) WebSocketAdapter testDefaultWsAdapter;
     private @Mock @NonNullByDefault({}) WebSocketAdapter testWsAdapter;
@@ -67,7 +72,7 @@ public class CommonWebSocketServletTest {
 
     @BeforeEach
     public void setup() throws AuthenticationException, IOException {
-        servlet = new CommonWebSocketServlet(authFilter, mock(AuthorizationService.class));
+        servlet = new CommonWebSocketServlet(authFilter, authorizationServiceMock);
         servlet.configure(factory);
         verify(factory).setIdleTimeout(Duration.ofMillis(10000));
         verify(factory).setCreator(webSocketCreatorAC.capture());
@@ -91,5 +96,27 @@ public class CommonWebSocketServletTest {
         when(request.getRequestURI()).thenReturn(new URI("http://127.0.0.1:8080/ws/" + testAdapterId));
         webSocketCreatorAC.getValue().createWebSocket(request, response);
         verify(testWsAdapter, times(1)).createWebSocket(eq(request), eq(response), any());
+    }
+
+    @Test
+    public void customRolesOnlyGetAdaptersThatCheckPermissions() throws Exception {
+        SecurityContext kid = mock(SecurityContext.class);
+        when(authFilter.getSecurityContext(any(), anyBoolean())).thenReturn(kid);
+        when(authorizationServiceMock.isEnabled()).thenReturn(true);
+        when(authorizationServiceMock.hasAnyPermission(any())).thenReturn(true);
+        when(testDefaultWsAdapter.isPermissionChecked()).thenReturn(true);
+
+        createWebsocketUsingDefaultAdapterPath();
+        when(request.getRequestURI()).thenReturn(new URI("http://127.0.0.1:8080/ws/" + testAdapterId));
+        assertNull(webSocketCreatorAC.getValue().createWebSocket(request, response));
+        verify(testWsAdapter, never()).createWebSocket(any(), any(), any());
+
+        when(authorizationServiceMock.hasAnyPermission(any())).thenReturn(false);
+        when(request.getRequestURI()).thenReturn(new URI("http://127.0.0.1:8080/ws"));
+        assertNull(webSocketCreatorAC.getValue().createWebSocket(request, response));
+        when(authorizationServiceMock.hasAnyPermission(any())).thenReturn(true);
+        when(authorizationServiceMock.isEnabled()).thenReturn(false);
+        assertNull(webSocketCreatorAC.getValue().createWebSocket(request, response));
+        verify(testDefaultWsAdapter, times(1)).createWebSocket(any(), any(), any());
     }
 }

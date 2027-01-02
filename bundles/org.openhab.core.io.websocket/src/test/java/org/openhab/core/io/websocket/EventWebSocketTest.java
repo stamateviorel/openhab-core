@@ -14,9 +14,11 @@ package org.openhab.core.io.websocket;
 
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -32,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -44,12 +47,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.openhab.core.auth.Authentication;
 import org.openhab.core.auth.AuthorizationService;
+import org.openhab.core.auth.GenericUser;
 import org.openhab.core.auth.ItemAction;
+import org.openhab.core.auth.Role;
+import org.openhab.core.auth.User;
+import org.openhab.core.auth.UserRegistry;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventPublisher;
+import org.openhab.core.io.rest.ConnectionAccess;
 import org.openhab.core.io.websocket.event.EventDTO;
 import org.openhab.core.io.websocket.event.EventWebSocket;
 import org.openhab.core.io.websocket.event.EventWebSocketAdapter;
@@ -62,6 +69,8 @@ import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.types.TimeSeries;
 
 import com.google.gson.Gson;
+
+import jakarta.ws.rs.core.SecurityContext;
 
 /**
  * The {@link EventWebSocketTest} contains tests for the {@link EventWebSocket}
@@ -92,6 +101,7 @@ public class EventWebSocketTest {
     private Gson gson = new Gson();
 
     private @Mock @NonNullByDefault({}) AuthorizationService authorizationServiceMock;
+    private @Mock @NonNullByDefault({}) UserRegistry userRegistryMock;
     private @Mock @NonNullByDefault({}) EventWebSocketAdapter servlet;
     private @Mock @NonNullByDefault({}) ItemRegistry itemRegistry;
     private @Mock @NonNullByDefault({}) EventPublisher eventPublisher;
@@ -104,8 +114,7 @@ public class EventWebSocketTest {
     public void setup() throws ItemNotFoundException {
         when(authorizationServiceMock.hasPermission(any(), any(), any(), any())).thenReturn(true);
         itemEventUtility = new ItemEventUtility(gson, itemRegistry);
-        eventWebSocket = new EventWebSocket(gson, servlet, itemEventUtility, eventPublisher, authorizationServiceMock,
-                new Authentication("alice", "kid"), false);
+        eventWebSocket = new EventWebSocket(gson, servlet, itemEventUtility, eventPublisher, connect(false));
 
         when(session.getRemoteSocketAddress()).thenReturn(new InetSocketAddress(47115));
 
@@ -595,9 +604,17 @@ public class EventWebSocketTest {
         verify(session).sendText(eq(gson.toJson(new EventDTO(command))), any());
     }
 
+    private ConnectionAccess connect(boolean admin) {
+        SecurityContext securityContext = mock(SecurityContext.class);
+        User user = new GenericUser("alice", Set.of(admin ? Role.ADMIN : "kid"));
+        when(securityContext.getUserPrincipal()).thenReturn(user);
+        when(securityContext.isUserInRole(any())).thenAnswer(i -> user.getRoles().contains(i.getArgument(0)));
+        when(userRegistryMock.get("alice")).thenReturn(user);
+        return new ConnectionAccess(securityContext, authorizationServiceMock, userRegistryMock);
+    }
+
     private EventWebSocket openWebSocket(boolean admin) {
-        EventWebSocket webSocket = new EventWebSocket(gson, servlet, itemEventUtility, eventPublisher,
-                authorizationServiceMock, new Authentication("alice", "kid"), admin);
+        EventWebSocket webSocket = new EventWebSocket(gson, servlet, itemEventUtility, eventPublisher, connect(admin));
         webSocket.onOpen(session);
         return webSocket;
     }
@@ -671,18 +688,35 @@ public class EventWebSocketTest {
         when(authorizationServiceMock.isEnabled()).thenReturn(true);
         when(authorizationServiceMock.hasPermission(any(), any(), any(), any()))
                 .thenAnswer(i -> action.implies(i.getArgument(3)) && TEST_ITEM_NAME.equals(i.getArgument(2)));
+        eventWebSocket = openWebSocket(false);
+    }
+
+    private void sendCommandAndUpdate(String itemName) {
+        for (Event event : List.of(ItemEventFactory.createCommandEvent(itemName, DecimalType.ZERO, null),
+                ItemEventFactory.createStateEvent(itemName, DecimalType.ZERO, null))) {
+            eventWebSocket.onText(gson.toJson(new EventDTO(event)));
+        }
     }
 
     @Test
-    public void commandsAndUpdatesWithoutPermissionAreNotPublished() {
+    public void commandsAndUpdatesWithoutPermissionAreNotPublished() throws ItemNotFoundException {
+        when(itemRegistry.getItem("Hidden")).thenReturn(new NumberItem("Hidden"));
         permitOnly(ItemAction.READ);
-        for (Event event : List.of(ItemEventFactory.createCommandEvent(TEST_ITEM_NAME, DecimalType.ZERO, null),
-                ItemEventFactory.createStateEvent(TEST_ITEM_NAME, DecimalType.ZERO, null))) {
-            eventWebSocket.onText(gson.toJson(new EventDTO(event)));
-        }
-        verify(eventPublisher, never()).post(any());
+
+        sendCommandAndUpdate("Hidden");
         // the same answer as for an item that does not exist
         verify(session, times(2)).sendText(contains("Could not find item"), any());
+        sendCommandAndUpdate(TEST_ITEM_NAME);
+        verify(session, times(2)).sendText(contains("No permission to command item"), any());
+        verify(eventPublisher, never()).post(any());
+    }
+
+    @Test
+    public void commandsAndUpdatesWithPermissionArePublished() {
+        permitOnly(ItemAction.COMMAND);
+
+        sendCommandAndUpdate(TEST_ITEM_NAME);
+        verify(eventPublisher, times(2)).post(any());
     }
 
     @Test
@@ -694,5 +728,38 @@ public class EventWebSocketTest {
 
         eventWebSocket.processEvent(ItemEventFactory.createStateEvent(TEST_ITEM_NAME, DecimalType.ZERO, null));
         verify(session).sendText(any(), any());
+    }
+
+    @Test
+    public void filtersApplyToWhatTheClientMaySee() {
+        permitOnly(ItemAction.READ);
+        assertTopicFilterAccepted(gson.toJson(List.of("openhab/items/" + TEST_ITEM_NAME + "/statechanged")));
+
+        eventWebSocket.processEvent(ItemEventFactory.createGroupStateChangedEvent(TEST_ITEM_NAME, "Hidden",
+                DecimalType.ZERO, new DecimalType(1), null, null));
+        verify(session).sendText(argThat(text -> !text.contains("Hidden")), any());
+    }
+
+    @Test
+    public void connectionIsClosedInsteadOfUsingLostRoles() {
+        permitOnly(ItemAction.COMMAND);
+        when(userRegistryMock.get("alice")).thenReturn(new GenericUser("alice", Set.of("other")));
+
+        sendCommandAndUpdate(TEST_ITEM_NAME);
+        eventWebSocket.processEvent(ItemEventFactory.createStateEvent(TEST_ITEM_NAME, DecimalType.ZERO, null));
+        verify(eventPublisher, never()).post(any());
+        verify(session, never()).sendText(any(), any());
+        verify(session).close();
+        verify(servlet).unregisterListener(eventWebSocket);
+    }
+
+    @Test
+    public void eventForLostRoleClosesConnection() {
+        permitOnly(ItemAction.READ);
+        when(userRegistryMock.get("alice")).thenReturn(null);
+
+        eventWebSocket.processEvent(ItemEventFactory.createStateEvent(TEST_ITEM_NAME, DecimalType.ZERO, null));
+        verify(session, never()).sendText(any(), any());
+        verify(session).close();
     }
 }

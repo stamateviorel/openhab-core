@@ -28,15 +28,12 @@ import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
 import org.eclipse.jetty.websocket.api.annotations.WebSocket;
-import org.openhab.core.auth.Authentication;
-import org.openhab.core.auth.AuthorizationService;
-import org.openhab.core.auth.ItemAction;
-import org.openhab.core.auth.ResourceType;
+import org.openhab.core.auth.AuthenticationException;
 import org.openhab.core.events.AbstractEvent;
 import org.openhab.core.events.Event;
 import org.openhab.core.events.EventFilter;
 import org.openhab.core.events.EventPublisher;
-import org.openhab.core.io.rest.EventStreamAccess;
+import org.openhab.core.io.rest.ConnectionAccess;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -66,9 +63,7 @@ public class EventWebSocket implements Callback {
     private final Gson gson;
     private final EventPublisher eventPublisher;
     private final ItemEventUtility itemEventUtility;
-    private final AuthorizationService authorizationService;
-    private final Authentication authentication;
-    private final boolean admin;
+    private final ConnectionAccess access;
 
     // All access must be guarded by "this"
     private @Nullable Session session;
@@ -89,15 +84,12 @@ public class EventWebSocket implements Callback {
     private @Nullable EventFilter topicExcludeFilter = null;
 
     public EventWebSocket(Gson gson, EventWebSocketAdapter wsAdapter, ItemEventUtility itemEventUtility,
-            EventPublisher eventPublisher, AuthorizationService authorizationService, Authentication authentication,
-            boolean admin) {
+            EventPublisher eventPublisher, ConnectionAccess access) {
         this.wsAdapter = wsAdapter;
         this.gson = gson;
         this.itemEventUtility = itemEventUtility;
         this.eventPublisher = eventPublisher;
-        this.authorizationService = authorizationService;
-        this.authentication = authentication;
-        this.admin = admin;
+        this.access = access;
     }
 
     @OnWebSocketClose
@@ -130,6 +122,9 @@ public class EventWebSocket implements Callback {
             // no connection, do nothing - this is possible due to async behavior
             return;
         }
+        if (closeIfOutdated()) {
+            return;
+        }
 
         EventDTO responseEvent;
 
@@ -146,13 +141,15 @@ public class EventWebSocket implements Callback {
 
                 switch (type) {
                     case "ItemCommandEvent":
-                        Event itemCommandEvent = itemEventUtility.createCommandEvent(eventDTO, this::mayCommand);
+                        requireCommandPermission(eventDTO);
+                        Event itemCommandEvent = itemEventUtility.createCommandEvent(eventDTO);
                         eventPublisher.post(itemCommandEvent);
                         responseEvent = new EventDTO(WEBSOCKET_EVENT_TYPE, WEBSOCKET_TOPIC_PREFIX + "response/success",
                                 "", null, eventDTO.eventId);
                         break;
                     case "ItemStateEvent":
-                        Event itemStateEvent = itemEventUtility.createStateEvent(eventDTO, this::mayCommand);
+                        requireCommandPermission(eventDTO);
+                        Event itemStateEvent = itemEventUtility.createStateEvent(eventDTO);
                         eventPublisher.post(itemStateEvent);
                         responseEvent = new EventDTO(WEBSOCKET_EVENT_TYPE, WEBSOCKET_TOPIC_PREFIX + "response/success",
                                 "", null, eventDTO.eventId);
@@ -160,10 +157,10 @@ public class EventWebSocket implements Callback {
                     case "ItemTimeSeriesEvent":
                         // A time series can replace the stored history of an Item, which the REST API only allows
                         // administrators to change.
-                        if (!admin) {
+                        if (!access.isAdmin()) {
                             throw new EventProcessingException("ItemTimeSeriesEvent requires the administrator role.");
                         }
-                        Event itemTimeseriesEvent = itemEventUtility.createTimeSeriesEvent(eventDTO, this::mayCommand);
+                        Event itemTimeseriesEvent = itemEventUtility.createTimeSeriesEvent(eventDTO);
                         eventPublisher.post(itemTimeseriesEvent);
                         responseEvent = new EventDTO(WEBSOCKET_EVENT_TYPE, WEBSOCKET_TOPIC_PREFIX + "response/success",
                                 "", null, eventDTO.eventId);
@@ -191,7 +188,7 @@ public class EventWebSocket implements Callback {
                                 // Clients without the administrator role only see sources without actors, so their
                                 // filter is compared without actors too. Otherwise it would tell them whether an event
                                 // came from a given user.
-                                sourceFilter = admin ? sources
+                                sourceFilter = access.isAdmin() ? sources
                                         : sources.stream().filter(Objects::nonNull).map(EventWebSocket::removeActors)
                                                 .toList();
                                 if (logger.isDebugEnabled()) {
@@ -296,16 +293,20 @@ public class EventWebSocket implements Callback {
             logger.warn("Could not determine session for event '{}'", event);
             return;
         }
-        if (!EventStreamAccess.mayReceive(event, authentication, admin, authorizationService)) {
+        if (closeIfOutdated()) {
             return;
         }
-        String source = event.getSource();
-        String visibleSource = admin || source == null ? source : removeActors(source);
+        Event visibleEvent = access.filter(event);
+        if (visibleEvent == null) {
+            return;
+        }
+        String source = visibleEvent.getSource();
+        String visibleSource = access.isAdmin() || source == null ? source : removeActors(source);
         if ((visibleSource == null || !sourceFilter.contains(visibleSource))
-                && (typeFilter.isEmpty() || typeFilter.contains(event.getType()))
-                && (topicIncludeFilter == null || topicIncludeFilter.apply(event))
-                && (topicExcludeFilter == null || !topicExcludeFilter.apply(event))) {
-            EventDTO eventDTO = new EventDTO(event);
+                && (typeFilter.isEmpty() || typeFilter.contains(visibleEvent.getType()))
+                && (topicIncludeFilter == null || topicIncludeFilter.apply(visibleEvent))
+                && (topicExcludeFilter == null || !topicExcludeFilter.apply(visibleEvent))) {
+            EventDTO eventDTO = new EventDTO(visibleEvent);
             eventDTO.source = visibleSource;
             sendMessage(gson.toJson(eventDTO), session);
         }
@@ -322,12 +323,28 @@ public class EventWebSocket implements Callback {
         }).collect(Collectors.joining(AbstractEvent.DELEGATION_SEPARATOR));
     }
 
-    private boolean mayCommand(String itemName) {
-        return authorizationService.hasPermission(authentication, ResourceType.ITEM, itemName, ItemAction.COMMAND);
+    /**
+     * Checks that the client may command the item of an event. State updates need the same permission, as rules react
+     * to
+     * both.
+     */
+    private void requireCommandPermission(EventDTO eventDTO) throws EventProcessingException {
+        String itemName = itemEventUtility.getItemName(eventDTO);
+        if (!access.mayRead(itemName)) {
+            // the same error as for a missing item, so that it does not tell whether the item exists
+            throw new EventProcessingException("Could not find item '" + itemName + "' in registry.");
+        }
+        if (!access.mayCommand(itemName)) {
+            throw new EventProcessingException("No permission to command item '" + itemName + "'.");
+        }
     }
 
-    Authentication getAuthentication() {
-        return authentication;
+    private boolean closeIfOutdated() {
+        if (!access.isOutdated()) {
+            return false;
+        }
+        close(new AuthenticationException("The permissions of the client have changed"));
+        return true;
     }
 
     private void sendMessage(String message, Session session) {

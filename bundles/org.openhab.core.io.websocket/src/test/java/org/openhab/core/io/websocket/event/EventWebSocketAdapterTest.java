@@ -90,6 +90,14 @@ public class EventWebSocketAdapterTest {
     }
 
     @Test
+    public void connectionsAreClosedWithTheAdapter() {
+        openWebSocket(true);
+
+        adapter.deactivate();
+        verify(session).close();
+    }
+
+    @Test
     public void userReceivesItemEventsOnly() {
         openWebSocket(false);
 
