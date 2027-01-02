@@ -22,8 +22,7 @@ import org.openhab.core.common.registry.Identifiable;
  * Roles can be built-in (provided by the system) or user-created (managed via the
  * {@link RoleRegistry}).
  * <p>
- * This is a plain POJO persisted via JSON DB using Gson's default reflection-based
- * serialization. Field names map directly to JSON property names.
+ * User-created roles are stored in JSON DB.
  * <p>
  * Note: {@code equals}/{@code hashCode} are intentionally not overridden — the registry
  * framework uses {@link #getUID()} for identity-based lookups, matching the
